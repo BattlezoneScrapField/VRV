@@ -73,6 +73,8 @@ static SavedTurret s_LoadedTurrets[96];
 static int s_NumLoadedTurrets;
 static int s_ThreatReach[1]; // Loader only clears this derived cache.
 static std::map<std::string, float> s_WeaponReach;
+static std::map<std::string, float> s_FormationRadii;
+static std::map<std::string, float> s_CollisionRadii;
 #include "mpi_state_impl.inc"
 
 int main()

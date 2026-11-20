@@ -335,6 +335,7 @@ int AdoptMenu(State &s)
 		}
 	}
 	bool teams = false, wave = false, ramp = false, hit = false, damage = false, screen = false;
+	bool bloodRgb = false, bloodMode = false, pilotRgb = false, pilotMode = false;
 	for(int i = 0; i < kLINE_COUNT; ++i)
 	{
 		const Line &l = kLINES[i];
@@ -345,6 +346,10 @@ int AdoptMenu(State &s)
 		if(now == was || !(v >= l.low && v <= l.high)) continue;
 		Put(s, i, v);
 		poseChanged=poseChanged || IsViewPose(l.key);
+		if(IsBloodRgbKey(l.key)) bloodRgb = true;
+		if(IsPilotRgbKey(l.key)) pilotRgb = true;
+		if(!strcmp(l.key, "holes.bloodteam")) bloodMode = true;
+		if(!strcmp(l.key, "holes.pilotteam")) pilotMode = true;
 		// As the panel's press: the game's own again too.
 		if(l.target == kLIVE)
 		{
@@ -368,6 +373,14 @@ int AdoptMenu(State &s)
 	if(hit) ApplyHitmarkers(s);
     if(damage) ApplyDamage(s);
     if(screen) SaveScreen();
+	auto syncRgbMode = [&](bool editedRgb, bool editedMode, const char *modeKey) {
+		if(editedRgb && !editedMode) {
+			const int modeLine = LineOf(modeKey);
+			if(modeLine >= 0) { Put(s, modeLine, 0.f); vrv::combatvisuals::SetValues(s.mine); ++changed; }
+		}
+	};
+	syncRgbMode(bloodRgb, bloodMode, "holes.bloodteam");
+	syncRgbMode(pilotRgb, pilotMode, "holes.pilotteam");
 	if(poseChanged) { NormalizeCameraValues(s.mine,"sat.pitch"); ++changed; }
 	else if(viewPick>=satrts::VIEW_GAME && viewPick<=satrts::VIEW_CUSTOM) {
 		PutView(s.mine,satrts::WithViewPreset(ViewOf(s.mine),viewPick));
@@ -513,12 +526,19 @@ void AdoptLegacyRadar(State &s)
 void Remake(State &s);
 void EndSlider(State &s)
 {
-	const bool radar = s.slider >= 0 && kLINES[s.slider].target == kRADAR;
+	const int line = s.slider;
+	const bool radar = line >= 0 && kLINES[line].target == kRADAR;
+	const bool visual = line >= 0 && IsCombatVisual(kLINES[line]);
 	s.slider = -1;
 	if(!s.sliderDirty) return;
 	s.sliderDirty = false;
 	const bool saved = Store(s.mine);
 	if(radar) { ApplyRadarColours(s,true); Remake(s); SetStatus(!s.radarError.empty()?s.radarError:saved ? "Radar saved: lines live; full sprite and background after restarting game." : "Radar changed this mission; VRV-prefs.txt could not be saved."); return; }
+	if(visual) {
+		SetStatus(saved ? "Blood setting applied and saved in VRV-prefs.txt." :
+			"Blood setting applied this mission; VRV-prefs.txt could not be saved.");
+		return;
+	}
 	SetStatus(saved ? "Camera value applied and saved in VRV-prefs.txt." :
 		"Camera value applied this mission; VRV-prefs.txt could not be saved.");
 }
@@ -539,6 +559,13 @@ void Slide(State &s, float x, bool force)
 	if(l.target == kRADAR) ApplyRadarColours(s,false);
 	else if(l.set == SET_RADAR_DENSITY) {}
 	else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
+	else if(IsCombatVisual(l)) {
+		if(const char *modeKey = BloodModeKeyForRgb(l.key)) {
+			const int modeLine = LineOf(modeKey);
+			if(modeLine >= 0) Put(s, modeLine, 0.f);
+		}
+		vrv::decals::Edited(s.mine,nullptr); vrv::combatvisuals::SetValues(s.mine);
+	}
 	else ViewEdited(s,l.key);
 	s.sliderDirty = s.sliderDirty || before != s.mine;
 }
@@ -816,7 +843,13 @@ void Press(State &s, int line, int button)
 		else if(IsViewRamp(l)) ApplyViewRamp(s);
 		else if(IsSat(l)) ViewEdited(s,l.key);
 		else if(IsThird(l)) vrv::thirdperson::SetValues(s.mine);
-		else if(IsCombatVisual(l)) { vrv::decals::Edited(s.mine, IsDecalEdit(l) ? l.key : nullptr); vrv::combatvisuals::SetValues(s.mine); }
+		else if(IsCombatVisual(l)) {
+			if(const char *modeKey = BloodModeKeyForRgb(l.key)) {
+				const int modeLine = LineOf(modeKey);
+				if(modeLine >= 0) Put(s, modeLine, 0.f);
+			}
+			vrv::decals::Edited(s.mine, IsDecalEdit(l) ? l.key : nullptr); vrv::combatvisuals::SetValues(s.mine);
+		}
 		else if(!IsSat(l) && !IsChunk(l) && !IsAvionics(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));

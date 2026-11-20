@@ -61,6 +61,7 @@
 #include "EditorBrush.h"
 #include "EditorBrushHost.h"
 #include "EditorEnvironment.h"
+#include "EditorProjects.h"
 #include "EditorSaveHost.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
@@ -642,7 +643,7 @@ void SunTick()
 // into VRV_SIGNAL_DIR, logs the camera while it runs, closes the editor and
 // logs the game's time 150 UI ticks later (the old picture left the engine's
 // CINERACTIVE view behind: about a turn a second, no HUD).
-void PictureTick()
+void PictureTick(bool saveProject = false)
 {
 	static int s_Ticks = 0, s_Asked = 0, s_Open = 0, s_Step = 0, s_Closed = 0, s_Started = 0, s_Wait = 0;
 	static float s_Time = 0.0f;
@@ -683,7 +684,8 @@ void PictureTick()
 		size_t size = 0;
 		if(getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") != 0 || !dir[0]) { VrvLog("TEST editorpic: no VRV_SIGNAL_DIR"); Signal("done"); s_Step = 6; return; }
 		const std::wstring folder(dir, dir + strlen(dir));
-		vrv::editorsave::TestPicture(folder.c_str(), "t837pic");
+		if(saveProject) vrv::editorsave::TestSave("T954 Test Map");
+		else vrv::editorsave::TestPicture(folder.c_str(), "t837pic");
 		s_Started = s_Ticks;
 		VrvLog("TEST editorpic: picture %s", vrv::editorsave::PictureRunning() ? "started" : "did NOT start");
 		s_Step = 2;
@@ -693,10 +695,24 @@ void PictureTick()
 		Vector at, look;
 		GetCameraPosition(at, look);
 		if((s_Ticks - s_Started) % 8 == 4) VrvLog("TEST editorpic: tick %d camera (%.0f, %.0f, %.0f) looking (%.2f, %.2f, %.2f), menu %s", s_Ticks - s_Started, at.x, at.y, at.z, look.x, look.y, look.z, IFace_IsActive("EditMenu") ? "up" : "down");
-		if(!vrv::editorsave::PictureRunning())
+		if(!vrv::editorsave::PictureRunning() && s_Ticks - s_Started > 3)
 		{
 			VrvLog("TEST editorpic: picture over after %d ticks; menu %s; camera (%.0f, %.0f, %.0f)", s_Ticks - s_Started, IFace_IsActive("EditMenu") ? "up" : "down", at.x, at.y, at.z);
 			Signal("shot-back");
+			if(saveProject) {
+				const auto file = std::filesystem::path(vrv::profile::Folder()) /
+					L"addon/Missions/Instant/VRV Skirmish/t954_test_map/t954_test_map.bzn";
+				VrvLog("TEST editorsave: loose BZN %d, indexed BZN %d", std::filesystem::exists(file) ? 1 : 0,
+					DoesFileExist("t954_test_map.bzn") ? 1 : 0);
+				if(!std::filesystem::exists(file) || !DoesFileExist("t954_test_map.bzn")) {
+					Phase("");
+					Signal("done");
+					return;
+				}
+				Phase("editorreload");
+				IFace_ConsoleCmd(vrv::editorprojects::LoadCommand(file.wstring()).c_str(), false);
+				return;
+			}
 			s_Step = 3;
 		}
 		else if(s_Ticks - s_Started > 400) { VrvLog("TEST editorpic: picture still running after 400 ticks"); s_Step = 3; }
@@ -729,6 +745,16 @@ void VrvTestUiTick()
 	if(!strcmp(which, "editorpages")) { PagesTick(); return; }
 	if(!strcmp(which, "editorlive")) { LiveTick(); return; }
 	if(!strcmp(which, "editorpic")) { PictureTick(); return; }
+	if(!strcmp(which, "editorsave")) { PictureTick(true); return; }
+	if(!strcmp(which, "editorreload")) {
+		const char* terrain = GetMapTRNFilename();
+		if(terrain && std::string(terrain).find("t954_test_map") != std::string::npos) {
+			VrvLog("TEST editorsave: reloaded %s", terrain);
+			Signal("done");
+			Phase("");
+		}
+		return;
+	}
 	if(!strcmp(which, "editorsun")) { SunTick(); return; }
 	if(!strcmp(which, "editorpool")) { PoolTick(); return; }
 	if(!strncmp(which, "editorchecks", 12)) { ChecksTick(which); return; }

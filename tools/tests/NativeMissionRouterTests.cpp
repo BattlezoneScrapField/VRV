@@ -63,6 +63,12 @@ static void PrepareLaserRocket() {++preparedLaserRockets;}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }
+// T-953: the exported kill path observes deaths for the ragdoll; this fixture
+// isolates mission routing from the ragdoll host.
+namespace vrv { namespace ragdoll {
+inline bool Enabled() { return false; }
+inline void ObserveDeath(Handle, Handle) {}
+} }
 // ChecksumTraceTests executes the opt-in observer; keep routing isolated
 // from its process-memory hooks while extracting the actual exported Load.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }

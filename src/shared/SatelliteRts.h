@@ -195,6 +195,10 @@ struct ContextSnapshot {
     bool commandPanelOpen = false; // CommandPanel / FactoryPanel owns 1..0 & Space
 };
 
+inline bool IsFpsOwner(InputOwner owner) {
+    return owner == OWNER_FPS_VEHICLE || owner == OWNER_FPS_PILOT;
+}
+
 inline InputOwner ResolveInputOwner(const ContextSnapshot &ctx) {
     if (!ctx.windowFocused)   return OWNER_UNFOCUSED;
     if (ctx.modalMenuOpen)    return OWNER_MODAL_MENU;
@@ -296,12 +300,19 @@ public:
         if (!initialized_) {
             initialized_ = true;
             lastOwner_   = owner;
-            latched_     = rawHeld;
+            // Starting directly in FPS (launch/quickload/re-hook) must not
+            // swallow a physical WASD movement key that is already held down.
+            latched_     = IsFpsOwner(owner) ? (rawHeld & ~KM_WASD) : rawHeld;
             prevClean_   = KM_NONE;
         } else if (owner != lastOwner_) {
+            // Vehicle <-> pilot transitions (ejecting, hopping out, boarding,
+            // or a transient null handle) keep continuous FPS WASD motion.
+            const bool fpsTransfer = IsFpsOwner(lastOwner_) && IsFpsOwner(owner);
             lastOwner_ = owner;
-            latched_  |= rawHeld;
-            prevClean_ = KM_NONE;
+            if (!fpsTransfer) {
+                latched_  |= rawHeld;
+                prevClean_ = KM_NONE;
+            }
         }
     }
 

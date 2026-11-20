@@ -29,8 +29,11 @@
 #include "PilotFallingPhysics.h"
 #include "EnginePilotSteer.h"
 #include "EnginePilotRetreat.h"
+#include "EngineMortarBike.h"
 #include "EngineLaserRocket.h"
 #include "EngineThirdPerson.h"
+#include "EngineExhaust.h"
+#include "EngineStabilizedArmament.h"
 #include "CombatVisualsHost.h"
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
@@ -251,6 +254,8 @@ void PrepareNativeCommandMarker()
 		"active (pixel F-slot number)":"unavailable (original terrain marker preserved)");
 	vrv::video::Install();
 	VrvLog("Third person views: %s",vrv::thirdperson::Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
+	VrvLog("Engine exhaust: %s",vrv::exhaust::Install(GetModuleHandleW(nullptr))?"short plume active":"native plume (engine signature)");
+	VrvLog("Tracked armament stabilization: %s",vrv::stabilizedarmament::Install(GetModuleHandleW(nullptr))?"active in local games":"unavailable (engine signature)");
 	VrvLog("Combat visuals: %s",vrv::combatvisuals::Install(GetModuleHandleW(nullptr))?"native drawing and impact observer active":"unavailable (engine signature or patch conflict)");
 }
 }
@@ -771,6 +776,9 @@ void DLLAPI AddObject(Handle h)
 
 void DLLAPI DeleteObject(Handle h)
 {
+#ifdef VRV_TEST_HOOKS
+	if(vrv::ragdoll::Enabled() && GetCurHealth(h) <= 0) vrv::ragdoll::ObserveDeath(h, 0);
+#endif
 	vrv::objects::Lifecycle("delete",h);
 	vrv::doublestats::Remove(h);
 	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
@@ -891,6 +899,8 @@ void DLLAPI PostRun(void)
 	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable");
 	if(!vrv::combatvisuals::Remove()) VrvLog("Combat visuals: restore unavailable");
 	if(!vrv::thirdperson::Remove()) VrvLog("Third person views: restore unavailable");
+	if(!vrv::exhaust::render.Remove()) VrvLog("Engine exhaust: restore unavailable");
+	if(!vrv::stabilizedarmament::barrelUpdated.Remove()) VrvLog("Tracked armament stabilization: restore unavailable");
 	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
 	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");
 	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");
@@ -901,6 +911,7 @@ void DLLAPI PostRun(void)
 	if(!vrv::physics::pilotFalling.Remove()) VrvLog("Pilot falling physics: restore unavailable");
 	if(!vrv::pilotsteer::adapter.Remove()) VrvLog("Pilot flick input: restore unavailable");
 	if(!vrv::pilotinput::adapter.Remove()) VrvLog("Pilot retreat input: restore unavailable");
+	if(!vrv::mortarbike::adapter.Remove()) VrvLog("Mortar bike chase adapter: restore unavailable");
 	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
 	if(!vrv::physics::nativeChunkBounce.Remove()) VrvLog("Native chunk bounce: restore unavailable");
@@ -945,6 +956,9 @@ EjectKillRetCodes DLLAPI PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)
 {
+#ifdef VRV_TEST_HOOKS
+	vrv::ragdoll::ObserveDeath(DeadObjectHandle, KillersHandle);
+#endif
 	// VRV: the explosion's sound wave and a hover craft's classic wreck, in
 	// every mission DLL.
 	NoteExplosionWave(DeadObjectHandle);

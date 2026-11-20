@@ -14,15 +14,17 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Sync-LocalMaps.ps1') -Destination $sync
     $source=Join-Path $work 'input/Map/test.bzn'
     $target=Join-Path $work 'repo/mod/Data/Maps/Map/test.bzn'
+    # The fixture uses plain bytes, not BZN records, so it tests copy semantics
+    # with the embedded-name gate off (that gate has its own test).
     [IO.File]::WriteAllText($source,'original')
-    & $sync -Source (Join-Path $work 'input') | Out-Null
-    & $sync -Source (Join-Path $work 'input') | Out-Null
+    & $sync -Source (Join-Path $work 'input') -SkipNameCheck | Out-Null
+    & $sync -Source (Join-Path $work 'input') -SkipNameCheck | Out-Null
     if([IO.File]::ReadAllText($target) -cne 'original') {throw 'Map sync did not retain the source bytes.'}
     [IO.File]::WriteAllText($source,'changed!') # Same size; a size-only freshness check misses it.
     $refused=$false
-    try {& $sync -Source (Join-Path $work 'input') | Out-Null} catch {$refused=$true}
+    try {& $sync -Source (Join-Path $work 'input') -SkipNameCheck | Out-Null} catch {$refused=$true}
     if(-not $refused -or [IO.File]::ReadAllText($target) -cne 'original') {throw 'Map sync silently replaced a different local map.'}
-    & $sync -Source (Join-Path $work 'input') -Force | Out-Null
+    & $sync -Source (Join-Path $work 'input') -Force -SkipNameCheck | Out-Null
     if([IO.File]::ReadAllText($target) -cne 'changed!' -or [IO.File]::ReadAllText($source) -cne 'changed!') {throw 'Forced map sync lost content or modified the source.'}
     Write-Host 'PASS: map synchronization detects equal-size changes and preserves conflicting local input.'
     $vcvars=$env:VCVARS

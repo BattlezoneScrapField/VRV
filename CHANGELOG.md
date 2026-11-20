@@ -5,7 +5,46 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## Unreleased
+## VRV 0.4.4 — battle FPS optimization, hit blood & AI/pod fixes
+
+- Battle-loop and decal rendering optimizations without altering game rules:
+  `UnitDefense::ClearFireLane` caches inherited `collisionRadius` per mission
+  ODF and pre-filters blockers by squared envelope before ODF lookups, while
+  `ClearMoveTarget` and `StationFire` skip fire-lane checks for candidates that
+  cannot beat the current best score. `CraftSpeed` results share the mission
+  ODF cache (`ClearCachedODFInfo`), `UnitOrders::HeavyMoveFire` caches each
+  fighter slot's heavy flag, `AdoptHunts` gathers pending hunts in one pass, and
+  HUD/build-progress updates skip unchanged writes or hidden panels. Planar ground
+  blood and scorch decals (at most 2 cm height deviation) flatten to one quad
+  instead of 16 quads, `StaticDecalCache` expands to 12,288 open-addressed
+  entries with inline single-quad storage, `SkinSurfaceCache` expands to 128
+  entries, `BloodTone` replaces per-decal `std::pow` with a 256-entry linear
+  RGB LUT, `ResolveOdfRace` caches ODF races per mission, `DrawnSurface` skips
+  per-hit model-name string checks, and `TraceBloodRay` pre-collects nearby
+  building pads once per ray instead of scanning `grounds` on every step.
+
+- Living combat units, walkers and pilots now leave Counter-Strike 1.6-style
+  hit-blood splatters (`BLOOD1..8`) projected onto the ground behind them when
+  struck by gunfire; static buildings and props never bleed. **Ctrl+. >
+  Bulletholes** adds **Stack blood** (Off coalesces overlapping drops like CS
+  1.6; On stacks them), **Team blood** (tints blood by the victim's team
+  colour), and **Blood bright %** (`10..200%`). Bulletholes mark tracking and
+  decal atlas texture lookups are also optimized to reduce frame cost while
+  preserving the draw limit.
+
+- Giving **Defend** to turrets on compact maps or inside ringed craters no
+  longer refuses with `DEFEND: NO REACHABLE BASE POST FOUND`: enemy-base
+  clearance scales with the actual base-to-base distance and falls back to
+  inner rings down to 55 m when outer rings sit behind crater walls.
+
+- Scion scouts on **Defend** or **Patrol** no longer stand idle or drop their
+  job when the engine clips a long `Go To` waypoint along the ray, when an
+  enemy sits under a distant enemy gun tower, or when an enemy craft enters
+  self-defense range.
+
+- Damaged or low-ammo Scion scouts now reach service pods parked beside or
+  behind the Recycler via a local flank waypoint and leave a no-pod repair hold
+  once passive Scion ammo regeneration restores their ammo.
 
 - A Hard computer attacks in two prongs on opposite flanks, pushes its
   standing turrets out past the perimeter (they count as ground held), keeps

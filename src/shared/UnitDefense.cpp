@@ -428,6 +428,7 @@ static std::map<std::string,float> s_WeaponReach;
 // Hull definitions are immutable during a mission. Cache missing radii too:
 // reopening an inherited ODF for every berth/blocker held a turn for seconds.
 static std::map<std::string,float> s_FormationRadii;
+static std::map<std::string,float> s_CollisionRadii;
 
 // Definitions stay fixed for a mission; equipment on an actor can change.
 // Keep native equipment reads live while resolving each definition only once.
@@ -638,6 +639,7 @@ void UnitDefense::Init(void)
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
 	s_WeaponReach.clear();
 	s_FormationRadii.clear();
+	s_CollisionRadii.clear();
 	m_Unit.clear();
 	m_Turret.clear();
 	m_SecureRequests.clear();
@@ -774,6 +776,9 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 		}
 	}
 	// Even maximum depth stays outside every hostile base's territory.
+	float enemyClearance = (enemyBase && (enemyDistance > 0.0f))
+		? std::min(400.0f, std::max(140.0f, enemyDistance * 0.55f))
+		: 400.0f;
 	for(int hostile = 1; hostile < MAX_TEAMS; ++hostile)
 	{
 		if(hostile == team || IsTeamAllied(team, hostile)) continue;
@@ -781,11 +786,15 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 		{
 			const Handle b = GetObjectByTeamSlot(hostile, slot);
 			if(!b || !IsAround(b) || !IsAlive2(b)) continue;
-			const float limit = DistanceXZ(home, PositionOf(b)) - 400.0f;
+			const float d = DistanceXZ(home, PositionOf(b));
+			const float clearance = std::min(400.0f, std::max(140.0f, d * 0.55f));
+			if(clearance < enemyClearance) enemyClearance = clearance;
+			const float limit = d - clearance;
 			if(limit < frontier) frontier = limit;
 		}
 	}
 	if(frontier < 55.0f) return false;
+	const int baseSafeMode = (enemyClearance < 400.0f) ? SECURE_AGGRESSIVE : SECURE_SIDE;
 	const float depth = (Deepness - 10) / 90.0f;
 	const float maximum = (frontier < 85.0f) ? frontier : 85.0f + depth * (frontier - 85.0f);
 	std::vector<Vector> guns;
@@ -845,10 +854,15 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 	Vector place(0,0,0), via(0,0,0);
 	// Layer the front before expanding. Never fill gaps behind the base
 	// merely because those points have more space or a nicer all-round view.
+	// When outer rings at high Deepness hit crater walls, fall back to inner
+	// rings down to 55 m instead of refusing the order completely.
+	for(int pass = 0; (pass < 2) && (best == -1.0e30f); ++pass)
 	for(int ring = 0; ring < 7; ++ring)
 		for(int angle = 0; angle < 33; ++angle)
 		{
-			float radius = preferred + (ring - 3) * 30.0f;
+			float radius = (pass == 0)
+				? (preferred + (ring - 3) * 30.0f)
+				: (preferred - 105.0f - ring * 15.0f);
 			if(radius < 55.0f || radius > maximum) continue;
 			const float a = (angle-16) * 0.087266463f; // +/-80 degrees about the enemy bearing.
 			const float dx = direction.x*cosf(a)-direction.z*sinf(a);
@@ -858,7 +872,7 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 			if(old.job == TURRET_BASE_MOVING && m_Turn-old.started > kTURRET_GIVE_UP_SECONDS*m_TPS &&
 				DistanceXZ(p,Vector(old.x,0,old.z)) < 80.0f) continue;
 			if(!area.Inside(p) || !IsFlatGround(p.x,p.z) ||
-				NearEnemyBase(team,p,400.0f)) {++groundRejected;continue;}
+				NearEnemyBase(team,p,enemyClearance)) {++groundRejected;continue;}
 			bool blocked = false;
 			for(const Vector &o : obstacles) if(DistanceXZ(p,o) < 38.0f) { blocked=true; break; }
 			float separation = 300.0f;
@@ -873,9 +887,9 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 			// guns and producers disqualify a base station: raiders at the
 			// base are what the turret is sent to fight, and judging them
 			// refused every station exactly while the base was attacked.
-			if(!SecureRoute(team,from,p,0,route,SECURE_SIDE))
+			if(!SecureRoute(team,from,p,0,route,baseSafeMode))
 			{
-				if(!SecurePoolSafe(team,p,p,0,SECURE_SIDE,false,true)) {++routeRejected;continue;}
+				if(!SecurePoolSafe(team,p,p,0,baseSafeMode,false,true)) {++routeRejected;continue;}
 				++localApproach;
 			}
 			const bool hasVia = route.x != 0 || route.z != 0;
@@ -898,8 +912,8 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 							if(length >= shortest || !area.Inside(waypoint) || DistanceXZ(home,waypoint)>maximum+80.0f ||
 								fabsf(waypoint.x)+fabsf(waypoint.z)<1.0f || !IsFlatGround(waypoint.x,waypoint.z) ||
 								!DefenseTravelGround(from,waypoint) || !DefenseTravelGround(waypoint,p) ||
-								!SecurePoolSafe(team,from,waypoint,0,SECURE_SIDE,false,true) ||
-								!SecurePoolSafe(team,waypoint,p,0,SECURE_SIDE,false,true)) continue;
+								!SecurePoolSafe(team,from,waypoint,0,baseSafeMode,false,true) ||
+								!SecurePoolSafe(team,waypoint,p,0,baseSafeMode,false,true)) continue;
 							reachable = true; shortest = length; route = waypoint;
 						}
 			}
@@ -992,7 +1006,18 @@ bool UnitDefense::StartDefend(Handle h)
 		BeginDefend(u);
 	}
 	else
+	{
 		m_Unit[u].startTurn = m_Turn; // the Hold that comes with Shift+4 again
+		if(m_Unit[u].state != STATE_REPAIR)
+		{
+			m_Unit[u].state = STATE_PATROL;
+			m_Unit[u].target = 0;
+			m_Unit[u].respondPost = 0;
+			m_Unit[u].respondBase = false;
+			m_Unit[u].nextPatrol = 0;
+			m_Unit[u].repairRetry = 0;
+		}
+	}
 	ForgetSecure(h);
 	return true;
 }
@@ -1802,7 +1827,27 @@ Handle UnitDefense::RepairSpot(int Team, const Vector &Where, float Range, bool 
 		for(int p = 0; p < m_NumPods; ++p)
 		{
 			const Pod &pod = m_Pod[p];
-			if(!IsAround(pod.h) || !area.Inside(pod.pos) || !CraftTravelGround(Where,pod.pos))
+			if(!IsAround(pod.h) || !area.Inside(pod.pos) || TerrainIsWater(pod.pos.x, pod.pos.z) || !area.LegInside(Where, pod.pos))
+				continue;
+			Vector podApproach;
+			bool podReachable = CraftTravelGround(Where, pod.pos) || CraftGround(Where, pod.pos, podApproach);
+			if(!podReachable)
+			{
+				const float dist = DistanceXZ(Where, pod.pos);
+				const float offsets[] = { 60.0f, 120.0f, 180.0f };
+				if(dist > 1.0f)
+					for(float offset : offsets)
+						for(int side : { -1, 1 })
+						{
+							if(podReachable) break;
+							const Vector wp = OnGround(0.5f * (Where.x + pod.pos.x) - side * offset * (pod.pos.z - Where.z) / dist,
+								0.5f * (Where.z + pod.pos.z) + side * offset * (pod.pos.x - Where.x) / dist);
+							if(area.Inside(wp) && CraftTravelGround(Where, wp) &&
+								(CraftTravelGround(wp, pod.pos) || CraftGround(wp, pod.pos, podApproach)))
+								podReachable = true;
+						}
+			}
+			if(!podReachable)
 				continue;
 			if(NeedHealth && NeedAmmo)
 			{
@@ -2182,6 +2227,7 @@ void UnitDefense::BuildView(int Team, TeamView &V)
 		return;
 	const Handle factory = LiveSlot(Team, DLL_TEAM_SLOT_FACTORY);
 	const Vector factoryPos = (factory != 0) ? PositionOf(factory) : V.basePos;
+	const Vector enemyBasePos = (enemyBase != 0) ? PositionOf(enemyBase) : Vector(0.0f, 0.0f, 0.0f);
 	float dist[MAX_BASE_FOES];
 	for(int i = 0; i < m_NumFoes; ++i)
 	{
@@ -2189,7 +2235,13 @@ void UnitDefense::BuildView(int Team, TeamView &V)
 		if((f.team == Team) || IsTeamAllied(Team, f.team))
 			continue;
 		const float d = DistanceXZ(f.pos, V.basePos);
-		bool near = (d < kBASE_THREAT) || (DistanceXZ(f.pos, factoryPos) < kBASE_THREAT);
+		const float dFactory = DistanceXZ(f.pos, factoryPos);
+		const float dHome = (d < dFactory) ? d : dFactory;
+		if(f.soft && (dHome > kPOST_THREAT))
+			continue;
+		if((enemyBase != 0) && (dHome > kPOST_THREAT) && (DistanceXZ(f.pos, enemyBasePos) + 25.0f < dHome))
+			continue;
+		bool near = (d < kBASE_THREAT) || (dFactory < kBASE_THREAT);
 		for(int p = 0; (p < V.numPosts) && !near; ++p)
 			near = V.posts[p].atBase && (DistanceXZ(f.pos, V.posts[p].pos) < kPOST_ALARM);
 		if(!near)
@@ -2288,15 +2340,26 @@ static int CompareCraftPlace(Handle a, Handle b)
 	if(pa.x != pb.x) return (pa.x < pb.x) ? -1 : 1;
 	if(pa.z != pb.z) return (pa.z < pb.z) ? -1 : 1;
 	if(pa.y != pb.y) return (pa.y < pb.y) ? -1 : 1;
-	return 0;
+	// Coincident same-class craft still need one order on every peer. The low
+	// twenty bits are the shared object sequence; upper slot bits are local.
+	const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+	if(sa != sb) return (sa < sb) ? -1 : 1;
+	return (a < b) ? -1 : 1;
 }
 
-// Two candidate places in the order every peer must agree on.
-static int CompareGroundPlace(const Vector &a, const Vector &b)
+// Two candidate places in the order every peer must agree on. Coincident
+// places are ordered by the object they stand for, when the caller names it.
+static int CompareGroundPlace(const Vector &a, const Vector &b, Handle ha = 0, Handle hb = 0)
 {
 	if(a.x != b.x) return (a.x < b.x) ? -1 : 1;
 	if(a.z != b.z) return (a.z < b.z) ? -1 : 1;
 	if(a.y != b.y) return (a.y < b.y) ? -1 : 1;
+	if(ha != hb)
+	{
+		const unsigned sa = static_cast<unsigned>(ha) & 0xfffffu, sb = static_cast<unsigned>(hb) & 0xfffffu;
+		if(sa != sb) return (sa < sb) ? -1 : 1;
+		return (ha < hb) ? -1 : 1;
+	}
 	return 0;
 }
 
@@ -2760,17 +2823,38 @@ bool UnitDefense::ClearFireLane(Handle h, Handle Target) const
 	const float dx=to.x-from.x,dz=to.z-from.z,len2=dx*dx+dz*dz;
 	if(len2<1) return true;
 	const int team=GetTeamNum(h);
+	const auto collisionRadius=[](Handle blocker,bool building) {
+		float radius=building?20.0f:7.5f;
+		char cfg[64]="";
+		if(GetObjInfo(blocker,Get_CFG,cfg) && cfg[0]!='\0') {
+			CleanODFName(cfg);_strlwr_s(cfg);
+			if(cfg[0]!='\0') {
+				auto known=s_CollisionRadii.find(cfg);
+				if(known==s_CollisionRadii.end()) {
+					float cached=0.0f;char value[64]="";
+					if(GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
+						const float declared=(float)atof(value);
+						if(std::isfinite(declared) && declared>0 && declared<500) cached=declared;
+					}
+					known=s_CollisionRadii.emplace(cfg,cached).first;
+				}
+				if(known->second>0.0f) radius=known->second;
+			}
+		}
+		return radius;
+	};
 	const auto blocked=[&](Handle blocker,bool building) {
 		if(blocker==h || blocker==Target || !IsAlive2(blocker)) return false;
 		if(!building && GetTeamNum(blocker)!=team && !IsTeamAllied(team,GetTeamNum(blocker))) return false;
 		const Vector p=PositionOf(blocker);
 		const float along=((p.x-from.x)*dx+(p.z-from.z)*dz)/len2;
 		if(along<=0 || along>=1) return false;
-		float radius=building?20.0f:7.5f;char cfg[64]="",value[64]="";
-		if(GetObjInfo(blocker,Get_CFG,cfg) && GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
-			const float declared=(float)atof(value);if(std::isfinite(declared) && declared>0 && declared<500) radius=declared;
-		}
-		return SegmentDistance(p,from,to)<radius && p.y+radius>from.y+5+along*(to.y-from.y);
+		const float cx=from.x+along*dx-p.x,cz=from.z+along*dz-p.z,dist2=cx*cx+cz*cz;
+		const float lineY=from.y+5+along*(to.y-from.y);
+		// Declared collisionRadius is bounded below 500 m, so outside that envelope we skip GetObjInfo and ODF cache lookup.
+		if(dist2>=500.0f*500.0f || p.y+500.0f<=lineY) return false;
+		const float radius=collisionRadius(blocker,building);
+		return dist2<radius*radius && p.y+radius>lineY;
 	};
 	for(int i=0;i<m_NumSoft;++i)if(IsBuilding(m_Soft[i].h) && blocked(m_Soft[i].h,true))return false;
 	for(int i=0;i<m_NumFoes;++i)if(blocked(m_Foe[i].h,false))return false;
@@ -2792,6 +2876,62 @@ void UnitDefense::GateTurretFire(Handle h) const
 #endif
 }
 
+Handle UnitDefense::ClearMoveTarget(Handle h, Handle Preferred) const
+{
+	if(!h || !IsAlive2(h) || IsPlayer(h)) return 0;
+	if(GetCurrentCommand(h) != CMD_GO) return 0;
+	if((GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kLOW_AMMO_RATIO)) return 0;
+	const int team = GetTeamNum(h);
+	if(team <= 0) return 0;
+	const Vector pos = PositionOf(h);
+	const float ownReach = WeaponReach(h, m_Turn);
+	const float range = (ownReach > 0.0f) ? (ownReach * 0.95f) : 155.0f;
+	if(IsEnemyOf(team, Preferred) && (DistanceXZ(pos, PositionOf(Preferred)) <= range) && ClearFireLane(h, Preferred))
+		return Preferred;
+	const Handle current = GetTarget(h);
+	if((current != Preferred) && IsEnemyOf(team, current) && (DistanceXZ(pos, PositionOf(current)) <= range) && ClearFireLane(h, current))
+		return current;
+	Handle best = 0; float bestScore = 0.0f;
+	const float range2 = (range + 0.01f) * (range + 0.01f);
+	const auto consider = [&](Handle candidate) {
+		if(!IsEnemyOf(team, candidate)) return;
+		const Vector cp = PositionOf(candidate);
+		const float ddx = cp.x - pos.x, ddz = cp.z - pos.z;
+		if((ddx * ddx + ddz * ddz) > range2) return;
+		const float d = DistanceXZ(pos, cp);
+		if(d > range) return;
+		const float score = d - (IsBuilding(candidate) ? 20.0f : 0.0f);
+		if(best && ((score > bestScore) || ((score == bestScore) && (CompareCraftPlace(candidate, best) >= 0)))) return;
+		if(!ClearFireLane(h, candidate)) return;
+		best = candidate; bestScore = score;
+	};
+	for(int i = 0; i < m_NumFoes; ++i) consider(m_Foe[i].h);
+	for(int i = 0; i < m_NumSoft; ++i) consider(m_Soft[i].h);
+	for(int i = 0; i < m_NumGuns; ++i) consider(m_Gun[i].h);
+	if(!best && (m_ScanTurn < 0)) {
+		size_t count = 0; GetAllGameObjectHandles(count, NULL);
+		std::vector<Handle> all(count);
+		if(count && GetAllGameObjectHandles(count, all.data())) {
+			for(Handle candidate : all) {
+				if(!candidate || (!IsCraftButNotPerson(candidate) && !IsBuilding(candidate))) continue;
+				consider(candidate);
+			}
+		}
+	}
+	return best;
+}
+
+void UnitDefense::HeavyMoveFire()
+{
+	for(int u = 0; u < m_NumUnits; ++u)
+	{
+		const Unit &U = m_Unit[u];
+		if(!U.job || !U.heavy || (U.state == STATE_REPAIR) || !U.h) continue;
+		const Handle target = ClearMoveTarget(U.h, U.target);
+		if(target) FireAt(U.h, target, true);
+	}
+}
+
 Handle UnitDefense::NearbyDefendTarget(int u, const TeamView &V) const
 {
 	SubAcc acc(kNEARBY);
@@ -2803,16 +2943,29 @@ Handle UnitDefense::NearbyDefendTarget(int u, const TeamView &V) const
 		const int r=RoamerIndex(V,U.post);
 		if(r<0 || V.roamerThreat[r] || DistanceXZ(PositionOf(U.h),V.roamerPos[r])>kESCORT_HELP) return 0;
 	}
-	if(U.state==STATE_RESPOND && IsEnemyOf(team,U.target) && !IsBuilding(U.target)) {
-		char cls[64]="";GetObjInfo(U.target,Get_GOClass,cls);
-		int helping=0;for(int i=0;i<m_NumUnits;++i) {
-			const Unit &other=m_Unit[i];if(i!=u && other.job && other.target==U.target && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team &&
-				DistanceXZ(PositionOf(other.h),PositionOf(U.target))<kSELF_DEFENSE) ++helping;
-		}
-		if(!IsSoftClass(cls) && helping<2) return 0; // Keep a response to the immediate mobile threat.
-	}
 	const Vector pos=PositionOf(U.h);
 	const float reach=WeaponReach(U.h,m_Turn),range=reach>0?std::min(180.0f,reach+30.0f):135.0f;
+	if(U.state==STATE_RESPOND && IsEnemyOf(team,U.target) && !IsBuilding(U.target)) {
+		bool targetBlocked=false;
+		if((reach<=0 || DistanceXZ(pos,PositionOf(U.target))>=reach*0.95f) && !LocalAdvantage(U.h,U.target)) {
+			for(int g=0;g<m_NumGuns && !targetBlocked;++g) {
+				const Handle gh=m_Gun[g].h;
+				if(IsEnemyOf(team,gh) && (IsBuilding(gh) || IsDeployed(gh)) && IsPowered(gh)) {
+					const float gr=WeaponReach(gh,m_Turn);
+					if(gr>0 && (DistanceXZ(PositionOf(gh),PositionOf(U.target))<gr+80 || DistanceXZ(PositionOf(gh),pos)<gr+80))
+						targetBlocked=true;
+				}
+			}
+		}
+		if(!targetBlocked) {
+			char cls[64]="";GetObjInfo(U.target,Get_GOClass,cls);
+			int helping=0;for(int i=0;i<m_NumUnits;++i) {
+				const Unit &other=m_Unit[i];if(i!=u && other.job && other.target==U.target && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team &&
+					DistanceXZ(PositionOf(other.h),PositionOf(U.target))<kSELF_DEFENSE) ++helping;
+			}
+			if(!IsSoftClass(cls) && helping<2) return 0; // Keep a response to the immediate mobile threat.
+		}
+	}
 	Handle best=0;float bestScore=0;bool ambiguous=false;
 	for(int s=0;s<m_NumSoft;++s) {
 		const Soft &candidate=m_Soft[s];if(!IsEnemyOf(team,candidate.h)) continue;
@@ -2935,10 +3088,17 @@ bool UnitDefense::CheckOrders(int u)
 	case CMD_GO:
 		if(U.orderCmd != CMD_GO)
 			return EngineAttackStep(U, command, GetCurrentWho(U.h));
+		if(UnitGotoIsJobs(U))
 		{
 			const Vector where = GetCurrentCommandWhere(U.h);
-			return (fabsf(where.x - U.orderX) < 10.0f) && (fabsf(where.z - U.orderZ) < 10.0f);
+			if((fabsf(where.x - U.orderX) >= 10.0f) || (fabsf(where.z - U.orderZ) >= 10.0f))
+			{
+				U.orderX = where.x;
+				U.orderZ = where.z;
+			}
+			return true;
 		}
+		return false;
 	case CMD_ATTACK:
 		{
 			const Handle who = GetCurrentWho(U.h);
@@ -3076,10 +3236,7 @@ bool UnitDefense::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
 		case CMD_GO:
 			if(U.orderCmd != CMD_GO)
 				return EngineAttackStep(U, Cmd, Who);
-			{
-				const Vector where = GetCurrentCommandWhere(U.h);
-				return (fabsf(where.x - U.orderX) < 10.0f) && (fabsf(where.z - U.orderZ) < 10.0f);
-			}
+			return UnitGotoIsJobs(U);
 		case CMD_ATTACK:
 			if((U.orderCmd == CMD_ATTACK) && (Who == U.orderWho))
 				return true;
@@ -3120,6 +3277,31 @@ bool UnitDefense::IsAutonomousOrder(Handle h, int Cmd, Handle Who) const
 		if((Cmd == CMD_GO) && (T.orderCmd == CMD_GO))
 			return TurretGotoIsJobs(T);
 		return false;
+	}
+	return false;
+}
+
+bool UnitDefense::UnitGotoIsJobs(const Unit &U) const
+{
+	const Vector where = GetCurrentCommandWhere(U.h);
+	if(((fabsf(where.x - U.orderX) < 10.0f) && (fabsf(where.z - U.orderZ) < 10.0f)) ||
+		(((U.viaX != 0.0f) || (U.viaZ != 0.0f)) && (fabsf(where.x - U.viaX) < 10.0f) && (fabsf(where.z - U.viaZ) < 10.0f)))
+		return true;
+	const Vector pos = PositionOf(U.h);
+	if(((m_Turn - U.startTurn) <= kWAY_OUT_SECONDS * m_TPS) && (DistanceXZ(pos, where) < kWAY_OUT_DISTANCE))
+		return true;
+	if((GetCurrentWho(U.h) == 0) && (IsNetworkOn() || !IsSelected(U.h)))
+	{
+		const Vector goal(U.orderX, 0.0f, U.orderZ);
+		for(const Vector &from : { Vector(U.movedX, 0.0f, U.movedZ), pos })
+		{
+			const float dx = goal.x - from.x, dz = goal.z - from.z, len2 = dx * dx + dz * dz;
+			if(len2 <= 100.0f)
+				continue;
+			const float along = ((where.x - from.x) * dx + (where.z - from.z) * dz) / len2;
+			if((along > 0.05f) && (along < 1.0f) && (SegmentDistance(where, from, goal) < 18.0f))
+				return true;
+		}
 	}
 	return false;
 }
@@ -3260,13 +3442,14 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 	const bool usesAmmo = GetMaxAmmo(U.h) > 0.0f;
 	const float ammo = usesAmmo ? GetAmmo(U.h) : 1.0f;
 	const bool needHealth = U.role==ROLE_BASE ? health<kREPAIRED : (repairRatio > 0.0f) && (health < repairRatio);
-	const bool needAmmo = usesAmmo && (ammo <= kLOW_AMMO_RATIO || (U.state==STATE_REPAIR && ammo<0.85f));
+	const bool lowAmmo = usesAmmo && (ammo <= kLOW_AMMO_RATIO);
+	const bool needAmmo = usesAmmo && (lowAmmo || (U.state==STATE_REPAIR && ammo<0.85f));
 	// No resupply object yet: keep Defend, wait on safe friendly ground and
 	// retry. Returning false here let an empty scout keep issuing Attack.
 	if(U.state==STATE_REPAIR && U.repairSpot==0)
 	{
 		if(!needAmmo) {U.state=STATE_PATROL;U.nextPatrol=0;U.repairRetry=0;return false;}
-		if(m_Turn<U.repairRetry) return true;
+		if(m_Turn<U.repairRetry && lowAmmo) return true;
 		U.state=STATE_PATROL;U.repairRetry=0;
 	}
 	if(U.state != STATE_REPAIR)
@@ -3281,7 +3464,7 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 		if(spot == 0)
 		{
 			U.repairRetry = m_Turn + kREPAIR_RETRY_SECONDS * TPS;
-			if(needAmmo)
+			if(lowAmmo)
 			{
 				U.state=STATE_REPAIR;U.repairSpot=0;U.target=U.respondPost=0;U.respondBase=false;
 				U.repairRetry=m_Turn+kREPAIR_AGAIN_SECONDS*TPS;
@@ -3291,6 +3474,7 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 				else {Stop(U.h,kPLAYER_PRIORITY);U.orderCmd=CMD_NONE;U.orderWho=0;}
 				return true;
 			}
+			U.nextPatrol = 0;
 			return false;
 		}
 		U.state = STATE_REPAIR;
@@ -3358,6 +3542,13 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 			}
 			return true;
 		}
+		const Vector podPos = PositionOf(U.repairSpot);
+		if((DistanceXZ(PositionOf(U.h), podPos) > 12.0f) &&
+			((command != CMD_GO) || ((m_Turn - U.movedTurn) > kSTUCK_SECONDS * TPS)))
+		{
+			U.movedTurn = m_Turn;
+			GiveGoto(u, podPos);
+		}
 		return true; // On its way or waiting for the pod's refill pulse.
 	}
     // A consumed pod leaves a native positional Go To alive. End that trip
@@ -3369,7 +3560,7 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 	U.orderCmd = CMD_NONE;
 	U.repairSpot = 0;
 	U.repairRetry = done ? 0 : (m_Turn + kREPAIR_AGAIN_SECONDS * TPS);
-	if(!done && needAmmo) {U.state=STATE_REPAIR;Stop(U.h,kPLAYER_PRIORITY);U.orderCmd=CMD_NONE;return true;}
+	if(!done && lowAmmo) {U.state=STATE_REPAIR;Stop(U.h,kPLAYER_PRIORITY);U.orderCmd=CMD_NONE;return true;}
 	return false;
 }
 
@@ -3742,24 +3933,9 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 		U.state=STATE_RESPOND;U.respondPost=0;U.respondBase=false;
 		GiveAttack(u,opportunity);return;
 	}
-	if((U.state==STATE_RESPOND || U.state==STATE_STRIKE) && HoldDefendDistance(u,U.target))
-		return;
-
-	if(U.state == STATE_PATROL && U.orderCmd == CMD_GO && GetCurrentCommand(U.h) == CMD_GO)
-	{
-		const Vector ordered = OnGround(U.orderX,U.orderZ);
-		const bool rear = U.role == ROLE_PICKET && V.hasBase &&
-			(ordered.x-V.basePos.x)*V.enemyDir.x+(ordered.z-V.basePos.z)*V.enemyDir.z < 0;
-		if(rear || !DefenseArea().Inside(ordered) || !CraftTravelGround(pos,ordered))
-		{
-			U.nextPatrol = 0;
-			Patrol(u,V,TPS);
-			return;
-		}
-	}
 
 	// Shot at: answer a shooter close to the unit immediately, even if the
-	// unit was driving to a post or raiding an extractor.
+	// unit was driving to a post, held outside fixed guns, or raiding.
 	const float shot = GetLastEnemyShot(U.h);
 	const bool hit = shot > U.shotSeen;
 	U.shotSeen = shot;
@@ -3779,6 +3955,64 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 				GiveAttack(u, shooter);
 				return;
 			}
+		}
+	}
+
+	if((U.state==STATE_RESPOND || U.state==STATE_STRIKE) && HoldDefendDistance(u,U.target))
+	{
+		const float ownReach = WeaponReach(U.h, m_Turn);
+		const bool canReach = (ownReach > 0.0f) && IsEnemyOf(team, U.target) &&
+			(DistanceXZ(pos, PositionOf(U.target)) < ownReach * 0.95f);
+		if(!canReach && (U.orderCmd == CMD_NONE))
+		{
+			const Handle nearFoe = ThreatNear(team, pos, kSELF_DEFENSE);
+			if((nearFoe != 0) && (nearFoe != U.target))
+			{
+				U.state = STATE_RESPOND;
+				U.respondPost = 0;
+				U.respondBase = false;
+				GiveAttack(u, nearFoe);
+				return;
+			}
+			if((m_Turn - U.movedTurn) > 3 * TPS)
+			{
+				U.state = STATE_PATROL;
+				U.target = 0;
+				U.respondPost = 0;
+				U.respondBase = false;
+				U.nextPatrol = 0;
+			}
+			else
+				return;
+		}
+		else
+			return;
+	}
+
+	if(U.state == STATE_PATROL)
+	{
+		const Handle nearFoe = ThreatNear(team, pos, kSELF_DEFENSE);
+		if(nearFoe != 0)
+		{
+			const Vector at = Home(U, V);
+			U.state = STATE_RESPOND;
+			U.respondPost = ((U.role != ROLE_PICKET) && (DistanceXZ(PositionOf(nearFoe), at) < kPOST_LEASH)) ? U.post : 0;
+			U.respondBase = false;
+			GiveAttack(u, nearFoe);
+			return;
+		}
+	}
+
+	if(U.state == STATE_PATROL && U.orderCmd == CMD_GO && GetCurrentCommand(U.h) == CMD_GO)
+	{
+		const Vector ordered = OnGround(U.orderX,U.orderZ);
+		const bool rear = U.role == ROLE_PICKET && V.hasBase &&
+			(ordered.x-V.basePos.x)*V.enemyDir.x+(ordered.z-V.basePos.z)*V.enemyDir.z < 0;
+		if(rear || !DefenseArea().Inside(ordered) || !CraftTravelGround(pos,ordered))
+		{
+			U.nextPatrol = 0;
+			Patrol(u,V,TPS);
+			return;
 		}
 	}
 
@@ -5338,7 +5572,7 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 				if((best < 0) || (forwardPool && !bestForward) ||
 					((forwardPool == bestForward) && ((defense[c] < defense[best]) || (score < bestScore) ||
 						((defense[c] == defense[best]) && (score == bestScore) &&
-							(CompareGroundPlace(candPos[c], candPos[best]) < 0)))))
+							(CompareGroundPlace(candPos[c], candPos[best], candPool[c], candPool[best]) < 0)))))
 				{
 					best = c;
 					bestTurret = i;
@@ -5723,7 +5957,7 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 				if((best < 0) || (forwardPool && !bestForward) ||
 					((forwardPool == bestForward) && ((defense[c] < defense[best]) || (score < bestScore) ||
 						((defense[c] == defense[best]) && (score == bestScore) &&
-							(CompareGroundPlace(candPos[c], candPos[best]) < 0)))))
+							(CompareGroundPlace(candPos[c], candPos[best], candPool[c], candPool[best]) < 0)))))
 				{
 					best = c;
 					bestUnit = i;
@@ -5836,16 +6070,22 @@ void UnitDefense::StationFire(int t, int TPS)
 	for(int i=0;i<m_NumTurrets;++i) if(i!=t && m_Turret[i].job!=TURRET_NONE && m_Turret[i].h && IsAlive2(m_Turret[i].h) &&
 		GetTeamNum(m_Turret[i].h)==team && CompareCraftPlace(T.h,m_Turret[i].h)==0) {T.fightStarted=m_Turn;return;}
 	Handle best=0;float bestScore=0;bool ambiguous=false;
+	const float maxDist=reach*0.95f, maxDist2=(maxDist+0.01f)*(maxDist+0.01f);
 	const auto consider=[&](Handle h) {
-		if(h==current || !IsEnemyOf(team,h)) return;
-		const float distance=DistanceXZ(pos,PositionOf(h));
-		if(distance>reach*0.95f || !ClearFireLane(T.h,h)) return;
+		if(h==current || h==best || !IsEnemyOf(team,h)) return;
+		const Vector hp=PositionOf(h);const float ddx=hp.x-pos.x,ddz=hp.z-pos.z;
+		if(ddx*ddx+ddz*ddz>maxDist2) return;
+		const float distance=DistanceXZ(pos,hp);
+		if(distance>maxDist) return;
 		int pressure=0;for(int i=0;i<m_NumTurrets;++i) {
 			const Turret &other=m_Turret[i];if(i!=t && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team && other.fight==h) ++pressure;
 		}
 		const float score=distance+60.0f*pressure-(IsBuilding(h)?35.0f:0.0f);
-		if(!best || score<bestScore || (score==bestScore && CompareCraftPlace(h,best)<0)) {best=h;bestScore=score;ambiguous=false;}
-		else if(h!=best && score==bestScore && CompareCraftPlace(h,best)==0) ambiguous=true;
+		const int cmp=best?CompareCraftPlace(h,best):-1;
+		if(best && (score>bestScore || (score==bestScore && cmp>0))) return;
+		if(!ClearFireLane(T.h,h)) return;
+		if(!best || score<bestScore || (score==bestScore && cmp<0)) {best=h;bestScore=score;ambiguous=false;}
+		else if(score==bestScore && cmp==0) ambiguous=true;
 	};
 	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h);
 	for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h);
@@ -6017,8 +6257,11 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		// orders were handled above and are never replaced by this recovery.
 		const bool unsafe = validate && (!area.Inside(station) || !area.Inside(next) || !IsFlatGround(station.x,station.z) ||
 			!DefenseTravelGround(pos,next) || (hasVia && !DefenseTravelGround(next,station)));
+		const float enemyClearance = (enemyBase && (bearing > 0.0f))
+			? std::min(400.0f, std::max(140.0f, bearing * 0.55f))
+			: 400.0f;
 		if(lost || stalled || unsafe || (validate && (wrongSide || radius > 700.0f ||
-			NearEnemyBase(team,station,400.0f))))
+			NearEnemyBase(team,station,enemyClearance))))
 		{
 			const Handle handle=T.h; const int depth=T.slot;
 			if(!PlaceBaseTurret(handle,depth,false)) { m_Turret[t].job=TURRET_NONE; Stop(handle,kPLAYER_PRIORITY); }
@@ -6603,9 +6846,12 @@ void UnitDefense::Execute(int Turn, int TPS)
 
 	watch.Mark("turrets");
 	// Once a tick: the scan (it also learns the craft of a loaded game) and
-	// the Defend jobs.
+	// the Defend jobs. Heavy units repositioning on CMD_GO keep firing every tick.
 	if(m_Turn < m_NextTick)
+	{
+		HeavyMoveFire();
 		return;
+	}
 	m_NextTick = m_Turn + (int)(kTICK_SECONDS * TPS);
 	Scan();
 	watch.Mark("scan");
@@ -6689,6 +6935,7 @@ void UnitDefense::Execute(int Turn, int TPS)
 		for(int u:unitOrder) UpdateUnit(u,view,TPS);
 		watch.Mark("units");
 	}
+	HeavyMoveFire();
 }
 
 // True when an enemy combat craft, turret, gun tower or base of S's side is near S.
@@ -6945,6 +7192,8 @@ bool UnitDefense::LoadTail(bool missionSave, bool TurretsBefore311)
 {
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
 	s_WeaponReach.clear();
+	s_FormationRadii.clear();
+	s_CollisionRadii.clear();
 	m_RuntimeLoaded = false;
 	m_NumLoadedUnits = 0;
 	s_NumLoadedTurrets = 0;

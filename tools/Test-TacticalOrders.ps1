@@ -30,6 +30,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 $kSUITE = @(
     'Test-MapCompatibility.ps1', 'Test-WorkshopPreload.ps1', 'Test-EngineWreck.ps1', 'Test-EngineChunkBounce.ps1', 'Test-ClassicAudio.ps1',
     'Test-RuntimeSession.ps1', 'Test-MpiLab.ps1', 'Test-MpiLive.ps1', 'Test-RuntimeUi.ps1', 'Test-HudCursor.ps1',
+    'Test-MortarBallistics.ps1', 'Test-MapPackNames.ps1',
     'Test-MotionTrace.ps1', 'Test-EngineCommandInput.ps1', 'Test-CommandMarker.ps1', 'Test-NativeOrderStream.ps1',
     'Test-MpiDifficulty.ps1', 'Test-EngineEvents.ps1', 'Test-EnginePilotSteer.ps1', 'Test-PilotFpsResponse.ps1', 'Test-EngineParallelScrap.ps1', 'Test-EngineBuildFacing.ps1', 'Test-ThirdPersonView.ps1', 'Test-VideoEditing.ps1', 'Test-VideoFrameExport.ps1', 'Test-ObjectTrace.ps1', 'Test-ChecksumTrace.ps1',
     'Test-RecyclerDeploy.ps1', 'Test-EngineBuildQueue.ps1', 'Test-EngineBuildProgress.ps1', 'Test-BuildProgressUi.ps1', 'Test-EngineDyndataGuard.ps1', 'Test-RadarGrid.ps1', 'Test-CamPodWatch.ps1', 'Test-AutoBuildOpening.ps1',
@@ -46,7 +47,8 @@ $kSUITE = @(
     'Test-EditorObjects.ps1', 'Test-EditorPath.ps1', 'Test-Terrain.ps1', 'Test-Hitmarker.ps1', 'Test-CombatVisuals.ps1', 'Test-CombatDraw.ps1', 'Test-HudTuner.ps1', 'Test-GamePrefs.ps1',
     'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
     'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-PilotRetreat.ps1', 'Test-LaserRocket.ps1',
-    'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1'
+    'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1',
+    'Test-ScrapAbsorb.ps1', 'Test-MdmDetonator.ps1'
 )
 # Scripts that write the same files under vrv/ (found by .saipen/evidence/T-651
 # Baseline.ps1): one group runs one script at a time.

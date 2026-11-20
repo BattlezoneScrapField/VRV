@@ -520,6 +520,15 @@ static void Gate() {
     CHECK(Open(image.data(), write));
     CHECK(image[kRvaDecide + kLimitAt] == kOpen && image[kRvaDraw + kLimitAt] == kOpen);
     CHECK(Open(image.data(), write));                   // the next mission finds it open
+    const auto failedDraw = [&](unsigned char *at, unsigned char value) {
+        if(at == image.data() + kRvaDraw + kLimitAt) return false;
+        return write(at, value);
+    };
+    CHECK(!SetLimit(image.data(), kStock[kLimitAt], failedDraw));
+    CHECK(image[kRvaDecide + kLimitAt] == kOpen && image[kRvaDraw + kLimitAt] == kOpen);
+    CHECK(SetLimit(image.data(), kStock[kLimitAt], write));
+    CHECK(image[kRvaDecide + kLimitAt] == 2 && image[kRvaDraw + kLimitAt] == 2);
+    CHECK(Open(image.data(), write));
 }
 
 static void Sweep(const std::string &roots) {

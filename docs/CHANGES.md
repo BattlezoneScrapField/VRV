@@ -2,6 +2,116 @@
 
 ## Unreleased
 
+- **Warning banner bearing as an arrow** (2026-11-20, T-864, SRC-746). The
+  avionics warning line (`avionics.banner`, `Warn banner` in the preferences)
+  is a three-value choice: 0 off, 1 the old `N O'CLOCK` text, 2 (default) a
+  twelve-hour arrow left of the text, rotated to the contact's bearing and
+  ignoring small jitter. The arrow follows a confirmed track through the same
+  compass the RWR list uses (1 -> 12 -> 3 o'clock after a 90-degree turn). The
+  live re-probe on the current tree exposed a regression: the TAD overlay root
+  was generated and mounted but absent from the `Vrv185IFaceSetPosition`
+  allowlist, so every avionics rebuild failed and the whole avionics HUD
+  (APD, RWR list and banner) stayed off in every mission. `EngineApi.cpp` now
+  accepts `|VrvAvionicsTad`, the video-editing overlay cache masks it too, and
+  `EngineEventsTests` moves all three roots through the production adapter
+  (763 checks). Live three-mode probe with screenshots:
+  `.saipen/evidence/T-864/README.md`.
+
+- **Hard, White as Snow and Greenyard load on a stock 2.0.206 install**
+  (2026-11-20, T-865, SRC-747). The vacuum34 map pack's `.bzn` files embedded
+  the maps' older internal names (`hard3.bzn`, `white.bzn`, `map1.bzn`), so a
+  stock 2.0.206 engine resolved the terrain from files the pack does not ship
+  and refused the map (`Map 'hard3.bzn' not found`). Only the `msn_filename`
+  record and the 100-byte terrain base name change; every object byte stays.
+  `tools/Fix-MapPackNames.py` checks or rewrites a pack (with a backup of the
+  originals), `tools/Test-MapPackNames.ps1` and six unit checks cover the
+  record parsing and idempotence, and `tools/Sync-LocalMaps.ps1` refuses to
+  import a pack that still embeds another map's name. Verified on the genuine
+  2.0.206.10 executable: each fixed map loads `<name>.TRN` and reaches the
+  mission, while the pre-fix bytes still fail with the same error. The
+  Workshop upload of item 3672472526 remains the owner's Steam action.
+
+- **Mortar ladder and SRC-835's grouped fixes** (2026-11-20,
+  T-953/T-954/T-955, SRC-834/SRC-835). The mortar's BZ1 range ladder is back:
+  when a weapon in the `MORT` category or `mortar` class is selected, the local
+  player's HUD gets two columns of green pips at 5-degree intervals from
+  −30° to +30° around the world horizon. The engine projects them through
+  the current view each frame, and the longer central pair marks level aim. The pips are generated STATIC
+  controls (`vrv_mortar_ladder.cfg`) written into the profile's addon stream at
+  first use, moved through the reviewed `Vrv185IFaceSetPosition` adapter and
+  deactivated when the mortar is deselected or leaves world 0. The same
+  grouped SRC-835 pass shortens the exhaust plumes, draws the cockpit reticle in
+  the VRV third-person views, indexes a saved map and its assets on the spot,
+  captures editor pictures with the interface hidden and maximum graphics,
+  makes Blend Pressure 10x stronger, adds the Satellite entry to the command
+  panel's slot 4 without hiding AutoDeploy, and turns new buildings and
+  AutoDeploy toward the map centre facing the player.
+
+- **Counter-Strike 1.6 hit-blood splatters (`BLOOD1..8`), team-colour blood,
+  stacking switch, brightness control, and Bulletholes optimizations**
+  (2026-11-19, T-946, SRC-827). `tools/New-DecalAtlas.py` now packs a 4 x 4
+  (`1024 x 1024`) `BC3_UNORM` decal atlas (`mod/Data/vrv_decals.dds`) holding
+  `SCORCH1..3`, `GARGSTOMP`, `BIGBLOOD1..2`, and `BLOOD1..8` (cells 6..13),
+  with a pure-stdlib PNG/Lanczos-3 fallback when `numpy`/`Pillow` are absent.
+  When a living mobile unit (`IsCraftButNotPerson` or `IsPerson`, excluding
+  buildings) takes a weapon impact, `CombatVisualsHost::HitBlood` projects
+  along the shot depth onto the terrain behind/under the victim and records a
+  `kHIT_BLOOD_MARK` decal via `Marks::PushBlood`. Page 10 (`Ctrl+. >
+  Bulletholes`) and the shell options add `holes.bloodstack` (`Stack blood`,
+  default Off for CS 1.6 coalescing, On to overlay), `holes.bloodteam` (`Team
+  blood`, colorizing blood by the victim's team RGB), and `holes.bloodbright`
+  (`Blood bright %`, `10..200%`, default `100%`). `CombatVisuals::Marks`
+  replaces `std::set<int> attached_` and `std::map<DensityKey, int> density_`
+  with O(1) swap-remove `std::vector<int>` and `std::unordered_map`, and
+  `CombatVisualsHost::AtlasTexture` caches per-mission native texture handles
+  to avoid four `VirtualQuery` syscalls and four texture table lookups every
+  rendered frame.
+
+- **Turret Defend post placement on compact maps and inside crater rims, plus
+  Scion scout autonomous attack and service-pod healing** (2026-11-19,
+  T-947/T-948/T-949, SRC-828/SRC-829/SRC-830). On maps where the enemy base is
+  only ~320 m away or the friendly base sits inside a steep crater,
+  `UnitDefense::PlaceBaseTurret` and `UpdateTurret` previously required 400 m
+  of enemy-base clearance and rejected every outer ring (`70..250 m`) across
+  crater walls, printing `DEFEND: NO REACHABLE BASE POST FOUND; EXISTING
+  ORDERS KEPT.` Clearance now scales with actual enemy-base distance (`140..400
+  m`), `baseSafeMode` relaxes when bases are close, and a second pass searches
+  inner rings down to 55 m. For mobile defenders (`fvscout_vsr`),
+  `BuildView` excludes distant soft units and enemies on the enemy base's half
+  of the map from `baseFoes`, `UnitGotoIsJobs` keeps `JOB_DEFEND` alive when
+  the engine clips a `CMD_GO` destination along the ray toward `U.post` or
+  `U.target`, `HoldDefendDistance` no longer freezes a craft when its target is
+  out of range under an enemy gun tower, and `STATE_PATROL` engages nearby
+  enemy fighters within self-defense range (`150 m`). `RepairSpot` and
+  `UpdateRepair` now route hurt/low-ammo craft around the Recycler's collision
+  footprint via a 1-waypoint local flank (`CraftGround`) to reach service pods
+  and release Scion craft from a pod-less repair state once passive ammo
+  regeneration lifts ammo above `kLOW_AMMO_RATIO`. `DefenseTests.cpp` adds
+  regression checks for all three cases (1446 checks).
+
+- **A network game no longer decides from one peer's player or object scan**
+  (2026-11-18, T-945, SRC-826). The owner asked for the MPI mission code to be
+  as free of desyncs as it can be. Five decisions still answered differently
+  on each machine: the pocket charges' Q spent every peer's craft (the pod
+  transport is not synchronized yet, so a network game now keeps that state
+  local and writes no world state); the scrap bonus named its taker from
+  `GetPlayerHandle()`; an MDM bomb's `isAi` came from the local player's team
+  and distance and the bomb list also took prediction-world additions; the
+  fighter slots in `UnitOrders::Execute` and the float sums in
+  `HealAll::FightAround` followed `GetAllGameObjectHandles` order, which is
+  per peer; and `CpuTactics`' scan and Secure Pools' coincident places had
+  non-total tie-breaks (index order, `return false` on a tie) over an
+  unstable sort. The taker now comes from the engine's named craft or the
+  nearest human craft by shared sequence, `MdmDetonator::PlayerLaunched`
+  reads synchronized craft state and `Add`/`Remove` stay in world 0, and
+  every scan that feeds a decision is sorted by `(h & 0xfffff)` then the raw
+  handle. Four `PreSnipe` overrides never ran (their `char*` did not match
+  the engine's `const char*`); they now match and write only under
+  `curWorld == 0`, as does `StratCTF::PreGetIn`. No save field and no random
+  draw was added. `tools/tests/MdmDetonatorTests.cpp` and
+  `ScrapAbsorbTests.cpp` pin the new rules under both scan orders;
+  `Test-MpiRules.ps1` holds the static invariants; the full suite passes.
+
 - **A mortar bike parked by the computer plan acts instead of standing**
   (2026-11-18, T-943, SRC-824). The owner watched a Scion Mortar Bike stand
   idle in a fight. The 2.0.185 log showed an `ivmbike_vsr` held on command 28

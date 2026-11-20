@@ -64,6 +64,7 @@ static Handle firedAt=0;
 static void FireAt(Handle,Handle target,bool aim){++shots;aimed=aim;firedAt=target;}
 #include "PilotRetreat.h"
 #include "EnginePilotRetreat.h"
+#include "EngineMortarBike.h"
 #include "EnginePilotSteer.h"
 #include "EngineApiProfile.h"
 static void Check(bool ok,const char* text){++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",text);std::exit(1);}}
@@ -156,6 +157,19 @@ static float WeaponPitch(const unsigned char* object) {
     const float look=*reinterpret_cast<const float*>(object+0x7a0);
     return look+.5f*look;
 }
+__declspec(naked) static void RunMbikeExit(void*,void*) {
+    __asm {
+        push ebp
+        mov ebp,esp
+        mov ecx,[ebp+8]
+        mov eax,[ebp+12]
+        push ebx
+        push esi
+        push edi
+        mov edi,ecx
+        jmp eax
+    }
+}
 static void NativeChecks(bool red) {
     using namespace vrv::pilotinput;
     auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,vrv::messages::EngineImageSize,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
@@ -231,6 +245,90 @@ static void NativeChecks(bool red) {
     Check(adapter.Remove() && adapter.Remove(),"pilot hook removal is idempotent");
     Check(!memcmp(image+SimRva,inputReads,sizeof(inputReads)),"removal restores captured native instructions");
     Check(adapter.Install(module,NativeInput) && adapter.Remove(),"pilot hook reinstalls after mission end");
+    // AI pilot crouch watchdog & assault-mask un-crouch checks.
+    {
+        aiCrouch.Reset();
+        alignas(16) unsigned char aiPilot[0x8a0]={};
+        unsigned char weapons[0xa8]={};
+        *reinterpret_cast<unsigned char**>(aiPilot+0x4b8)=weapons;
+        *reinterpret_cast<int*>(aiPilot+0x2e0)=42;
+        *reinterpret_cast<int*>(aiPilot+0x590)=2; // crouched
+        *reinterpret_cast<unsigned*>(weapons+0x98)=0x07;
+        *reinterpret_cast<unsigned*>(weapons+0x68)=0x02;
+        *reinterpret_cast<unsigned*>(weapons+0x9c)=0x02;
+        unsigned long plainMask=0;
+        Check(NonAssaultWeaponMask(aiPilot,plainMask) && plainMask==0x01,"assault sniper mask resolves to lowest non-assault weapon bit");
+        *reinterpret_cast<unsigned*>(weapons+0x9c)=0x01;
+        Check(!NonAssaultWeaponMask(aiPilot,plainMask),"non-assault active mask is left alone");
+        Check(NeedsAiStand(aiPilot,0,10,true),"crouched retreating AI pilot stands at once");
+        *reinterpret_cast<float*>(aiPilot+0x71c)=0.5f;
+        Check(NeedsAiStand(aiPilot,0,10,false),"crouched walking AI pilot stands at once");
+        *reinterpret_cast<float*>(aiPilot+0x71c)=0.f;
+        Check(!NeedsAiStand(aiPilot,0,10,false),"stationary crouched AI pilot may briefly hold position");
+        Check(!NeedsAiStand(aiPilot,0,10+kAI_CROUCH_MAX_TURNS-1,false),"crouch wait allows bounded turns");
+        Check(NeedsAiStand(aiPilot,0,10+kAI_CROUCH_MAX_TURNS,false),"stationary crouched AI pilot stands after max crouch wait");
+        *reinterpret_cast<int*>(aiPilot+0x590)=0;
+        Check(!NeedsAiStand(aiPilot,0,10+kAI_CROUCH_MAX_TURNS+1,false),"standing clears crouch timer");
+        *reinterpret_cast<int*>(aiPilot+0x590)=2;
+        Check(!NeedsAiStand(aiPilot,0,10+kAI_CROUCH_MAX_TURNS+2,false),"re-crouched pilot starts fresh wait");
+        aiPilot[0x2e8]=0x40;
+        Check(!NeedsAiStand(aiPilot,0,200,true),"player pilot crouch is never overridden");
+        ApplyStand(aiPilot);
+        Check(aiPilot[0x721]==1,"ApplyStand writes toggle input");
+        aiCrouch.Reset();
+    }
+    // Native MortarBikeAttack chase recovery checks against simulated image.
+    {
+        for(const auto& site:vrv::engine185::ApiSites)
+            Check(vrv::mortarbike::SimRva+sizeof(vrv::mortarbike::SimBytes)<=site.rva || vrv::mortarbike::SimRva>=site.rva+site.size,
+                "mortar bike hook is outside reverified API windows");
+        const unsigned char epilogue[]={0x5f,0x5e,0x5b,0x8b,0xe5,0x5d,0xc3};
+        memcpy(image+vrv::mortarbike::SimRva,epilogue,sizeof(epilogue));
+        unsigned char* clockPtr=image+vrv::mortarbike::ClockPtrRva;
+        alignas(16) unsigned char simClock[0x68]={};
+        *reinterpret_cast<unsigned char**>(clockPtr)=simClock;
+        *reinterpret_cast<int*>(simClock+0x60)=100;
+        if(!red) {
+            image[vrv::mortarbike::SimRva]^=1;
+            Check(!vrv::mortarbike::adapter.Install(module),"wrong mortar bike signature refuses install");
+            image[vrv::mortarbike::SimRva]^=1;
+            Check(vrv::mortarbike::adapter.Install(module) && vrv::mortarbike::adapter.Install(module),
+                "mortar bike hook installs idempotently");
+        }
+        alignas(16) unsigned char owner[0x2f0]={};
+        *reinterpret_cast<int*>(owner+0x2e0)=77;
+        alignas(16) unsigned char task[0x160]={};
+        *reinterpret_cast<unsigned char**>(task)=image+vrv::mortarbike::VtableAttackRva;
+        *reinterpret_cast<unsigned char**>(task+0x14)=owner;
+        *reinterpret_cast<void**>(task+0xb4)=owner; // non-null live target
+        *reinterpret_cast<float*>(task+0x104)=40000.f; // 200^2 weapon range
+        *reinterpret_cast<float*>(task+0x114)=48400.f; // 220^2 > range
+        *reinterpret_cast<int*>(task+0x11c)=15; // State 15
+        *reinterpret_cast<int*>(task+0x12c)=7;  // State 15 -> 7 loop
+        task[0x14c]=0; // cannot fire
+        auto runExit=[&]{ RunMbikeExit(task,image+vrv::mortarbike::SimRva); };
+        if(!red) {
+            runExit();
+            Check(*reinterpret_cast<int*>(task+0x12c)==2,"out-of-range MortarBikeAttack recovers to State 2 (Chase)");
+            *reinterpret_cast<int*>(task+0x11c)=7;
+            *reinterpret_cast<int*>(task+0x12c)=15;
+            *reinterpret_cast<float*>(task+0x114)=22500.f; // 150^2 <= range
+            task[0x14c]=0;
+            *reinterpret_cast<int*>(simClock+0x60)=100;
+            runExit();
+            Check(*reinterpret_cast<int*>(task+0x12c)==15,"in-range blocked mortar bike maneuvers briefly before forcing chase");
+            *reinterpret_cast<int*>(simClock+0x60)=100+vrv::mortarbike::kSTALL_CHASE_TURNS;
+            runExit();
+            Check(*reinterpret_cast<int*>(task+0x12c)==2,"stalled in-range !canFire MortarBikeAttack returns to State 2 (Chase)");
+            *reinterpret_cast<int*>(task+0x12c)=19; // finish order
+            *reinterpret_cast<int*>(simClock+0x60)=200;
+            runExit();
+            Check(*reinterpret_cast<int*>(task+0x12c)==19,"finished task state 19 is never overridden");
+        }
+        Check(vrv::mortarbike::adapter.Remove() && vrv::mortarbike::adapter.Remove(),"mortar bike hook removal is idempotent");
+        Check(!memcmp(image+vrv::mortarbike::SimRva,epilogue,sizeof(epilogue)),"mortar bike removal restores native epilogue");
+        *reinterpret_cast<unsigned char**>(clockPtr)=nullptr;
+    }
     VirtualFree(image,0,MEM_RELEASE);fixturePose={};
 }
 int main(int argc,char** argv){

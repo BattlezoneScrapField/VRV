@@ -182,7 +182,7 @@ public:
 	// PreSnipe callback, they should (1) Ensure curWorld == 0 (lockstep)
 	// -- do NOTHING if curWorld is != 0, and (2) probably queue up an
 	// action to do in the next Execute() call.
-	virtual PreSnipeReturnCodes PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, char* pOrdnanceODF);
+	virtual PreSnipeReturnCodes PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF);
 
 	// Notification to the DLL: called when a pilot tries to enter an
 	// empty craft, and all other checks (i.e. craft is empty, masks

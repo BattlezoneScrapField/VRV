@@ -112,11 +112,13 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 241 && LineOf("numbers.stack") >= 0, "241 settings include the Races page's palettes and the existing Bulletholes, hit-number and Tactical Avionics settings, and the missile-warning/CMS controls");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 276 && LineOf("numbers.stack") >= 0, "release settings inventory includes damage stacking");
+	for(const char* key : {"ragdoll.pilot","ragdoll.walker","ragdoll.pilotkick","ragdoll.walkerkick"})
+		Check(LineOf(key)<0,"experimental ragdoll settings stay out of the release menu");
 	{
 		// The Races page: a palette for each race, the HUD page editing the
 		// picked one, and the race played last giving a mission its palette.
-		Check(kPAGES == 13 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
+		Check(kPAGES == 16 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
 			kLINES[LineOf("race.hud")].page == 12 && LineOf("race.3.on") >= 0, "the Races page offers a palette for each of the four races");
 		Values v;
 		Check(RaceEdited(v) == -1 && PlayRace(v) == -1 && SameLook(LookOf(v), LookOf(Values())), "the Races page is off: the player's own palette is edited and played");
@@ -187,7 +189,7 @@ int main(int argc, char **argv)
 		e[d::Key(vrv::hitmarker::Mortar, d::Crack, d::Alpha)] = 10; d::Reset(e, -1);
 		for(const auto &key : e) { int s = 0, k = 0, f = 0; Check(!d::Decode(key.first, s, k, f), "the page's Reset clears every weapon's own decals"); }
 	}
-    Check(kPAGES==13 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
+    Check(kPAGES==16 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
     Check(kLINES[LineOf("holes.life")].game==600 && kLINES[LineOf("holes.fade")].game==600 &&
         kLINES[LineOf("holes.limit")].game==262144 && kLINES[LineOf("holes.limit")].high==1048576,"ten-minute holes have large storage and a separate draw budget");
     Check(LineOf("holes.adapt")>=0 && kLINES[LineOf("holes.adapt")].game==100 && kLINES[LineOf("holes.adapt")].low==0 &&
@@ -198,10 +200,73 @@ int main(int argc, char **argv)
     Check(LineOf("holes.scorch")>=0 && kLINES[LineOf("holes.scorch")].kind==kSWITCH && kLINES[LineOf("holes.scorch")].game==1 &&
         kLINES[LineOf("holes.blood")].kind==kSWITCH && kLINES[LineOf("holes.blood")].game==1 &&
         kLINES[LineOf("holes.scorchsize")].game==100 && kLINES[LineOf("holes.scorchsize")].low==25 && kLINES[LineOf("holes.scorchsize")].high==400 &&
-        kLINES[LineOf("holes.scorch")].page==10 && kLINES[LineOf("holes.scorchsize")].page==10 && kLINES[LineOf("holes.blood")].page==10,
-        "scorch marks and pilots' blood default on, scorch size 25..400 % on the Bulletholes page (T-832)");
-    for(const auto& line:kLINES)if(IsCombatVisual(line))Check(IsVrvLive(line) && line.target==kLIVE &&
-        line.page==(!strncmp(line.key,"numbers.",8)?11:10),"combat visual rows route to their own live presentation pages");
+        kLINES[LineOf("holes.scorch")].page==10 && kLINES[LineOf("holes.scorchsize")].page==10 && kLINES[LineOf("holes.blood")].page==14,
+        "scorch marks default on on Bulletholes and pilot death blood lives on the Pilots page (14)");
+    Check(LineOf("holes.blooddrops")>=0 && kLINES[LineOf("holes.blooddrops")].kind==kSWITCH && kLINES[LineOf("holes.blooddrops")].game==1 &&
+        LineOf("holes.bloodstack")>=0 && kLINES[LineOf("holes.bloodstack")].kind==kSWITCH && kLINES[LineOf("holes.bloodstack")].game==0 &&
+        LineOf("holes.bloodteam")>=0 && kLINES[LineOf("holes.bloodteam")].kind==kCHOICE && kLINES[LineOf("holes.bloodteam")].game==2 &&
+        kLINES[LineOf("holes.bloodteam")].low==0 && kLINES[LineOf("holes.bloodteam")].high==2 &&
+        LineOf("holes.bloodalpha")>=0 && kLINES[LineOf("holes.bloodalpha")].kind==kNUMBER && kLINES[LineOf("holes.bloodalpha")].game==80 &&
+        kLINES[LineOf("holes.bloodalpha")].low==0 && kLINES[LineOf("holes.bloodalpha")].high==100 &&
+        LineOf("holes.bloodminalpha")>=0 && kLINES[LineOf("holes.bloodminalpha")].kind==kNUMBER && kLINES[LineOf("holes.bloodminalpha")].game==8 &&
+        kLINES[LineOf("holes.bloodminalpha")].low==0 && kLINES[LineOf("holes.bloodminalpha")].high==100 &&
+        LineOf("holes.bloodbright")>=0 && kLINES[LineOf("holes.bloodbright")].kind==kNUMBER && kLINES[LineOf("holes.bloodbright")].game==100 &&
+        kLINES[LineOf("holes.bloodbright")].low==10 && kLINES[LineOf("holes.bloodbright")].high==200 &&
+        LineOf("holes.bloodsize")>=0 && kLINES[LineOf("holes.bloodsize")].kind==kNUMBER && kLINES[LineOf("holes.bloodsize")].game==100 &&
+        LineOf("holes.bloodminsize")>=0 && kLINES[LineOf("holes.bloodminsize")].kind==kNUMBER && kLINES[LineOf("holes.bloodminsize")].game==35 &&
+        kLINES[LineOf("holes.bloodminsize")].low==10 && kLINES[LineOf("holes.bloodminsize")].high==100 &&
+        LineOf("holes.bloodref")>=0 && kLINES[LineOf("holes.bloodref")].kind==kNUMBER && kLINES[LineOf("holes.bloodref")].game==200 &&
+        kLINES[LineOf("holes.bloodref")].low==10 && kLINES[LineOf("holes.bloodref")].high==2000 &&
+        LineOf("holes.bloodcd")>=0 && kLINES[LineOf("holes.bloodcd")].kind==kNUMBER && kLINES[LineOf("holes.bloodcd")].game==5 &&
+        kLINES[LineOf("holes.bloodcd")].low==0 && kLINES[LineOf("holes.bloodcd")].high==120 &&
+        LineOf("holes.blooddir")>=0 && kLINES[LineOf("holes.blooddir")].kind==kCHOICE && kLINES[LineOf("holes.blooddir")].game==0 &&
+        kLINES[LineOf("holes.blooddir")].low==0 && kLINES[LineOf("holes.blooddir")].high==3 &&
+        LineOf("holes.bloodlife")>=0 && kLINES[LineOf("holes.bloodlife")].kind==kNUMBER && kLINES[LineOf("holes.bloodlife")].game==600 &&
+        kLINES[LineOf("holes.bloodlife")].low==1 && kLINES[LineOf("holes.bloodlife")].high==3600 &&
+        LineOf("holes.bloodfade")>=0 && kLINES[LineOf("holes.bloodfade")].kind==kNUMBER && kLINES[LineOf("holes.bloodfade")].game==600 &&
+        kLINES[LineOf("holes.bloodfade")].low==0 && kLINES[LineOf("holes.bloodfade")].high==3600 &&
+        LineOf("holes.bloodrange")>=0 && kLINES[LineOf("holes.bloodrange")].kind==kNUMBER && kLINES[LineOf("holes.bloodrange")].game==600 &&
+        kLINES[LineOf("holes.bloodrange")].low==25 && kLINES[LineOf("holes.bloodrange")].high==2000 &&
+        LineOf("holes.bloodr")>=0 && kLINES[LineOf("holes.bloodr")].kind==kNUMBER && kLINES[LineOf("holes.bloodr")].game==80 &&
+        LineOf("holes.bloodg")>=0 && kLINES[LineOf("holes.bloodg")].kind==kNUMBER && kLINES[LineOf("holes.bloodg")].game==10 &&
+        LineOf("holes.bloodb")>=0 && kLINES[LineOf("holes.bloodb")].kind==kNUMBER && kLINES[LineOf("holes.bloodb")].game==8 &&
+        LineOf("holes.bloodangle")>=0 && kLINES[LineOf("holes.bloodangle")].game==45 &&
+        LineOf("holes.bloodheight")>=0 && kLINES[LineOf("holes.bloodheight")].game==6 &&
+        LineOf("holes.bloodreach")>=0 && kLINES[LineOf("holes.bloodreach")].game==10 &&
+        LineOf("holes.bloodspread")>=0 && kLINES[LineOf("holes.bloodspread")].game==100 &&
+        LineOf("holes.bloodexit")>=0 && kLINES[LineOf("holes.bloodexit")].game==100 &&
+        LineOf("holes.bloodon")>=0 && kLINES[LineOf("holes.bloodon")].kind==kCHOICE &&
+        LineOf("holes.bloodtarget")>=0 && kLINES[LineOf("holes.bloodtarget")].kind==kCHOICE &&
+        LineOf("holes.bloodwhen")>=0 && kLINES[LineOf("holes.bloodwhen")].kind==kCHOICE &&
+        kLINES[LineOf("holes.bloodr")].low==0 && kLINES[LineOf("holes.bloodr")].high==255 &&
+        kLINES[LineOf("holes.blooddrops")].page==13 && kLINES[LineOf("holes.bloodstack")].page==13 && kLINES[LineOf("holes.bloodteam")].page==13 &&
+        kLINES[LineOf("holes.bloodalpha")].page==13 && kLINES[LineOf("holes.bloodminalpha")].page==13 && kLINES[LineOf("holes.bloodbright")].page==13 &&
+        kLINES[LineOf("holes.bloodsize")].page==13 && kLINES[LineOf("holes.bloodminsize")].page==13 && kLINES[LineOf("holes.bloodref")].page==13 &&
+        kLINES[LineOf("holes.bloodcd")].page==13 && kLINES[LineOf("holes.blooddir")].page==13 && kLINES[LineOf("holes.bloodlife")].page==13 &&
+        kLINES[LineOf("holes.bloodfade")].page==13 && kLINES[LineOf("holes.bloodrange")].page==13 &&
+        kLINES[LineOf("holes.bloodr")].page==13 && kLINES[LineOf("holes.bloodg")].page==13 && kLINES[LineOf("holes.bloodb")].page==13 &&
+        kLINES[LineOf("holes.bloodangle")].page==15 && kLINES[LineOf("holes.bloodheight")].page==15 && kLINES[LineOf("holes.bloodreach")].page==15 &&
+        kLINES[LineOf("holes.bloodspread")].page==15 && kLINES[LineOf("holes.bloodexit")].page==15 &&
+        kLINES[LineOf("holes.bloodon")].page==13 && kLINES[LineOf("holes.bloodtarget")].page==13 && kLINES[LineOf("holes.bloodwhen")].page==13 &&
+        LineOf("holes.pilotteam")>=0 && kLINES[LineOf("holes.pilotteam")].page==14 && kLINES[LineOf("holes.pilotteam")].game==2 &&
+        LineOf("holes.pilotalpha")>=0 && kLINES[LineOf("holes.pilotalpha")].page==14 && kLINES[LineOf("holes.pilotalpha")].game==80 &&
+        LineOf("holes.pilotbright")>=0 && kLINES[LineOf("holes.pilotbright")].page==14 && kLINES[LineOf("holes.pilotbright")].game==100 &&
+        LineOf("holes.pilotsize")>=0 && kLINES[LineOf("holes.pilotsize")].page==14 && kLINES[LineOf("holes.pilotsize")].game==100 &&
+        LineOf("holes.pilotr")>=0 && kLINES[LineOf("holes.pilotr")].page==14 && LineOf("holes.pilotg")>=0 && LineOf("holes.pilotb")>=0 &&
+        LineOf("holes.pilotlife")>=0 && kLINES[LineOf("holes.pilotlife")].page==14 && kLINES[LineOf("holes.pilotlife")].game==600 &&
+        LineOf("holes.pilotfade")>=0 && kLINES[LineOf("holes.pilotfade")].page==14 && LineOf("holes.pilotrange")>=0 && kLINES[LineOf("holes.pilotrange")].page==14,
+        "20 hit-blood controls live on Blood (13), 11 pilot-blood controls on Pilots (14), and 5 spray-cone controls on Spray (15)");
+    for(const auto& line:kLINES) {
+        if(line.page==13 || line.page==14 || line.page==15) {
+            Check(HasLiveSlider(line)==(line.kind==kNUMBER),"every numeric setting on Blood, Pilots and Spray has a live slider");
+            Check(LineY(line)+(HasLiveSlider(line)?30:kBUTTON_H)<vrv::hudtune::kHELP_Y,"every Blood, Pilots and Spray row and slider ends above the help lines");
+        }
+        const bool isSprayKey=!strcmp(line.key,"holes.bloodangle") || !strcmp(line.key,"holes.bloodheight") ||
+            !strcmp(line.key,"holes.bloodreach") || !strcmp(line.key,"holes.bloodspread") || !strcmp(line.key,"holes.bloodexit");
+        if(IsCombatVisual(line))Check(IsVrvLive(line) && line.target==kLIVE &&
+            line.page==((!strcmp(line.key,"holes.blood") || !strncmp(line.key,"holes.pilot",11))?14:isSprayKey?15:!strncmp(line.key,"holes.blood",11)?13:!strncmp(line.key,"numbers.",8)?11:10),
+            "combat visual rows route to their own live presentation pages");
+    }
 	for(int view=0;view<2;++view) {
 		const std::string prefix=view?"third.f3.":"third.f2.";
 		for(const char* suffix:{"yunlock","rigid"}) {

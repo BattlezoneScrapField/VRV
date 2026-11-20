@@ -1026,6 +1026,10 @@ bool PrepareWorkshopRuntimeData()
             };
             // Each wreck burns on a hard point its own mesh has.
             VrvLog("Native pilot response: %d person definition(s)",ProjectPilotMotion(originals,projected,readGame));
+#ifdef VRV_TEST_HOOKS
+            if(!IsNetworkOn()) VrvLog("Death ragdoll: %d pilot and walker models",ProjectDeathBodies(originals,projected,
+                [](const std::string& name){return DoesFileExist(name.c_str());}));
+#endif
             VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
             VrvLog("Editor Camera Pods: %d visible, boardable race definition(s)",ProjectEditorCameraPods(originals,projected));
@@ -1408,7 +1412,7 @@ void EnsureWorkshopRuntimeUi()
     LogInputBindings("after UI");
     // Every added row: a root loaded here reads as active but is not drawn
     // until an Activate call, and the panel activates only inactive rows.
-    for(const auto* name:{"VrvCommand4","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
+    for(const auto* name:{"VrvCommand4","VrvCommand4Satellite","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Off","VrvCommand0On",
                          "VrvEscapeAces","VrvEscapeGraphic","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     // The Alt jet's HUD by the hull and ammo gauge, at HUD scale like the

@@ -1126,6 +1126,9 @@ int main()
 	for(int run = 0; run < 2; ++run)
 	{
 		Reset(14);
+		// The second run enumerates the same world backwards: no gameplay
+		// order may depend on the peer's object scan (T-945).
+		reversedScan = (run == 1);
 		CpuTactics t;
 		t.Init();
 		t.SetFreeCheck(FreeCheck, NULL);
@@ -1143,7 +1146,7 @@ int main()
 		}
 		Check(patrols >= 1 && ambushes >= 1 && raids >= 1, "a Hard computer patrols, lays an ambush and raids");
 		if(run == 0) first = orders;
-		else Check(first == orders && !orders.empty(), "the same game gives the same orders on every machine");
+		else Check(first == orders && !orders.empty(), "the same game gives the same orders with either scan order");
 	}
 
 	printf("%s: %d tactics checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);

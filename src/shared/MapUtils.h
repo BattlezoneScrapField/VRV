@@ -215,21 +215,8 @@ inline bool GetODFStringInherited(const char *ODF, const char *Block, const char
 }
 
 // Forward speed from the unit's ODF, through ODF inheritance; 0 if unknown.
-inline float CraftSpeed(Handle h)
-{
-	char cfg[64] = "";
-	if(!GetObjInfo(h, Get_CFG, cfg) || (cfg[0] == '\0'))
-		return 0.0f;
-	CleanODFName(cfg);
-	static const char *sections[] = { "HoverCraftClass", "TrackedVehicleClass", "WalkerClass" };
-	for(int s = 0; s < 3; ++s)
-	{
-		char value[32];
-		if(GetODFStringInherited(cfg, sections[s], "velocForward", value, sizeof(value)))
-			return (float)atof(value);
-	}
-	return 0.0f;
-}
+// Declared here before Heavy craft / Hitmarker slicing; defined below GetCachedODFInfo.
+inline float CraftSpeed(Handle h);
 
 // Heavy craft (Defend's guards and pickets, Heal All's first patients):
 // assault tanks, walkers and artillery, and anything slower than this
@@ -287,6 +274,8 @@ struct CachedODFInfo
 	bool exists;
 	bool isBuilding;
 	bool isScout;
+	mutable bool hasSpeed = false;
+	mutable float velocForward = 0.0f;
 };
 
 inline bool IsBuildingClassLabelName(const char *Label)
@@ -460,6 +449,35 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 				info.isScout = true;
 	}
 	return &info;
+}
+
+// Forward speed from the unit's ODF, through ODF inheritance; 0 if unknown.
+inline float CraftSpeed(Handle h)
+{
+	char cfg[64] = "";
+	if(!GetObjInfo(h, Get_CFG, cfg) || (cfg[0] == '\0'))
+		return 0.0f;
+	CleanODFName(cfg);
+	const CachedODFInfo *info = (cfg[0] != '\0') ? GetCachedODFInfo(cfg) : NULL;
+	if(info && info->hasSpeed)
+		return info->velocForward;
+	float speed = 0.0f;
+	static const char *sections[] = { "HoverCraftClass", "TrackedVehicleClass", "WalkerClass" };
+	for(int s = 0; s < 3; ++s)
+	{
+		char value[32];
+		if(GetODFStringInherited(cfg, sections[s], "velocForward", value, sizeof(value)))
+		{
+			speed = (float)atof(value);
+			break;
+		}
+	}
+	if(info)
+	{
+		info->velocForward = speed;
+		info->hasSpeed = true;
+	}
+	return speed;
 }
 
 // True when the ODF's [GameObjectClass] classLabel is Label, directly or

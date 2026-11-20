@@ -11,6 +11,7 @@
 #include <tuple>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace vrv { namespace combatvisuals {
@@ -35,11 +36,21 @@ inline Point AboveBounds(Point origin,Point right,Point up,Point front,const flo
     out.y+=.25f;return out;
 }
 struct Settings {
-    bool holes=true,numbers=false,stack=false,damage=true,healing=true,outline=true,chips=true,metal=true,scorch=true,blood=true;
+    bool holes=true,numbers=false,stack=false,damage=true,healing=true,outline=true,chips=true,metal=true,scorch=true,blood=true,bloodDrops=true,bloodStack=false;
+#ifdef VRV_TEST_HOOKS
+    bool pilotRagdoll=false,walkerRagdoll=false;
+    float pilotKick=1,walkerKick=1;
+#endif
     int holeLimit=262144,holeDraw=4096,numberLimit=64,scope=0,motion=0,palette=0,metalBlend=0;
+    int bloodColorMode=2,pilotColorMode=2,bloodOn=0,bloodTarget=0,bloodWhen=0,bloodDir=0;
     float holeLife=600,holeFade=600,holeRange=600,holeSize=1,holeAlpha=.8f,holeAdapt=1,scorchSize=1;
+    float bloodAlpha=.8f,bloodBrightness=1,bloodSize=1,bloodLife=600,bloodFade=600,bloodRange=600,bloodAngle=45,bloodHeight=6,bloodReach=10,bloodSpread=1,bloodExit=1;
+    float bloodCooldown=5.f,bloodRefHp=200.f,bloodMinAlpha=.08f,bloodMinSize=.35f;
+    float pilotAlpha=.8f,pilotBrightness=1,pilotSize=1,pilotLife=600,pilotFade=600,pilotRange=600;
     float numberLife=1.5f,numberRange=600,numberSize=1,rise=2,spread=.6f,height=1.5f,alpha=1,fade=.45f;
     float damageColor[3]={1,1,1},healColor[3]={.2f,1,.35f};
+    float bloodColor[3]={80.f/255.f,10.f/255.f,8.f/255.f};
+    float pilotColor[3]={80.f/255.f,10.f/255.f,8.f/255.f};
     float chipLife=4,chipSize=1.5f,chipDensity=1;int chipLimit=8192;
     // T-842: each decal kind's settings for each weapon category
     // (DecalProfiles.h), and the longest life and range among them.
@@ -55,6 +66,10 @@ inline Settings FromValues(const std::map<std::string,float>& values) {
         return std::isfinite(v)?(std::clamp)(v,low,high):fallback;
     };
     s.holes=value("holes.on",1,0,1)!=0;s.holeLife=value("holes.life",600,1,3600);
+#ifdef VRV_TEST_HOOKS
+    s.pilotRagdoll=value("ragdoll.pilot",0,0,1)!=0;s.walkerRagdoll=value("ragdoll.walker",0,0,1)!=0;
+    s.pilotKick=value("ragdoll.pilotkick",100,0,250)*.01f;s.walkerKick=value("ragdoll.walkerkick",100,0,250)*.01f;
+#endif
     s.holeFade=value("holes.fade",600,0,3600);s.holeRange=value("holes.range",600,50,2000);
     s.holeLimit=static_cast<int>(value("holes.limit",262144,1024,1048576));
     s.holeDraw=static_cast<int>(value("holes.draw",4096,64,65536));
@@ -66,6 +81,35 @@ inline Settings FromValues(const std::map<std::string,float>& values) {
     // T-832: ground marks of blasts (scorch, a mortar's crack) and pilots' blood.
     s.scorch=value("holes.scorch",1,0,1)!=0;s.blood=value("holes.blood",1,0,1)!=0;
     s.scorchSize=value("holes.scorchsize",100,25,400)*.01f;
+    s.bloodDrops=value("holes.blooddrops",1,0,1)!=0;
+    s.bloodStack=value("holes.bloodstack",0,0,1)!=0;
+    s.bloodColorMode=static_cast<int>(value("holes.bloodteam",2,0,2));
+    s.bloodAlpha=value("holes.bloodalpha",80,0,100)*.01f;
+    s.bloodBrightness=value("holes.bloodbright",100,10,200)*.01f;
+    s.bloodSize=value("holes.bloodsize",100,25,400)*.01f;
+    s.bloodLife=value("holes.bloodlife",600,1,3600);
+    s.bloodFade=value("holes.bloodfade",600,0,3600);
+    s.bloodRange=value("holes.bloodrange",600,25,2000);
+    s.pilotColorMode=static_cast<int>(value("holes.pilotteam",2,0,2));
+    s.pilotAlpha=value("holes.pilotalpha",80,0,100)*.01f;
+    s.pilotBrightness=value("holes.pilotbright",100,10,200)*.01f;
+    s.pilotSize=value("holes.pilotsize",100,25,400)*.01f;
+    s.pilotLife=value("holes.pilotlife",600,1,3600);
+    s.pilotFade=value("holes.pilotfade",600,0,3600);
+    s.pilotRange=value("holes.pilotrange",600,25,2000);
+    s.bloodOn=static_cast<int>(value("holes.bloodon",0,0,2));
+    s.bloodTarget=static_cast<int>(value("holes.bloodtarget",0,0,3));
+    s.bloodWhen=static_cast<int>(value("holes.bloodwhen",0,0,3));
+    s.bloodDir=static_cast<int>(value("holes.blooddir",0,0,3));
+    s.bloodAngle=value("holes.bloodangle",45,15,90);
+    s.bloodHeight=value("holes.bloodheight",6,1,30);
+    s.bloodReach=value("holes.bloodreach",10,1,40);
+    s.bloodSpread=value("holes.bloodspread",100,0,300)*.01f;
+    s.bloodExit=value("holes.bloodexit",100,0,200)*.01f;
+    s.bloodCooldown=value("holes.bloodcd",5,0,120);
+    s.bloodRefHp=value("holes.bloodref",200,10,2000);
+    s.bloodMinAlpha=value("holes.bloodminalpha",8,0,100)*.01f;
+    s.bloodMinSize=value("holes.bloodminsize",35,10,100)*.01f;
     s.chips=value("chips.on",1,0,1)!=0;
     // T-839: at most 6 s. Hunt probes (36 vs 16): fight FPS 180-199 without
     // VRV chips, 152-158 at 4 s, 128-141 (min 60) at the owner's 14 s.
@@ -83,8 +127,15 @@ inline Settings FromValues(const std::map<std::string,float>& values) {
     s.fade=value("numbers.fade",45,5,100)*.01f;s.outline=value("numbers.outline",1,0,1)!=0;
     const char* damage[]={"numbers.r","numbers.g","numbers.b"};
     const char* heal[]={"numbers.hr","numbers.hg","numbers.hb"};
-    for(int c=0;c<3;++c){s.damageColor[c]=value(damage[c],s.damageColor[c]*255,0,255)/255;s.healColor[c]=value(heal[c],s.healColor[c]*255,0,255)/255;}
-    s.decalLife=1;s.decalRange=25;
+    const char* blood[]={"holes.bloodr","holes.bloodg","holes.bloodb"};
+    const char* pilot[]={"holes.pilotr","holes.pilotg","holes.pilotb"};
+    for(int c=0;c<3;++c){
+        s.damageColor[c]=value(damage[c],s.damageColor[c]*255,0,255)/255;
+        s.healColor[c]=value(heal[c],s.healColor[c]*255,0,255)/255;
+        s.bloodColor[c]=value(blood[c],s.bloodColor[c]*255,0,255)/255;
+        s.pilotColor[c]=value(pilot[c],s.pilotColor[c]*255,0,255)/255;
+    }
+    s.decalLife=(std::max)(s.pilotLife,s.bloodLife);s.decalRange=(std::max)(s.pilotRange,s.bloodRange);
     for(int i=0;i<decals::Profiles;++i) {
         s.decal[i]=decals::Read(values,i/decals::Kinds,i%decals::Kinds);
         s.decalLife=(std::max)(s.decalLife,s.decal[i].life);s.decalRange=(std::max)(s.decalRange,s.decal[i].range);
@@ -126,7 +177,8 @@ inline bool MetalObject(bool craft,bool building,int team,const char* goClass,co
 // radius, and whether a mortar (grenade, bouncebomb) lands with it.
 // T-842: and the weapon category its decals follow (WeaponFx.h ProjectDecalSources).
 struct Blast {float damage=0,radius=0;bool mortar=false;int source=hitmarker::UnknownWeapon;};
-enum DecalKind:unsigned char {kHOLE_MARK=0,kSCORCH_MARK,kSTOMP_MARK,kBLOOD_MARK};
+enum DecalKind:unsigned char {kHOLE_MARK=0,kSCORCH_MARK,kSTOMP_MARK,kBLOOD_MARK,kHIT_BLOOD_MARK};
+inline bool IsBloodDecal(unsigned char kind){return kind==kBLOOD_MARK || kind==kHIT_BLOOD_MARK;}
 // T-842: the profile of a mark (Settings::decal) a blast of this category leaves.
 inline unsigned char HoleProfile(const Blast& blast,bool metal){return static_cast<unsigned char>(decals::Index(blast.source,metal?decals::Metal:decals::Hole));}
 inline unsigned char GroundProfile(const Blast& blast){return static_cast<unsigned char>(decals::Index(blast.source,blast.mortar?decals::Crack:decals::Scorch));}
@@ -147,6 +199,156 @@ inline float ScorchRadius(const Blast& blast) {
 inline unsigned char BlastDecal(const Blast& blast){return blast.mortar?kSTOMP_MARK:kSCORCH_MARK;}
 // A pilot's blood: 0.8..1.2 m, from the mark's seed.
 inline float BloodRadius(unsigned seed){return .8f+.05f*static_cast<float>(seed%9);}
+// Hit-blood droplet sizing and opacity scale monotonically with HP removed in one hit:
+// small hits stay faint and compact while full-reference or lethal hits reach 100%.
+inline float HitBloodDamageRatio(float hitDamage,const Settings& s) {
+    if(!std::isfinite(hitDamage) || hitDamage<0.f)return 1.f;
+    const float ref=(std::isfinite(s.bloodRefHp) && s.bloodRefHp>0.f)?(std::clamp)(s.bloodRefHp,10.f,2000.f):200.f;
+    return (std::clamp)(hitDamage/ref,0.f,1.f);
+}
+inline float HitBloodOpacityFactor(float hitDamage,const Settings& s) {
+    if(!std::isfinite(hitDamage) || hitDamage<0.f)return 1.f;
+    const float floorAlpha=std::isfinite(s.bloodMinAlpha)?(std::clamp)(s.bloodMinAlpha,0.f,1.f):.08f;
+    return floorAlpha+(1.f-floorAlpha)*HitBloodDamageRatio(hitDamage,s);
+}
+inline float HitBloodSizeScale(float hitDamage,const Settings& s) {
+    const float sizeScale=std::isfinite(s.bloodSize)?(std::clamp)(s.bloodSize,.25f,4.f):1.f;
+    const float minSize=std::isfinite(s.bloodMinSize)?(std::clamp)(s.bloodMinSize,.1f,1.f):.35f;
+    return sizeScale*(minSize+(1.f-minSize)*HitBloodDamageRatio(hitDamage,s));
+}
+inline float HitBloodBaseRadius(unsigned seed,bool person=false) {
+    return (person?.70f:1.15f)+.08f*static_cast<float>(seed%7);
+}
+inline float HitBloodRadius(unsigned seed,float hitDamage,const Settings& s,bool person=false) {
+    return HitBloodBaseRadius(seed,person)*HitBloodSizeScale(hitDamage,s);
+}
+inline float HitBloodRadius(unsigned seed,const Blast& blast,bool person=false) {
+    const float damage=std::isfinite(blast.damage) && blast.damage>0?blast.damage:0;
+    return HitBloodRadius(seed,damage,Settings{},person);
+}
+inline bool EligibleForHitBlood(bool craftOrPerson,bool building){return craftOrPerson && !building;}
+inline bool BloodTargetMatch(bool craft,bool person,bool building,int targetMode) {
+    switch(targetMode) {
+    case 1:return person;
+    case 2:return craft && !person && !building;
+    case 3:return craft || person || building;
+    default:return (craft || person) && !building;
+    }
+}
+inline bool HitBloodAllowed(int whenMode,bool directHit,bool lethal) {
+    switch(whenMode) {
+    case 1:return directHit;
+    case 3:return lethal;
+    default:return true;
+    }
+}
+inline unsigned char NormalizeRaceLetter(char r) {
+    if(r>='A' && r<='Z')r=static_cast<char>(r-'A'+'a');
+    return (r=='i' || r=='f' || r=='e' || r=='c')?static_cast<unsigned char>(r):0;
+}
+inline unsigned char RaceFromOdfFields(const char* odf,const char* raceKey,const char* classLabel) {
+    if(raceKey)if(const unsigned char r=NormalizeRaceLetter(raceKey[0]))return r;
+    if(classLabel)if(const unsigned char r=NormalizeRaceLetter(classLabel[0]))return r;
+    if(odf && odf[0]) {
+        if(const unsigned char r=NormalizeRaceLetter(odf[0]))return r;
+        // Stock BZCC pilot/player ODFs (`pspilo`, `psuser`, `player`) are human ISDF.
+        if(!_strnicmp(odf,"ps",2) || !_strnicmp(odf,"player",6))return 'i';
+    }
+    return 0;
+}
+inline bool FriendlyFireOffForSession(bool networkOn,int ivar32){return networkOn && ivar32==0;}
+inline bool SameOrAlliedTeams(int attackerTeam,int victimTeam,bool allied) {
+    return attackerTeam>0 && victimTeam>0 && (attackerTeam==victimTeam || allied);
+}
+inline constexpr float kMAX_BLOOD_HEIGHT=6.f;
+struct BloodRay {
+    Point origin{};
+    float fx=0,fz=1,tanAngle=1.f,lateral=0.f,angleDeg=45.f,maxHeight=6.f,maxReach=10.f;
+};
+inline bool NormalizeHoriz(float& x,float& z,float minLen=.05f) {
+    const float len=std::hypot(x,z);
+    if(!std::isfinite(len) || len<=minLen)return false;
+    x/=len;z/=len;return true;
+}
+inline bool BuildBloodRay(Point hitPos,Point victimPos,Point shotDir,bool hasShotDir,unsigned seed,
+                          float exitRadius,const Settings& s,BloodRay& ray,Point hullNormal={},bool hasHullNormal=false) {
+    if(!Finite(hitPos) || !Finite(victimPos))return false;
+    float inX=hasShotDir?shotDir.x:(victimPos.x-hitPos.x),inZ=hasShotDir?shotDir.z:(victimPos.z-hitPos.z);
+    if(!NormalizeHoriz(inX,inZ)) {
+        inX=victimPos.x-hitPos.x;inZ=victimPos.z-hitPos.z;
+        if(!NormalizeHoriz(inX,inZ)) {
+            if(hasHullNormal && std::isfinite(hullNormal.x) && std::isfinite(hullNormal.z)) {
+                inX=-hullNormal.x;inZ=-hullNormal.z;
+                if(!NormalizeHoriz(inX,inZ,.15f))return false;
+            } else return false;
+        }
+    }
+    const float backX=-inX,backZ=-inZ;
+    float nx=hullNormal.x,nz=hullNormal.z;
+    bool usableNormal=hasHullNormal && NormalizeHoriz(nx,nz,.15f);
+    const float inDotN=inX*nx+inZ*nz;
+    if(usableNormal && inDotN>=.05f)usableNormal=false;
+    const int dirMode=(std::clamp)(s.bloodDir,0,3);
+    float fx=backX,fz=backZ;
+    if(dirMode==3) {
+        fx=inX;fz=inZ;
+    } else if(dirMode==2) {
+        if(usableNormal && inDotN<-.05f) {
+            float rx=inX-2.f*inDotN*nx,rz=inZ-2.f*inDotN*nz;
+            if(NormalizeHoriz(rx,rz)){fx=rx;fz=rz;}
+        }
+    } else if(dirMode==0) {
+        if(usableNormal) {
+            float ix=nx*.65f+backX*.35f,iz=nz*.65f+backZ*.35f;
+            if(NormalizeHoriz(ix,iz)){fx=ix;fz=iz;}
+        } else {
+            float ox=hitPos.x-victimPos.x,oz=hitPos.z-victimPos.z;
+            if(NormalizeHoriz(ox,oz) && ox*backX+oz*backZ>0.f) {
+                float ix=ox*.55f+backX*.45f,iz=oz*.55f+backZ*.45f;
+                if(NormalizeHoriz(ix,iz)){fx=ix;fz=iz;}
+            }
+        }
+    }
+    const float exitScale=std::isfinite(s.bloodExit)?(std::clamp)(s.bloodExit,0.f,2.f):1.f;
+    float sideOffset=0.f;
+    if(dirMode==3) {
+        const float centerAlong=(std::max)(0.f,(victimPos.x-hitPos.x)*fx+(victimPos.z-hitPos.z)*fz);
+        sideOffset=(std::clamp)(centerAlong+exitRadius*exitScale,.05f,5.f);
+    } else {
+        const float outFactor=usableNormal?.25f:.65f;
+        sideOffset=(std::clamp)(exitRadius*outFactor*exitScale,0.f,3.5f);
+    }
+    const float exitY=std::isfinite(hitPos.y)?hitPos.y:victimPos.y;
+    if(!std::isfinite(exitY))return false;
+    const float spread=std::isfinite(s.bloodSpread)?(std::clamp)(s.bloodSpread,0.f,3.f):1.f;
+    const float baseDeg=std::isfinite(s.bloodAngle)?(std::clamp)(s.bloodAngle,15.f,90.f):45.f;
+    const float slopeJitter=(static_cast<float>((seed>>3)&15)/15.f-.5f)*8.f*spread;
+    const float deg=(std::clamp)(baseDeg+slopeJitter,5.f,89.5f);
+    ray.origin={hitPos.x+fx*sideOffset,exitY,hitPos.z+fz*sideOffset};
+    ray.fx=fx;ray.fz=fz;
+    ray.angleDeg=deg;
+    ray.tanAngle=std::tan(deg*(3.14159265f/180.f));
+    ray.lateral=(static_cast<float>((seed>>7)&15)/15.f-.5f)*.35f*spread;
+    ray.maxHeight=std::isfinite(s.bloodHeight)?(std::clamp)(s.bloodHeight,1.f,30.f):6.f;
+    ray.maxReach=std::isfinite(s.bloodReach)?(std::clamp)(s.bloodReach,1.f,40.f):10.f;
+    return true;
+}
+inline bool ProjectHitBloodPoint(Point hitPos,Point victimPos,Point shotDir,bool hasShotDir,float groundY,unsigned seed,Point& outDrop,
+                                 float exitRadius=.6f,const Settings& settings=Settings{},Point hullNormal={},bool hasHullNormal=false) {
+    BloodRay ray{};
+    if(!BuildBloodRay(hitPos,victimPos,shotDir,hasShotDir,seed,exitRadius,settings,ray,hullNormal,hasHullNormal) || !std::isfinite(groundY))return false;
+    const float dropHeight=ray.origin.y-groundY;
+    if(dropHeight<-1.5f || dropHeight>ray.maxHeight)return false;
+    const float d=ray.angleDeg>=85.f?0.f:(std::max)(.25f,dropHeight)/ray.tanAngle;
+    if(d>ray.maxReach)return false;
+    const float lat=ray.lateral*(std::min)(d,6.f);
+    const float dropX=ray.origin.x+ray.fx*d-ray.fz*lat,dropZ=ray.origin.z+ray.fz*d+ray.fx*lat;
+    if(settings.bloodDir==3) {
+        if(settings.bloodExit>=.5f && ray.angleDeg<85.f && (dropX-victimPos.x)*ray.fx+(dropZ-victimPos.z)*ray.fz<.2f)return false;
+    } else if(ray.angleDeg<85.f && (dropX-hitPos.x)*ray.fx+(dropZ-hitPos.z)*ray.fz<-.05f)return false;
+    outDrop={dropX,groundY,dropZ};
+    return true;
+}
 inline bool IsPersonClass(const char* goClass){return goClass && !std::strcmp(goClass,"CLASS_PERSON");}
 // Holes are hull damage (T-830): an object whose hull was below its maximum
 // while it carried holes, and is whole again (pod, service truck, any other
@@ -181,15 +383,19 @@ struct Mark {
     // by enumerating every object in the world each rendered frame.
     int parentHandle=0;
     int ParentHandle()const{return parent && (static_cast<unsigned>(parentHandle)&0xfffff)==parent?parentHandle:0;}
-    int cellPrev=-1,cellNext=-1,older=-1,newer=-1;bool active=false,metal=false,sparse=false;
+    int cellPrev=-1,cellNext=-1,older=-1,newer=-1,attachedIndex=-1;bool active=false,metal=false,sparse=false;
     // T-832: 0 a bullet hole, else a ground decal (DecalKind); a wide one on
     // the terrain keeps the ground's heights under its 5 x 5 grid.
     unsigned char decal=0;bool grid=false;signed char lift[25]={};
+    // T-946: victim team colour and race letter for race/team-tinted blood decals.
+    unsigned char team=0,race=0,teamRgb[3]={0,0,0};
     // T-842: its settings (Settings::decal), so a change shows on marks already made.
     unsigned char profile=static_cast<unsigned char>(decals::Index(hitmarker::UnknownWeapon,decals::Hole));
     // T-852: a point on a skin triangle follows its deformed vertices.
     int skinTriangle=-1;
     float skinU=0,skinV=0,skinSide=1;
+    // Actual single-hit HP loss backing hit-blood opacity/size scaling (< 0 when unscaled/other decals).
+    float hitDamage=-1.f;
 };
 // Intrusive spatial and age lists: one allocation per live slot, O(1) age
 // eviction, and only occupied nearby cells visited for drawing. No entities.
@@ -198,9 +404,18 @@ class Marks {
     std::vector<Mark> slots_;
     std::vector<int> free_;
     std::map<Cell,int> cells_;
-    std::set<int> attached_;
+    std::vector<int> attached_;
     using DensityKey=std::tuple<int,int,int,int,int,int,int,int>;
-    std::map<DensityKey,int> density_;
+    struct DensityHash {
+        size_t operator()(const DensityKey& k)const noexcept {
+            size_t h=static_cast<size_t>(std::get<0>(k));
+            const auto mix=[&](int v){h^=static_cast<size_t>(v)+0x9e3779b9u+(h<<6)+(h>>2);};
+            mix(std::get<1>(k));mix(std::get<2>(k));mix(std::get<3>(k));mix(std::get<4>(k));
+            mix(std::get<5>(k));mix(std::get<6>(k));mix(std::get<7>(k));
+            return h;
+        }
+    };
+    std::unordered_map<DensityKey,int,DensityHash> density_;
     mutable std::vector<std::pair<float,int>> order_; // Nearby's per-frame scratch
     int oldest_=-1,newest_=-1,count_=0;
     static Cell At(Point p){return {static_cast<int>(std::floor(p.x/32)),static_cast<int>(std::floor(p.z/32))};}
@@ -214,6 +429,16 @@ class Marks {
         return {m.ParentHandle(),static_cast<int>(m.profile)*8+m.decal*2+(m.metal?1:0),level,
             static_cast<int>(std::floor(p.x/cell)),static_cast<int>(std::floor(p.y/cell)),static_cast<int>(std::floor(p.z/cell)),
             2*face+(component<0?1:0),m.skinTriangle};
+    }
+    void TouchAge(int id,double born){
+        auto& old=slots_[id];
+        if(born<=old.born)return;
+        old.born=born;
+        if(id!=newest_){
+            if(old.older>=0)slots_[old.older].newer=old.newer;else oldest_=old.newer;
+            if(old.newer>=0)slots_[old.newer].older=old.older;
+            old.older=newest_;old.newer=-1;slots_[newest_].newer=id;newest_=id;
+        }
     }
 public:
     int Count()const{return count_;}
@@ -238,7 +463,13 @@ public:
         if(m.cellNext>=0)slots_[m.cellNext].cellPrev=m.cellPrev;
         if(m.older>=0)slots_[m.older].newer=m.newer;else oldest_=m.newer;
         if(m.newer>=0)slots_[m.newer].older=m.older;else newest_=m.older;
-        if(m.parent)attached_.erase(id);
+        if(m.attachedIndex>=0){
+            const int last=attached_.back();
+            attached_[m.attachedIndex]=last;
+            slots_[last].attachedIndex=m.attachedIndex;
+            attached_.pop_back();
+            m.attachedIndex=-1;
+        }
         m.active=false;free_.push_back(id);--count_;
     }
     void Expire(double now,float life){while(oldest_>=0 && now-slots_[oldest_].born>=life)Remove(oldest_);}
@@ -253,8 +484,9 @@ public:
         mark.cellPrev=-1;const auto cell=At(mark.point);const auto old=cells_.find(cell);
         mark.cellNext=old==cells_.end()?-1:old->second;if(mark.cellNext>=0)slots_[mark.cellNext].cellPrev=id;
         mark.older=newest_;mark.newer=-1;mark.active=true;mark.sparse=false;
+        if(mark.parent){mark.attachedIndex=static_cast<int>(attached_.size());attached_.push_back(id);}else mark.attachedIndex=-1;
         if(newest_>=0)slots_[newest_].newer=id;else oldest_=id;
-        newest_=id;slots_[id]=mark;cells_[cell]=id;if(mark.parent)attached_.insert(id);++count_;return true;
+        newest_=id;slots_[id]=mark;cells_[cell]=id;++count_;return true;
     }
     // Keep a battle scar rather than thousands of indistinguishable overlays.
     // Repeated hits refresh the existing scar without changing its position,
@@ -266,18 +498,43 @@ public:
            !std::isfinite(mark.born) || mark.born<0 || std::fabs(point.x)>1e6f || std::fabs(point.y)>1e6f || std::fabs(point.z)>1e6f || !Unit(mark.normal))return false;
         const auto key=DensityAt(mark);const auto at=density_.find(key);
         if(at!=density_.end()){
-            const int id=at->second;auto& old=slots_[id];
-            if(mark.born<=old.born)return true;
-            old.born=mark.born;
-            if(id!=newest_){
-                if(old.older>=0)slots_[old.older].newer=old.newer;else oldest_=old.newer;
-                if(old.newer>=0)slots_[old.newer].older=old.older;
-                old.older=newest_;old.newer=-1;slots_[newest_].newer=id;newest_=id;
-            }
+            TouchAge(at->second,mark.born);
             return true;
         }
         if(!Push(mark,(std::min)(capacity,16384)))return false;
         slots_[newest_].sparse=true;density_.emplace(key,newest_);return true;
+    }
+    // T-946: when stack is true, hit-blood decals overlay on top of each other.
+    // When stack is false (CS 1.6 mode), overlapping hit-blood decals coalesce
+    // without disturbing pilot death blood pools, which always stack separately.
+    bool PushBlood(Mark mark,int capacity,bool stack){
+        if(mark.decal!=kHIT_BLOOD_MARK || stack)return Push(mark,capacity);
+        if(capacity<1 || capacity>1048576 || !Finite(mark.point) || !Unit(mark.normal) ||
+           !std::isfinite(mark.born) || mark.born<0 || !std::isfinite(mark.radius) || mark.radius<=0 ||
+           std::fabs(mark.point.x)>1e6f || std::fabs(mark.point.z)>1e6f)return false;
+        const auto baseCell=At(mark.point);
+        for(int dx=-1;dx<=1;++dx)for(int dz=-1;dz<=1;++dz){
+            const auto cellIt=cells_.find({baseCell.first+dx,baseCell.second+dz});
+            if(cellIt==cells_.end())continue;
+            for(int id=cellIt->second;id>=0;id=slots_[id].cellNext){
+                const auto& old=slots_[id];
+                if(old.decal!=kHIT_BLOOD_MARK || old.parent!=mark.parent)continue;
+                const Point d=Add(mark.point,Scale(old.point,-1));
+                const float minSep=.75f*(old.radius+mark.radius);
+                if(Dot(d,d)<minSep*minSep){
+                    TouchAge(id,mark.born);
+                    auto& merged=slots_[id];
+                    if(mark.hitDamage>merged.hitDamage) {
+                        merged.hitDamage=mark.hitDamage;
+                        merged.team=mark.team;merged.race=mark.race;
+                        for(int c=0;c<3;++c)merged.teamRgb[c]=mark.teamRgb[c];
+                    }
+                    if(mark.radius>merged.radius)merged.radius=mark.radius;
+                    return true;
+                }
+            }
+        }
+        return PushSparse(mark,capacity);
     }
     // Hull marks first: moving hulls may have left their birth cell, and the
     // host resolves their current pose/visibility/range once per parent and
@@ -391,7 +648,188 @@ inline Point Animated(const Number& n,double now,const Settings& s){
     else if(s.motion==3){out.x+=side*s.spread*std::sin(t*3.14159265f)*.3f;out.y+=s.rise*std::sin(t*3.14159265f)*.25f;}
     return out;
 }
-struct State {Settings settings;Marks marks;Numbers numbers;std::vector<std::string> impactNames;std::map<std::string,Blast> blasts;};
+// Measures actual single-hit HP loss and enforces per-victim cooldown & friendly-fire suppression
+// for hit-blood splatters (both allied and enemy targets).
+class AlliedBloodTracker {
+    struct Note {float lastFinal=0;long hpBefore=0;double at=0;bool sawPositive=false,sawZero=false;};
+    struct Pending {Mark mark;int victim=0,attacker=0;long hpBefore=0;double born=0;bool allied=false,sawPositive=false,sawZero=false;float finalDamage=0.f,fallbackDamage=0.f;};
+    std::map<std::pair<int,int>,Note> notes_;
+    std::map<int,Note> alliedNotes_,victimNotes_;
+    std::map<int,double> hitCooldown_;
+    std::vector<Pending> pending_;
+    static bool NearTime(double a,double b,double span){return std::isfinite(a) && std::isfinite(b) && std::fabs(a-b)<=span;}
+    void RefreshPendingFromNotes(Pending& p,double now)const {
+        const auto exactIt=notes_.find({p.victim,p.attacker});
+        if(exactIt!=notes_.end() && exactIt->second.at>=p.born-.05 && NearTime(now,exactIt->second.at,.25)) {
+            const Note& n=exactIt->second;
+            if(n.sawPositive){
+                p.sawPositive=true;p.sawZero=false;p.hpBefore=(std::max)(p.hpBefore,n.hpBefore);
+                if(n.lastFinal>p.finalDamage)p.finalDamage=n.lastFinal;
+                return;
+            }
+            if(n.sawZero && !p.sawPositive){p.sawZero=true;p.finalDamage=0.f;return;}
+        }
+        if(p.sawZero)return;
+        const auto& fallbackMap=p.allied?alliedNotes_:victimNotes_;
+        const auto fbIt=fallbackMap.find(p.victim);
+        if(fbIt!=fallbackMap.end() && fbIt->second.at>=p.born-.05 && NearTime(now,fbIt->second.at,.25) && fbIt->second.sawPositive) {
+            p.sawPositive=true;p.hpBefore=(std::max)(p.hpBefore,fbIt->second.hpBefore);
+            if(fbIt->second.lastFinal>p.finalDamage)p.finalDamage=fbIt->second.lastFinal;
+        }
+    }
+    void ApplyNoteToPending(int victim,int attacker,double now,const Note& note,bool victimFallback,bool fallbackIsAllied) {
+        for(auto& p:pending_) {
+            if(p.victim!=victim || !NearTime(now,p.born,.15))continue;
+            if(victimFallback && p.allied!=fallbackIsAllied)continue;
+            if(!victimFallback && p.attacker!=attacker)continue;
+            if(victimFallback && p.sawZero)continue;
+            if(note.sawPositive) {
+                p.sawPositive=true;p.sawZero=false;
+                if(note.hpBefore>p.hpBefore)p.hpBefore=note.hpBefore;
+                if(note.lastFinal>p.finalDamage)p.finalDamage=note.lastFinal;
+            } else if(!victimFallback && note.sawZero && !p.sawPositive) {
+                p.sawZero=true;p.finalDamage=0.f;
+            }
+        }
+    }
+    static void RecordGroupNote(std::map<int,Note>& table,int victim,float finalDamage,long hpBefore,double now) {
+        if(table.size()>512)table.clear();
+        auto& note=table[victim];
+        note.hpBefore=(note.sawPositive && NearTime(now,note.at,.05))?(std::max)(note.hpBefore,hpBefore):hpBefore;
+        note.lastFinal=finalDamage;note.sawPositive=true;note.sawZero=false;note.at=now;
+    }
+    static float ConfirmedDamage(const Pending& p,long after,bool exists,bool alive,bool flushStale,bool& shouldEmit) {
+        shouldEmit=false;
+        const bool hurtOrDead=!exists || !alive || after<=0 || after<p.hpBefore;
+        if(p.allied) {
+            if(!p.sawPositive || p.sawZero || !hurtOrDead)return 0.f;
+        } else {
+            if(p.sawZero && !p.sawPositive)return 0.f;
+            if(!(p.sawPositive && hurtOrDead) && !(flushStale && hurtOrDead))return 0.f;
+        }
+        shouldEmit=true;
+        if(p.finalDamage>0.f)return p.finalDamage;
+        if(exists && p.hpBefore>after)return static_cast<float>(p.hpBefore-after);
+        return (std::max)(0.f,p.fallbackDamage);
+    }
+    void PruneCooldown(double now,float cooldownSec) {
+        if(hitCooldown_.size()<=2048)return;
+        for(auto it=hitCooldown_.begin();it!=hitCooldown_.end();)
+            if(!std::isfinite(now) || now<it->second || now-it->second>=static_cast<double>(cooldownSec))it=hitCooldown_.erase(it);
+            else ++it;
+        if(hitCooldown_.size()>2048)hitCooldown_.clear();
+    }
+public:
+    enum Outcome {EmitNow=0,Defer,Suppress};
+    void Clear(){notes_.clear();alliedNotes_.clear();victimNotes_.clear();hitCooldown_.clear();pending_.clear();}
+    size_t PendingCount()const{return pending_.size();}
+    bool OnCooldown(int victim,double now,float cooldownSec)const {
+        if(victim<=0 || !std::isfinite(now) || !std::isfinite(cooldownSec) || cooldownSec<=0.f)return false;
+        const auto it=hitCooldown_.find(victim);
+        return it!=hitCooldown_.end() && now>=it->second && (now-it->second)<static_cast<double>(cooldownSec);
+    }
+    bool ConsumeCooldown(int victim,double now,float cooldownSec) {
+        if(OnCooldown(victim,now,cooldownSec))return false;
+        if(victim>0 && std::isfinite(now) && std::isfinite(cooldownSec) && cooldownSec>0.f) {
+            PruneCooldown(now,cooldownSec);
+            hitCooldown_[victim]=now;
+        }
+        return true;
+    }
+    void NoteDamage(int victim,int attacker,float finalDamage,long hpBefore,bool alliedWithAttacker,double now) {
+        if(victim<=0 || !std::isfinite(now) || now<0)return;
+        if(notes_.size()>512)notes_.clear();
+        const bool positive=std::isfinite(finalDamage) && finalDamage>0.f;
+        auto& exact=notes_[{victim,attacker}];
+        if(positive) {
+            exact.hpBefore=(exact.sawPositive && NearTime(now,exact.at,.05))?(std::max)(exact.hpBefore,hpBefore):hpBefore;
+            exact.lastFinal=finalDamage;exact.sawPositive=true;exact.sawZero=false;exact.at=now;
+            ApplyNoteToPending(victim,attacker,now,exact,false,alliedWithAttacker);
+            if(alliedWithAttacker) {
+                RecordGroupNote(alliedNotes_,victim,finalDamage,hpBefore,now);
+                ApplyNoteToPending(victim,attacker,now,alliedNotes_[victim],true,true);
+            } else {
+                RecordGroupNote(victimNotes_,victim,finalDamage,hpBefore,now);
+                ApplyNoteToPending(victim,attacker,now,victimNotes_[victim],true,false);
+            }
+        } else {
+            exact.hpBefore=hpBefore;exact.lastFinal=0.f;exact.sawPositive=false;exact.sawZero=true;exact.at=now;
+            ApplyNoteToPending(victim,attacker,now,exact,false,alliedWithAttacker);
+        }
+    }
+    bool BlockedNow(int victim,int attacker,double now)const {
+        const auto it=notes_.find({victim,attacker});
+        return it!=notes_.end() && NearTime(now,it->second.at,.12) && it->second.sawZero && !it->second.sawPositive;
+    }
+    Outcome TryAcceptOrQueue(Mark& mark,int victim,int attacker,long currentHp,bool alive,double now,bool allied,bool sessionFfOff,
+                             float fallbackDamage=0.f,float cooldownSec=0.f) {
+        if(!victim || (allied && sessionFfOff) || OnCooldown(victim,now,cooldownSec))return Suppress;
+        const auto finishImmediate=[&](const Note& n)->Outcome {
+            const float dmg=n.lastFinal>0.f?n.lastFinal:(n.hpBefore>currentHp?static_cast<float>(n.hpBefore-currentHp):(std::max)(0.f,fallbackDamage));
+            if(!ConsumeCooldown(victim,now,cooldownSec))return Suppress;
+            mark.hitDamage=dmg;
+            return EmitNow;
+        };
+        const auto exactIt=notes_.find({victim,attacker});
+        bool exactZero=false;
+        if(exactIt!=notes_.end() && NearTime(now,exactIt->second.at,.12)) {
+            const Note& n=exactIt->second;
+            if(n.sawZero && !n.sawPositive)exactZero=true;
+            if(n.sawPositive) {
+                if(!alive || currentHp<=0 || currentHp<n.hpBefore)return finishImmediate(n);
+                if(pending_.size()<256)pending_.push_back({mark,victim,attacker,n.hpBefore,now,allied,true,false,n.lastFinal,fallbackDamage});
+                return Defer;
+            }
+        }
+        if(exactZero)return Suppress;
+        const auto& fallbackMap=allied?alliedNotes_:victimNotes_;
+        const auto fbIt=fallbackMap.find(victim);
+        if(fbIt!=fallbackMap.end() && NearTime(now,fbIt->second.at,.12) && fbIt->second.sawPositive) {
+            const Note& n=fbIt->second;
+            if(!alive || currentHp<=0 || currentHp<n.hpBefore)return finishImmediate(n);
+            if(pending_.size()<256)pending_.push_back({mark,victim,attacker,n.hpBefore,now,allied,true,false,n.lastFinal,fallbackDamage});
+            return Defer;
+        }
+        if(pending_.size()<256)pending_.push_back({mark,victim,attacker,currentHp,now,allied,false,false,0.f,fallbackDamage});
+        return Defer;
+    }
+    template<class Health,class Emit> void Resolve(double now,bool flushStale,Health health,Emit emit,float cooldownSec=0.f) {
+        if(!std::isfinite(now)){Clear();return;}
+        for(auto it=pending_.begin();it!=pending_.end();) {
+            auto& p=*it;
+            if(now<p.born){it=pending_.erase(it);continue;}
+            RefreshPendingFromNotes(p,now);
+            if(p.sawZero && !p.sawPositive){it=pending_.erase(it);continue;}
+            long after=0;bool alive=false;const bool exists=health(p.victim,after,alive);
+            bool shouldEmit=false;
+            const float dmg=ConfirmedDamage(p,after,exists,alive,flushStale,shouldEmit);
+            if(shouldEmit) {
+                if(ConsumeCooldown(p.victim,now,cooldownSec)){p.mark.hitDamage=dmg;emit(p.mark);}
+                it=pending_.erase(it);
+                continue;
+            }
+            if(flushStale || now-p.born>.2){it=pending_.erase(it);continue;}
+            ++it;
+        }
+        if(flushStale){notes_.clear();alliedNotes_.clear();victimNotes_.clear();}
+    }
+    template<class Emit> void ResolveVictim(int victim,long after,bool exists,bool alive,double now,Emit emit,float cooldownSec=0.f) {
+        if(!victim)return;
+        for(auto it=pending_.begin();it!=pending_.end();) {
+            auto& p=*it;
+            if(p.victim!=victim){++it;continue;}
+            RefreshPendingFromNotes(p,now);
+            bool shouldEmit=false;
+            const float dmg=ConfirmedDamage(p,after,exists,alive,true,shouldEmit);
+            if(shouldEmit && ConsumeCooldown(p.victim,now,cooldownSec)){p.mark.hitDamage=dmg;emit(p.mark);}
+            it=pending_.erase(it);
+        }
+        for(auto it=notes_.begin();it!=notes_.end();)if(it->first.first==victim)it=notes_.erase(it);else ++it;
+        alliedNotes_.erase(victim);
+        victimNotes_.erase(victim);
+    }
+};
+struct State {Settings settings;Marks marks;Numbers numbers;AlliedBloodTracker alliedBlood;std::vector<std::string> impactNames;std::map<std::string,Blast> blasts;};
 inline bool HasDrawWork(const State& s){return (s.settings.holes && s.marks.Count()) || (s.settings.numbers && !s.numbers.Visible().empty());}
 inline State state;
 inline std::mutex stateMutex;
@@ -424,6 +862,7 @@ inline unsigned scorchMarks=0,stompMarks=0,bloodMarks=0,decalShown=0,decalFrames
 inline void SetValues(const std::map<std::string,float>& values){
     std::lock_guard<std::mutex> lock(stateMutex);state.settings=FromValues(values);
     if(!state.settings.numbers)state.numbers.Clear();
+    if(!state.settings.holes || !state.settings.bloodDrops)state.alliedBlood.Clear();
 }
 inline Settings Current(){std::lock_guard<std::mutex> lock(stateMutex);return state.settings;}
 } }

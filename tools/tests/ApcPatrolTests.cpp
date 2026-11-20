@@ -1572,11 +1572,28 @@ int main()
 		d.m_TurnCounter = 0;d.Unstick(0, tps);
 		d.m_TurnCounter = 8 * tps;d.Unstick(0, tps);
 		Check(cmdOf[h] == CMD_LOOK_AT && deployCalls == 0 && stopCalls == 0,
-			"a look at a far target with no enemy in reach is left alone");
+			"a look at a far target with no enemy in reach is left alone at eight seconds");
+		d.m_TurnCounter = 15 * tps;d.Unstick(0, tps);
+		Check(stopCalls == 1 && cmdOf[h] == CMD_NONE,
+			"a look at a far target with no enemy in reach is released after fifteen seconds");
+		stopCalls = 0;cmdOf[h] = CMD_LOOK_AT;whoOf[h] = base;
 		nearestEnemy = raider;
-		d.m_TurnCounter = 16 * tps;d.Unstick(0, tps);
+		d.m_TurnCounter = 23 * tps;d.Unstick(0, tps);
 		Check(cmdOf[h] == CMD_ATTACK && whoOf[h] == raider && deployCalls == 1,
 			"a parked mortar bike answers an unseen enemy in reach after eight seconds");
+	}
+	{
+		Reset();
+		AiDispatch d;
+		const Handle h = 7;
+		const int tps = 10;
+		objects[h].team = 6;classOf[h] = "CLASS_WINGMAN";
+		d.m_NumUnits = 1;d.m_Unit[0] = h;d.m_UnitTeam[0] = 6;d.m_UnitRole[0] = AiDispatch::ROLE_NONE;
+		perCraft = true;cmdOf[h] = CMD_HUNT;whoOf[h] = 0;steepX = 1.0e9f;
+		d.m_TurnCounter = 0;d.Unstick(0, tps);
+		d.m_TurnCounter = 15 * tps;d.Unstick(0, tps);
+		Check(stopCalls == 1 && cmdOf[h] == CMD_NONE,
+			"a stalled computer hunter with no enemy in reach is released after fifteen seconds");
 	}
 	{
 		Reset();

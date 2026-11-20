@@ -14,6 +14,7 @@ void Update(bool editorOpen);
 void Release();
 
 #ifdef VRV_TEST_HOOKS
+void TestSave(const char *name);
 // Test builds: the picture alone, into <folder>\<stem>.dds and _load.dds.
 void TestPicture(const wchar_t *folder, const char *stem);
 bool PictureRunning();

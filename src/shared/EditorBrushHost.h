@@ -47,8 +47,8 @@ void RememberLastFolder(bool editorOpen);
 // engine.
 bool SetDialogFolder(const std::wstring &folder);
 
-// T-837: Blend ten times as strong at every pressure (the engine's factor
-// 1/2550 -> 1/255); Release puts it back.
+// Blend Height uses ten times the previous VRV smoothing strength.
+// Release restores the native operand.
 void BoostPressure(bool editorOpen);
 
 // What the brush did while live, for the test build's log: its touches and

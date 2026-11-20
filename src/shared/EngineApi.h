@@ -54,6 +54,9 @@ bool Vrv185IsUnDeploying(Handle);
 // The quarter turn (0 = +z, 1 = +x, 2 = -z, 3 = -x) a recycler vehicle will
 // deploy facing, before its team's Rotate Buildings; false leaves it as is.
 bool Vrv185SetDeployQuarter(Handle,int);
+#ifdef VRV_TEST_HOOKS
+void Vrv185TestSnipe(Handle victim,Handle shooter);
+#endif
 bool Vrv185GetDyingMotion(Handle,Vector&,Vector&);
 float Vrv185GetGravity();
 void Vrv185SetSelected(Handle,bool);
@@ -86,6 +89,10 @@ void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback);
 // Native185 skips mission ObjectKilled for craft without a pilot.
 using VrvUnpilotedDeathCallback=void (*)(Handle,Handle);
 void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback);
+#ifdef VRV_TEST_HOOKS
+using VrvRagdollDeathCallback=void (*)(Handle,Handle,const unsigned char*);
+void Vrv185SetRagdollDeathCallback(VrvRagdollDeathCallback);
+#endif
 bool Vrv185GetEntityOdf(Handle,char*,size_t);
 // Local presentation: physical pixels from the native main-reticle draw.
 using VrvReticleDrawCallback=void (__cdecl*)();

@@ -107,9 +107,11 @@ bool Rebuild(float scale,int width,int height) {
     const std::string apd="VrvAvionicsApd"+id,warn="VrvAvionicsWarn"+id,tad="VrvAvionicsTad"+id,cfg="vrv_avionics"+id+".cfg",
         tone="vrv_avionics_track"+id+".wav";
     if(!MountAvionicsFiles(PresentationFiles(s.settings,apd,warn,tad,cfg,tone,scale),cfg,s.generation+1))return false;
-    // Indexed CFG bytes do not prove the native controls exist: check every root.
-    if(!Vrv185IFaceSetPosition(("|"+apd).c_str(),0,0)||!Vrv185IFaceSetPosition(("|"+warn).c_str(),0,0)||
-       !Vrv185IFaceSetPosition(("|"+tad).c_str(),0,0))return false;
+    // Indexed CFG bytes do not prove the native controls exist: name the root
+    // that is missing, so a name the adapter forgets is not a silent blackout.
+    const bool apdOk=Vrv185IFaceSetPosition(("|"+apd).c_str(),0,0),warnOk=Vrv185IFaceSetPosition(("|"+warn).c_str(),0,0),
+        tadOk=Vrv185IFaceSetPosition(("|"+tad).c_str(),0,0);
+    if(!apdOk||!warnOk||!tadOk){VrvLog("Avionics: overlay root not found (APD %d, warn %d, TAD %d)",apdOk,warnOk,tadOk);return false;}
     Hide();
     s.apdRoot="|"+apd;s.warnRoot="|"+warn;s.tadRoot="|"+tad;s.tone=tone;s.missileTone=MissileToneName(tone);s.ready=true;++s.generation;
     s.scale=scale;s.viewportWidth=width;s.viewportHeight=height;s.rendered=s.settings;

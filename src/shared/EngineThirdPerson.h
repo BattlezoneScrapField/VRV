@@ -9,6 +9,7 @@ enum { SettingsStride=sizeof(Settings) };
 inline unsigned char* image=nullptr;
 inline void *slerp=nullptr,*nativeLaser=nullptr;
 inline void *sceneTrace=nullptr,*viewTransform=nullptr,*screenProject=nullptr;
+inline void *screenSprite=nullptr;
 inline engine185::EventHook poseHooks[2];
 inline unsigned frame=0;
 inline float one=1.f;
@@ -123,6 +124,30 @@ inline bool ProjectWith(unsigned char* camera,marker::Point point,marker::Point&
     return std::isfinite(pixel.x) && std::isfinite(pixel.y) && pixel.x>=0 && pixel.y>=0 && pixel.x<32768 && pixel.y<32768;
 }
 inline bool Project(marker::Point point,marker::Point& pixel){return ProjectWith(ViewCamera(),point,pixel);}
+
+// Same sprite, tint, alignment and HUD scale as the first-person draw at
+// RVA 0x1b11d0. Only the two screen coordinates come from the chase camera.
+inline bool DrawCockpitReticle(const marker::Point& pixel) {
+    if(!screenSprite)return false;
+    const auto* hud=*reinterpret_cast<const unsigned char* const*>(image+0x48d88c);
+    const int sprite=*reinterpret_cast<const int*>(image+0x4b0e1c);
+    const int count=*reinterpret_cast<const int*>(image+0xa8b2ecc);
+    if(!messages::Readable(hud,0x400) || sprite<0 || sprite>=count || count>1024)return false;
+    const auto color=*reinterpret_cast<const unsigned*>(image+0x46a498);
+    const float x=std::round(pixel.x),y=std::round(pixel.y);
+    void* draw=screenSprite;
+    __asm {
+        push 0x45
+        push y
+        push color
+        movss xmm3,x
+        mov edx,sprite
+        mov ecx,hud
+        call draw
+        add esp,12
+    }
+    return true;
+}
 inline void __cdecl Render() {
     const auto hide=[](){engine185::InvalidateThirdPersonReticle();};
     const int view=Current();if(view<0 || !marker::markerImage || !marker::cameraPosition){hide();return;}
@@ -167,6 +192,17 @@ inline void __cdecl Render() {
         const marker::Point point{origin.x+direction.x*distance,origin.y+direction.y*distance,origin.z+direction.z*distance};
         if(!hit || !Unit(normal))normal={-direction.x,-direction.y,-direction.z};
         marker::Mesh mesh;marker::Point visible=point;
+        if(views[view].bz1==1) {
+            marker::Point pixel{};
+            if(Project(point,pixel) && DrawCockpitReticle(pixel)) {
+                if(!shown) {
+                    const int world=*reinterpret_cast<const int*>(image+0x45d730);
+                    engine185::PublishThirdPersonReticle(std::round(pixel.x),std::round(pixel.y),world,view+1,frame,GetTickCount64());
+                    shown=true;
+                }
+                continue;
+            }
+        }
         if(views[view].bz1 && (!BuildSurface(point,normal,camera,views[view],u,v,mesh,&visible) ||
             !marker::Submit(mesh,*reinterpret_cast<const int*>(sprite),*reinterpret_cast<const unsigned*>(sprite+44))))continue;
         marker::Point pixel{};
@@ -188,7 +224,7 @@ inline bool Remove() {
     bool ok=true;for(auto& hook:poseHooks)ok=hook.Remove()&&ok;
     for(int i=0;i<3;++i)ok=Write(image+sites[i],savedCalls[i])&&ok;
     engine185::InvalidateThirdPersonReticle();
-    if(ok){image=nullptr;sceneTrace=viewTransform=screenProject=nullptr;}return ok;
+    if(ok){image=nullptr;sceneTrace=viewTransform=screenProject=screenSprite=nullptr;}return ok;
 }
 inline bool Install(HMODULE module) {
     if(image)return true;
@@ -209,6 +245,9 @@ inline bool Install(HMODULE module) {
     const void* callbacks[]={&ForwardBlend,&ChaseBlend,&Laser};
     for(int i=0;i<3;++i)memcpy(savedCalls[i],base+sites[i],5);
     image=base;slerp=base+targets[0];nativeLaser=base+targets[2];sceneTrace=base+0x271d6b;viewTransform=base+0x335d60;screenProject=base+0x2270b;
+    constexpr unsigned char spriteEntry[]={0x55,0x8b,0xec,0x83,0xec,0x48,0xf3,0x0f,0x11,0x5d,0xdc};
+    if(messages::Readable(base+0x28182f,sizeof(spriteEntry)) && !memcmp(base+0x28182f,spriteEntry,sizeof(spriteEntry)))
+        screenSprite=base+0x28182f;
     constexpr unsigned char forwardPose[]={0x8d,0x44,0x24,0x50,0x8b,0xce};
     constexpr unsigned char chasePose[]={0x8d,0x44,0x24,0x50,0x50};
     if(!poseHooks[0].Install(module,0x116228,forwardPose,sizeof(forwardPose),&CameraPose) ||

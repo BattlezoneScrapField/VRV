@@ -183,7 +183,7 @@ int main(int argc,char **argv){
         Check(box.x>=0&&box.y>=0&&box.x+box.w<=820&&box.y+box.h<vrv::hudtune::kHELP_Y,"live slider fits above reserved help area");
         sliderBoxes.push_back(box);
     }
-    Check(sliderBoxes.size()==26,"every numeric camera and radar row (with the T-837 map stick and the grid density slider), and third-person range, hue and ring size, emits exactly one live slider");
+    Check(sliderBoxes.size()==53,"camera, radar and combat visual rows emit exactly one live slider each");
     Show(9);const int bobble=LineOf("third.f2.bobble"),range3=LineOf("third.f3.distance");
     Press(s,bobble,1);
     const int laser=LineOf("third.f3.laser"),single=LineOf("third.f2.single"),pitch3=LineOf("third.f3.pitch");
@@ -217,8 +217,55 @@ int main(int argc,char **argv){
         "row reset restores only its default-off vertical aim switch");
     Reset(s,rigid);
     Check(!vrv::thirdperson::views[1].rigid && !s.mine.count("third.f3.rigid"),"rigid camera row reset restores its own native default");
-    Show(6);
+    Show(13);const int redRow=LineOf("holes.bloodr"),colorRow=LineOf("holes.bloodteam"),alphaRow=LineOf("holes.bloodalpha"),lifeRow=LineOf("holes.bloodlife"),fadeRow=LineOf("holes.bloodfade"),rangeRow=LineOf("holes.bloodrange");
+    const auto redBox=SliderBox(kLINES[redRow]),alphaBox=SliderBox(kLINES[alphaRow]),lifeBox=SliderBox(kLINES[lifeRow]),fadeBox=SliderBox(kLINES[fadeRow]),rangeBox=SliderBox(kLINES[rangeRow]);
+    const int beforeBlood=menuWrites;
+    Check(LiveValue("holes.bloodteam")==2 && LiveValue("holes.bloodalpha")==80 && LiveValue("holes.bloodlife")==600 && LiveValue("holes.bloodfade")==600 && LiveValue("holes.bloodrange")==600,"Blood colour defaults to Race, Opacity to 80%, and Lifetime/Fade/Range to 600");
+    Click(redBox.x+redBox.w-3,redBox.y+4,820,420);
+    Check(LiveValue("holes.bloodr")==255 && LiveValue("holes.bloodteam")==0 && menuWrites==beforeBlood,"Blood page RGB slider drags live and switches Blood colour to Custom before release");
+    Drag(false,0,0,820,420);
+    Check(menuWrites==beforeBlood+1,"releasing Blood page live slider saves once");
+    Click(alphaBox.x+3,alphaBox.y+4,820,420);Drag(false,0,0,820,420);
+    Check(LiveValue("holes.bloodalpha")==0,"Blood opacity slider updates live and saves");
+    Click(lifeBox.x+lifeBox.w-3,lifeBox.y+4,820,420);Drag(false,0,0,820,420);
+    Click(fadeBox.x+3,fadeBox.y+4,820,420);Drag(false,0,0,820,420);
+    Click(rangeBox.x+rangeBox.w-3,rangeBox.y+4,820,420);Drag(false,0,0,820,420);
+    Check(LiveValue("holes.bloodlife")==3600 && LiveValue("holes.bloodfade")==0 && LiveValue("holes.bloodrange")==2000,"Blood Lifetime/Fade/Range sliders update live and save");
+    Reset(s,redRow);Reset(s,colorRow);Reset(s,alphaRow);Reset(s,lifeRow);Reset(s,fadeRow);Reset(s,rangeRow);
+    Check(LiveValue("holes.bloodr")==80 && LiveValue("holes.bloodteam")==2 && LiveValue("holes.bloodalpha")==80 &&
+        LiveValue("holes.bloodlife")==600 && LiveValue("holes.bloodfade")==600 && LiveValue("holes.bloodrange")==600 &&
+        LiveValue("holes.bloodcd")==5 && LiveValue("holes.bloodref")==200 &&
+        LiveValue("holes.bloodminalpha")==8 && LiveValue("holes.bloodminsize")==35,
+        "Blood page row resets restore defaults including 5s cooldown, 200 HP ref and 8%/35% damage floors");
+    const int cdRow=LineOf("holes.bloodcd"),refRow=LineOf("holes.bloodref"),minAlphaRow=LineOf("holes.bloodminalpha"),minSizeRow=LineOf("holes.bloodminsize");
+    const auto cdBox=SliderBox(kLINES[cdRow]),refBox=SliderBox(kLINES[refRow]),minAlphaBox=SliderBox(kLINES[minAlphaRow]),minSizeBox=SliderBox(kLINES[minSizeRow]);
+    Click(cdBox.x+cdBox.w-3,cdBox.y+4,820,420);Drag(false,0,0,820,420);
+    Click(refBox.x+refBox.w-3,refBox.y+4,820,420);Drag(false,0,0,820,420);
+    Click(minAlphaBox.x+minAlphaBox.w-3,minAlphaBox.y+4,820,420);Drag(false,0,0,820,420);
+    Click(minSizeBox.x+minSizeBox.w-3,minSizeBox.y+4,820,420);Drag(false,0,0,820,420);
+    Check(LiveValue("holes.bloodcd")==120 && LiveValue("holes.bloodref")==2000 && LiveValue("holes.bloodminalpha")==100 && LiveValue("holes.bloodminsize")==100,
+        "Blood cooldown, Full dmg HP and Min dmg opac/size sliders update live and save");
+    Reset(s,cdRow);Reset(s,refRow);Reset(s,minAlphaRow);Reset(s,minSizeRow);
     auto apart=[](const vrv::hudtune::Box&a,const vrv::hudtune::Box&b){return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;};
+    for(int checkPage:{13,14,15}){
+        Show(checkPage);
+        const auto buttons=Buttons(checkPage);
+        for(size_t i=0;i<sliderBoxes.size();++i)if(sliderBoxes[i].code==checkPage){
+            for(const auto&button:buttons)Check(apart(sliderBoxes[i],button),"Blood/Pilots/Spray slider never overlaps a button");
+            for(size_t j=i+1;j<sliderBoxes.size();++j)if(sliderBoxes[j].code==checkPage)Check(apart(sliderBoxes[i],sliderBoxes[j]),"Blood/Pilots/Spray sliders never overlap one another");
+        }
+    }
+    Show(14);const int pRed=LineOf("holes.pilotr"),pColor=LineOf("holes.pilotteam"),pAlpha=LineOf("holes.pilotalpha");
+    const auto pRedBox=SliderBox(kLINES[pRed]),pAlphaBox=SliderBox(kLINES[pAlpha]);
+    Check(LiveValue("holes.pilotteam")==2 && LiveValue("holes.pilotalpha")==80,"Pilots colour defaults to Race and Opacity to 80%");
+    Click(pRedBox.x+pRedBox.w-3,pRedBox.y+4,820,420);
+    Check(LiveValue("holes.pilotr")==255 && LiveValue("holes.pilotteam")==0,"Pilots RGB slider switches Pilot colour to Custom without altering Blood colour");
+    Drag(false,0,0,820,420);
+    Click(pAlphaBox.x+pAlphaBox.w-3,pAlphaBox.y+4,820,420);Drag(false,0,0,820,420);
+    Check(LiveValue("holes.pilotalpha")==100 && LiveValue("holes.bloodteam")==2,"Pilots opacity slider and colour remain independent of hit blood");
+    Reset(s,pRed);Reset(s,pColor);Reset(s,pAlpha);
+    Check(LiveValue("holes.pilotr")==80 && LiveValue("holes.pilotteam")==2 && LiveValue("holes.pilotalpha")==80,"Pilots row resets restore defaults");
+    Show(6);
     for(size_t i=0;i<sliderBoxes.size();++i){
         const auto buttons=Buttons(sliderBoxes[i].code);
         for(const auto&button:buttons)Check(apart(sliderBoxes[i],button),"emitted slider never overlaps a step/reset/tab button");

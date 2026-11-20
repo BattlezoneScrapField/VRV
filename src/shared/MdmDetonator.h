@@ -37,8 +37,32 @@ inline void Detonate(Handle bomb)
 	Damage(bomb, 9999);
 }
 
+// Whether a human-piloted craft of the bomb's team stood within 7 m when it
+// appeared. IsPlayer on the craft and the positions are synchronized world
+// state; GetPlayerHandle() and GetLocalPlayerTeamNumber() answer per peer and
+// made one machine skip a bomb the other detonated (T-945).
+inline bool PlayerLaunched(Handle Bomb, int Team)
+{
+	size_t count = 0;
+	GetAllGameObjectHandles(count, nullptr);
+	if(!count) return false;
+	std::vector<Handle> handles(count);
+	if(!GetAllGameObjectHandles(count, handles.data())) return false;
+	for(Handle h : handles)
+	{
+		if((h == 0) || (h == Bomb) || !IsAround(h) || (GetTeamNum(h) != Team)) continue;
+		if(!IsPlayer(h) || !(IsCraftButNotPerson(h) || IsPerson(h))) continue;
+		if(GetDistance(h, Bomb) < 7.0f) return true;
+	}
+	return false;
+}
+
 inline void Add(Handle h)
 {
+	// AddObject arrives in every world with that world's handles. The list
+	// below must hold the lockstep objects only, so take additions from the
+	// authoritative world and let its DeleteObject remove them.
+	if(GetCurWorld() != 0) return;
 	if(!h || !IsAround(h)) return;
 	char cfg[64] = "";
 	if(!GetObjInfo(h, Get_CFG, cfg) || _strnicmp(cfg, "mdmgun", 6) != 0) return;
@@ -52,19 +76,13 @@ inline void Add(Handle h)
 	GetPosition(h, b.lastPos);
 	b.ticks = 0;
 	b.closestDist = 1e9f;
-
-	Handle player = GetPlayerHandle();
-	if(player != 0 && IsAround(player) && b.team == GetLocalPlayerTeamNumber())
-	{
-		Handle hBomb = h;
-		if(GetDistance(player, hBomb) < 7.0f)
-			b.isAi = false;
-	}
+	b.isAi = !PlayerLaunched(h, b.team);
 	ActiveBombs().push_back(b);
 }
 
 inline void Remove(Handle h)
 {
+	if(GetCurWorld() != 0) return;
 	auto& bombs = ActiveBombs();
 	bombs.erase(std::remove_if(bombs.begin(), bombs.end(), [h](const Bomb& b) {
 		return b.handle == h;

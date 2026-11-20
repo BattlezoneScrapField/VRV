@@ -22,12 +22,16 @@ Overwrite files whose content differs from the source.
 
 .PARAMETER Verify
 Run tools\Test-LocalMaps.ps1 afterwards.
+
+.PARAMETER SkipNameCheck
+Do not check that each map's embedded msn_filename matches its file name (T-865).
 #>
 [CmdletBinding()]
 Param(
 	[string]$Source,
 	[switch]$Force,
-	[switch]$Verify
+	[switch]$Verify,
+	[switch]$SkipNameCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +43,24 @@ if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
 $Source = (Resolve-Path -LiteralPath $Source).Path
 $target = Join-Path $repo 'mod\Data\Maps'
 New-Item -ItemType Directory -Force $target | Out-Null
+
+# T-865: a map whose embedded msn_filename is another map's name loads only
+# under VRV's alias overlay and fails on a stock 2.0.206 install ("Map
+# 'hard3.bzn' not found"). Catch that in the source pack before importing it.
+if (-not $SkipNameCheck) {
+	$pyCmd = Get-Command python -ErrorAction SilentlyContinue
+	$pyExe = if ($pyCmd) { $pyCmd.Source } elseif (Test-Path 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe') { 'C:\ProgramData\SAI\SAIPEN\python\3.11.9-64\python.exe' } else { $null }
+	if ($pyExe) {
+		& $pyExe -I (Join-Path $PSScriptRoot 'Fix-MapPackNames.py') $Source
+		if ($LASTEXITCODE -eq 2) {
+			throw ("A source map embeds another map's name; fix the pack once with: " +
+				"python -I `"$(Join-Path $PSScriptRoot 'Fix-MapPackNames.py')`" --apply --backup <backup dir> `"$Source`"")
+		}
+		if ($LASTEXITCODE) { throw 'Map embedded-name check failed.' }
+	} else {
+		Write-Warning 'python was not found; the maps'' embedded names were not checked.'
+	}
+}
 
 $copied = 0
 $skipped = 0

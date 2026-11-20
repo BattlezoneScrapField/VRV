@@ -18,6 +18,10 @@ using Handle=int;
 using ConstName=const char*;
 struct alignas(16) Vector {float x=0,y=0,z=0,padding=0;};
 struct Matrix {Vector right,up,front,posit;};
+static bool IsNetworkOn();
+static Handle GetPlayerHandle(){return 7;}
+#include "EngineExhaust.h"
+#include "EngineStabilizedArmament.h"
 enum DAMAGE_TYPE : unsigned char {DAMAGE_TYPE_UNKNOWN,DAMAGE_TYPE_ORDNANCE,DAMAGE_TYPE_EXPLOSION,
     DAMAGE_TYPE_COLLISION,DAMAGE_TYPE_WATER,DAMAGE_TYPE_UNDERWATER,DAMAGE_TYPE_SCRIPT};
 struct DAMAGE {int owner=0,source=0;float base=0,armor=0,shield=0,value=0;
@@ -36,7 +40,10 @@ static void __cdecl ImpactSeen(const vrv::engine185::Registers* r) {
 }
 static void __cdecl ImpactIgnored(const vrv::engine185::Registers*) {}
 static VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
+static void (*ragdollDeath)(Handle,Handle,const unsigned char*)=nullptr;
 static int deathCalls=0,deathVictim=0,deathKiller=0;
+static int ragdollDeathCalls=0;
+static const unsigned char* ragdollDeathEntity=nullptr;
 static const unsigned char* sourceEntity=nullptr;
 static const unsigned char* __fastcall ResolveSource(Handle h){return h==99?sourceEntity:nullptr;}
 // The public handle resolver rejects a destroyed craft before the native
@@ -47,6 +54,10 @@ static int __fastcall NativeWhoShotMe(const unsigned char* craft,void*) {
     deathCreditObject=craft;return *reinterpret_cast<const int*>(craft+0x550);
 }
 static void Death(Handle victim,Handle killer){++deathCalls;deathVictim=victim;deathKiller=killer;__asm {xorps xmm0,xmm0}}
+static void RagdollDeath(Handle victim,Handle killer,const unsigned char* entity) {
+    if(victim==71 && killer==37) ++ragdollDeathCalls;
+    ragdollDeathEntity=entity;
+}
 enum {MAX_TEAMS=16,DLL_TEAM_SLOT_RECYCLER=1};
 struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
 static VtablePatch recyclerCanSelectPatch[4]={};
@@ -93,7 +104,9 @@ static void* paintedControl=nullptr;
 static unsigned char* fixtureCaption=nullptr;
 static unsigned char* fixtureHitmark=nullptr;
 static void* __stdcall FindCaption(const char* name,void*) {
-    if(!strcmp(name,"|VrvHitmark")||(!strncmp(name,"|VrvDamageDirection",19)||!strncmp(name,"|VrvDamageShade",15)||!strncmp(name,"|VrvDamageAim",13))) return fixtureHitmark;
+    if(!strcmp(name,"|VrvHitmark")||!strncmp(name,"|VrvMortarLadderMark",20)||!strncmp(name,"|VrvAvionicsApd",15)||
+        !strncmp(name,"|VrvAvionicsWarn",16)||!strncmp(name,"|VrvAvionicsTad",15)||
+        (!strncmp(name,"|VrvDamageDirection",19)||!strncmp(name,"|VrvDamageShade",15)||!strncmp(name,"|VrvDamageAim",13))) return fixtureHitmark;
     return !strcmp(name,"|CommandPanel.Command6.Item.Text")?fixtureCaption:nullptr;
 }
 static void __fastcall PaintCaption(void* self,void*,void*) {++nativePaints;paintedControl=self;}
@@ -142,6 +155,34 @@ static int bailCalls=0,bailVictim=0;
 #include "bail_impl.inc"
 using Native=unsigned (__thiscall*)(void*,void*);
 int main() {
+    {
+        const float pitch=.44f,roll=-.31f;
+        const float c=std::cos(pitch),s=std::sin(pitch),r=std::cos(roll),t=std::sin(roll);
+        const Matrix hull{{r,t*c,-t*s},{-t,r*c,-r*s},{0,s,c},{}};
+        const auto toWorld=[&](const Vector& p) {
+            return Vector{p.x*hull.right.x+p.y*hull.up.x+p.z*hull.front.x,
+                p.x*hull.right.y+p.y*hull.up.y+p.z*hull.front.y,
+                p.x*hull.right.z+p.y*hull.up.z+p.z*hull.front.z};
+        };
+        const Matrix aim{{1,0,0},{0,.8f,-.6f},{0,.6f,.8f},{3,4,5}};
+        Matrix barrel=aim;
+        Check(std::fabs(toWorld(aim.front).y-aim.front.y)>.1f,"uncompensated turret follows hull pitch");
+        vrv::stabilizedarmament::Stabilize(hull,barrel);
+        for(const auto& axes:{std::pair{barrel.right,aim.right},std::pair{barrel.up,aim.up},std::pair{barrel.front,aim.front}}) {
+            const auto v=toWorld(axes.first);
+            Check(std::fabs(v.x-axes.second.x)<1e-5f && std::fabs(v.y-axes.second.y)<1e-5f &&
+                std::fabs(v.z-axes.second.z)<1e-5f,"compensated barrel keeps its heading and elevation across pitch and roll");
+        }
+        Check(!memcmp(&barrel.posit,&aim.posit,sizeof(Vector)),"stabilization preserves physical barrel position");
+        float nozzle[16]={1,0,0,0,0,1,0,0,0,0.6f,0.8f,0,7,8,9,1};
+        vrv::engine185::Registers before{};
+        before.esi=reinterpret_cast<uintptr_t>(nozzle);
+        vrv::exhaust::Shorten(&before);
+        const auto* shortened=reinterpret_cast<const float*>(before.esi);
+        Check(shortened!=nozzle && shortened[9]<nozzle[9] && shortened[10]<nozzle[10],"native exhaust shortens along its own axis");
+        Check(!memcmp(shortened,nozzle,8*sizeof(float)) && !memcmp(shortened+12,nozzle+12,4*sizeof(float)),
+            "exhaust leaves nozzle placement and plume width intact");
+    }
     vrv::combat::BailHook()=[](int victim){++bailCalls;bailVictim=victim;};
     BailMission bailMission;Mission=&bailMission;
     for(auto result:{DoEjectPilot,DoRespawnSafest,DLLHandled,DoGameOver}){
@@ -302,6 +343,19 @@ int main() {
     scriptDamageDepth=0;preDamage=nullptr;
     native(actor,record);
     Check(*reinterpret_cast<float*>(record+20)==100 && damageCalls==4,"unsubscribed damage is untouched");
+    static int outcomeCalls=0,outcomeOwner=0,outcomeVictim=0;static float outcomeValue=-1;static bool outcomeFf=false;
+    vrv::combat::DamageOutcomeHook()=[](int,int owner,int victim,float finalDamage,bool friendlyFire){
+        ++outcomeCalls;outcomeOwner=owner;outcomeVictim=victim;outcomeValue=finalDamage;outcomeFf=friendlyFire;
+    };
+    world=0;*reinterpret_cast<float*>(record+20)=100;record[0x1a]=1;
+    native(actor,record);
+    Check(outcomeCalls==1 && outcomeOwner==37 && outcomeVictim==71 && outcomeValue==100 && outcomeFf && *reinterpret_cast<float*>(record+20)==100,
+        "damage outcome observer sees unsubscribed native damage without altering hull loss");
+    preDamage=Damage;*reinterpret_cast<float*>(record+20)=100;record[0x1a]=0;
+    native(actor,record);
+    Check(outcomeCalls==2 && outcomeValue==50 && !outcomeFf && *reinterpret_cast<float*>(record+20)==50,
+        "damage outcome observer sees final post-PreDamage damage");
+    preDamage=nullptr;vrv::combat::DamageOutcomeHook()=nullptr;record[0x1a]=0;
     Check(damageHook.Remove() && !std::memcmp(image+0x152f5f,damageExit,sizeof(damageExit)),"restore exact damage-policy epilogue");
     // Bullet initialization has already populated position, velocity, owner,
     // team and life before the final native AND at the observed boundary.
@@ -362,7 +416,7 @@ int main() {
     vrv::engine185::EventHook deathHook;
     Check(deathHook.Install(module,0x13cdc7,deathSite,sizeof(deathSite),UnpilotedDeathEvent),"install reviewed native unpiloted destruction boundary");
     using NativeDeath=unsigned (__thiscall*)(void*,int);
-    const auto nativeDeath=reinterpret_cast<NativeDeath>(deathStart);unpilotedDeath=Death;
+    const auto nativeDeath=reinterpret_cast<NativeDeath>(deathStart);unpilotedDeath=Death;ragdollDeath=RagdollDeath;
     vrv::messages::Jump(image+0x156ad3,reinterpret_cast<void*>(&NativeWhoShotMe));
     *reinterpret_cast<int*>(actor+0x550)=37;
     for(world=0;world<3;++world){
@@ -378,6 +432,9 @@ int main() {
     Check(deathCalls==1,"occupied craft keeps its existing native mission callback only");
     *reinterpret_cast<int*>(actor+0x7f0)=0;unpilotedDeath=nullptr;nativeDeath(actor,0);
     Check(deathCalls==1,"unsubscribed death observer is inert");
+    Check(ragdollDeathCalls==2 && ragdollDeathEntity==actor,"ragdoll receives the original dying craft independently of the announcer");
+    ragdollDeath=nullptr;nativeDeath(actor,0);
+    Check(ragdollDeathCalls==2,"unsubscribed ragdoll observer is inert");
     Check(deathHook.Remove()&&!std::memcmp(image+0x13cdc7,deathSite,sizeof(deathSite)),"death observer removal restores reviewed native bytes");
     // Generic Entity handles include explosions which GetObjInfo excludes.
     vrv::messages::Jump(image+0x1f0eb1,reinterpret_cast<void*>(&ResolveSource));
@@ -657,9 +714,17 @@ int main() {
     Check(*reinterpret_cast<int*>(fixtureHitmark+0x12c)==900 && *reinterpret_cast<int*>(fixtureHitmark+0x130)==640 &&
         *reinterpret_cast<int*>(fixtureHitmark+0x14c)==900 && *reinterpret_cast<int*>(fixtureHitmark+0x150)==640,
         "actual reviewed native SetPosition updates current/default physical pixels with the x86 thiscall ABI");
+    for(const char* root:{"|VrvAvionicsApd1","|VrvAvionicsWarn1","|VrvAvionicsTad1"})
+        Check(Vrv185IFaceSetPosition(root,0,0),"production adapter locates every avionics overlay root, including the TAD");
     Check(!Vrv185IFaceSetPosition("|CommandPanel",900,640),"reticle position adapter cannot move unrelated HUD controls");
     for(const char* edge:{"|VrvDamageDirection1T","|VrvDamageDirection12R","|VrvDamageDirection3B","|VrvDamageDirection4L","|VrvDamageShade1T","|VrvDamageShade12R","|VrvDamageShade3B","|VrvDamageShade4L","|VrvDamageAim1T","|VrvDamageAim12R","|VrvDamageAim3B","|VrvDamageAim4L"})
         Check(Vrv185IFaceSetPosition(edge,900,640),"production adapter moves each generated incoming-damage edge");
+    for(const char* rung:{"|VrvMortarLadderMark0L","|VrvMortarLadderMark0R","|VrvMortarLadderMark9L","|VrvMortarLadderMark9R",
+        "|VrvMortarLadderMark10L","|VrvMortarLadderMark10R","|VrvMortarLadderMark19L","|VrvMortarLadderMark19R"})
+        Check(Vrv185IFaceSetPosition(rung,900,640),"production adapter moves each generated mortar-ladder pip");
+    for(const char* invalid:{"|VrvMortarLadderMark","|VrvMortarLadderMarkL","|VrvMortarLadderMark0","|VrvMortarLadderMark0X",
+        "|VrvMortarLadderMark123L","|VrvMortarLadderMark0LL","|VrvMortarLadderMark0L.F1"})
+        Check(!Vrv185IFaceSetPosition(invalid,900,640),"mortar-ladder adapter rejects unrelated or malformed names");
     for(const char* invalid:{"|VrvDamageDirection","|VrvDamageDirectionT","|VrvDamageDirection0T","|VrvDamageDirection1T.F0",
         "|VrvDamageDirection1TExtra","|VrvDamageDirection1X","|VrvDamageDirection12345678901T","|VrvDamageShade","|VrvDamageShade0T","|VrvDamageShade1T.F0","|VrvDamageShade1X",
         "|VrvDamageAim","|VrvDamageAim0T","|VrvDamageAim1T.F0","|VrvDamageAim1X","|VrvDamageAim12345678901T"})

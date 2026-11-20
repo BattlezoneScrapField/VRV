@@ -6,8 +6,10 @@
 // pickup arrives there exactly once, with the scrap still named. The killer
 // is the craft that took it when the engine names one; a scavenger's or a
 // computer craft's collection names that craft and gives the player nothing.
-// Without a killer the player's craft must stand within kPICKUP_RANGE of the
-// scrap (GetPosition2: GetPosition reads (0, 0, 0) in ObjectKilled).
+// Without a killer a human-piloted craft must stand within kPICKUP_RANGE of
+// the scrap (GetPosition2: GetPosition reads (0, 0, 0) in ObjectKilled).
+// In a network game every peer must reach the same answer, so the taker is a
+// synchronized handle and never this peer's own player (T-945).
 //
 // A bonus changes the lockstep world, so world 0 only, as the pocket charges
 // do. The rules themselves are ScrapRestore.h, which has no engine calls.
@@ -41,9 +43,51 @@ namespace vrv
 			return NeedsRestore(HealthOf(h), MaxHealthOf(h), AmmoOf(h), MaxAmmoOf(h));
 		}
 
+		// The human-piloted craft nearest the scrap within kPICKUP_RANGE, in
+		// canonical shared-sequence order when distances tie. World 0 only.
+		inline Handle NearestPlayerCraft(Handle Scrap)
+		{
+			if((GetCurWorld() != 0) || !Scrap)
+				return 0;
+			size_t count = 0;
+			GetAllGameObjectHandles(count, nullptr);
+			if(!count)
+				return 0;
+			std::vector<Handle> handles(count);
+			if(!GetAllGameObjectHandles(count, handles.data()))
+				return 0;
+			Vector at(0, 0, 0);
+			GetPosition2(Scrap, at);
+			Handle nearest = 0;
+			float nearestDistance = 0.0f;
+			unsigned nearestSequence = 0;
+			for(Handle h : handles)
+			{
+				if((h == 0) || (h == Scrap) || !IsAround(h) || !IsAlive2(h))
+					continue;
+				if(!IsPlayer(h) || !(IsCraftButNotPerson(h) || IsPerson(h)))
+					continue;
+				Vector here(0, 0, 0);
+				GetPosition(h, here);
+				const float dx = here.x - at.x, dy = here.y - at.y, dz = here.z - at.z;
+				const float distance = dx * dx + dy * dy + dz * dz;
+				// The low twenty bits are the shared object sequence; upper
+				// slot bits are local to a peer and may not order a decision.
+				const unsigned sequence = static_cast<unsigned>(h) & 0xfffffu;
+				if(!nearest || (distance < nearestDistance) ||
+					((distance == nearestDistance) && (sequence < nearestSequence)))
+				{
+					nearest = h;
+					nearestDistance = distance;
+					nearestSequence = sequence;
+				}
+			}
+			return ((nearest != 0) && (nearestDistance <= kPICKUP_RANGE * kPICKUP_RANGE)) ? nearest : 0;
+		}
+
 		// The engine reports a scrap picked up: Scrap is the scrap object,
-		// Taker the killer the engine named (0: none). True when the player's
-		// craft took it and the bonus was spent.
+		// Taker the killer the engine named (0: none). True when a human
+		// player's craft took it and the bonus was spent.
 		inline bool ObservePickup(int World, Handle Scrap, Handle Taker)
 		{
 			if((World != 0) || !Scrap)
@@ -54,23 +98,27 @@ namespace vrv
 			if(!GetObjInfo(Scrap, Get_EntityType, cls) ||
 				(_stricmp(cls, "CLASS_ID_SCRAP") != 0 && _stricmp(cls, "CLASS_SCRAP") != 0))
 				return false;
-			const Handle me = GetPlayerHandle();
-			if(!me || (me == Scrap) || !IsAround(me) || !IsAlive2(me) || !(IsCraftButNotPerson(me) || IsPerson(me)))
-				return false;
-			if(Taker != me)
+			// Who took it is synchronized world state: the engine's killer,
+			// when it names a human-piloted craft. Never GetPlayerHandle(),
+			// which answers differently on each peer.
+			Handle me = 0;
+			if(Taker && (Taker != Scrap) && IsAround(Taker) && IsCraftOrPerson(Taker))
 			{
-				// Another craft took it: no bonus for the player.
-				if(Taker && IsAround(Taker) && IsCraftOrPerson(Taker))
+				// A scavenger or a computer craft: no player bonus.
+				if(!IsPlayer(Taker) || !(IsCraftButNotPerson(Taker) || IsPerson(Taker)))
 					return false;
-				// The engine named no taker: only a pickup at the player's own
-				// hull counts, which is where the magnet leaves the scrap.
-				Vector at(0, 0, 0), here(0, 0, 0);
-				GetPosition2(Scrap, at);
-				GetPosition(me, here);
-				const float dx = at.x - here.x, dy = at.y - here.y, dz = at.z - here.z;
-				if(!((dx * dx + dy * dy + dz * dz) <= kPICKUP_RANGE * kPICKUP_RANGE))
+				me = Taker;
+			}
+			else
+			{
+				// The engine named no live taker: only a pickup at a human
+				// craft's own hull counts, which is where the magnet leaves it.
+				me = NearestPlayerCraft(Scrap);
+				if(!me)
 					return false;
 			}
+			if(!IsAlive2(me))
+				return false;
 			const long health = HealthOf(me), maxHealth = MaxHealthOf(me);
 			const long ammo = AmmoOf(me), maxAmmo = MaxAmmoOf(me);
 			const bool missing = NeedsRestore(health, maxHealth, ammo, maxAmmo);
@@ -121,7 +169,11 @@ namespace vrv
 				GetPosition(h, at);
 				const float dx = at.x - here.x, dy = at.y - here.y, dz = at.z - here.z;
 				const float distance = dx * dx + dy * dy + dz * dz;
-				if(!nearest || (distance < nearestDistance))
+				// Equal distances still pick the same piece on every peer.
+				const unsigned sequence = static_cast<unsigned>(h) & 0xfffffu;
+				const unsigned nearestSequence = static_cast<unsigned>(nearest) & 0xfffffu;
+				if(!nearest || (distance < nearestDistance) ||
+					((distance == nearestDistance) && (sequence < nearestSequence)))
 				{
 					nearest = h;
 					nearestDistance = distance;

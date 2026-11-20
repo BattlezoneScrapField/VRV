@@ -563,13 +563,60 @@ void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn,i
 		}
 	}
 }
+static bool HuntClearShot(const Vector &From,const Vector &To)
+{
+	const float distance=DistanceXZ(From,To);
+	const int steps=1+(int)(distance/16.0f);
+	for(int i=1;i<steps;++i) {
+		const float t=(float)i/steps;
+		if(TerrainFindFloor(From.x+t*(To.x-From.x),From.z+t*(To.z-From.z))>From.y+5.0f+t*(To.y-From.y)) return false;
+	}
+	return true;
+}
+void HuntTactics::HeavyMoveFire()
+{
+	bool any=false;
+	for(const Member& m:m_Members) {
+		if(m.heavy && !m.repairSpot && !m.repairDepot && m.h && IsAround(m.h) && IsAlive2(m.h) && !IsPlayer(m.h) &&
+			GetCurrentCommand(m.h)==CMD_GO && (GetMaxAmmo(m.h)<=0.0f || GetAmmo(m.h)>0.08f)) { any=true; break; }
+	}
+	if(!any) return;
+	std::vector<Target> targets;
+	Collect(targets,true);
+	if(targets.empty()) return;
+	for(const Member& m:m_Members) {
+		if(!m.heavy || m.repairSpot || m.repairDepot || !m.h || !IsAround(m.h) || !IsAlive2(m.h) || IsPlayer(m.h)) continue;
+		if(GetCurrentCommand(m.h)!=CMD_GO || (GetMaxAmmo(m.h)>0.0f && GetAmmo(m.h)<=0.08f)) continue;
+		int team=0;
+		for(const Group& g:m_Groups) if(g.id==m.group) { team=g.team; break; }
+		if(team<=0) continue;
+		const Vector pos=HuntPosition(m.h);
+		const float range=185.0f;
+		Handle chosen=0;
+		if(m.target && HuntEnemy(team,m.target)) {
+			const Vector tp=HuntPosition(m.target);
+			if(DistanceXZ(pos,tp)<=range && HuntClearShot(pos,tp)) chosen=m.target;
+		}
+		if(!chosen) {
+			float bestScore=0.0f;
+			for(const Target& t:targets) {
+				if(t.team==team || IsTeamAllied(team,t.team)) continue;
+				const float d=DistanceXZ(pos,t.pos);
+				if(d>range || !HuntClearShot(pos,t.pos)) continue;
+				const float score=d-(t.building?20.0f:0.0f);
+				if(!chosen || score<bestScore) { chosen=t.h; bestScore=score; }
+			}
+		}
+		if(chosen) FireAt(m.h,chosen,true);
+	}
+}
 void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const HealAll *Medics)
 {
 	vrv::motion::Scope timing(vrv::motion::Phase::Hunt,vrv::motion::trace.Enabled()?GetCurWorld():-1,Turn);
 	if(TPS<=0) TPS=10;
 	m_CurrentTurn=Turn;
-	if(!Force && Turn<m_NextTurn) return;
 	if(!RefreshArea()) return;
+	if(!Force && Turn<m_NextTurn) { HeavyMoveFire(); return; }
 	m_NextTurn=Turn+TPS;
 	// Remove only the craft receiving a new player order, never its entire cohort.
 	m_Members.erase(std::remove_if(m_Members.begin(),m_Members.end(),[this](const Member&m){
@@ -793,6 +840,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 	m_Groups.erase(std::remove_if(m_Groups.begin(),m_Groups.end(),[this](const Group&g){
 		for(size_t i=0;i<m_Members.size();++i) if(m_Members[i].group==g.id) return false; return true;
 	}),m_Groups.end());
+	HeavyMoveFire();
 }
 
 static bool HuntVector(bool load,Vector &v)

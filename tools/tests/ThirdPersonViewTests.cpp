@@ -8,6 +8,22 @@ using namespace vrv::thirdperson;
 static int checks=0,failed=0,laserCalls=0,registryDummy=0;
 #define CHECK(x) do{++checks;if(!(x)){++failed;printf("FAIL %d: %s\n",__LINE__,#x);}}while(0)
 static float gotWeight=0;static unsigned gotContext=0;
+static float spriteX=0,spriteY=0;
+static unsigned spriteId=0,spriteColor=0,spriteFlags=0;
+__declspec(naked) static void SpriteFixture() {
+    __asm {
+        mov gotContext,ecx
+        mov spriteId,edx
+        movss spriteX,xmm3
+        mov eax,[esp+4]
+        mov spriteColor,eax
+        mov eax,[esp+8]
+        mov spriteY,eax
+        mov eax,[esp+12]
+        mov spriteFlags,eax
+        ret
+    }
+}
 __declspec(naked) static void SlerpFixture() {
     __asm movss gotWeight,xmm3
     __asm mov gotContext,ecx
@@ -45,6 +61,7 @@ static void EmbeddedImage(unsigned char* fake) {
         {0x271d6b,23,{0x6a,0x08,0x68,0xa8,0,0,0,0xb8,0x0a,0xa0,0x12,0x01,0xe8,0xbc,0x6f,0x0c,0,0x89,0x55,0xb4,0x89,0x4d,0xb0}},
         {0x335d60,9,{0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x28}},
         {0x2270b,10,{0x55,0x8b,0xec,0x56,0x8b,0x75,0x0c,0x57,0x8b,0xf9}},
+        {0x28182f,11,{0x55,0x8b,0xec,0x83,0xec,0x48,0xf3,0x0f,0x11,0x5d,0xdc}},
         {0x116228,6,{0x8d,0x44,0x24,0x50,0x8b,0xce}},
         {0x112b80,5,{0x8d,0x44,0x24,0x50,0x50}}
     };
@@ -357,6 +374,18 @@ int main(int argc,char**argv) {
     vrv::marker::markerImage=fake;vrv::marker::cameraPosition=SurfaceCamera;
     for(int cycle=0;cycle<2;++cycle) {
         CHECK(Install(reinterpret_cast<HMODULE>(fake)));slerp=&SlerpFixture;nativeLaser=&LaserFixture;
+        CHECK(screenSprite==fake+0x28182f);
+        screenSprite=&SpriteFixture;
+        unsigned char hud[0x400]={};
+        *reinterpret_cast<unsigned char**>(fake+0x48d88c)=hud;
+        *reinterpret_cast<int*>(fake+0xa8b2ecc)=12;
+        *reinterpret_cast<int*>(fake+0x4b0e1c)=7;
+        *reinterpret_cast<unsigned*>(fake+0x46a498)=0x7045b2ff;
+        CHECK(DrawCockpitReticle({321.7f,202.4f,0}));
+        CHECK(gotContext==reinterpret_cast<uintptr_t>(hud) && spriteId==7 && spriteColor==0x7045b2ff);
+        CHECK(spriteX==322 && spriteY==202 && spriteFlags==0x45);
+        *reinterpret_cast<int*>(fake+0x4b0e1c)=12;
+        CHECK(!DrawCockpitReticle({321.7f,202.4f,0}));
         for(int i=0;i<2;++i) {
             void* destination=fake+sites[i]+5+*reinterpret_cast<int*>(fake+sites[i]+1);
             SetValues({});CHECK(CallBlend(destination,.1f) && gotWeight==1.f);

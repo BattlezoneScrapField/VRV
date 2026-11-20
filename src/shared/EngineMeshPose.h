@@ -39,8 +39,10 @@ public:
         used_=(std::min)(used_+1,static_cast<unsigned>(regions_.size()));return true;
     }
 };
-template<class Readable> inline bool ReadWith(const unsigned char* object,unsigned bones,std::vector<meshskin::Matrix>& world,Readable& readable) {
+template<class Readable> inline bool ReadWith(const unsigned char* object,unsigned bones,std::vector<meshskin::Matrix>& world,Readable& readable,
+    std::vector<const unsigned char*>* instances=nullptr) {
     world.clear();if(!bones || bones>4096 || !readable(object,0x26c))return false;
+    if(instances){instances->clear();instances->reserve(bones);}
     if(*reinterpret_cast<const unsigned*>(object+0x260)!=bones)return false;
     const auto* records=*reinterpret_cast<const unsigned char* const*>(object+0x268);
     const auto* root=*reinterpret_cast<const unsigned char* const*>(object+0x150);
@@ -54,6 +56,7 @@ template<class Readable> inline bool ReadWith(const unsigned char* object,unsign
         std::memcpy(next[i].data(),instance+0x90,64);
         for(float f:next[i])if(!meshskin::FiniteFloat(f) || std::fabs(f)>1e6f)return false;
         if(std::fabs(next[i][3])>1e-4f || std::fabs(next[i][7])>1e-4f || std::fabs(next[i][11])>1e-4f || std::fabs(next[i][15]-1)>1e-4f)return false;
+        if(instances)instances->push_back(instance);
     }
     world=std::move(next);return true;
 }

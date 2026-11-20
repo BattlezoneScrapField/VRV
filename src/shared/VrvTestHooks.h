@@ -58,6 +58,11 @@
 //         team every turn (T-814); per second the enemy craft's morph state
 //         and orders; the launches are VRV.log "AI Jet:" lines.
 //         VRV_PILOT_EVERY_CALL=1 restores the old per-call scan for an A/B.
+//   aijetloop  (T-863) three stacked Scion scouts attack one player tank with
+//         two player scouts held on the firing line; per second each scout's
+//         position, command and the tank's health. The fixed rule (only
+//         structures screen a shot) must produce no tactic 4 launches here;
+//         done.txt at 25 s. VRV_AIJET_SEE_ALL=1 makes the lab craft see.
 //   holeshade  54 bullet holes on the ground 10-35 m ahead of the player
 //         (T-827), screenshots at 6 and 8 s, done.txt at 10 s: how a mark
 //         takes the terrain's colour at the profile's holes.adapt.
@@ -926,7 +931,9 @@ static inline void VrvTestDeploy(int Turn, int TPS)
 	const int t = Turn - s_Start;
 	char rotateMode[8] = "";
 	size_t rotateSize = 0;
-	const bool rotate = (getenv_s(&rotateSize, rotateMode, sizeof(rotateMode), "VRV_DEPLOY_ROTATE") == 0) && (rotateMode[0] == '1');
+	getenv_s(&rotateSize, rotateMode, sizeof(rotateMode), "VRV_DEPLOY_ROTATE");
+	const bool rotate = rotateMode[0] == '1' || !strcmp(rotateMode,"auto");
+	const bool plainAfterRotate = rotateMode[0] == '1';
 	if(rotate && !(t % TPS) && (t >= TPS) && (t <= 3 * TPS))
 	{
 		const int s = t / TPS;
@@ -947,7 +954,7 @@ static inline void VrvTestDeploy(int Turn, int TPS)
 			const Handle h = s_Vehicle[i];
 			if(!h || !IsAround(h))
 				continue;
-			const bool plain = rotate || ((i % 4) == 0);
+			const bool plain = plainAfterRotate || ((i % 4) == 0);
 			s_Quarter[i] = vrv::recycler::MiddleQuarter(h);
 			const int accepted = plain ? (SetCommand(h, CMD_DEPLOY, 0), 1) : vrv::recycler::Request(TEAM0 + i, std::vector<Handle>(1, h));
 			VrvLog("TEST deploy %d order %s: accepted %d heading %.1f, middle quarter %d", i, plain ? "plain" : "vrv", accepted,
@@ -964,14 +971,19 @@ static inline void VrvTestDeploy(int Turn, int TPS)
 		Vector p(0.0f, 0.0f, 0.0f);
 		GetPosition(h, p);
 		const float heading = VrvTestHeading(GetFront(h));
-		VrvLog("TEST deploy %d %s t=%d: cmd %d hdg %.1f agl %.2f", i, (rotate || !(i % 4)) ? "plain" : "vrv", t / TPS, (int)GetCurrentCommand(h), heading,
+		VrvLog("TEST deploy %d %s t=%d: cmd %d hdg %.1f agl %.2f", i, (plainAfterRotate || !(i % 4)) ? "plain" : "vrv", t / TPS, (int)GetCurrentCommand(h), heading,
 			p.y - TerrainFindFloor(p.x, p.z));
-		if((t == 45 * TPS) && (i % 4) && !rotate)
+		if((t == 45 * TPS) && (i % 4) && !plainAfterRotate)
 		{
-			float off = fmodf(heading - 90.0f * s_Quarter[i] + 540.0f, 360.0f) - 180.0f;
-			const bool ok = (s_Quarter[i] >= 0) && (fabsf(off) < 1.0f);
+			char name[64] = "";
+			GetObjInfo(h,Get_CFG,name);
+			const float exit = heading + ((!_strnicmp(name,"ibrecy",6) || !_strnicmp(name,"fbrecy",6)) ? 180.0f : 0.0f);
+			float off = fmodf(exit - 90.0f * s_Quarter[i] + 540.0f, 360.0f) - 180.0f;
+			char kind[64] = "";
+			GetObjInfo(h,Get_GOClass,kind);
+			const bool ok = !_stricmp(kind,"CLASS_RECYCLER") && (s_Quarter[i] >= 0) && (fabsf(off) < 1.0f);
 			ok ? ++passed : ++failed;
-			VrvLog("TEST deploy %d %s: faces %.1f, middle quarter %d", i, ok ? "PASS" : "FAIL", heading, s_Quarter[i]);
+			VrvLog("TEST deploy %d %s: %s faces %.1f, exit %.1f, middle quarter %d", i, ok ? "PASS" : "FAIL", name, heading, exit, s_Quarter[i]);
 		}
 	}
 	if(t == 45 * TPS)
@@ -2643,6 +2655,138 @@ static inline void VrvTestHoleTargets(int Turn,int TPS)
 // beside the player; then the tank morphs and the Constructor walks, and the
 // holes must stay on them. Logs, per target, its marks, how many follow
 // bones, and how far their live points stand from the object's centre.
+static inline void VrvTestDeathRagdoll(int turn, int tps)
+{
+    static int start = turn;
+    static Handle pilot = 0, walker = 0, scout = 0;
+    static Handle family[5] = {};
+    static const char* walkerFamily = std::getenv("VRV_WALKER_FAMILY");
+    static bool settingsSet = false;
+    const int elapsed = turn - start;
+    // Additional factions may compile shaders on their first visible frame.
+    const int spawnAt = (walkerFamily ? 10 : 2) * tps;
+    const int deathAt = spawnAt + (walkerFamily ? 4 : 2) * tps;
+    const auto player = GetPlayerHandle();
+    if(!player) return;
+    if(!settingsSet) {
+        settingsSet = true;
+        // The probe runs the two ragdoll switches on regardless of the
+        // profile; the owner's own switches stay untouched on disk.
+        vrv::combatvisuals::SetValues({{"ragdoll.pilot", 1}, {"ragdoll.walker", 1},
+            {"ragdoll.pilotkick", 100}, {"ragdoll.walkerkick", 100}});
+        VrvLog("TEST ragdoll: pilot and walker enabled for the probe");
+    }
+    if(elapsed == spawnAt) {
+        Matrix pose;
+        GetPosition(player, pose);
+        const auto target = [&](float ahead, float side) {
+            const float x = pose.posit.x + pose.front.x * ahead + pose.right.x * side;
+            const float z = pose.posit.z + pose.front.z * ahead + pose.right.z * side;
+            return Vector(x, TerrainFindFloor(x, z) + 1, z);
+        };
+        const int team = GetLocalPlayerTeamNumber();
+        if(walkerFamily) {
+            const char* stock[] = {"ivwalk", "fvwalk", "ivcons", "fvcons"};
+            const char* extra[] = {"cvwalk", "cvcons", "evwalk", "evcons", "evlegs_vsr"};
+            const bool extended = std::strcmp(walkerFamily, "extra") == 0;
+            const int count = extended ? 5 : 4;
+            const auto* kinds = extended ? extra : stock;
+            for(int i = 0; i < count; ++i) {
+                family[i] = BuildObject(kinds[i], team, target(60, 18.0f * (i - 0.5f * (count - 1))));
+                char config[64]{};
+                char kind[64]{};
+                GetObjInfo(family[i], Get_CFG, config);
+                GetObjInfo(family[i], Get_GOClass, kind);
+                const auto carrier = std::string("vrv_body_") + kinds[i] + ".odf";
+                VrvLog("TEST ragdoll: walker family %s %d cfg=%s class=%s carrier=%d",
+                    kinds[i], family[i], config, kind, DoesFileExist(carrier.c_str()));
+            }
+        } else {
+            pilot = BuildObject("ispilo", team, target(17, -5));
+            walker = BuildObject("ivwalk", team, target(24, 0));
+            scout = BuildObject("ivscout", team, target(18, 6));
+            VrvLog("TEST ragdoll: pilot %d, walker %d, scout %d", pilot, walker, scout);
+        }
+    }
+    if(elapsed == deathAt) {
+        for(Handle unit : family) if(unit) Damage(unit, player, 1000000);
+        if(pilot) Damage(pilot, player, 1000000);
+        if(walker) Damage(walker, player, 1000000);
+        if(scout) {
+            SetVelocity(scout, Vector(5, 1, 1));
+            Vrv185TestSnipe(scout, player);
+        }
+    }
+    // The fall, sampled from the first frame to the resting pose.
+    const int afterDeath = elapsed - deathAt;
+    if(afterDeath == 1 || afterDeath == 4 || afterDeath == 9 || afterDeath == 18 ||
+       afterDeath == 36 || afterDeath == 2 * tps || afterDeath == 3 * tps - 4)
+        IFace_ConsoleCmd("iface.screenshot");
+    if(afterDeath == 3 * tps) {
+        char dir[512] = "";
+        size_t size = 0;
+        FILE* file = nullptr;
+        if(!getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") && dir[0] &&
+           !strcat_s(dir, "\\done.txt") && !fopen_s(&file, dir, "w") && file) fclose(file);
+    }
+}
+
+// T-955: the player's craft takes a stock mortar in slot 2 and the
+// first-person ladder is shown; screenshots at 5 s and 7 s hold the rungs and
+// VRV.log records the weapon, its selected mask and the camera it projected.
+static inline void VrvTestMortarLadder(int turn, int tps)
+{
+    static int start = turn;
+    static bool armed = false;
+    const auto player = GetPlayerHandle();
+    if(!player) return;
+    if(!armed) {
+        armed = true;
+        GiveWeapon(player, 1, "gmortar");
+        SetWeaponMask(player, 2);
+        char cfg[64] = "", weapon[64] = "";
+        GetObjInfo(player, Get_CFG, cfg);
+        GetObjInfo(player, Get_Weapon1Config, weapon);
+        VrvLog("TEST mortar ladder: %s slot 2 = %s, mask %ld", cfg, weapon, GetWeaponMask(player));
+    }
+    const int elapsed = turn - start;
+    if(elapsed > 5 * tps && elapsed < 7 * tps) Vrv185SetPitch(player, 0.35f);
+    if(elapsed == 5 * tps || elapsed == 7 * tps) {
+        Vector eye, look;
+        GetCameraPosition(eye, look);
+        VrvLog("TEST mortar ladder: capture at %d s, camera elevation %.2f degrees",
+            elapsed / tps, std::atan2(look.y, std::hypot(look.x, look.z)) * 57.29578f);
+        IFace_ConsoleCmd("iface.screenshot");
+    }
+    if(elapsed == 8 * tps) {
+        GiveWeapon(player, 1, "gmdmgun");
+        SetWeaponMask(player, 2);
+    }
+    if(elapsed == 9 * tps) {
+        IFace_ConsoleCmd("iface.screenshot");
+    }
+    if(elapsed == 9 * tps + 4) {
+        GiveWeapon(player, 1, "gpopgun");
+        SetWeaponMask(player, 2);
+    }
+    if(elapsed == 10 * tps) {
+        IFace_ConsoleCmd("iface.screenshot");
+    }
+    if(elapsed == 10 * tps + 4) {
+        SetWeaponMask(player, 1);
+    }
+    if(elapsed == 11 * tps) {
+        IFace_ConsoleCmd("iface.screenshot");
+    }
+    if(elapsed == 12 * tps) {
+        char dir[512] = "";
+        size_t size = 0;
+        FILE* file = nullptr;
+        if(!getenv_s(&size, dir, sizeof(dir), "VRV_SIGNAL_DIR") && dir[0] &&
+           !strcat_s(dir, "\\done.txt") && !fopen_s(&file, dir, "w") && file) fclose(file);
+    }
+}
+
 static inline void VrvTestSkinHoles(int Turn,int TPS,bool signal=true)
 {
     static int first=-1;if(first<0)first=Turn;
@@ -3209,6 +3353,57 @@ static inline void VrvTestScionJet(int Turn,int TPS)
     if(at%TPS==0)VrvLog("TEST scion jet: %d s, enemy craft %d, morphed %d, attacking %d",at/TPS,theirs,morphed,attacking);
 }
 
+// aijetloop (T-863): three stacked Scion scouts attack one player tank while
+// two player scouts are held directly in the firing line. A craft is a flight
+// hull, never a firing-line screen (only structures are), so the fixed AI Jet
+// must not launch a clear-shot hop (tactic 4) here; before T-863 stacked
+// scouts hopped out and back from the same spot in this situation. Per second:
+// each scout's position, command, target and the target's health; done.txt at
+// 25 s. Run with VRV_AIJET_SEE_ALL=1 so lab-built craft see their enemies.
+static inline void VrvTestAiJetLoop(int Turn,int TPS)
+{
+    static int first=-1;
+    static Handle target=0, screen[2]={0,0}, scout[3]={0,0,0};
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemy=(team==2)?1:2;
+    IFace_SetInteger("vrv.jet.ai",1);
+    if(at==2*TPS) {
+        const Handle me=GetPlayerHandle(team);if(!me)return;
+        Matrix pm;GetPosition(me,pm);
+        const float len=std::hypot(pm.front.x,pm.front.z);
+        const float fx=len>.01f?pm.front.x/len:0,fz=len>.01f?pm.front.z/len:1;
+        const float rx=fz,rz=-fx;
+        const auto spot=[&](float ahead,float side) {
+            const float x=pm.posit.x+fx*ahead+rx*side,z=pm.posit.z+fz*ahead+rz*side;
+            return Vector(x,TerrainFindFloor(x,z)+2.5f,z);
+        };
+        target=BuildObject(DoesODFExist("ivtank_vsr")?"ivtank_vsr":"ivtank",team,spot(90,0));
+        for(int i=0;i<2;++i) {
+            screen[i]=BuildObject(DoesODFExist("ivscout_vsr")?"ivscout_vsr":"ivscout",team,spot(55+i*5,(i?1:-1)*6));
+            if(screen[i]){SetIndependence(screen[i],0);Stop(screen[i],1);}
+        }
+        for(int i=0;i<3;++i) {
+            scout[i]=BuildObject(DoesODFExist("fvscout_vsr")?"fvscout_vsr":"fvscout",enemy,spot(40,(i-1)*4.0f));
+            if(scout[i])SetIndependence(scout[i],0);
+        }
+        for(int i=0;i<3;++i) if(scout[i]&&target)Attack(scout[i],target,1);
+        VrvLog("TEST aijetloop: target %d screens %d/%d scouts %d/%d/%d",target,screen[0],screen[1],scout[0],scout[1],scout[2]);
+    }
+    if(at>2*TPS && at<=24*TPS && at%TPS==0) {
+        for(int i=0;i<3;++i) if(scout[i]&&IsAround(scout[i])) {
+            const Vector p=GetPosition(scout[i]);
+            VrvLog("TEST aijetloop: %d s scout %d at (%.0f,%.0f,%.0f) cmd %d target %d health %ld",
+                at/TPS,scout[i],p.x,p.y,p.z,GetCurrentCommand(scout[i]),GetTarget(scout[i]),
+                target&&IsAround(target)?static_cast<long>(GetCurHealth(target)):-1L);
+        }
+    }
+    if(at==25*TPS) {
+        char dir[512]="";size_t size=0;FILE* file=nullptr;
+        if(!getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")&&dir[0]&&
+           !strcat_s(dir,"\\done.txt")&&!fopen_s(&file,dir,"w")&&file)fclose(file);
+    }
+}
+
 // T-787: a Hunt - Destroy of 36 craft (native CMD_HUNT, adopted with the
 // profile's Hunt mode) against a defended Scion base, fought to its end. Per
 // simulated second: the wall time that second took, the slowest second so far,
@@ -3690,6 +3885,9 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "scionjet") && !IsNetworkOn() && TPS>0) {
 			VrvTestScionJet(Turn,TPS);return;
 		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "aijetloop") && !IsNetworkOn() && TPS>0) {
+			VrvTestAiJetLoop(Turn,TPS);return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "huntend") && !IsNetworkOn() && TPS>0) {
 			VrvTestHuntEnd(Turn,TPS);return;
 		}
@@ -3707,6 +3905,12 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "skinholes") && !IsNetworkOn() && TPS>0) {
 			VrvTestSkinHoles(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deathragdoll") && !IsNetworkOn() && TPS>0) {
+			VrvTestDeathRagdoll(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "mortarladder") && !IsNetworkOn() && TPS>0) {
+			VrvTestMortarLadder(Turn,TPS);return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "avionics") && !IsNetworkOn() && TPS>0) {
 			VrvTestAvionics(Turn,TPS);return;

@@ -1,5 +1,23 @@
 # MPI fixes and verification
 
+## 0.4.3 lockstep hardening (2026-11-18, T-945, SRC-826)
+
+The mission DLLs no longer reason from a peer's own player or from its object
+scan. The pocket charges' Q is local in a network game (the pod transport is
+not synchronized yet, so it changes no world state); the scrap bonus names
+its taker from the engine's killer or the nearest human craft by shared
+sequence; an MDM bomb's `isAi` is `!PlayerLaunched` from synchronized craft
+state, and `MdmDetonator::Add`/`Remove` take the lockstep world only.
+`UnitOrders::GroupRefresh`, `HealAll::FightAround`, `CpuTactics`' scan,
+`NearestLoose` and Secure Pools' coincident places are ordered by the shared
+sequence `h & 0xfffff` with the raw handle last; equal keys in a comparator
+are ordered, never `false`. `PreSnipe` overrides use the engine's
+`const char*` signature and write only under `curWorld == 0`, as does
+`StratCTF::PreGetIn`. No save field and no random draw was added:
+`Test-SaveShape` is unchanged. `Test-MdmDetonator.ps1` and
+`Test-ScrapAbsorb.ps1` pin the rules under both scan orders; `Test-MpiRules.ps1`
+holds the static invariants; both fixtures are in the declared suite.
+
 ## Current 0.3.19 candidate (2026-10-26)
 
 Native public185 command history carries role orders 6/7/8, Follow,
@@ -151,6 +169,10 @@ They do not replace a two-client game test.
 5. Join while units defend, secure pools, repair, flank or leave a factory.
    Their jobs and timing must continue, with no sync warning. Repeat save/load
    and check an older save for a damaged-file error.
+6. With two clients, pick up ground scrap at a hurt craft, fire an MDM at a
+   player and at a computer, and press Q with an empty pocket. Both clients
+   must agree on the bonus, the detonation and the local-only pocket answer;
+   no sync warning may appear.
 
 ## 0.3.1 IA parity limits (historical)
 

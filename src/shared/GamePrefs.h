@@ -68,7 +68,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -102,6 +102,13 @@ static const Set kSETS[SET_COUNT] = {
 	{ 3, { "Off", "Clock", "Arrow" }, { 0, 1, 2 } },
 	// The four races, in the game's order (PlayRoll.h's letters i f e c).
 	{ 4, { "ISDF", "Scion", "Hadean", "Cerberi" }, { 0, 1, 2, 3 } },
+	// T-946: hit-blood spray surfaces, targets, triggers and colour modes (the Blood page).
+	{ 3, { "Both", "Ground", "Pads" }, { 0, 1, 2 } },
+	{ 4, { "Mobile", "Pilots", "Craft", "All" }, { 0, 1, 2, 3 } },
+	{ 4, { "All", "Direct", "Hits", "Kills" }, { 0, 1, 2, 3 } },
+	{ 3, { "Race", "Custom", "Team" }, { 2, 0, 1 } },
+	{ 4, { "Impact", "Back", "Reflect", "Thru" }, { 0, 1, 2, 3 } },
+	{ 3, { "Off", "Cockpit", "Ring" }, { 0, 1, 2 } },
 };
 
 // ---- Per-race HUD colours (the Races page) ---------------------------------
@@ -212,7 +219,7 @@ static const Line kLINES[] = {
 	{ "Min zoom %", "sat.minzoom", kNUMBER, kLIVE, 6, 1, 5, SET_PERCENT, 25, 400, 50 },
 	{ "Max zoom %", "sat.maxzoom", kNUMBER, kLIVE, 6, 1, 6, SET_PERCENT, 25, 400, 400 },
 	{ "View bobble", "third.f2.bobble", kSWITCH, kLIVE, 9, 0, 0, SET_SWITCH, 0, 1, 0 },
-	{ "BZ1 aim", "third.f2.aim", kSWITCH, kLIVE, 9, 0, 1, SET_SWITCH, 0, 1, 1 },
+	{ "Aim reticle", "third.f2.aim", kCHOICE, kLIVE, 9, 0, 1, SET_THIRD_AIM, 0, 2, 1 },
 	{ "Laser beam", "third.f2.laser", kSWITCH, kLIVE, 9, 0, 2, SET_SWITCH, 0, 1, 0 },
 	{ "One reticle", "third.f2.single", kSWITCH, kLIVE, 9, 0, 3, SET_SWITCH, 0, 1, 1 },
 	{ "Aim dist m", "third.f2.distance", kNUMBER, kLIVE, 9, 0, 4, SET_RANGE, 10, 1000, 150 },
@@ -225,7 +232,7 @@ static const Line kLINES[] = {
 	{ "Smoothing %", "third.f2.smooth", kNUMBER, kLIVE, 9, 0, 11, SET_PERCENT, 0, 95, 0 },
 	{ "Lift m", "third.f2.lift", kNUMBER, kLIVE, 9, 0, 12, SET_PERCENT, 0, 20, 0 },
 	{ "View bobble", "third.f3.bobble", kSWITCH, kLIVE, 9, 1, 0, SET_SWITCH, 0, 1, 0 },
-	{ "BZ1 aim", "third.f3.aim", kSWITCH, kLIVE, 9, 1, 1, SET_SWITCH, 0, 1, 1 },
+	{ "Aim reticle", "third.f3.aim", kCHOICE, kLIVE, 9, 1, 1, SET_THIRD_AIM, 0, 2, 1 },
 	{ "Laser beam", "third.f3.laser", kSWITCH, kLIVE, 9, 1, 2, SET_SWITCH, 0, 1, 0 },
 	{ "One reticle", "third.f3.single", kSWITCH, kLIVE, 9, 1, 3, SET_SWITCH, 0, 1, 1 },
 	{ "Aim dist m", "third.f3.distance", kNUMBER, kLIVE, 9, 1, 4, SET_RANGE, 10, 1000, 150 },
@@ -333,15 +340,14 @@ static const Line kLINES[] = {
 	{ "Metal blend", "holes.metalblend", kCHOICE, kLIVE, 10, 1, 6, SET_METAL_BLEND, 0, 4, 0 },
 	{ "Scorch marks", "holes.scorch", kSWITCH, kLIVE, 10, 1, 7, SET_SWITCH, 0, 1, 1 },
 	{ "Scorch size %", "holes.scorchsize", kNUMBER, kLIVE, 10, 1, 8, SET_PERCENT, 25, 400, 100 },
-	{ "Pilot blood", "holes.blood", kSWITCH, kLIVE, 10, 0, 9, SET_SWITCH, 0, 1, 1 },
 	// T-842: one weapon category's one decal kind (DecalProfiles.h). Weapon and
 	// Decal pick it; the lines under them show and change it. Not in the main
 	// menu's Prefs pages (their variables are made from this table): in play only.
-	{ "Weapon", "decal.edit.weapon", kNUMBER, kLIVE, 10, 0, 10, SET_DECAL_STEP, 0, 8, 0 },
-	{ "Decal", "decal.edit.kind", kNUMBER, kLIVE, 10, 0, 11, SET_DECAL_STEP, 0, 4, 0 },
-	{ "Its decal", "decal.edit.on", kSWITCH, kLIVE, 10, 0, 12, SET_SWITCH, 0, 1, 1 },
-	{ "Its size %", "decal.edit.size", kNUMBER, kLIVE, 10, 0, 13, SET_PERCENT, 10, 800, 100 },
-	{ "Its opacity %", "decal.edit.alpha", kNUMBER, kLIVE, 10, 0, 14, SET_PERCENT, 0, 100, 80 },
+	{ "Weapon", "decal.edit.weapon", kNUMBER, kLIVE, 10, 0, 14, SET_DECAL_STEP, 0, 8, 0 },
+	{ "Decal", "decal.edit.kind", kNUMBER, kLIVE, 10, 0, 15, SET_DECAL_STEP, 0, 4, 0 },
+	{ "Its decal", "decal.edit.on", kSWITCH, kLIVE, 10, 0, 16, SET_SWITCH, 0, 1, 1 },
+	{ "Its size %", "decal.edit.size", kNUMBER, kLIVE, 10, 0, 17, SET_PERCENT, 10, 800, 100 },
+	{ "Its opacity %", "decal.edit.alpha", kNUMBER, kLIVE, 10, 0, 18, SET_PERCENT, 0, 100, 80 },
 	{ "Its life s", "decal.edit.life", kNUMBER, kLIVE, 10, 1, 14, SET_RANGE, 1, 3600, 600 },
 	{ "Its fade s", "decal.edit.fade", kNUMBER, kLIVE, 10, 1, 15, SET_RANGE, 0, 3600, 600 },
 	{ "Its range m", "decal.edit.range", kNUMBER, kLIVE, 10, 1, 16, SET_RANGE, 25, 2000, 600 },
@@ -387,6 +393,45 @@ static const Line kLINES[] = {
 	{ "Scion", "race.1.on", kSWITCH, kLOOK, 12, 1, 1, SET_SWITCH, 0, 1, 0 },
 	{ "Hadean", "race.2.on", kSWITCH, kLOOK, 12, 1, 2, SET_SWITCH, 0, 1, 0 },
 	{ "Cerberi", "race.3.on", kSWITCH, kLOOK, 12, 1, 3, SET_SWITCH, 0, 1, 0 },
+	// T-946: the Blood page (13): hit-blood colour, HP-damage scaling, cooldown, lifetime and rules.
+	{ "Blood red", "holes.bloodr", kNUMBER, kLIVE, 13, 0, 0, SET_PERCENT, 0, 255, 80 },
+	{ "Blood green", "holes.bloodg", kNUMBER, kLIVE, 13, 0, 1, SET_PERCENT, 0, 255, 10 },
+	{ "Blood blue", "holes.bloodb", kNUMBER, kLIVE, 13, 0, 2, SET_PERCENT, 0, 255, 8 },
+	{ "Opacity %", "holes.bloodalpha", kNUMBER, kLIVE, 13, 0, 3, SET_PERCENT, 0, 100, 80 },
+	{ "Min dmg opac %", "holes.bloodminalpha", kNUMBER, kLIVE, 13, 0, 4, SET_PERCENT, 0, 100, 8 },
+	{ "Blood size %", "holes.bloodsize", kNUMBER, kLIVE, 13, 0, 5, SET_PERCENT, 25, 400, 100 },
+	{ "Min dmg size %", "holes.bloodminsize", kNUMBER, kLIVE, 13, 0, 6, SET_PERCENT, 10, 100, 35 },
+	{ "Blood colour", "holes.bloodteam", kCHOICE, kLIVE, 13, 0, 7, SET_BLOOD_COLOUR, 0, 2, 2 },
+	{ "Stack drops", "holes.bloodstack", kSWITCH, kLIVE, 13, 0, 8, SET_SWITCH, 0, 1, 0 },
+	{ "Hit blood", "holes.blooddrops", kSWITCH, kLIVE, 13, 0, 9, SET_SWITCH, 0, 1, 1 },
+	{ "Full dmg HP", "holes.bloodref", kNUMBER, kLIVE, 13, 1, 0, SET_RANGE, 10, 2000, 200 },
+	{ "Cooldown s", "holes.bloodcd", kNUMBER, kLIVE, 13, 1, 1, SET_PERCENT, 0, 120, 5 },
+	{ "Blood bright %", "holes.bloodbright", kNUMBER, kLIVE, 13, 1, 2, SET_PERCENT, 10, 200, 100 },
+	{ "Range m", "holes.bloodrange", kNUMBER, kLIVE, 13, 1, 3, SET_RANGE, 25, 2000, 600 },
+	{ "Lifetime s", "holes.bloodlife", kNUMBER, kLIVE, 13, 1, 4, SET_RANGE, 1, 3600, 600 },
+	{ "Fade s", "holes.bloodfade", kNUMBER, kLIVE, 13, 1, 5, SET_RANGE, 0, 3600, 600 },
+	{ "Spray dir", "holes.blooddir", kCHOICE, kLIVE, 13, 1, 6, SET_BLOOD_DIR, 0, 3, 0 },
+	{ "Surfaces", "holes.bloodon", kCHOICE, kLIVE, 13, 1, 7, SET_BLOOD_ON, 0, 2, 0 },
+	{ "Targets", "holes.bloodtarget", kCHOICE, kLIVE, 13, 1, 8, SET_BLOOD_TARGET, 0, 3, 0 },
+	{ "Trigger", "holes.bloodwhen", kCHOICE, kLIVE, 13, 1, 9, SET_BLOOD_WHEN, 0, 3, 0 },
+	// Pilot death blood page (14): independent pilot blood pool controls.
+	{ "Pilot red", "holes.pilotr", kNUMBER, kLIVE, 14, 0, 0, SET_PERCENT, 0, 255, 80 },
+	{ "Pilot green", "holes.pilotg", kNUMBER, kLIVE, 14, 0, 1, SET_PERCENT, 0, 255, 10 },
+	{ "Pilot blue", "holes.pilotb", kNUMBER, kLIVE, 14, 0, 2, SET_PERCENT, 0, 255, 8 },
+	{ "Opacity %", "holes.pilotalpha", kNUMBER, kLIVE, 14, 0, 3, SET_PERCENT, 0, 100, 80 },
+	{ "Bright %", "holes.pilotbright", kNUMBER, kLIVE, 14, 0, 4, SET_PERCENT, 10, 200, 100 },
+	{ "Size %", "holes.pilotsize", kNUMBER, kLIVE, 14, 0, 5, SET_PERCENT, 25, 400, 100 },
+	{ "Pilot colour", "holes.pilotteam", kCHOICE, kLIVE, 14, 0, 6, SET_BLOOD_COLOUR, 0, 2, 2 },
+	{ "Pilot blood", "holes.blood", kSWITCH, kLIVE, 14, 0, 7, SET_SWITCH, 0, 1, 1 },
+	{ "Lifetime s", "holes.pilotlife", kNUMBER, kLIVE, 14, 1, 0, SET_RANGE, 1, 3600, 600 },
+	{ "Fade s", "holes.pilotfade", kNUMBER, kLIVE, 14, 1, 1, SET_RANGE, 0, 3600, 600 },
+	{ "Range m", "holes.pilotrange", kNUMBER, kLIVE, 14, 1, 2, SET_RANGE, 25, 2000, 600 },
+	// Spray page (15): hit-blood trajectory.
+	{ "Spray angle", "holes.bloodangle", kNUMBER, kLIVE, 15, 0, 0, SET_PERCENT, 15, 90, 45 },
+	{ "Max height m", "holes.bloodheight", kNUMBER, kLIVE, 15, 0, 1, SET_PERCENT, 1, 30, 6 },
+	{ "Max reach m", "holes.bloodreach", kNUMBER, kLIVE, 15, 0, 2, SET_PERCENT, 1, 40, 10 },
+	{ "Scatter %", "holes.bloodspread", kNUMBER, kLIVE, 15, 1, 0, SET_PERCENT, 0, 300, 100 },
+	{ "Hit offset %", "holes.bloodexit", kNUMBER, kLIVE, 15, 1, 1, SET_PERCENT, 0, 200, 100 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -410,6 +455,9 @@ static inline bool IsThird(const Line &l) { return !strncmp(l.key,"third.",6); }
 // them out (a menu line needs its own interface variables): in play only.
 static inline bool IsDecalEdit(const Line &l) { return decals::IsEditKey(l.key); }
 static inline bool InMenu(const Line &l) { return !IsDecalEdit(l); }
+static inline bool IsBloodRgbKey(const char *key) { return key && (!strcmp(key,"holes.bloodr") || !strcmp(key,"holes.bloodg") || !strcmp(key,"holes.bloodb")); }
+static inline bool IsPilotRgbKey(const char *key) { return key && (!strcmp(key,"holes.pilotr") || !strcmp(key,"holes.pilotg") || !strcmp(key,"holes.pilotb")); }
+static inline const char *BloodModeKeyForRgb(const char *key) { return IsBloodRgbKey(key) ? "holes.bloodteam" : IsPilotRgbKey(key) ? "holes.pilotteam" : nullptr; }
 static inline bool IsCombatVisual(const Line &l) {return !strncmp(l.key,"holes.",6) || !strncmp(l.key,"chips.",6) || !strncmp(l.key,"numbers.",8) || IsDecalEdit(l);}
 static inline bool IsHit(const Line &l) { return l.target == kHIT; }
 // T-859: the debris bounce (EngineChunkBounce.h), read by the mission's start
@@ -483,7 +531,9 @@ static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 // Page 9 mixes step rows (16 units) with three slider rows (34): range, hue
 // and ring size; thirteen rows end above the help lines.
 static const int kTHIRD_Y[13] = { 0, 16, 32, 48, 64, 98, 132, 166, 182, 198, 214, 230, 246 };
-static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
+// Pages 13, 14 and 15 keep slider rows at 31 units and compact choice/switch rows below.
+static const int kBLOOD_Y[10] = { 0, 31, 62, 93, 124, 155, 186, 218, 234, 250 };
+static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -497,7 +547,7 @@ static inline int ValueWidth(const Line &l) { return LineX(l) + kLABEL_W + kVALU
 static inline bool HasLineReset(const Line &l) { return l.set != SET_PRESET; }
 static inline int LineResetX(const Line &l) { return LineX(l) + kBUTTON_X + Pitch(l) * kSETS[l.set].count; }
 static const char *const kSLIDER_VAR = "vrv.prefs.slider";
-static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8 || (l.page == 9 && l.row >= 4 && l.row <= 6)) && l.kind == kNUMBER; }
+static inline bool HasLiveSlider(const Line &l) { return (l.page == 6 || l.page == 8 || l.page == 13 || l.page == 14 || l.page == 15 || (l.page == 9 && l.row >= 4 && l.row <= 6)) && l.kind == kNUMBER; }
 static inline Box SliderBox(const Line &l) {
 	return {LineX(l) + kBUTTON_X, LineY(l) + 18, Pitch(l) * kSETS[l.set].count - 2, 12, 0};
 }
@@ -1504,7 +1554,7 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Radar colours: lines apply live; full sprite and background apply after restarting the game.",
 		"Each layer keeps its own preset and Hue / Colorize, saturation and light. Drag sliders; release saves.",
 		"Previews show the selected colours; blips keep their team colours. HUD palette changes do not recolour the radar." },
-	{ "Shift+F2 and Shift+F3 have separate settings. BZ1 aim marks the weapon's hit surface; One reticle merges the weapons into one ring.",
+	{ "Shift+F2 and Shift+F3 have separate settings. Cockpit uses the first-person reticle. Ring uses the BZ1-style surface mark.",
 		"Laser beam brings the game's laser back. Ring size scales the ring; Aim distance is its range when the ray hits nothing.",
 		"Rigid camera follows the drawn craft from behind; pitch and roll shares 0 keep the horizon level for hovering, Lift raises it." },
 	{ "", "", "" },
@@ -1512,6 +1562,15 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "A palette for each race: turn Race HUD on, pick a race and set it on the HUD page (Preset, Hue, parts) as usual;",
 		"that race's palette is then what a mission's HUD is made with while you play it. A race switched Off keeps your own palette.",
 		"Reticle colours the reticle for the picked race (Colorize): area of the next start, like the reticle colours' page." },
+	{ "Hit-blood drops scale opacity & size by actual HP removed per 1 hit, cooling down per target (default 5s) across fights.",
+		"Spray dir Impact (default) splatters from the struck face/attacker angle instead of always through the back; Race colour by default.",
+		"Full dmg HP sets the HP loss for 100% intensity/size; Min dmg opac/size keep tiny hits faint yet visible. Spray cone sits on Spray." },
+	{ "Where a pilot dies, persistent blood pools stack separately on terrain or building pads underneath (independent of hit blood).",
+		"Pilot colour Race (default): ISDF red, Scion white, Cerberi purple, Hadean brown; editing Pilot red/green/blue switches to Custom.",
+		"Opacity %, brightness, size, lifetime, fade and range apply live and independently of hit-blood drops." },
+	{ "Hit-blood spray trajectory: Spray angle, Max height m and Max reach m control how steeply droplets arc to the ground or pad.",
+		"Scatter % widens the cone and Hit offset % shifts the start outward along the spray direction (Impact/Back/Reflect/Thru).",
+		"The Pilots page controls blood pools beneath fallen pilots." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1641,10 +1700,10 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"sat.yaw", "Camera heading in degrees. Zero keeps the normal north-facing view; 45 turns the map diagonally. Editing selects Own."},
 	{"third.f2.bobble", "Shift+F2 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F3."},
 	{"third.f3.bobble", "Shift+F3 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F2."},
-	{"third.f2.aim", "Shift+F2: outlined BZ1-style ring on the weapon's actual hit surface. Off keeps the game's own laser sight."},
-	{"third.f3.aim", "Shift+F3: outlined BZ1-style ring on the weapon's actual hit surface. Off keeps the game's own laser sight."},
-	{"third.f2.laser", "Shift+F2: Laser beam On brings the game's own laser sight back next to the BZ1 ring. Default Off hides it."},
-	{"third.f3.laser", "Shift+F3: Laser beam On brings the game's own laser sight back next to the BZ1 ring. Default Off hides it."},
+	{"third.f2.aim", "Shift+F2: Cockpit draws the first-person reticle at the hit point. Ring draws the outlined BZ1-style mark."},
+	{"third.f3.aim", "Shift+F3: Cockpit draws the first-person reticle at the hit point. Ring draws the outlined BZ1-style mark."},
+	{"third.f2.laser", "Shift+F2: Laser beam On draws the game's laser sight alongside the aim reticle."},
+	{"third.f3.laser", "Shift+F3: Laser beam On draws the game's laser sight alongside the aim reticle."},
 	{"third.f2.single", "Shift+F2: One reticle merges the weapons into one ring at their mean aim. Off draws a ring for each weapon."},
 	{"third.f3.single", "Shift+F3: One reticle merges the weapons into one ring at their mean aim. Off draws a ring for each weapon."},
 	{"third.f2.distance", "Shift+F2 marker range in metres when the aim ray hits nothing. Actual surface hits keep their true position."},
@@ -1731,7 +1790,42 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"holes.metalblend", "Metal holes meet the hull by: Mult (its colour, default), Alpha (grey decal), Add or Screen (light only), Overlay (2x)."},
 	{"holes.scorch", "Blasts scorch the ground as wide as the round is strong; a mortar leaves its crack."},
 	{"holes.scorchsize", "Scales every scorch mark and mortar crack (100 = by the round's damage)."},
-	{"holes.blood", "Where a pilot dies, blood on the ground. Same life and fade as the holes."},
+	{"holes.blood", "Where a pilot dies, a persistent blood pool stacks on the ground or pad underneath (separate from hit blood)."},
+	{"holes.blooddrops", "Enable directional hit-blood splatter weighted by HP lost per hit (independent of Pilot blood)."},
+	{"holes.bloodstack", "On stacks hit-blood drops; Off (default) merges overlapping hit drops like CS 1.6. Pilot blood always stacks."},
+	{"holes.bloodteam", "Hit-blood colour: Race (ISDF red, Scion white, Cerberi purple, Hadean brown), Custom RGB sliders, or Team colour."},
+	{"holes.bloodalpha", "Hit-blood splatter peak opacity percentage, 0 to 100 percent (default 80), at Full dmg HP."},
+	{"holes.bloodminalpha", "Minimum opacity scale (%) for tiny 1 HP hits (0 to 100, default 8); rises toward 100% at Full dmg HP."},
+	{"holes.bloodbright", "Hit-blood decal brightness and intensity, 10 to 200 percent (default 100)."},
+	{"holes.bloodsize", "Peak hit-blood splatter size scale, 25 to 400 percent (default 100), reached at Full dmg HP."},
+	{"holes.bloodminsize", "Minimum size scale (%) for small hits (10 to 100, default 35); scales up to 100% at Full dmg HP."},
+	{"holes.bloodref", "Single-hit HP loss needed for 100% hit-blood opacity and size (10 to 2000 HP, default 200)."},
+	{"holes.bloodcd", "Per-target hit-blood generation cooldown in seconds (0 to 120, default 5); 0 paints every hit."},
+	{"holes.blooddir", "Spray direction: Impact (attacker angle + surface normal), Back (-shot), Reflect (ricochet), or Thru (behind)."},
+	{"holes.bloodlife", "Hit-blood splatter lifetime in seconds, 1 to 3600 (default 600)."},
+	{"holes.bloodfade", "Hit-blood splatter fade duration in seconds, 0 to 3600 (default 600)."},
+	{"holes.bloodrange", "Maximum draw distance for hit-blood splatters in metres, 25 to 2000 (default 600)."},
+	{"holes.bloodr", "Custom hit-blood red component (0 to 255); editing automatically switches Blood colour to Custom."},
+	{"holes.bloodg", "Custom hit-blood green component (0 to 255); editing automatically switches Blood colour to Custom."},
+	{"holes.bloodb", "Custom hit-blood blue component (0 to 255); editing automatically switches Blood colour to Custom."},
+	{"holes.pilotteam", "Pilot pool colour: Race (ISDF red, Scion white, Cerberi purple, Hadean brown), Custom RGB sliders, or Team colour."},
+	{"holes.pilotalpha", "Pilot death blood opacity percentage, 0 to 100 percent (default 80), independent of hit blood."},
+	{"holes.pilotbright", "Pilot death blood brightness and intensity, 10 to 200 percent (default 100)."},
+	{"holes.pilotsize", "Scale pilot death blood pools, 25 to 400 percent (default 100)."},
+	{"holes.pilotr", "Custom pilot blood red component (0 to 255); editing automatically switches Pilot colour to Custom."},
+	{"holes.pilotg", "Custom pilot blood green component (0 to 255); editing automatically switches Pilot colour to Custom."},
+	{"holes.pilotb", "Custom pilot blood blue component (0 to 255); editing automatically switches Pilot colour to Custom."},
+	{"holes.pilotlife", "Pilot death blood lifetime in seconds, 1 to 3600 (default 600)."},
+	{"holes.pilotfade", "Pilot death blood fade duration in seconds, 0 to 3600 (default 600)."},
+	{"holes.pilotrange", "Maximum draw distance for pilot death blood in metres, 25 to 2000 (default 600)."},
+	{"holes.bloodangle", "Downward spray cone angle in degrees (15 shallow to 90 steep, default 45)."},
+	{"holes.bloodheight", "Maximum drop height in metres (1 to 30, default 6) above surface; higher airborne hits drop no puddle."},
+	{"holes.bloodreach", "Maximum horizontal spray distance from hit in metres (1 to 40, default 10)."},
+	{"holes.bloodspread", "Angle and sideways spray scatter in percent (0 straight, 100 normal, 300 wide)."},
+	{"holes.bloodexit", "Outward offset along spray direction in percent (0 drops at impact, 100 normal, 200 far)."},
+	{"holes.bloodon", "Surfaces painted by hit blood: Both ground and building pads, Ground only, or Pads only."},
+	{"holes.bloodtarget", "Which living units bleed on hit: Mobile (craft + pilots), Pilots only, Craft only, or All units."},
+	{"holes.bloodwhen", "Which weapon hits trigger blooddrops: All hits, Direct hits only, Splash/Hits, or Kills only."},
 	{"decal.edit.weapon", "Pick a weapon category (its wpnCategory: Guns, Cannons, Rockets...). The lines below set its own decals; Other is the rest."},
 	{"decal.edit.kind", "Pick the decal: plain holes, metal holes (craft, buildings), scorch, a mortar's crack, or pilot blood (one for all)."},
 	{"decal.edit.on", "Whether this weapon category leaves this decal. Guns leave no scorch or crack by default. Master switches still apply."},
@@ -1924,8 +2018,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders"};
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -2032,7 +2126,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -2064,26 +2158,25 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND)?37:l.set==SET_NUMBER_MOTION?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
-// Six pages: the five tabs after Back take 74 units each (73-wide frames), so
-// Reset starts after them.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races"};
-// Twelve tabs after Back stay left of Reset at this pitch.
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 80, kMENU_RESET_X = 590, kMENU_BOTTOM_PITCH = 42, kMENU_BOTTOM_W = 42, kMENU_TAB_W = 40;
+// Fifteen pages: the fifteen tabs after Back stay left of Reset at this pitch.
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray"};
+// Fifteen tabs after Back stay left of Reset at this pitch.
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 52, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 42, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 40;
 // The Damage page carries three sections (edge icons, reticle arrows, mask and
 // shared colour) down to row 14, and the Combat page's missile/CMS controls
 // end on row 14 too. Their notes and footer stand 32 units lower so no row and
 // no note share a pixel; every other page keeps the stock rows.
-static inline int MenuNoteY(int page) { return page == 7 || page == 5 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuBottomY(int page) { return page == 7 || page == 5 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
+static inline int MenuNoteY(int page) { return page == 7 || page == 5 || page == 10 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
 	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",
-	"VRV settings: a HUD palette for each race (in play: Ctrl+.)" };
+	"VRV settings: a HUD palette for each race (in play: Ctrl+.)", "VRV settings: Blood & hit splatter (in play: Ctrl+.)", "VRV settings: Pilot death blood (in play: Ctrl+.)", "VRV settings: Blood spray cone (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -2110,7 +2203,7 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "Left: radar lines. Right: full sprite and background. Each has a separate preset, Hue / Colorize, saturation and light.",
 		"The next mission saves these settings: lines apply then; the full sprite and background need a game restart after that mission.",
 		"In play: Ctrl+. > HUD colours > Radar colours >>, with live sliders and previews. Team blips keep their own colours." },
-	{ "Left: Shift+F2. Right: Shift+F3. Each view saves bobble, BZ1 aim, laser, one reticle, range, hue, ring size and the camera rows.",
+	{ "Left: Shift+F2. Right: Shift+F3. Cockpit uses the first-person reticle. Ring puts a BZ1-style mark on the surface.",
 		"Rigid camera follows the drawn craft; pitch and roll shares 0 keep the horizon level for hovering, Lift raises the camera.",
 		"Y aim unlock permits vertical native aim. Saved for the next mission. In play: Ctrl+. > 3rd person." },
 	{ "Weapon impact marks fade over ten minutes by default. Store up to 1048576; the separate draw limit controls visible cost.",
@@ -2122,6 +2215,15 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "A palette for each race: turn Race HUD on, pick a race, and set its colours on the HUD colours page as usual; that race's palette is what a mission's HUD",
 		"is made with while you play it. A race switched Off keeps your own palette. Copy my palette into this race starts it from the one you use now.",
 		"The reticle's colour is per race too (Colorize), from the next game start as the reticle colours' page. In play: Ctrl+. > Races." },
+	{ "Hit-blood drops scale opacity & size by actual HP removed in 1 hit (Full dmg HP, Min dmg opac/size) with per-target Cooldown s (default 5s).",
+		"Spray dir Impact (default) splatters from the struck face/attacker angle instead of through the back; Race colour, Custom RGB or Team.",
+		"Changes save for the next mission and apply at once in play. In play: Ctrl+. > Blood (with live sliders)." },
+	{ "Pilot death blood pools stack separately under fallen pilots, independent of hit-blood drops and Bulletholes opacity or size.",
+		"Pilot colour Race (default): ISDF red, Scion white, Cerberi purple, Hadean brown; Opacity %, brightness, size, Custom RGB or Team colour.",
+		"Lifetime s, Fade s, Range m and sliders save for the next mission and apply at once in play. In play: Ctrl+. > Pilots (with live sliders)." },
+	{ "Hit-blood spray trajectory: Spray angle, Max height m and Max reach m control how steeply droplets trace down to ground or pads.",
+		"Scatter % widens sideways fan and Hit offset % shifts the start along Spray dir (Impact, Back, Reflect or Thru).",
+		"In play: Ctrl+. > Spray." },
 };
 
 // A variable's value for the file: nine places (including million-mark limits), so the

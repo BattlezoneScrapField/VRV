@@ -1528,7 +1528,7 @@ bool StratCTF::Save(bool missionSave)
 // PreSnipe callback, they should (1) Ensure curWorld == 0 (lockstep)
 // -- do NOTHING if curWorld is != 0, and (2) probably queue up an
 // action to do in the next Execute() call.
-PreSnipeReturnCodes StratCTF::PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, char* pOrdnanceODF)
+PreSnipeReturnCodes StratCTF::PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)
 {
 	// If Friendly Fire is off, then see if we should disallow the snipe
 	if(!m_bIsFriendlyFireOn)
@@ -1545,8 +1545,10 @@ PreSnipeReturnCodes StratCTF::PreSnipe(const int curWorld, Handle shooterHandle,
 			}
 		}
 		// Friendly fire is off, and we're about to kill the pilot of the hit object.
-		// Set its team to 0
-		SetPerceivedTeam(victimHandle, 0);
+		// Set its team to 0. The write belongs to the authoritative world; the
+		// callback answer stays the same on every peer.
+		if(curWorld == 0)
+			SetPerceivedTeam(victimHandle, 0);
 	}
 
 	// If we got here, allow the pilot to be killed
@@ -1568,12 +1570,16 @@ PreGetInReturnCodes StratCTF::PreGetIn(const int curWorld, Handle pilotHandle, H
 	// Is this an AI pilot getting into an allied craft? If so, change
 	// the pilot's team to be the same as the craft, so that the craft
 	// remains with its owning team. If a local or remotely-controlled
-	// player tries to get in, behave as before.
-	const TEAMRELATIONSHIP relationship = GetTeamRelationship(pilotHandle, emptyCraftHandle);
-	if((relationship == TEAMRELATIONSHIP_ALLIEDTEAM) &&
-	   (!IsPlayer(pilotHandle)))
+	// player tries to get in, behave as before. The team write belongs to
+	// the authoritative world; prediction worlds must not repeat it.
+	if(curWorld == 0)
 	{
-		SetTeamNum(pilotHandle, GetTeamNum(emptyCraftHandle));
+		const TEAMRELATIONSHIP relationship = GetTeamRelationship(pilotHandle, emptyCraftHandle);
+		if((relationship == TEAMRELATIONSHIP_ALLIEDTEAM) &&
+		   (!IsPlayer(pilotHandle)))
+		{
+			SetTeamNum(pilotHandle, GetTeamNum(emptyCraftHandle));
+		}
 	}
 
 	// Always allow the entry

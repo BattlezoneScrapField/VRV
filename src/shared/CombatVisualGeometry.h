@@ -17,9 +17,12 @@ inline constexpr unsigned kMULTIPLY_BLEND=0x00690000u;
 // approach the configured range smoothly. Close details keep their full look.
 inline float VisibilityFade(float distanceSquared,float diameterPixelsTimesDistance,float focal,float range){
     if(!std::isfinite(distanceSquared) || distanceSquared<0 || !std::isfinite(range) || range<=0)return 0;
+    if(distanceSquared>=range*range)return 0;
+    const float fastCut=range*.75f;
+    if(distanceSquared<=fastCut*fastCut && (focal<=0 || (diameterPixelsTimesDistance>=0 && diameterPixelsTimesDistance*diameterPixelsTimesDistance>=9.f*distanceSquared)))return 1.f;
     const float distance=std::sqrt(distanceSquared);if(distance>=range)return 0;
     const auto smooth=[](float x){x=(std::clamp)(x,0.f,1.f);return x*x*(3-2*x);};
-    float fade=distance>range*.75f?smooth((range-distance)/(range*.25f)):1.f;
+    float fade=distance>fastCut?smooth((range-distance)/(range*.25f)):1.f;
     if(focal>0 && distance>0)fade*=smooth((diameterPixelsTimesDistance/distance-1.f)*.5f);
     return fade;
 }
@@ -123,17 +126,18 @@ inline void MetalColour(int mode,float alpha,float* out) {
     default:out[0]=out[1]=out[2]=out[3]=alpha;break;
     }
 }
-// T-832: ground decals from the owner's pictures (tools/New-DecalAtlas.py ->
-// Data/vrv_decals.dds): 4 x 2 cells, premultiplied white (rgb = alpha), drawn
-// with the multiply blend tinted by the pass colour, so the ground keeps its
-// own colour. Cells: 0-2 scorch, 3 a mortar's crack, 4-5 blood.
-inline constexpr int kDECAL_COLUMNS=4,kDECAL_ROWS=2,kDECAL_GRID=5;
+// T-832, T-946: ground decals from the owner's pictures (tools/New-DecalAtlas.py ->
+// Data/vrv_decals.dds): 4 x 4 cells, straight white (rgb = 1, alpha = A), drawn
+// with alpha blend (srcalpha / invsrcalpha) and linear RGB + alpha so the DX11
+// pixel shader fades decals into distance fog identically to the terrain.
+// Cells: 0-2 scorch, 3 a mortar's crack, 4-5 death blood, 6-13 hit blood.
+inline constexpr int kDECAL_COLUMNS=4,kDECAL_ROWS=4,kDECAL_GRID=5;
 // Above this radius a terrain decal follows the ground (5 x 5 heights); below,
 // one flat quad as a hole. Lifts are kept in 2 cm steps.
 inline constexpr float kDECAL_FLAT=.75f,kLIFT_STEP=.02f,kDECAL_OFFSET=.015f;
 inline int DecalCell(unsigned char kind,unsigned seed) {
     const unsigned pick=(seed*2654435761u)>>16;
-    return kind==kSTOMP_MARK?3:kind==kBLOOD_MARK?4+static_cast<int>(pick%2):static_cast<int>(pick%3);
+    return kind==kSTOMP_MARK?3:kind==kBLOOD_MARK?4+static_cast<int>(pick%2):kind==kHIT_BLOOD_MARK?6+static_cast<int>(pick%8):static_cast<int>(pick%3);
 }
 // The decal's two half axes on the surface plane, turned (and mirrored) by its seed.
 inline bool DecalFrame(Point normal,float half,unsigned seed,Point& a,Point& b,bool& mirror) {
@@ -160,13 +164,67 @@ template<class Floor> inline bool DecalLifts(Point point,Point normal,float half
     }
     return true;
 }
-// The pass colour: tone x opacity, opacity (the texel is premultiplied white,
-// so the ground becomes ground x lerp(1, tone, texel x opacity)).
-inline void DecalColour(unsigned char kind,float alpha,float* out) {
+// T-946: default FFA team RGB palette (matches ServiceRefresh.h kTEAM_RGB).
+inline constexpr unsigned char kBLOOD_TEAM_RGB[16][3]={
+    {190,190,190},{31,150,31},{95,213,54},{0,55,219},{61,156,255},{112,24,183},{180,82,254},{201,0,0},
+    {255,66,0},{229,153,0},{239,215,43},{15,82,28},{69,75,78},{22,22,22},{216,133,248},{114,247,225}
+};
+inline const unsigned char* BloodRaceRgb(unsigned char race) {
+    // T-946: default per-race blood colours: ISDF red, Scion white, Hadean brown, Cerberi purple.
+    static constexpr unsigned char kIsdf[3]={120,12,10},kScion[3]={232,236,240},kHadean[3]={136,72,26},kCerberi[3]={165,36,220};
+    switch(race>='A'&&race<='Z'?race-'A'+'a':race) {
+    case 'i':return kIsdf;
+    case 'f':return kScion;
+    case 'e':return kHadean;
+    case 'c':return kCerberi;
+    default:return nullptr;
+    }
+}
+inline float LinearRgb(float srgb) {
+    const float c=std::isfinite(srgb)?(std::clamp)(srgb,0.f,1.f):0.f;
+    return std::pow(c,2.2f);
+}
+inline float LinearByteRgb(unsigned char srgb) {
+    static const std::array<float,256> lut=[]{
+        std::array<float,256> table{};
+        for(int i=0;i<256;++i)table[i]=std::pow(i*(1.f/255.f),2.2f);
+        return table;
+    }();
+    return lut[srgb];
+}
+// colorMode: 0 = custom RGB, 1 = team colour, 2 = race colour (default).
+inline void BloodTone(int colorMode,int team,const unsigned char* customRgb,float brightness,float* tone,const float* customColor=nullptr,unsigned char race=0) {
+    const float bright=std::isfinite(brightness)?(std::clamp)(brightness,0.f,4.f):1.f;
+    float base[3]={customColor?LinearRgb(customColor[0]):LinearByteRgb(80),
+                   customColor?LinearRgb(customColor[1]):LinearByteRgb(10),
+                   customColor?LinearRgb(customColor[2]):LinearByteRgb(8)};
+    if(colorMode==1) {
+        if(customRgb && (customRgb[0] || customRgb[1] || customRgb[2])) {
+            base[0]=LinearByteRgb(customRgb[0])*.55f;
+            base[1]=LinearByteRgb(customRgb[1])*.55f;
+            base[2]=LinearByteRgb(customRgb[2])*.55f;
+        } else if(team>0 && team<16) {
+            base[0]=LinearByteRgb(kBLOOD_TEAM_RGB[team][0])*.55f;
+            base[1]=LinearByteRgb(kBLOOD_TEAM_RGB[team][1])*.55f;
+            base[2]=LinearByteRgb(kBLOOD_TEAM_RGB[team][2])*.55f;
+        }
+    } else if(colorMode==2) {
+        if(const unsigned char* raceRgb=BloodRaceRgb(race)) {
+            base[0]=LinearByteRgb(raceRgb[0]);
+            base[1]=LinearByteRgb(raceRgb[1]);
+            base[2]=LinearByteRgb(raceRgb[2]);
+        }
+    }
+    for(int c=0;c<3;++c)tone[c]=(std::clamp)(base[c]*bright,0.f,1.f);
+}
+// The pass colour: un-premultiplied linear RGB + opacity (the texel is straight white (1, 1, 1, A)
+// drawn with alpha blend srcalpha/invsrcalpha, so DX11 fog blends ground and decal cleanly).
+inline void DecalColour(unsigned char kind,float alpha,float* out,int colorMode=0,int team=0,const unsigned char* teamRgb=nullptr,float brightness=1.f,const float* customColor=nullptr,unsigned char race=0) {
     alpha=std::isfinite(alpha)?(std::clamp)(alpha,0.f,1.f):0;
-    const float blood[3]={.45f,.03f,.02f},none[3]={0,0,0};const float* tone=kind==kBLOOD_MARK?blood:none;
+    float blood[3]={0,0,0};
+    if(IsBloodDecal(kind))BloodTone(colorMode,team,teamRgb,brightness,blood,customColor,race);
     const float strength=kind==kSTOMP_MARK?1.f:.9f;alpha*=strength;
-    out[0]=tone[0]*alpha;out[1]=tone[1]*alpha;out[2]=tone[2]*alpha;out[3]=alpha;
+    out[0]=blood[0];out[1]=blood[1];out[2]=blood[2];out[3]=alpha;
 }
 // Entire decals outside the current camera used to reach the native renderer:
 // a terrain mark has sixteen quads, even when all of them are behind the eye.

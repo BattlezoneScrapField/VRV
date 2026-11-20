@@ -202,6 +202,31 @@ void TestInputOwnerAndZeroLeakageTransitionLatch() {
     clean = latch.Update(OWNER_SATELLITE, KM_W, &pressed);
     ASSERT_TRUE(clean == KM_NONE);
     ASSERT_TRUE(pressed == KM_NONE);
+
+    // 9. Ejecting / hopping out of a craft while holding W+D (OWNER_FPS_VEHICLE -> OWNER_FPS_PILOT)
+    //    must keep W+D unlatched so the pilot moves immediately on the ground without re-pressing W.
+    latch.Reset();
+    ASSERT_TRUE(latch.Update(OWNER_FPS_VEHICLE, KM_W | KM_D, &pressed) == (KM_W | KM_D));
+    clean = latch.Update(OWNER_FPS_PILOT, KM_W | KM_D, &pressed);
+    ASSERT_TRUE(clean == (KM_W | KM_D));
+    ASSERT_TRUE(pressed == KM_NONE);
+    ASSERT_TRUE(latch.BlockedVehicleWasdMask(OWNER_FPS_PILOT, cfg, KM_W | KM_D) == KM_NONE);
+
+    // 10. Boarding back into a craft while holding W (OWNER_FPS_PILOT -> OWNER_FPS_VEHICLE)
+    //     likewise preserves held W throttle.
+    clean = latch.Update(OWNER_FPS_VEHICLE, KM_W, &pressed);
+    ASSERT_TRUE(clean == KM_W);
+    ASSERT_TRUE(latch.BlockedVehicleWasdMask(OWNER_FPS_VEHICLE, cfg, KM_W) == KM_NONE);
+
+    // 11. Satellite -> FPS latch still blocks W across subsequent FPS vehicle <-> pilot switches until released.
+    latch.Update(OWNER_SATELLITE, KM_NONE, &pressed);
+    latch.Update(OWNER_SATELLITE, KM_W, &pressed);
+    latch.Update(OWNER_FPS_VEHICLE, KM_W, &pressed);
+    ASSERT_TRUE(latch.BlockedVehicleWasdMask(OWNER_FPS_VEHICLE, cfg, KM_W) == KM_W);
+    latch.Update(OWNER_FPS_PILOT, KM_W, &pressed);
+    ASSERT_TRUE(latch.BlockedVehicleWasdMask(OWNER_FPS_PILOT, cfg, KM_W) == KM_W);
+    latch.Update(OWNER_FPS_PILOT, KM_NONE, &pressed);
+    ASSERT_TRUE(latch.BlockedVehicleWasdMask(OWNER_FPS_PILOT, cfg, KM_W) == KM_NONE);
 }
 
 void TestMouseDragArbitration() {

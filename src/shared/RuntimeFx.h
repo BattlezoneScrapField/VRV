@@ -106,6 +106,42 @@ inline int ProjectPilotMotion(const std::map<std::string,std::string>& originals
     }
     return count;
 }
+// Non-interactive model carriers for death poses of installed pilot and
+// walker classes, including inherited race variants.
+static const char *const kWalkerRoots[] = { "iv_walker", "fv_walker", "walker" };
+
+inline int ProjectDeathBodies(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<bool(const std::string&)>& exists) {
+    std::map<std::string,Ini> parsed;
+    for(const auto& file : originals)
+        if(SafeOdfName(file.first)) parsed.emplace(Lower(file.first.substr(0,file.first.size()-4)),ParseIni(file.second));
+    int count = 0;
+    for(const auto& entry : parsed) {
+        const auto& name = entry.first;
+        const auto kind = RootClass(parsed,name);
+        if(kind != "person" && kind != "constructionrig" &&
+           std::find(std::begin(kWalkerRoots), std::end(kWalkerRoots), kind) == std::end(kWalkerRoots)) continue;
+        const std::string carrier = "vrv_body_" + name + ".odf";
+        if(carrier.size() > 63 || !SafeOdfName(carrier)) continue;
+        const auto geometry = InheritedIniValue(parsed,name,"gameobjectclass","geometryname");
+        const auto model = Unquote(geometry);
+        const auto dot = model.find_last_of('.');
+        if(dot == std::string::npos || (!exists(model) && !exists(model.substr(0,dot) + ".msh"))) continue;
+        auto lines = std::vector<std::string>{
+            "[GameObjectClass]", "classLabel = \"powerup\"", "geometryName = " + geometry,
+            "canSelect = false", "canCollide = false", "canDetect = false", "canInteract = false",
+            "radarSignature = 0", "heatSignature = 0", "imageSignature = 0", "ignoreMissingInf = true",
+            "maxHealth = 0", "lifeSpan = 4.0", "aiName = \"PowerUpProcess\"",
+            "[PowerUpClass]", "HitMask = 0", "PowerupClassProvides = 0", "ExplodeEndOfLifespan = false",
+            "FLOAT_HEIGHT = 0.0", "LIFT_SPRING = 0.0", "LIFT_DAMP = 0.0"
+        };
+        const auto scale = InheritedIniValue(parsed,name,"gameobjectclass","geometryscale");
+        if(!scale.empty()) lines.insert(lines.begin() + 3,"geometryScale = " + scale);
+        if(projected.emplace(carrier,Join(lines)).second) ++count;
+    }
+    return count;
+}
+
 inline int ProjectServicePods(const std::map<std::string,std::string>& originals,std::map<std::string,std::string>& projected,
     std::vector<std::string>* changedOriginals=nullptr) {
     std::map<std::string,Ini> parsed;
@@ -351,7 +387,6 @@ static const char *const kHoverRoots[] = { "aircraft", "apc", "artillery", "assa
 // Tracked craft and walkers get wrecks too (the owner): thrown over and
 // ending in a bigger blast by their weight (WreckWeight above).
 static const char *const kTrackedRoots[] = { "assaulttank", "recyclervehicle", "scavenger", "service" };
-static const char *const kWalkerRoots[] = { "iv_walker", "fv_walker", "walker" };
 inline int WreckTier(const std::string &root) {
     if(std::find(std::begin(kHoverRoots), std::end(kHoverRoots), root) != std::end(kHoverRoots)) return 1;
     if(std::find(std::begin(kTrackedRoots), std::end(kTrackedRoots), root) != std::end(kTrackedRoots)) return 2;

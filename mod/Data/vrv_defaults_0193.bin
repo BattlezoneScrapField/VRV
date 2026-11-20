@@ -58,33 +58,32 @@ ConfigureInterface()
 // VRV: resource colours begin
 ConfigureInterface()
 {
-	DefineColorGroup("VRVBUTTON")
-	{
-		Foreground(0, 240, 213, 118, 255);
-		Foreground(1, 255, 228, 126, 255);
-		Foreground(2, 240, 213, 118, 255);
-		Foreground(3, 255, 228, 126, 255);
-		Foreground(4, 155, 137, 75, 255);
-		Foreground(5, 205, 182, 100, 255);
-		Foreground(6, 205, 182, 100, 255);
-		Foreground(7, 225, 200, 110, 255);
-		Background(0, 18, 14, 7, 250);
-		Background(1, 105, 76, 37, 255);
-		Background(2, 28, 22, 12, 250);
-		Background(3, 115, 84, 42, 255);
-		Background(4, 18, 15, 8, 240);
-		Background(5, 56, 45, 24, 240);
-		Background(6, 42, 35, 19, 240);
-		Background(7, 70, 58, 31, 240);
-		Gradient(0, 34, 25, 13, 250);
-		Gradient(1, 67, 48, 24, 255);
-		Gradient(2, 43, 34, 18, 250);
-		Gradient(3, 77, 57, 28, 255);
-		Gradient(4, 13, 11, 6, 240);
-		Gradient(5, 35, 28, 15, 240);
-		Gradient(6, 28, 23, 13, 240);
-		Gradient(7, 42, 35, 18, 240);
-	}
+	DefineColorGroup("VRVBUTTON") {
+Background(0, 18, 14, 7, 250);
+Background(1, 105, 76, 37, 255);
+Background(2, 32, 28, 21, 250);
+Background(3, 119, 90, 51, 255);
+Background(4, 18, 15, 8, 240);
+Background(5, 56, 45, 24, 240);
+Background(6, 42, 35, 19, 240);
+Background(7, 70, 58, 31, 240);
+Foreground(0, 240, 213, 118, 255);
+Foreground(1, 255, 228, 126, 255);
+Foreground(2, 240, 213, 118, 255);
+Foreground(3, 255, 228, 126, 255);
+Foreground(4, 155, 137, 75, 255);
+Foreground(5, 205, 182, 100, 255);
+Foreground(6, 205, 182, 100, 255);
+Foreground(7, 225, 200, 110, 255);
+Gradient(0, 34, 25, 13, 250);
+Gradient(1, 67, 48, 24, 255);
+Gradient(2, 48, 39, 27, 250);
+Gradient(3, 81, 62, 38, 255);
+Gradient(4, 13, 11, 6, 240);
+Gradient(5, 35, 28, 15, 240);
+Gradient(6, 28, 23, 13, 240);
+Gradient(7, 42, 35, 18, 240);
+}
 	DefineColorGroup("VRVTEXT")
 	{
 		Foreground(0, 244, 217, 120, 255);

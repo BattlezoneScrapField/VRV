@@ -940,6 +940,13 @@ static Fight FightAround(int Team, const Vector &At, float Radius, Handle Self)
 	handles.resize(count);
 	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
 		return F;
+	// The sums below are float additions, so their order must be the same on
+	// every peer. Enumeration order is local; the shared object sequence is
+	// not (T-945).
+	std::sort(handles.begin(), handles.begin() + count, [](Handle a, Handle b) {
+		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (a < b);
+	});
 	fighters.clear();
 	float nearest = 1.0e30f;
 	for(size_t i = 0; i < count; ++i)

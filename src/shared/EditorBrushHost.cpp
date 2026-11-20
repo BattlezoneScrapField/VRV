@@ -523,18 +523,18 @@ void RememberLastFolder(bool editorOpen)
 	VrvLog("Editor load: dialog folder %ls", folder.c_str());
 }
 
-// T-837: Blend 10x. The pressure variable cannot do it: the editor creates
+// The pressure variable cannot do it: the editor creates
 // editor.height.pressure with SetIntegerRange(0, 100) (RVA10a8dd), and T-722's
 // 1000 never reached the brush (the owner still found 100 weak). Blend
 // (RVA109931) moves each cell towards its neighbours' mean by
 //   weight byte * pressure * frame time * 1/2550
-// (mulss xmm0, [RVA41d0a4] at RVA1099aa), clamped to 1. The patch points that
-// load at the engine's own 1/255 (RVA41d0cc, Raise's factor), so every
-// pressure blends ten times as fast. The other sign (RVA1099bc, -1/2550)
+// (mulss xmm0, [RVA41d0a4] at RVA1099aa), clamped to 1. The owner found
+// T-837's 1/255 too weak. Multiply that gain by ten for Blend Height.
+// The other sign (RVA1099bc, -1/2550)
 // stays: pushing heights away from the mean ten times as fast runs away.
-// The constant is the exe's own, so the patch outlives nothing of VRV's.
 namespace {
-const DWORD kBLEND_LOAD = 0x1099aa, kBLEND_STOCK = 0x41d0a4, kBLEND_STRONG = 0x41d0cc;
+const DWORD kBLEND_LOAD = 0x1099aa, kBLEND_STOCK = 0x41d0a4;
+const float kBLEND_STRONG = 100.0f / 2550.0f;
 unsigned char *blendAt = nullptr;
 std::uint32_t blendSaved = 0;
 bool blendTried = false; // once a mission
@@ -552,35 +552,40 @@ void RestoreBlend()
 {
 	blendTried = false;
 	if(!blendAt) return;
-	if(WriteAddress(blendAt, blendSaved)) VrvLog("Editor: stock Blend strength restored");
-	blendAt = nullptr;
+	if(WriteAddress(blendAt, blendSaved)) {
+		VrvLog("Editor: stock Blend strength restored");
+		blendAt = nullptr;
+	}
 }
 }
 
 void BoostPressure(bool editorOpen)
 {
-	if(!editorOpen || blendTried) return;
+	if(!editorOpen || blendTried || blendAt) return;
 	blendTried = true;
 	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
 	if(!image) { VrvLog("Editor: unknown engine, Blend keeps its stock strength"); return; }
 	// mulss xmm1, [ebp-0x10]; movaps xmm0, xmm1; mulss xmm0, [1/2550]; movss [ebp-0x20], xmm0
 	unsigned char expect[] = { 0xf3,0x0f,0x59,0x4d,0xf0, 0x0f,0x28,0xc1, 0xf3,0x0f,0x59,0x05,0,0,0,0, 0xf3,0x0f,0x11,0x45,0xe0 };
 	const auto stock = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image + kBLEND_STOCK));
-	const auto strong = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image + kBLEND_STRONG));
 	std::memcpy(expect + 12, &stock, 4);
-	float slow = 0.0f, fast = 0.0f;
+	const float stockFactor = 1.0f / 2550.0f;
 	unsigned char *code = image + kBLEND_LOAD - 8;
 	if(!vrv::messages::Readable(code, sizeof(expect)) || std::memcmp(code, expect, sizeof(expect)) ||
-		!vrv::messages::Readable(image + kBLEND_STOCK, 4) || !vrv::messages::Readable(image + kBLEND_STRONG, 4) ||
-		(std::memcpy(&slow, image + kBLEND_STOCK, 4), std::memcpy(&fast, image + kBLEND_STRONG, 4), std::fabs(fast - slow * 10.0f) > slow * 0.001f))
+		!vrv::messages::Readable(image + kBLEND_STOCK, 4) ||
+		std::memcmp(image + kBLEND_STOCK, &stockFactor, sizeof(stockFactor)))
 	{
 		VrvLog("Editor: Blend code not as expected, Blend keeps its stock strength");
 		return;
 	}
+	HMODULE owner = nullptr;
+	if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+		reinterpret_cast<LPCWSTR>(&kBLEND_STRONG), &owner)) return;
+	const auto strong = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&kBLEND_STRONG));
 	if(!WriteAddress(image + kBLEND_LOAD + 4, strong)) { VrvLog("Editor: Blend patch FAILED"); return; }
 	blendAt = image + kBLEND_LOAD + 4;
 	blendSaved = stock;
-	VrvLog("Editor: Blend 10x (factor 1/255, stock 1/2550)");
+	VrvLog("Editor: Blend 100x stock, 10x the previous VRV strength");
 }
 
 } }

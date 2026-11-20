@@ -91,6 +91,8 @@ $relativePaths = @(
 	'Data/HUD/colorize_x4_0.dds', 'Data/HUD/colorize_x4_5.dds', 'Data/HUD/colorize_x5_0.dds',
 	'Data/Config/Shell/vrv_shell_prefs.cfg',
 	'Data/Config/Escape/vrv_campod.cfg',
+	# T-955: the mortar ladder's indexed re-scan of the profile addon folder.
+	'Data/Config/Escape/vrv_mortar_mount.cfg',
 	'Data/Config/Escape/vrv_escape_aces.cfg',
 	'Data/Config/Escape/vrv_escape_heal.cfg',
 	'Data/Config/Escape/vrv_escape_orders.cfg',

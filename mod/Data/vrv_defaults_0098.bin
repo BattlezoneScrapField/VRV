@@ -846,33 +846,32 @@ ConfigureInterface()
 		Gradient(6, 67, 60, 33, 127);
 		Gradient(7, 124, 117, 89, 127);
 	}
-	DefineColorGroup("BLACKBLUE")
-	{
-		Foreground(0, 255, 230, 128, 255);
-		Foreground(1, 0, 0, 0, 255);
-		Foreground(2, 255, 230, 128, 255);
-		Foreground(3, 0, 0, 0, 255);
-		Foreground(4, 191, 172, 96, 255);
-		Foreground(5, 160, 160, 160, 255);
-		Foreground(6, 160, 160, 160, 255);
-		Foreground(7, 255, 230, 128, 255);
-		Background(0, 11, 9, 5, 255);
-		Background(1, 209, 189, 105, 255);
-		Background(2, 20, 17, 9, 255);
-		Background(3, 255, 230, 128, 255);
-		Background(4, 11, 9, 5, 255);
-		Background(5, 44, 40, 22, 255);
-		Background(6, 44, 40, 22, 255);
-		Background(7, 89, 80, 44, 255);
-		Gradient(0, 11, 9, 5, 255);
-		Gradient(1, 153, 138, 77, 255);
-		Gradient(2, 20, 17, 9, 255);
-		Gradient(3, 199, 179, 100, 255);
-		Gradient(4, 11, 9, 5, 255);
-		Gradient(5, 44, 40, 22, 255);
-		Gradient(6, 44, 40, 22, 255);
-		Gradient(7, 89, 80, 44, 255);
-	}
+	DefineColorGroup("BLACKBLUE") {
+Background(0, 25, 22, 12, 255);
+Background(1, 209, 189, 105, 255);
+Background(2, 39, 36, 26, 255);
+Background(3, 223, 203, 119, 255);
+Background(4, 25, 22, 12, 255);
+Background(5, 44, 40, 22, 255);
+Background(6, 44, 40, 22, 255);
+Background(7, 89, 80, 44, 255);
+Foreground(0, 255, 230, 128, 255);
+Foreground(1, 0, 0, 0, 255);
+Foreground(2, 255, 230, 128, 255);
+Foreground(3, 0, 0, 0, 255);
+Foreground(4, 191, 172, 96, 255);
+Foreground(5, 160, 160, 160, 255);
+Foreground(6, 160, 160, 160, 255);
+Foreground(7, 255, 230, 128, 255);
+Gradient(0, 25, 22, 12, 255);
+Gradient(1, 153, 138, 77, 255);
+Gradient(2, 39, 36, 26, 255);
+Gradient(3, 167, 152, 91, 255);
+Gradient(4, 25, 22, 12, 255);
+Gradient(5, 44, 40, 22, 255);
+Gradient(6, 44, 40, 22, 255);
+Gradient(7, 89, 80, 44, 255);
+}
 	DefineColorGroup("LANCOLOR")
 	{
 		Foreground(0, 255, 255, 255, 240);
@@ -888,60 +887,58 @@ ConfigureInterface()
 		Gradient(2, 89, 64, 31, 255);
 		Gradient(3, 105, 76, 37, 255);
 	}
-	DefineColorGroup("DEFAULT")
-	{
-		Foreground(0, 255, 230, 128, 255);
-		Foreground(1, 0, 0, 0, 255);
-		Foreground(2, 255, 230, 128, 255);
-		Foreground(3, 0, 0, 0, 255);
-		Foreground(4, 255, 255, 255, 255);
-		Foreground(5, 255, 255, 255, 255);
-		Foreground(6, 255, 255, 255, 255);
-		Foreground(7, 0, 0, 0, 255);
-		Background(0, 98, 71, 34, 127);
-		Background(1, 217, 196, 109, 127);
-		Background(2, 98, 72, 35, 127);
-		Background(3, 255, 230, 128, 127);
-		Background(4, 89, 80, 44, 127);
-		Background(5, 132, 118, 66, 127);
-		Background(6, 132, 118, 66, 127);
-		Background(7, 179, 161, 89, 127);
-		Gradient(0, 49, 35, 17, 127);
-		Gradient(1, 141, 127, 71, 127);
-		Gradient(2, 54, 40, 20, 127);
-		Gradient(3, 166, 150, 83, 127);
-		Gradient(4, 44, 40, 22, 127);
-		Gradient(5, 67, 60, 33, 127);
-		Gradient(6, 67, 60, 33, 127);
-		Gradient(7, 124, 117, 89, 127);
-	}
-	DefineColorGroup("LISTBOX")
-	{
-		Foreground(0, 255, 230, 128, 255);
-		Foreground(1, 0, 0, 0, 255);
-		Foreground(2, 255, 230, 128, 255);
-		Foreground(3, 0, 0, 0, 255);
-		Foreground(4, 191, 172, 96, 255);
-		Foreground(5, 160, 160, 160, 255);
-		Foreground(6, 160, 160, 160, 255);
-		Foreground(7, 255, 230, 128, 255);
-		Background(0, 11, 9, 5, 255);
-		Background(1, 209, 189, 105, 255);
-		Background(2, 20, 17, 9, 255);
-		Background(3, 255, 230, 128, 255);
-		Background(4, 11, 9, 5, 255);
-		Background(5, 44, 40, 22, 255);
-		Background(6, 44, 40, 22, 255);
-		Background(7, 89, 80, 44, 255);
-		Gradient(0, 11, 9, 5, 255);
-		Gradient(1, 153, 138, 77, 255);
-		Gradient(2, 20, 17, 9, 255);
-		Gradient(3, 199, 179, 100, 255);
-		Gradient(4, 11, 9, 5, 255);
-		Gradient(5, 44, 40, 22, 255);
-		Gradient(6, 44, 40, 22, 255);
-		Gradient(7, 89, 80, 44, 255);
-	}
+	DefineColorGroup("DEFAULT") {
+Background(0, 98, 71, 34, 127);
+Background(1, 217, 196, 109, 127);
+Background(2, 112, 85, 48, 127);
+Background(3, 231, 210, 123, 127);
+Background(4, 89, 80, 44, 127);
+Background(5, 132, 118, 66, 127);
+Background(6, 132, 118, 66, 127);
+Background(7, 179, 161, 89, 127);
+Foreground(0, 255, 230, 128, 255);
+Foreground(1, 0, 0, 0, 255);
+Foreground(2, 255, 230, 128, 255);
+Foreground(3, 0, 0, 0, 255);
+Foreground(4, 255, 255, 255, 255);
+Foreground(5, 255, 255, 255, 255);
+Foreground(6, 255, 255, 255, 255);
+Foreground(7, 0, 0, 0, 255);
+Gradient(0, 49, 35, 17, 127);
+Gradient(1, 141, 127, 71, 127);
+Gradient(2, 63, 49, 31, 127);
+Gradient(3, 155, 141, 85, 127);
+Gradient(4, 44, 40, 22, 127);
+Gradient(5, 67, 60, 33, 127);
+Gradient(6, 67, 60, 33, 127);
+Gradient(7, 124, 117, 89, 127);
+}
+	DefineColorGroup("LISTBOX") {
+Background(0, 25, 22, 12, 255);
+Background(1, 209, 189, 105, 255);
+Background(2, 39, 36, 26, 255);
+Background(3, 223, 203, 119, 255);
+Background(4, 25, 22, 12, 255);
+Background(5, 44, 40, 22, 255);
+Background(6, 44, 40, 22, 255);
+Background(7, 89, 80, 44, 255);
+Foreground(0, 255, 230, 128, 255);
+Foreground(1, 0, 0, 0, 255);
+Foreground(2, 255, 230, 128, 255);
+Foreground(3, 0, 0, 0, 255);
+Foreground(4, 191, 172, 96, 255);
+Foreground(5, 160, 160, 160, 255);
+Foreground(6, 160, 160, 160, 255);
+Foreground(7, 255, 230, 128, 255);
+Gradient(0, 25, 22, 12, 255);
+Gradient(1, 153, 138, 77, 255);
+Gradient(2, 39, 36, 26, 255);
+Gradient(3, 167, 152, 91, 255);
+Gradient(4, 25, 22, 12, 255);
+Gradient(5, 44, 40, 22, 255);
+Gradient(6, 44, 40, 22, 255);
+Gradient(7, 89, 80, 44, 255);
+}
 	DefineColorGroup("BACKGROUND")
 	{
 		Foreground(0, 255, 230, 128, 255);

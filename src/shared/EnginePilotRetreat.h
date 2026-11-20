@@ -1,8 +1,69 @@
 #pragma once
 #include "EngineEvents.h"
 #include <cmath>
+#include <map>
+#include <utility>
 
 namespace vrv { namespace pilotinput {
+constexpr int kAI_CROUCH_MAX_TURNS=40;
+struct CrouchState {
+    int lastTurn[4]={-1,-1,-1,-1};
+    std::map<std::pair<int,int>,int> since;
+    void Reset() {
+        for(int i=0;i<4;++i)lastTurn[i]=-1;
+        since.clear();
+    }
+};
+inline CrouchState aiCrouch;
+inline bool NonAssaultWeaponMask(const unsigned char* object,unsigned long& outMask) {
+    outMask=0;
+    if(!object || !messages::Readable(object,0x4bc))return false;
+    const auto* list=*reinterpret_cast<const unsigned char* const*>(object+0x4b8);
+    if(!list || !messages::Readable(list,0xa0))return false;
+    const unsigned assault=*reinterpret_cast<const unsigned*>(list+0x68);
+    const unsigned selected=*reinterpret_cast<const unsigned*>(list+0x9c);
+    const unsigned owned=*reinterpret_cast<const unsigned*>(list+0x98);
+    if(!(selected&assault))return false;
+    const unsigned plain=owned&~assault;
+    if(!plain)return false;
+    outMask=static_cast<unsigned long>(plain&(~plain+1u));
+    return true;
+}
+inline bool NeedsAiStand(const unsigned char* object,int world,int turn,bool walkingMotion) {
+    if(!object || !messages::Readable(object,0x728) || (object[0x2e8]&0xc0))return false;
+    const int stance=*reinterpret_cast<const int*>(object+0x590);
+    const int handle=*reinterpret_cast<const int*>(object+0x2e0);
+    const int bucket=world&3;
+    if(turn>=0 && aiCrouch.lastTurn[bucket]>=0 && turn<aiCrouch.lastTurn[bucket]) {
+        for(auto it=aiCrouch.since.begin();it!=aiCrouch.since.end();) {
+            if(it->first.first==bucket)it=aiCrouch.since.erase(it);
+            else ++it;
+        }
+    }
+    if(turn>=0)aiCrouch.lastTurn[bucket]=turn;
+    const auto key=std::make_pair(bucket,handle);
+    if(stance!=1 && stance!=2) {aiCrouch.since.erase(key);return false;}
+    const unsigned flags=*reinterpret_cast<const unsigned*>(object+0x2e8);
+    const float strafe=*reinterpret_cast<const float*>(object+0x718);
+    const float throttle=*reinterpret_cast<const float*>(object+0x71c);
+    const bool moving=walkingMotion || (flags&0x20000u)!=0 ||
+        (std::isfinite(strafe) && std::fabs(strafe)>.05f) ||
+        (std::isfinite(throttle) && std::fabs(throttle)>.05f);
+    if(moving) {aiCrouch.since.erase(key);return true;}
+    if(turn<0)return false;
+    auto known=aiCrouch.since.find(key);
+    if(known==aiCrouch.since.end()) {
+        if(aiCrouch.since.size()>=2048)return true;
+        aiCrouch.since.emplace(key,turn);
+        return false;
+    }
+    if(turn<known->second){known->second=turn;return false;}
+    return turn-known->second>=kAI_CROUCH_MAX_TURNS;
+}
+inline void ApplyStand(unsigned char* object) {
+    if(!object || !messages::Readable(object,0x728))return;
+    object[0x721]=1;
+}
 // One turning write: 0.25 rad, about 10 rad/s at the two writes per turn.
 // Literals, not std::cos/sin: the CRT may round those differently per CPU,
 // and every lockstep machine must turn the pilot to the same bits.
@@ -113,6 +174,7 @@ public:
     }
     bool Remove() {
         const bool before=hook_.Remove(),after=after_.Remove();
+        aiCrouch.Reset();
         if(!before || !after)return false;
         callback_=afterCallback_=nullptr;image_=nullptr;if(owner_==this)owner_=nullptr;return true;
     }

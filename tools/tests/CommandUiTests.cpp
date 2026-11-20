@@ -112,6 +112,11 @@ static bool IsSelected(Handle h) { ++selectionReads; return ObjectFor(h).selecte
 static bool IsAround(Handle h) { const int seq=h & 0xFFFFF; return seq>0 && (size_t)seq<=objects.size() && h==HandleFor(seq); }
 static Handle GetHandle(int sequence) { return sequence>0 && (size_t)sequence<=objects.size() ? HandleFor(sequence) : 0; }
 static bool IsAlive2(Handle h) { return IsAround(h) && ObjectFor(h).alive; }
+static bool IsPowered(Handle h) { return IsAlive2(h); }
+// The command panel's slot-4 satellite row asks the field-entry rule; this
+// fixture has no satellite and no test for that row, so it never fires. The
+// production rule is covered by the satellite host's own tests.
+static bool CanEnterSatelliteFromField() { return false; }
 static bool IsPlayer(Handle h) { return ObjectFor(h).player; }
 static Handle GetLocalUserSelectHandle() { return aimed; }
 static bool IsCraftButNotPerson(Handle h) { return ObjectFor(h).cls && strcmp(ObjectFor(h).cls,"CLASS_BUILDING")!=0; }
@@ -1332,6 +1337,12 @@ int main()
 		Check(peer->m_FighterForced[1]==1&&reactiveAttacks==beforeAttack,"the actual reactive controller keeps synchronized forced movement under enemy fire");
 		peer->m_TurnCounter=181;forcedWhere=20;peer->UpdateFighter(1,20);
 		Check(peer->m_FighterForced[1]==0&&reactiveAttacks==beforeAttack+1,"a new plain Go To after the synchronized window restores normal retaliation");
+		objects[0].cls="CLASS_ASSAULTTANK";objects[0].command=CMD_GO;
+		const int heavyBefore=reactiveAttacks;
+		peer->m_FighterInGoto[0]=0;enemyShot=1;peer->UpdateFighter(0,20);
+		enemyShot=3;peer->UpdateFighter(0,20);
+		Check(reactiveAttacks==heavyBefore && objects[0].command==CMD_GO,"a heavy assault unit keeps its manual CMD_GO reposition order under fire instead of stopping to Attack");
+		objects[0].cls="CLASS_WINGMAN";
 	}
 	deliver(peerA,historyA,{1,7,60,25,100,0,2,1,2},nativeTurn++);
 	Check(hunted+defended+securedUnits==beforeSpoof,"one foreign-team unit invalidates the entire remote command");

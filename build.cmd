@@ -21,7 +21,7 @@ set "CONFIG=%~1"
 if "%CONFIG%"=="" set "CONFIG=release"
 if /i "%CONFIG%"=="native" set "VRV_DIRECT_SOURCE_MAPS=1"
 rem build.cmd test: a release build with the in-game test scenarios (src\shared\VrvTestHooks.h).
-if /i "%CONFIG%"=="test" set "VRV_TEST_HOOKS=1"
+if /i "%CONFIG%"=="test" (set "VRV_TEST_HOOKS=1") else set "VRV_TEST_HOOKS="
 shift
 set "TARGETS="
 :collect
@@ -88,6 +88,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Bz2Cla
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EditorPath.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-VideoEditing.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-VideoFrameExport.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MortarBallistics.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MapPackNames.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
 

@@ -6,6 +6,7 @@
 #include "MpiChatEnvelope.h"
 #include "EngineObjectTrace.h"
 #include "EngineCommandCaption.h"
+#include "CombatEvents.h"
 #include "VrvLog.h"
 #include <algorithm>
 #include <cmath>
@@ -21,6 +22,9 @@ BulletAimCallback bulletAim=nullptr;
 PostPickupPowerupCallback postPickup=nullptr;
 ChatMessageSentCallback chatSent=nullptr;
 VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
+#ifdef VRV_TEST_HOOKS
+VrvRagdollDeathCallback ragdollDeath=nullptr;
+#endif
 vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent,reticleEvent;
 vrv::engine185::EventHook unpilotedDeathEvent;
 vrv::engine185::EventHook reticleDrawEvent;
@@ -62,7 +66,8 @@ bool UiFlag(const char* name,unsigned flag) {
 // epilogue, after that policy, before its caller applies damage to the hull.
 void __cdecl DamageEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
-    if(!preDamage || !registers) return;
+    auto* outcome=vrv::combat::DamageOutcomeHook();
+    if((!preDamage && !outcome) || !registers) return;
     const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
     auto* native=reinterpret_cast<unsigned char*>(registers->esi);
     if(!Readable(frame-8,sizeof(void*)) || !Readable(native,32)) return;
@@ -74,12 +79,21 @@ void __cdecl DamageEvent(const vrv::engine185::Registers* registers) {
     value.damageType=scriptDamageDepth?DAMAGE_TYPE_SCRIPT:DAMAGE_TYPE_UNKNOWN;
     value.m_SelfDamage=value.owner==handle;
     value.m_FriendlyFireDamage=native[0x1a]!=0;
-    preDamage(GetCurWorld(),handle,"VRV public engine damage",value);
-    std::memcpy(native+20,&value.value,sizeof(value.value));
+    const int currentWorld=GetCurWorld();
+    if(preDamage) {
+        preDamage(currentWorld,handle,"VRV public engine damage",value);
+        std::memcpy(native+20,&value.value,sizeof(value.value));
+    }
+    if(outcome) outcome(currentWorld,value.owner,handle,value.value,value.m_FriendlyFireDamage);
 }
 void __cdecl UnpilotedDeathEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
-    if(!unpilotedDeath || !registers || GetCurWorld()!=0) return;
+#ifdef VRV_TEST_HOOKS
+    if(!unpilotedDeath && !ragdollDeath) return;
+#else
+    if(!unpilotedDeath) return;
+#endif
+    if(!registers || GetCurWorld()!=0) return;
     const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
     const auto* craft=reinterpret_cast<const unsigned char*>(registers->ecx);
     // Native Craft destruction: 0 killed, 1 sniped, 2 ejected. The mission
@@ -96,7 +110,10 @@ void __cdecl UnpilotedDeathEvent(const vrv::engine185::Registers* registers) {
     // calls this same reviewed method directly on its still-valid ECX.
     using WhoShot=Handle (__thiscall*)(const void*);
     const Handle killer=reinterpret_cast<WhoShot>(image+0x156ad3)(craft);
-    unpilotedDeath(victim,killer);
+#ifdef VRV_TEST_HOOKS
+    if(ragdollDeath) ragdollDeath(victim,killer,craft);
+#endif
+    if(unpilotedDeath) unpilotedDeath(victim,killer);
 }
 // The round's own velocity and pose, written when its init is through: the next
 // step of the simulation moves it by these. Its speed stays what its ODF says.
@@ -393,9 +410,18 @@ bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
         int digits=0;while(*edge>='0'&&*edge<='9'&&digits<10){++edge;++digits;}
         return (*edge=='T'||*edge=='R'||*edge=='B'||*edge=='L')&&edge[1]=='\0';
     }();
+    const bool ladderMark=[name]() {
+        if(!name)return false;
+        const char* mark=!std::strncmp(name,"|VrvMortarLadderMark",20)?name+20:nullptr;
+        if(!mark)return false;
+        const char* digits=mark;while(*digits>='0'&&*digits<='9')++digits;
+        return digits!=mark && digits-mark<=2 && (*digits=='L'||*digits=='R') && digits[1]=='\0';
+    }();
     const bool owned=name && (!std::strncmp(name,"|VrvHitmark",11) ||
         (!std::strncmp(name,"|VrvKillfeed",12) && (name[12]=='\0'||name[12]=='.')) ||
-        !std::strncmp(name,"|VrvAvionicsApd",15) || !std::strncmp(name,"|VrvAvionicsWarn",16) || damageEdge);
+        !std::strncmp(name,"|VrvAvionicsApd",15) || !std::strncmp(name,"|VrvAvionicsWarn",16) ||
+        !std::strncmp(name,"|VrvAvionicsTad",15) ||
+        damageEdge || ladderMark);
     if(!image || !owned || x<-32768 || y<-32768 || x>32768 || y>32768) return false;
     using Find=void* (__stdcall*)(const char*,void*);
     void* control=reinterpret_cast<Find>(image+0x326e78)(name,nullptr);
@@ -412,6 +438,9 @@ bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom) {
 }
 void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback callback) {chatSent=callback;}
 void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback callback) {unpilotedDeath=callback;}
+#ifdef VRV_TEST_HOOKS
+void Vrv185SetRagdollDeathCallback(VrvRagdollDeathCallback callback) {ragdollDeath=callback;}
+#endif
 bool Vrv185GetEntityOdf(Handle h,char* out,size_t capacity) {
     using vrv::messages::Readable;
     if(!out || !capacity)return false;out[0]=0;
@@ -486,19 +515,40 @@ bool Vrv185GetDyingMotion(Handle h,Vector& velocity,Vector& omega) {
     omega=*reinterpret_cast<const Vector*>(object+0x32c);
     return true;
 }
-// A recycler vehicle deploys into the upright quarter-turn pose at +0xa20
-// (a Matrix: right, up, front, posit), turned by its team's Rotate Buildings.
-// The engine sets it from the heading at creation; SetPosition and driving
-// never change it (T-484, measured on ISDF and Scion recyclers). Only such a
-// pose is replaced, so another layout keeps the engine's own.
+#ifdef VRV_TEST_HOOKS
+void Vrv185TestSnipe(Handle victim,Handle shooter) {
+    auto* object=Object(victim);
+    if(Craft(object)) reinterpret_cast<void (__thiscall*)(void*,Handle,bool)>(Image()+0x1400f9)(object,shooter,false);
+}
+#endif
+// The native morph uses +0xa20 on tracked recyclers and +0x950 on hover
+// recyclers. At the start of deployment each class composes this heading
+// with Rotate Buildings (tracked 0x1489d0, hover 0x0be920).
 bool Vrv185SetDeployQuarter(Handle h,int quarter) {
     auto* object=Object(h);
-    if(!Craft(object) || quarter<0 || quarter>3) return false;
-    auto* rows=reinterpret_cast<float*>(object+0xa20);
+    auto* image=Image();
+    if(!object || !image || quarter<0 || quarter>3) return false;
+    const auto* table=*reinterpret_cast<const void* const* const*>(object);
+    const bool tracked=table==reinterpret_cast<const void* const*>(image+0x3c3b48);
+    const bool hover=table==reinterpret_cast<const void* const*>(image+0x3abba4);
+    if(!tracked && !hover) return false;
+    const unsigned poseOffset=tracked?0xa20:0x950;
+    auto* rows=reinterpret_cast<float*>(object+poseOffset);
+    if(!vrv::messages::Readable(rows,sizeof(Matrix))) return false;
     const auto same=[](float a,float b) {return std::fabs(a-b)<1e-3f;};
     const bool upright=same(rows[1],0) && same(rows[4],0) && same(rows[5],1) && same(rows[6],0) && same(rows[9],0);
     const bool quarterTurn=(same(std::fabs(rows[8]),1) && same(rows[10],0)) || (same(rows[8],0) && same(std::fabs(rows[10]),1));
     if(!upright || !quarterTurn || !same(rows[0],rows[10]) || !same(rows[2],-rows[8])) return false;
+    const auto* building=*reinterpret_cast<const unsigned char* const*>(object+poseOffset-0x14);
+    if(vrv::messages::Readable(building,0x6e)) {
+        const auto* name=reinterpret_cast<const char*>(building+0x68);
+        // The stock ISDF and Scion recycler meshes point hp_vehicle down
+        // their local -Z axis. Face that exit toward the terrain centre.
+        if(!_strnicmp(name,"ibrecy",6) || !_strnicmp(name,"fbrecy",6)) quarter=(quarter+2)%4;
+    }
+    const auto* team=*reinterpret_cast<const signed char* const*>(object+0x49c);
+    if(vrv::messages::Readable(team,0x1e) && team[0x1d]>0)
+        quarter=(quarter+4-(team[0x1d]%4))%4;
     static const float kSin[4]={0,1,0,-1},kCos[4]={1,0,-1,0};
     rows[0]=kCos[quarter];rows[2]=-kSin[quarter];
     rows[8]=kSin[quarter];rows[10]=kCos[quarter];

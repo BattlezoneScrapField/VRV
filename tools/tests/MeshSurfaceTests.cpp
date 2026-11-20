@@ -302,7 +302,7 @@ int main(int argc, char **argv) {
         };
         // The tree: root, hull (z 0), arm (z -12) carrying tip (x 1), [bone].
         const float rests[5][3] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, -12 }, { 1, 0, 0 }, { 2, 0, 0 } };
-        auto model = [&](const std::vector<std::pair<std::string, std::vector<Track>>> &animations, bool bone) {
+        auto model = [&](const std::vector<std::pair<std::string, std::vector<Track>>> &animations, bool bone, bool pad = false) {
             meshfixture::Writer w;
             w.b = "DOCB";
             w.U32(1); w.U32(1);
@@ -322,7 +322,7 @@ int main(int argc, char **argv) {
             }
             for (int i = 0; i < 8; ++i) w.U32(0x11111111u);
             w.Node("root", 0, 0, 0, 0, false); w.U32(meshfixture::kPUSH);
-            w.Node("hull", 0, 0, 0, 1, true); w.U32(meshfixture::kEND);
+            w.Node(pad ? "terrain" : "hull", 0, 0, 0, 1, true); w.U32(meshfixture::kEND);
             w.U32(meshfixture::kSIBLING);
             w.Node("arm", 0, 0, -12, 1, true); w.U32(meshfixture::kPUSH);
             w.Node("tip", 1, 0, 0, .25f, true); w.U32(meshfixture::kEND);
@@ -391,6 +391,14 @@ int main(int argc, char **argv) {
         const Key boneOut{ 3, 1, { 1, 0, 0, 0 }, { 2, 3, 0 } };
         Check(Read(model({ { "deploy", { { 4, { { 0, 1, { 1, 0, 0, 0 }, { 2, 0, 0 } }, boneOut } } } } }, true), 1.0f, bent) && bent.unfolds && !bent.deployed,
             "deploy moving a bone: no deployed shape");
+        Shape stillPad, movingPad;
+        const Key padOut{ 3, 1, { 1, 0, 0, 0 }, { 0, 2, 0 } };
+        Check(Read(model({ { "deploy", { { 4, { { 0, 1, { 1, 0, 0, 0 }, { 2, 0, 0 } }, boneOut } } } } }, true, true), 1.0f, stillPad) &&
+            stillPad.unfolds && !stillPad.deployed && stillPad.pads && !stillPad.padMovedOnDeploy,
+            "deploy moving only an upper bone leaves a drawn ground pad stationary");
+        Check(Read(model({ { "deploy", { { 1, { { 0, 1, { 1, 0, 0, 0 }, { 0, 0, 0 } }, padOut } }, { 4, { { 0, 1, { 1, 0, 0, 0 }, { 2, 0, 0 } }, boneOut } } } } }, true, true), 1.0f, movingPad) &&
+            movingPad.unfolds && !movingPad.deployed && movingPad.pads && movingPad.padMovedOnDeploy,
+            "deploy moving the pad node marks its ground pad as moving");
         Shape still;
         Check(Read(model({}, false), 1.0f, still) && !still.unfolds && !still.deployed, "no deploy, no deployed shape");
     }

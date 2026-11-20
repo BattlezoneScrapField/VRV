@@ -2,13 +2,13 @@ VRV-preferences 3
 options.instant.bool20 0
 vrv.orders.repairpercent 25
 vrv.orders.podseconds 10
-options.instant.bool24 0
+options.instant.bool24 1
 options.instant.bool25 0
 options.instant.bool27 0
-options.instant.bool28 15
+options.instant.bool28 13
 vrv.orders.autotarget 1
 vrv.orders.turretsecureshare 100
-vrv.heal.mode 1
+vrv.heal.mode 2
 vrv.heal.recycler 65
 vrv.heal.factory 50
 vrv.heal.buildings 35
@@ -18,7 +18,7 @@ vrv.orders.securemode 2
 vrv.orders.huntmode 3
 vrv.orders.defenddeepness 100
 vrv.orders.buildrecycleritem 2
-vrv.orders.buildfactoryitem 5
+vrv.orders.buildfactoryitem 3
 vrv.orders.buildpriority 2
 vrv.orders.turretdefendshare 100
 vrv.orders.autobasenav 1

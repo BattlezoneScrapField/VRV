@@ -2867,16 +2867,25 @@ bool AiDispatch::RestartStalledFight(int u, const Vector &Pos, int Command, int 
 		to = who;
 		how = "is given its Attack again";
 	}
-	else if(looking && !haveWho)
+	else if(looking && (!haveWho || (Seconds >= kSTALL_RESTART_SECONDS)))
 	{
-		// The looked-at thing is gone: the order would hold the craft for good.
+		// A look-at that lost its target, or stood this long with no enemy
+		// in reach, would hold the mortar bike on command 28 for good.
 		Stop(h, 0);
 		static int lets = 0;
 		if(lets < 96)
 		{
 			++lets;
-			VrvLog("Look at: team %d unit %d stood %d s for a target that is gone; let go", team, h, Seconds);
+			VrvLog("Look at: team %d unit %d stood %d s (%s); let go",
+				team, h, Seconds, haveWho ? "no enemy in reach" : "target gone");
 		}
+		return false;
+	}
+	if((to == 0) && (Command == CMD_HUNT) && (Seconds >= kSTALL_RESTART_SECONDS))
+	{
+		// A computer hunter that stood still this long with no enemy in reach
+		// is stuck in place; release it so the dispatcher can re-assign it.
+		Stop(h, 0);
 		return false;
 	}
 	if(to == 0)

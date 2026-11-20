@@ -20,13 +20,20 @@ inline bool IsSite(const unsigned char *at) {
     return !std::memcmp(at, kStock, kLimitAt) && (at[kLimitAt] == kStock[kLimitAt] || at[kLimitAt] == kOpen);
 }
 
-// False, changing nothing, unless both places are the comparison above.
 // Protect makes the byte writable and puts the protection back.
 template <typename Protect>
-bool Open(unsigned char *image, const Protect &write) {
+bool SetLimit(unsigned char *image, unsigned char limit, const Protect &write) {
     unsigned char *const decide = image + kRvaDecide, *const draw = image + kRvaDraw;
     if (!IsSite(decide) || !IsSite(draw)) return false;
-    return write(decide + kLimitAt, kOpen) && write(draw + kLimitAt, kOpen);
+    const auto previousDecide = decide[kLimitAt], previousDraw = draw[kLimitAt];
+    if(write(decide + kLimitAt, limit) && write(draw + kLimitAt, limit)) return true;
+    if(decide[kLimitAt] != previousDecide) write(decide + kLimitAt, previousDecide);
+    if(draw[kLimitAt] != previousDraw) write(draw + kLimitAt, previousDraw);
+    return false;
+}
+template <typename Protect>
+bool Open(unsigned char *image, const Protect &write) {
+    return SetLimit(image, kOpen, write);
 }
 
 } } // namespace vrv::lodgate

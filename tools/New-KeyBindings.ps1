@@ -110,6 +110,7 @@ if ($nativePanel) {
 	# Direct Pos(10, Y) matches the native geometry without relying on Align.
 	$rows = "`r`n// VRV COMMAND ROOTS BEGIN`r`n"
 	foreach ($row in @(@{ Key = 4; PosY = 177; Text = 'AutoDeploy'; Suffix = '' },
+		@{ Key = 4; PosY = 177; Text = 'Satellite View'; Suffix = 'Satellite'; Trigger = 'script.vrv.tactical.satellite' },
 		@{ Key = 6; PosY = 211; Text = 'Hunt'; Var = 'hunttrigger'; Suffix = '' },
 		@{ Key = 6; PosY = 211; Text = 'Defend Pools'; Var = 'hunttrigger'; Suffix = 'Turret' },
 		@{ Key = 6; PosY = 211; Text = 'Heal All'; Var = 'hunttrigger'; Suffix = 'Medic' },
@@ -118,11 +119,9 @@ if ($nativePanel) {
 		@{ Key = 7; PosY = 228; Text = 'Defend'; Var = 'bool30' },
 		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29' },
 		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23' })) {
-		$trigger = "script.vrv.tactical.key$($row.Key)"
-		# T-707: the satellite icon of the VSR Experimental build marks the
-		# recycler's slot 4, as the Satellite view row there wears it.
+		$trigger = if ($row.Trigger) { $row.Trigger } else { "script.vrv.tactical.key$($row.Key)" }
 		$iconRow = ''
-		if ($row.Key -eq 4) { $iconRow = "`t`t`tCreateControl(`"Icon`", `"STATIC`") { Pos(2, 0); Size(14, 14); Image(`"vrv_bzcsat64.dds`", 0, 0, 64, 64); ColorGroup(`"GROUPICON`"); }" }
+		if ($row.Suffix -eq 'Satellite') { $iconRow = "`t`t`tCreateControl(`"Icon`", `"STATIC`") { Pos(2, 0); Size(14, 14); Image(`"vrv_bzcsat64.dds`", 0, 0, 64, 64); ColorGroup(`"GROUPICON`"); }" }
 		# A button never handles Button::Press itself: every control in this
 		# game raises that event upward with NotifyParent and the parent's
 		# OnEvent runs. The native rows and the escape pages both work that

@@ -83,8 +83,8 @@ Assert ($secureUnits -and $secureUnits.Contains('std::sort(fresh.begin(), fresh.
 	$secureUnits.Contains('CompareCraftPlace(m_Unit[a].h, m_Unit[b].h)')) 'Secure Pools must assign pools in canonical craft order.'
 $secureTurrets = [regex]::Match($defenseSource, '(?s)int UnitDefense::StartSecureTurrets\(.*?\n\}').Value
 Assert ($secureTurrets -and $secureTurrets.Contains('CompareCraftPlace(m_Turret[a].h, m_Turret[b].h)')) 'Secure Pools must assign turret pools in canonical craft order.'
-Assert ($secureUnits.Contains('CompareGroundPlace(candPos[c], candPos[best])') -and
-	$secureTurrets.Contains('CompareGroundPlace(candPos[c], candPos[best])')) 'Equal pool candidates must be separated by synchronized place, never by list index.'
+Assert ($secureUnits.Contains('CompareGroundPlace(candPos[c], candPos[best], candPool[c], candPool[best])') -and
+	$secureTurrets.Contains('CompareGroundPlace(candPos[c], candPos[best], candPool[c], candPool[best])')) 'Equal pool candidates must be separated by synchronized place, never by list index.'
 foreach ($pick in @('void UnitDefense::HelpPosts(', 'void UnitDefense::DefendBase(', 'void UnitDefense::AssignStrikes(')) {
 	$method = [regex]::Match($defenseSource, '(?s)' + [regex]::Escape($pick) + '.*?\n\}').Value
 	Assert ($method -and $method.Contains('CompareCraftPlace(') ) "A defense pick tie must be broken by craft state: $pick"
@@ -189,6 +189,43 @@ $postLoad = [regex]::Match($orders, '(?s)bool UnitOrders::PostLoadTail\(.*?\n\}'
 foreach ($field in @('m_NewUnit', 'm_FighterGotoWho', 'm_HuntRepairSpot', 'm_FighterPrevWho', 'm_RescueUnit', 'm_FighterTarget')) {
 	Assert ($postLoad.Contains("ConvertHandles($field,")) "Joined handle was not converted: $field"
 }
+# T-945: the scrap pickup and a bomb's owner are answers from synchronized
+# world state, never this peer's own player; prediction worlds add nothing.
+$scrapHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\ScrapRestoreHost.h'))
+# The header's own comments name the call they forbid; only code counts.
+$scrapCode = ($scrapHost -split '\r?\n' | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
+Assert ($scrapCode.Contains('me = NearestPlayerCraft(Scrap);') -and
+	-not $scrapCode.Contains('GetPlayerHandle')) 'The scrap bonus takes its taker from synchronized state, never from the local player.'
+$mdm = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\MdmDetonator.h'))
+$mdmCode = ($mdm -split '\r?\n' | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
+$mdmAdd = [regex]::Match($mdm, '(?s)inline void Add\(Handle h\).*?\n\}').Value
+$mdmRemove = [regex]::Match($mdm, '(?s)inline void Remove\(Handle h\).*?\n\}').Value
+Assert ($mdmCode.Contains('inline bool PlayerLaunched(Handle Bomb, int Team)') -and
+	-not $mdmCode.Contains('GetPlayerHandle') -and -not $mdmCode.Contains('GetLocalPlayerTeamNumber')) 'A bomb is a player''s from synchronized craft state, never from the local player.'
+Assert ($mdmAdd.Contains('if(GetCurWorld() != 0) return;') -and
+	$mdmRemove.Contains('if(GetCurWorld() != 0) return;')) 'The bomb list holds lockstep objects: prediction worlds must not add or remove them.'
+# T-945: a callback's team write belongs to the authoritative world; the
+# answer it returns stays the same on every peer.
+foreach ($name in @('strategy\VRVStrat', 'stratctf\stratctf', 'mpinstant\StratInstant', 'deathmatch\deathmatch01')) {
+	$header = [IO.File]::ReadAllText((Join-Path $repo ('src\' + $name + '.h')))
+	$body = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo ('src\' + $name + '.cpp'))), '(?s)::PreSnipe\(const int curWorld.*?\n\}').Value
+	Assert ($header.Contains('PreSnipeReturnCodes PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)') -and
+		$body.Contains('if(curWorld == 0)') -and $body.Contains('SetPerceivedTeam(victimHandle, 0);')) "PreSnipe in $name must keep the engine's const signature and write in world zero only."
+}
+$preGetIn = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'src\stratctf\stratctf.cpp')), '(?s)PreGetInReturnCodes StratCTF::PreGetIn\(.*?\n\}').Value
+Assert ($preGetIn.Contains('if(curWorld == 0)') -and $preGetIn.Contains('SetTeamNum(pilotHandle, GetTeamNum(emptyCraftHandle));')) 'The PreGetIn team write must stay in world zero.'
+# T-945: float sums, slot registration and a tie-break may not follow the
+# peer's object scan; the shared object sequence orders them instead.
+$groupRefresh = [regex]::Match($orders, '(?s)Ensure all human-team fighters.*?RegisterFighter\(oh, cls\);').Value
+Assert ($groupRefresh.Contains('std::sort(allH.begin(), allH.begin() + nAll') -and
+	$groupRefresh.Contains('const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;')) 'Fighter registration must follow the shared object sequence, never the peer scan.'
+Assert ($heal.Contains('std::sort(handles.begin(), handles.begin() + count, [](Handle a, Handle b)') -and
+	$heal.Contains('const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;')) 'The FightAround float sums must run in shared-sequence order on every peer.'
+$cpuTactics = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\CpuTactics.cpp'))
+Assert ($cpuTactics.Contains('const unsigned sa=static_cast<unsigned>(a.h)&0xfffffu, sb=static_cast<unsigned>(b.h)&0xfffffu;')) 'Equal-score tactics picks must break the tie by the shared object sequence.'
+$defense = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\UnitDefense.cpp'))
+Assert ($defense.Contains('const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;') -and
+	$defense.Contains('CompareGroundPlace(const Vector &a, const Vector &b, Handle ha = 0, Handle hb = 0)')) 'Coincident secure-pool places must be ordered by the shared object sequence.'
 }
 
 $vcvars = $env:VCVARS

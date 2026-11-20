@@ -54,6 +54,9 @@ static void Attack(Handle h,Handle who,int) {
     char line[80];sprintf_s(line,"attack %d %d",h,who);nativeOrders.push_back(line);
     world[h].cmd=CMD_ATTACK; world[h].who=who;
 }
+static int moveFireCount=0;
+static Handle moveFireTarget[4096];
+static void FireAt(Handle h,Handle target,bool) { ++moveFireCount; if(h>=0 && h<4096) moveFireTarget[h]=target; }
 static void Stop(Handle h,int) {world[h].cmd=CMD_STOP;world[h].who=0;}
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) { count=world.size()-1; if(out) for(size_t i=0;i<count;++i) out[i]=reverseEnumeration?(int)count-(int)i:(int)i+1; return true; }
 static float GetTerrainMinX() { return terrainMin; } static float GetTerrainMaxX() { return terrainMax; }
@@ -102,7 +105,7 @@ void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GE
 HealAll::HealAll() {}
 Handle HealAll::FieldMedic(Handle) const { return fieldMedic; }
 #include "hunt_impl.inc"
-static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=fieldMedic=0; edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; finiteWall=false; floorSlope=0; }
+static void Reset() { world.assign(1,Object()); bytes.clear(); cursor=0; blocked=repairAvailable=false; reverseEnumeration=false; homeSlot=fieldMedic=0; moveFireCount=0; memset(moveFireTarget,0,sizeof(moveFireTarget)); edgePath.clear(); terrainMin=-2000; terrainMax=2000; groundShift=0; cliffX=1.0e9f; finiteWall=false; floorSlope=0; }
 static HuntTactics::Member &MemberOf(HuntTactics &hunt,Handle h) {
     for(auto &m:hunt.m_Members) if(m.h==h) return m;
     static HuntTactics::Member missing; return missing;
@@ -653,6 +656,21 @@ int main() {
         }
         Check(checked,"Chaos exploration checks each cliff-crossing leg instead of driving into the wall");
         Check(reachedOtherSide,"Chaos contour steering still reaches the field beyond a finite wall");
+    }
+    {
+        Reset();hunt.Init();
+        const Handle heavyTank=Add(1,"CLASS_ASSAULTTANK",0,0);
+        const Handle foe=Add(2,"CLASS_WINGMAN",140,0);
+        hunt.Start(1,{heavyTank},HuntTactics::GROUP,0,10,defense,10);
+        world[heavyTank].cmd=CMD_GO;world[heavyTank].goal=Vector(60,0,40);
+        MemberOf(hunt,heavyTank).lastCmd=CMD_GO;MemberOf(hunt,heavyTank).flankUntil=20;MemberOf(hunt,heavyTank).target=foe;
+        hunt.Execute(5,10,defense,false);
+        Check(world[heavyTank].cmd==CMD_GO && moveFireTarget[heavyTank]==foe && moveFireCount==1,
+            "a heavy Hunt tank executing a CMD_GO flank/reposition fires on the move between ticks");
+        const Handle ridgeFoe=Add(2,"CLASS_WINGMAN",150,20);cliffX=100;
+        MemberOf(hunt,heavyTank).target=ridgeFoe;world[foe].alive=false;moveFireTarget[heavyTank]=0;
+        hunt.Execute(6,10,defense,false);
+        Check(moveFireTarget[heavyTank]==0,"a heavy Hunt unit does not shoot through a mountain ridge on CMD_GO");
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

@@ -23,7 +23,7 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.3
+VRV - Vacuum Recycler Variant 0.4.4
 ```
 
 ## Short description
@@ -52,19 +52,16 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.4.3[/h2]
+[h2]What is new in 0.4.4[/h2]
 [list]
-[*]Bullet holes and bouncing impact chips (Ctrl+. > Bulletholes); hit numbers for damage and repairs (Ctrl+. > Hit numbers, off by default).
-[*]Ejected AI pilots fire at enemies on their way home.
-[*]Third person: smooth rigid camera, hitmarkers shown, aim ring kept visible in front of targets.
-[*]AI: arrived patrol and raid craft stop circling their spot; Defend adapts to base protection and keeps units sent off mid-fight; Scion Sentries and Warriors use AI Jet.
-[*]Hard computer: raids of three or more split into two prongs on opposite flanks, standing turrets are pushed further out, and the ambush waits closer to the way in.
-[*]Mortar bikes parked on the computer's own look-at order join the fight: a standing bike takes any enemy within 200 m, and raids and patrols can claim it.
-[*]Empty Scouts keep their F-group when a pilot boards; a non-main profile no longer turns leaving Play Presets into a lost mission.
+[*]Hit-blood splatters (Ctrl+. > Blood): living combat units, walkers and pilots bleed onto terrain and building pads (race/team/custom colour, stacking, brightness and filters); static buildings never bleed.
+[*]Battle FPS optimizations: cached mission ODF collision radii and craft speeds, score-before-lane checks, single-pass Hunt adoption, planar single-quad ground decals, 12,288-entry open-addressed decal cache, 128-slot skinned surface cache, linear-RGB LUT, and cached race and nearby pad lookups.
+[*]AI & Defend fixes: Defend fits compact and crater maps; Hard computer uses two-prong raids, pushes turrets out and claims look-at mortar bikes; Scion scouts stay active and flank to service pods.
+[*]Pocket pods & AutoBuild: one pod pickup grants one charge once, Q ground-scrap consume uses loose scrap within 15 m with visible timers, and AutoBuild keeps building with producer menus open.
 [/list]
-[b]Local candidate:[/b] in-game visual/audio and two-client acceptance still pending.
+[b]Local candidate:[/b] in-game performance, visual/audio and two-client acceptance still pending.
 
-[h2]From 0.4.1 / 0.4.0 / 0.3.20[/h2]
+[h2]From 0.4.3 / 0.4.1 / 0.4.0 / 0.3.20[/h2]
 [b]Use Default Public Version (2.0.185).[/b] MPI/late join remains experimental.
 [list]
 [*]Third-person surface aim ring, per-view vertical aim and rigid camera; faster pilot flicks, pilot catapult and shield; bottom loading bar; free service pods.
@@ -163,20 +160,14 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.4.3 - fresh Workshop candidate[/h2]
+[h2]VRV 0.4.4 - fresh Workshop candidate[/h2]
 [list]
-[*]Editor fixes: Map Creator new/Blank launches enable editing; direct /edit starts an editing session once. Held Ctrl+Z undoes once per press. Camera Pod aliases use hidden spectator settings.
-[*]Bullet holes on surfaces and bouncing impact chips; settings on Ctrl+. > Bulletholes.
-[*]Hit numbers (Ctrl+. > Hit numbers, off by default): HP lost after armour and shields, HP restored as +N, service-truck repairs included.
-[*]Ejected AI pilots fire at enemies on their way home.
-[*]Third person: the rigid camera no longer stutters, hitmarkers appear, the aim ring stays visible in front of targets.
-[*]Minigun hits throw the chain gun's sparks and dirt chunks.
-[*]Computer patrols and raids stop re-sending arrived craft (scouts circling in place); Defend adapts to how well the base is protected and keeps units sent off mid-fight; Scion Sentries and Warriors use AI Jet.
-[*]Hard computer: a raid of three or more splits into two prongs on opposite flanks, standing turrets count as ground held and are pushed further out, and the ambush waits closer to the way in.
-[*]Mortar bikes the computer's own plan parked on a look-at join the fight: a standing bike takes any enemy within 200 m, and raids and patrols can claim it.
-[*]Empty Scouts keep their F-group when a pilot gets in; a non-main profile no longer turns leaving Play Presets into a lost campaign mission.
+[*]Battle FPS optimizations: cached mission ODF collision radii and craft speeds, score-before-lane pruning, single-pass Hunt adoption, planar single-quad ground decals, 12,288-entry open-addressed decal geometry cache, 128-slot skinned mesh cache, linear-RGB LUT, and cached ODF race and nearby pad lookups.
+[*]Living combat craft, walkers and pilots leave hit-blood splatters (`BLOOD1..8`) projected onto terrain and building pads (Ctrl+. > Blood); static structures never bleed.
+[*]Defend fits compact and crater maps; Hard computer runs two-prong raids, pushes turrets out and claims look-at mortar bikes; Scion scouts stay active and flank to service pods.
+[*]Pocket Service pods count one charge per pickup, Q ground-scrap consume requires loose scrap within 15 m, cooldown rings stay visible, and AutoBuild keeps producing while producer menus stay open.
 [/list]
-Local candidate; native visual/audio acceptance and paired multiplayer acceptance remain separate from automated checks.
+Local candidate; native gameplay, live FPS and two-client multiplayer acceptance remain separate from automated checks.
 ```
 
 ## Guide, post 1: controls and settings

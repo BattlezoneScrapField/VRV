@@ -1065,7 +1065,7 @@ bool StratInstant::Save(bool missionSave)
 // PreSnipe callback, they should (1) Ensure curWorld == 0 (lockstep)
 // -- do NOTHING if curWorld is != 0, and (2) probably queue up an
 // action to do in the next Execute() call.
-PreSnipeReturnCodes StratInstant::PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, char* pOrdnanceODF)
+PreSnipeReturnCodes StratInstant::PreSnipe(const int curWorld, Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)
 {
 	// If Friendly Fire is off, then see if we should disallow the snipe
 	if(!m_bIsFriendlyFireOn)
@@ -1082,8 +1082,10 @@ PreSnipeReturnCodes StratInstant::PreSnipe(const int curWorld, Handle shooterHan
 			}
 		}
 		// Friendly fire is off, and we're about to kill the pilot of the hit object.
-		// Set its team to 0
-		SetPerceivedTeam(victimHandle, 0);
+		// Set its team to 0. The write belongs to the authoritative world; the
+		// callback answer stays the same on every peer.
+		if(curWorld == 0)
+			SetPerceivedTeam(victimHandle, 0);
 	}
 
 	// If we got here, allow the pilot to be killed

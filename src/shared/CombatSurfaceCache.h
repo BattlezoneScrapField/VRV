@@ -21,7 +21,7 @@ class SkinSurfaceCache {
     size_t bytes_=0;
     unsigned long long clock_=0;
 public:
-    static constexpr size_t kBytes=16*1024*1024,kEntries=32;
+    static constexpr size_t kBytes=16*1024*1024,kEntries=128;
     unsigned long long builds=0,hits=0;
     std::shared_ptr<const meshsurface::Shape> Get(int handle,
         const std::shared_ptr<const meshsurface::Shape>& source,

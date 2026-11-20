@@ -17,12 +17,20 @@ struct Object
 	std::string kind;
 	Vector pos;
 	bool alive = true;
+	bool player = false; // a human piloted craft
+};
+
+struct Pools
+{
+	long health = 100, maxHealth = 100, ammo = 100, maxAmmo = 100;
 };
 
 static std::map<Handle, Object> objects;
+static std::map<Handle, Pools> pools;
 static int world = 0;
 static int checks = 0;
 static Handle removed = 0;
+static Handle localPlayer = 1;
 
 static int GetCurWorld() { return world; }
 static bool IsAround(Handle h) { return objects.count(h) && objects.at(h).alive; }
@@ -43,16 +51,19 @@ static bool GetAllGameObjectHandles(size_t &count, Handle *out)
 			out[i] = live[i];
 	return true;
 }
-static Handle GetPlayerHandle() { return 1; }
+// Only used by the HUD and the single-player pocket path; the ground bonus
+// must not read it (T-945).
+static Handle GetPlayerHandle() { return localPlayer; }
+static bool IsPlayer(Handle h) { return objects.count(h) && objects.at(h).player; }
 static bool IsCraftButNotPerson(Handle) { return true; }
 static bool IsPerson(Handle) { return false; }
 static bool IsCraftOrPerson(Handle) { return true; }
-static long GetCurHealth(Handle) { return 100; }
-static long GetMaxHealth(Handle) { return 100; }
-static long GetCurAmmo(Handle) { return 100; }
-static long GetMaxAmmo(Handle) { return 100; }
-static void SetCurHealth(Handle, long) {}
-static void SetCurAmmo(Handle, long) {}
+static long GetCurHealth(Handle h) { return pools[h].health; }
+static long GetMaxHealth(Handle h) { return pools[h].maxHealth; }
+static long GetCurAmmo(Handle h) { return pools[h].ammo; }
+static long GetMaxAmmo(Handle h) { return pools[h].maxAmmo; }
+static void SetCurHealth(Handle h, long v) { pools[h].health = v; }
+static void SetCurAmmo(Handle h, long v) { pools[h].ammo = v; }
 static double GetTime() { return 0.0; }
 void VrvLog(const char *, ...) {}
 
@@ -110,6 +121,42 @@ int main()
 	Check(vrv::scrap::NearestLoose(99) == 0, "a craft out of the world finds nothing");
 	Check(!vrv::scrap::ConsumeLoose(0), "consuming no piece is refused");
 
-	std::printf("PASS: %d scrap absorb checks (nearest piece, 15 m reach, consumption), 0 failures.\n", checks);
+	// T-945: the ground bonus belongs to the synchronized taker, not to
+	// whichever player this peer happens to control.
+	objects.clear();
+	pools.clear();
+	vrv::scrap::Reset();
+	removed = 0;
+	Add(40, "CLASS_ID_SCRAP", 3.0f);
+	Add(41, "CLASS_ID_CRAFT", 0.0f);
+	Add(42, "CLASS_ID_CRAFT", 0.0f);
+	objects[41].player = objects[42].player = true;
+	pools[41].health = pools[42].health = 50;
+	vrv::pocket::Of(41).charges = vrv::pocket::Of(42).charges = 0; // spent pocket
+	localPlayer = 42; // this peer is player 42
+	Check(vrv::scrap::ObservePickup(0, 40, 41), "the bonus follows the engine's taker, not the local player");
+	Check(pools[41].health == 55 && pools[42].health == 50, "and repairs the taker's craft only");
+	Check(!vrv::scrap::ObservePickup(0, 40, 41), "the same craft cannot take a second bonus during its cooldown");
+
+	// No killer named: the nearest human craft in shared-sequence order.
+	Add(43, "CLASS_ID_SCRAP", 5.0f);
+	pools[41].health = pools[42].health = 50;
+	objects[41].pos = objects[42].pos = Vector(5.0f, 0.0f, 0.0f);
+	vrv::scrap::Reset();
+	localPlayer = 0;
+	Check(vrv::scrap::ObservePickup(0, 43, 0) && pools[41].health == 55 && pools[42].health == 50,
+		"without a named taker the shared-sequence first human craft takes it");
+
+	// A computer's collection stays the computer's.
+	objects.clear();
+	pools.clear();
+	vrv::scrap::Reset();
+	Add(44, "CLASS_ID_SCRAP", 1.0f);
+	Add(45, "CLASS_ID_CRAFT", 0.0f);
+	pools[45].health = 50;
+	Check(!vrv::scrap::ObservePickup(0, 44, 45), "an AI craft's collection gives no player bonus");
+	Check(pools[45].health == 50, "and changes no hull");
+
+	std::printf("PASS: %d scrap checks (nearest piece, 15 m reach, consumption, synchronized taker), 0 failures.\n", checks);
 	return 0;
 }

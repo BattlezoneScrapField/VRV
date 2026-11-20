@@ -36,6 +36,7 @@
 #include "EditorSaveHost.h"
 #include "EditorBrushHost.h"
 #include "EditorPreviewHost.h"
+#include "EngineLodGate.h"
 #include "EngineMessages.h"
 #include "IFaceText.h"
 #include "MapCreatorHost.h"
@@ -163,6 +164,31 @@ std::string GameFile(const char *name, size_t limit = 1024U * 1024U)
 	return bytes;
 }
 
+bool IndexMapFolder(const fs::path &folder)
+{
+	// A file written through the editor's absolute path is not necessarily
+	// visible by basename in a save-game load. Index the completed folder in
+	// base, which remains available after the active mission stream is gone.
+	const fs::path root = fs::path(vrv::profile::Folder()) / L"addon";
+	const fs::path relative = folder.lexically_relative(root);
+	if(relative.empty()) return false;
+	for(const auto &part : relative) if(part == L"..") return false;
+	const std::string directory = vrv::editorprojects::Narrow(relative.wstring());
+	if(directory.find_first_of("\"?\r\n") != directory.npos) return false;
+	return ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse("
+		"\"@mydocsdir\\addon\\" + directory + "\");}}");
+}
+
+bool IndexSavedMap(const fs::path &bzn, const std::string &contents)
+{
+	const std::string map = vrv::editorprojects::Narrow(bzn.filename().wstring());
+	if(contents.empty()) return false;
+	if(GameFile(map.c_str(), contents.size()) == contents) return true;
+	const bool found = IndexMapFolder(bzn.parent_path()) && GameFile(map.c_str(), contents.size()) == contents;
+	VrvLog("Editor save: %s %s the file index", map.c_str(), found ? "matches" : "could not be confirmed in");
+	return found;
+}
+
 // T-715/T-837: the Texture page's selected tile as a pool, kept in the
 // player's own VRV resources (addon\VRV Generated): Pool_<texture>.odf, its
 // copy of the stock pool's model and the plate's material (EditorPools.h).
@@ -267,6 +293,12 @@ void LoadProject(int row)
 	const int at = vrv::editorprojects::PageStart(total, ProjectsPage()) + row - 1;
 	if(row < 1 || row > vrv::editorprojects::kROWS || at < 0 || at >= total) { Say("That project is not in the list."); return; }
 	const fs::path file(list[at].file);
+	// Older projects created during this session may also need indexing
+	// before the engine resolves the mission embedded in their save.
+	if(!IndexSavedMap(file, ReadFile(file, 64U * 1024U * 1024U))) {
+		Say("Could not locate this project in the game's map index.");
+		return;
+	}
 	if(!vrv::editorbrush::SetDialogFolder(file.parent_path().wstring())) VrvLog("Editor projects: the load dialog's folder was not set");
 	const std::string command = vrv::editorprojects::LoadCommand(list[at].file);
 	VrvLog("Editor projects: loading %ls: %s", file.c_str(), command.c_str());
@@ -509,6 +541,30 @@ unsigned char *Pointed(unsigned char *image, DWORD rva, int need)
 unsigned char *ViewCamera(unsigned char *image) { return Pointed(image, cam::kVIEW, cam::kFAR + 4); }
 unsigned char *Options(unsigned char *image) { return Pointed(image, cam::kOPTIONS, cam::kOPTIONS_FOV + 1); }
 
+struct PictureOption {const char *name; int best;};
+constexpr PictureOption kPICTURE_OPTIONS[] = {
+	{"options.graphics.sky",2}, {"options.graphics.lighting",3},
+	{"options.graphics.specular",2}, {"options.graphics.embm",1},
+	{"options.graphics.fog",4}, {"options.graphics.rain",1},
+	{"options.graphics.mirrors",2}, {"options.graphics.mirrorparticles",1},
+	{"options.graphics.anisotropy",16}, {"options.graphics.props",2},
+	{"options.graphics.shadows",3}, {"options.graphics.particles",2},
+	{"options.graphics.objects",2}, {"options.graphics.terrain",2},
+	{"options.graphics.terrainlodding",0}
+};
+constexpr char kRADAR_X[] = "gameprefs.Edit_MapRadarXDiff";
+constexpr char kRADAR_Y[] = "gameprefs.Edit_MapRadarYDiff";
+
+bool WriteLodLimit(unsigned char *at, unsigned char value)
+{
+	DWORD old = 0;
+	if(!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old)) return false;
+	*at = value;
+	const bool flushed = FlushInstructionCache(GetCurrentProcess(), at, 1) != FALSE;
+	DWORD unused = 0;
+	return VirtualProtect(at, 1, old, &unused) != FALSE && flushed;
+}
+
 struct Preview
 {
 	int stage = 0; // 0 idle, 1 settling, 2 waiting for the file
@@ -522,6 +578,9 @@ struct Preview
 	float nearPlane = 0.0f, farPlane = 0.0f; // not near/far: Windows macros
 	int cursor = 0;
 	bool sky = false;
+	int graphics[sizeof(kPICTURE_OPTIONS) / sizeof(kPICTURE_OPTIONS[0])] = {};
+	float radarX = 0, radarY = 0;
+	bool reopenLod = false;
 	// The picture's own view.
 	PictureView view;
 	float middleX = 0.0f, middleZ = 0.0f, ground = 0.0f;
@@ -793,6 +852,10 @@ void Aim(Preview &p)
 		}
 	}
 	At<int>(image, cam::kCURSOR) = 0;
+	// The editor's map radar can draw its background outside the IFace tree.
+	// Move that native rectangle past the back buffer for the whole capture.
+	IFace_SetFloat(kRADAR_X, 8192.0f);
+	IFace_SetFloat(kRADAR_Y, 8192.0f);
 	HideDrawn(p);
 }
 
@@ -814,6 +877,13 @@ void Restore(Preview &p, bool live = true)
 		}
 		At<float>(image, cam::kFOV_USED) = -1.0f; // the player's own projection again
 		At<int>(image, cam::kCURSOR) = p.cursor;
+		IFace_SetFloat(kRADAR_X, p.radarX);
+		IFace_SetFloat(kRADAR_Y, p.radarY);
+		for(size_t i = 0; i < std::size(kPICTURE_OPTIONS); ++i)
+			if(p.graphics[i] != kPICTURE_OPTIONS[i].best)
+				IFace_SetInteger(kPICTURE_OPTIONS[i].name, p.graphics[i]);
+		if(p.reopenLod && !vrv::lodgate::Open(image, WriteLodLimit)) VrvLog("Editor save: could not restore VRV object LOD");
+		p.reopenLod = false;
 		ShowDrawn(p);
 		vrv::editorpreview::Bury(false);
 		p.image = nullptr;
@@ -863,6 +933,8 @@ void Begin(const fs::path &bzn, const std::string &stem)
 	p.nearPlane = At<float>(view, cam::kNEAR);
 	p.farPlane = At<float>(view, cam::kFAR);
 	p.cursor = At<int>(image, cam::kCURSOR);
+	p.radarX = IFace_GetFloat(kRADAR_X);
+	p.radarY = IFace_GetFloat(kRADAR_Y);
 	p.screenWidth = vrv::messages::Readable(image + cam::kSCREEN_WIDTH, 8) ? At<int>(image, cam::kSCREEN_WIDTH) : 0;
 	p.screenHeight = vrv::messages::Readable(image + cam::kSCREEN_WIDTH, 8) ? At<int>(image, cam::kSCREEN_HEIGHT) : 0;
 
@@ -883,6 +955,17 @@ void Begin(const fs::path &bzn, const std::string &stem)
 	p.ground = samples ? sum / samples : 0.0f;
 	p.view = PictureFor(side, p.screenWidth, p.screenHeight);
 
+	for(size_t i = 0; i < std::size(kPICTURE_OPTIONS); ++i)
+		p.graphics[i] = IFace_GetInteger(kPICTURE_OPTIONS[i].name);
+	for(size_t i = 0; i < std::size(kPICTURE_OPTIONS); ++i)
+		if(p.graphics[i] != kPICTURE_OPTIONS[i].best)
+			IFace_SetInteger(kPICTURE_OPTIONS[i].name, kPICTURE_OPTIONS[i].best);
+	using namespace vrv::lodgate;
+	p.reopenLod = vrv::messages::Readable(image + kRvaDecide, sizeof(kStock)) &&
+		vrv::messages::Readable(image + kRvaDraw, sizeof(kStock)) &&
+		image[kRvaDecide + kLimitAt] == kOpen && image[kRvaDraw + kLimitAt] == kOpen &&
+		SetLimit(image, kStock[kLimitAt], WriteLodLimit);
+
 	IFace_ConsoleCmd("sky.save vrv_editor_preview");
 	IFace_ConsoleCmd("sky.visibilityRange 30000");
 	IFace_ConsoleCmd("sky.fogRange 30000 30000");
@@ -898,20 +981,25 @@ void Begin(const fs::path &bzn, const std::string &stem)
 		stem.c_str(), side, p.middleX, p.ground, p.middleZ, p.view.height, p.view.fovByte, p.fovByte, p.screenWidth, p.screenHeight, p.view.nearPlane, p.view.farPlane);
 }
 
-void WritePicture(Preview &p, const std::vector<unsigned char> &rgba, int w, int h)
+bool WritePicture(Preview &p, const std::vector<unsigned char> &rgba, int w, int h)
 {
-	if(w < 4 || h < 4) return;
+	if(w < 4 || h < 4) return false;
 	const Crop square = SquareOf(w, h);
 	const std::vector<unsigned char> picture = Resize(rgba, w, h, square.x, square.y, square.width, square.height, 1024, 1024);
 	const fs::path folder = p.bzn.parent_path();
 	const fs::path dds = folder / PictureName(p.stem);
-	if(WriteFile(dds, Dds(1024, 1024, picture))) VrvLog("Editor save: %ls (1024x1024 from %dx%d) written", dds.c_str(), square.width, square.height);
+	const bool thumbWritten = WriteFile(dds, Dds(1024, 1024, picture));
+	if(thumbWritten) VrvLog("Editor save: %ls (1024x1024 from %dx%d) written", dds.c_str(), square.width, square.height);
 	const Crop band = WideOf(square);
 	const std::vector<unsigned char> wide = Resize(rgba, w, h, band.x, band.y, band.width, band.height, 1920, 1080);
 	const fs::path load = folder / LoadName(p.stem);
-	if(WriteFile(load, Dds(1920, 1080, wide))) VrvLog("Editor save: %ls (1920x1080) written", load.c_str());
+	const bool loadWritten = WriteFile(load, Dds(1920, 1080, wide));
+	if(loadWritten) VrvLog("Editor save: %ls (1920x1080) written", load.c_str());
+	if(!thumbWritten || !loadWritten) return false;
 	std::error_code error;
 	if(fs::remove(folder / OldLoadName(p.stem), error)) VrvLog("Editor save: the old misnamed %s removed", OldLoadName(p.stem).c_str());
+	if(!DoesFileExist(PictureName(p.stem).c_str()) || !DoesFileExist(LoadName(p.stem).c_str())) IndexMapFolder(folder);
+	return true;
 }
 
 // One UI tick of the picture: the camera again (the editor's own code runs
@@ -942,14 +1030,17 @@ void Tick()
 	}
 	std::vector<unsigned char> rgba;
 	int w = 0, h = 0;
-	if(!DecodePng(newest, rgba, w, h)) return; // still being written
-	WritePicture(p, rgba, w, h);
+	if(!DecodePng(newest, rgba, w, h)) {
+		if(p.ticks > 120) { Restore(p); Say("The map is saved. The screenshot could not be read."); }
+		return;
+	}
+	const bool written = WritePicture(p, rgba, w, h);
 	std::error_code error;
 	fs::remove(newest, error); // the game's own folder stays as it was
 	const std::string stem = p.stem;
 	Restore(p);
-	Say("Picture saved: " + stem + ".dds");
-	VrvLog("Editor save: picture %s from %dx%d", stem.c_str(), w, h);
+	Say(written ? "Picture saved: " + stem + ".dds" : "The map is saved. The preview could not be written.");
+	VrvLog("Editor save: picture %s from %dx%d %s", stem.c_str(), w, h, written ? "saved" : "write failed");
 }
 
 void ClearObjects()
@@ -1024,12 +1115,14 @@ void Save(const std::string &name, const std::string &description, const std::st
 	fs::path desPath = bzn;
 	desPath.replace_extension(L".des");
 	if(!WriteFile(desPath, WriteDes(info))) VrvLog("Editor save: %ls failed", desPath.c_str());
+	const bool indexed = IndexSavedMap(bzn, bznBytes);
 	State().info = info;
 	State().loaded = true;
 	Push(info);
 	char line[128];
 	StatsLine(info, line, sizeof(line));
-	Say("Saved " + stem + (final ? " (Final). " : " (Editing). ") + line + ".");
+	Say(indexed ? "Saved " + stem + (final ? " (Final). " : " (Editing). ") + line + "."
+		: "Saved " + stem + " to disk. The new map is available after restarting the game.");
 	VrvLog("Editor save: %s saved (%s); %s", stem.c_str(), bzn.string().c_str(), line);
 	Begin(bzn, stem);
 }
@@ -1131,6 +1224,7 @@ void Update(bool editorOpen)
 }
 
 #ifdef VRV_TEST_HOOKS
+void TestSave(const char *name) { SetInt(kFINAL, 0); Save(name, "", ""); }
 void TestPicture(const wchar_t *folder, const char *stem)
 {
 	Begin(fs::path(folder) / (std::string(stem) + ".bzn"), stem);

@@ -37,6 +37,25 @@ static std::string Read(const std::filesystem::path& p) {
 }
 int main(int argc,char** argv) {
     {
+        using vrv::runtime::ProjectDeathBodies;
+        const std::map<std::string,std::string> source{
+            {"pilot.odf","[GameObjectClass]\nclassLabel = \"person\"\ngeometryName = \"pilot.fbx\"\ngeometryScale = 1.25\n"},
+            {"variant.odf","[GameObjectClass]\nclassLabel = \"pilot\"\n"},
+            {"missing.odf","[GameObjectClass]\nclassLabel = \"person\"\ngeometryName = \"missing.fbx\"\n"},
+            {"builder.odf","[GameObjectClass]\nclassLabel = \"constructionrig\"\ngeometryName = \"builder.fbx\"\n"},
+            {"builder_variant.odf","[GameObjectClass]\nclassLabel = \"builder\"\n"},
+            {"tank.odf","[GameObjectClass]\nclassLabel = \"wingman\"\ngeometryName = \"pilot.fbx\"\n"}
+        };
+        std::map<std::string,std::string> projected;
+        Check(ProjectDeathBodies(source,projected,[](const std::string& name){return name=="pilot.msh";})==2);
+        const auto& variant=projected.at("vrv_body_variant.odf");
+        Check(variant.find("geometryName = \"pilot.fbx\"")!=std::string::npos &&
+            variant.find("geometryScale = 1.25")!=std::string::npos && variant.find("HitMask = 0")!=std::string::npos &&
+            variant.find("canInteract = false")!=std::string::npos && variant.find("canCollide = false")!=std::string::npos);
+        Check(ProjectDeathBodies(source,projected,[](const std::string&){return true;})==3 && projected.size()==5);
+        Check(projected.at("vrv_body_builder_variant.odf").find("geometryName = \"builder.fbx\"")!=std::string::npos);
+    }
+    {
         std::map<std::string,std::string> source;
         for(char race:{'i','f','e'}) {
             source[std::string(1,race)+"vcamr_vsr.odf"]="[GameObjectClass]\nclassLabel=\"commvehicle\"\n";

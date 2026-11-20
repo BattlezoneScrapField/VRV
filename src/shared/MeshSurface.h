@@ -74,6 +74,7 @@ struct Shape {
     // shape is right only while the object is not deployed.
     bool unfolds = false;
     bool pads = false;    // some triangles are a drawn ground pad
+    bool padMovedOnDeploy = false; // a pad node (or its ancestor) moves on deploy or animation
     bool skinned = false; // bones move: nothing is known to stay put
     int nodes = 0, animated = 0, animations = 0;
     // T-843: the model unfolded, at its deploy animation's last frame; null
@@ -487,6 +488,16 @@ inline bool Read(const std::string &bytes, float scale, Shape &out) {
         }
         if(shape.skinned) for(Triangle &t : shape.triangles) t.moving = true;
         if(shape.unfolds) shape.deployed = detail::Unfolded(bytes, at, nodes, deploy, shape, scale);
+        if(shape.pads && shape.unfolds && !shape.deployed) {
+            bool moved = !deploy.found || shape.skinned;
+            for(size_t i = 0; i < nodes.size() && !moved; ++i) {
+                if(!deploy.moved[i] && !animated[i]) continue;
+                for(int d = static_cast<int>(i); d < nodes[i].end && !moved; ++d)
+                    for(uint32_t t = nodes[d].first; t < nodes[d].last; ++t)
+                        if(t < shape.triangles.size() && shape.triangles[t].pad) { moved = true; break; }
+            }
+            shape.padMovedOnDeploy = moved;
+        }
         detail::Finish(shape, scale);
         out = std::move(shape);
         return true;

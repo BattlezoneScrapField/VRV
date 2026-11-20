@@ -367,6 +367,14 @@ void CpuTactics::Scan(void)
 		if(a.constructor!=b.constructor) return a.constructor<b.constructor;
 		if(a.raider!=b.raider) return a.raider<b.raider;
 		if(a.turret!=b.turret) return a.turret<b.turret;
+		// Every field above can tie: two identical craft at one place. The
+		// shared object sequence then decides, so equal-score picks match on
+		// every peer (T-945).
+		if(a.h!=b.h) {
+			const unsigned sa=static_cast<unsigned>(a.h)&0xfffffu, sb=static_cast<unsigned>(b.h)&0xfffffu;
+			if(sa!=sb) return sa<sb;
+			return a.h<b.h;
+		}
 		return false;
 	});
 }

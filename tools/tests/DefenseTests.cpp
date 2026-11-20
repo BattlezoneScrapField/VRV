@@ -393,6 +393,30 @@ static void TestAdaptiveDefend() {
     Check(held,"a base on a real mesa still sends no picket down its cliff");
     terrain=0;
 }
+// Heavy units repositioning (FormationPlace / flank / transit CMD_GO) continue
+// firing at clear in-reach enemies while driving, every simulation check.
+static void TestHeavyMoveFire(UnitDefense &d, UnitDefense::TeamView &view) {
+    Reset(d);
+    objects[1].team=1;objects[1].cls="CLASS_ASSAULTTANK";objects[1].pos=Vector(0,0,0);objects[1].weaponRange=180;
+    objects[2].team=1;objects[2].cls="CLASS_ASSAULTTANK";objects[2].pos=Vector(0,0,2); // crowds heavy 1 -> FormationPlace CMD_GO
+    objects[20].team=2;objects[20].cls="CLASS_WINGMAN";objects[20].pos=Vector(120,0,0);
+    auto& u0=d.m_Unit[0];u0={};u0.h=1;u0.job=true;u0.heavy=1;u0.role=ROLE_GUARD;u0.state=STATE_RESPOND;u0.target=20;
+    auto& u1=d.m_Unit[1];u1={};u1.h=2;u1.job=true;u1.heavy=1;u1.role=ROLE_GUARD;u1.state=STATE_PATROL;
+    d.m_NumUnits=2;d.m_NumFoes=1;d.m_Foe[0]={20,2,objects[20].pos,false};
+    view={};view.hasBase=true;view.basePos=objects[3].pos;view.enemyDir=Vector(1,0,0);
+    standFire=0;targetOf[1]=0;
+    d.UpdateUnit(0,view,10);d.HeavyMoveFire();
+    Check(objects[1].cmd==CMD_GO && targetOf[1]==20 && standFire==1,
+        "a heavy defender stepping into spread formation (CMD_GO) fires simultaneously at its clear enemy");
+    const int intermediate=d.m_Turn+2;
+    d.m_NextTick=d.m_Turn+10;d.m_Turn=intermediate;d.Execute(intermediate,10);
+    Check(objects[1].cmd==CMD_GO && standFire==2,
+        "a heavy defender keeps firing on intermediate ticks while finishing its CMD_GO reposition");
+    objects[6].team=1;objects[6].cls="CLASS_BUILDING";objects[6].pos=Vector(60,0,0);
+    d.m_NumSoft=1;d.m_Soft[0]={6,1,objects[6].pos,false};
+    targetOf[1]=0;d.HeavyMoveFire();
+    Check(targetOf[1]==0,"a heavy unit on CMD_GO never fires through an allied building blocking its line");
+}
 int main() {
     {
         auto *openingStorage=new UnitDefense;auto &opening=*openingStorage;
@@ -2514,6 +2538,85 @@ int main() {
         }
         delete leaderStorage;
     }
+    // T-947: base turrets accept Defend when enemy base is ~321 m away and
+    // survive subsequent validation ticks instead of refusing all candidates.
+    {
+        Reset(d);
+        objects[3].pos=Vector(174.6f,0,-104.3f);
+        objects[4].pos=Vector(-143.8f,0,-144.9f);
+        objects[2].pos=Vector(180.0f,0,-150.0f);
+        objects[6].team=1;objects[6].cls="CLASS_TURRETTANK";objects[6].pos=Vector(190.0f,0,-155.0f);
+        d.m_NumTurrets=2;d.m_Turret[1].h=6;
+        Check(d.StartBaseTurret(2,100) && d.m_Turret[0].job==TURRET_BASE_MOVING,
+            "T-947: first base turret finds a perimeter post when bases are 321 m apart");
+        Check(d.StartBaseTurret(6,100) && d.m_Turret[1].job==TURRET_BASE_MOVING,
+            "T-947: second base turret also reserves a distinct post when bases are 321 m apart");
+        d.m_Turn+=20;d.UpdateTurret(0,10);d.UpdateTurret(1,10);
+        Check(d.m_Turret[0].job==TURRET_BASE_MOVING && d.m_Turret[1].job==TURRET_BASE_MOVING,
+            "T-947: close-base perimeter stations survive periodic UpdateTurret revalidation");
+    }
+    // T-948: units in an enemy base 321 m away do not paralyze base defenders,
+    // engine-clipped Go To coordinates do not drop Defend, and held/patrolling
+    // scouts engage reachable nearby enemies.
+    {
+        Reset(d);
+        objects[3].pos=Vector(174.6f,0,-104.3f);
+        objects[4].pos=Vector(-143.8f,0,-144.9f);
+        objects[20].team=2;objects[20].cls="CLASS_CONSTRUCTIONRIG";objects[20].pos=Vector(-98.8f,0,-99.6f);
+        objects[21].team=2;objects[21].cls="CLASS_WINGMAN";objects[21].pos=Vector(-110.0f,0,-120.0f);
+        d.m_NumFoes=2;
+        d.m_Foe[0]={20,2,objects[20].pos,true};
+        d.m_Foe[1]={21,2,objects[21].pos,false};
+        UnitDefense::TeamView closeView={};
+        d.BuildView(1,closeView);
+        Check(closeView.numBaseFoes==0,
+            "T-948: enemy constructor and units sitting inside a close enemy base are not classified as base attackers");
+
+        Reset(d);
+        objects[1].pos=Vector(151.0f,0,-330.0f);
+        Check(d.StartDefend(1),"T-948: scout starts Defend");
+        d.m_Turn+=20;
+        d.GiveGoto(0,Vector(35.0f,0,-333.0f));
+        objects[1].cmd=CMD_GO;objects[1].who=0;objects[1].where=Vector(64.2f,0,-332.9f);
+        Check(d.IsAutonomousOrder(1,CMD_GO,0) && d.CheckOrders(0) && d.m_Unit[0].job,
+            "T-948: engine pathfinder clipping a Defend Go To along the ray does not cancel the Defend job");
+
+        Reset(d);
+        objects[1].pos=Vector(100.0f,0,0.0f);objects[1].weaponRange=120.0f;
+        Check(d.StartDefend(1),"T-948: patrolling scout starts Defend");
+        d.m_Turn+=20;
+        objects[20].team=2;objects[20].cls="CLASS_WINGMAN";objects[20].pos=Vector(160.0f,0,0.0f);
+        d.m_NumFoes=1;d.m_Foe[0]={20,2,objects[20].pos,false};
+        UnitDefense::TeamView patrolView={};patrolView.hasBase=true;patrolView.basePos=objects[3].pos;patrolView.enemyDir=Vector(1,0,0);
+        d.UpdateUnit(0,patrolView,10);
+        Check(d.m_Unit[0].state==STATE_RESPOND && objects[1].cmd==CMD_ATTACK && objects[1].who==20,
+            "T-948: patrolling Defend scout engages an enemy fighter within self-defense range without waiting to be hit");
+    }
+    // T-949: RepairSpot reaches service pods sitting behind/beside the recycler's
+    // collision mesh, and Scion passive ammo regen above kLOW_AMMO_RATIO releases
+    // a unit waiting without a pod instead of freezing for 4 minutes.
+    {
+        Reset(d);terrain=14; // Recycler roof collision mesh at (0,0), 14 m high, 18 m radius.
+        objects[1].pos=Vector(120.0f,0,0.0f);
+        objects[20].team=1;objects[20].pos=Vector(-16.0f,0,0.0f);
+        d.m_NumPods=1;d.m_Pod[0]={20,objects[20].pos,true,true};
+        bool depot=false;
+        Check(!CraftTravelGround(objects[1].pos,objects[20].pos),
+            "T-949: straight line across the recycler roof mesh fails raw CraftTravelGround");
+        Check(d.RepairSpot(1,objects[1].pos,750.0f,depot,true,false)==20 && !depot,
+            "T-949: RepairSpot still reaches a service pod sitting beside/behind the recycler collision mesh");
+        d.BeginDefend(0);d.SetRepairRatio(0.25f);unitHealth[1]=0.13f;
+        Check(d.UpdateRepair(0,10) && d.m_Unit[0].state==STATE_REPAIR && d.m_Unit[0].repairSpot==20 && objects[1].cmd==CMD_GO,
+            "T-949: damaged Scion scout drives to the recycler service pod to heal");
+
+        Reset(d);d.BeginDefend(0);unitMaxAmmo[1]=1000;unitAmmo[1]=0.06f;
+        Check(d.UpdateRepair(0,10) && d.m_Unit[0].state==STATE_REPAIR && d.m_Unit[0].repairSpot==0,
+            "T-949: low-ammo scout with no pod waits on safe ground while below kLOW_AMMO_RATIO");
+        unitAmmo[1]=0.12f;d.m_Turn+=60;
+        Check(!d.UpdateRepair(0,10) && d.m_Unit[0].state==STATE_PATROL,
+            "T-949: Scion passive ammo regen above kLOW_AMMO_RATIO releases the scout when no pod exists");
+    }
+    TestHeavyMoveFire(d,view);
 	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

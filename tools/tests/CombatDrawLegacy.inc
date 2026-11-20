@@ -26,8 +26,8 @@ inline void __cdecl LegacyDraw() {
     for(int mode=1;mode<kMETAL_BLENDS;++mode){metalPasses[mode-1].texture=MetalAtlas(mode)==2?metalTwo:metalOne;metalPasses[mode-1].flags=MetalFlags(batch.flags,mode);}
     if(metal)++metalFrames;
     // T-832: ground decals, before the holes so a hole lies on its scorch.
-    const int decals=decalState>0 && (looks.scorch || looks.blood)?AtlasTexture("vrv_decals.tga"):0;
-    Batch decalPass{decals,MultiplyFlags(batch.flags),0,0};
+    const int decals=decalState>0 && (looks.scorch || looks.blood || looks.bloodDrops)?AtlasTexture("vrv_decals.tga"):0;
+    Batch decalPass{decals,batch.flags,0,0};
     if(decals)++decalFrames;
     Point camera{};marker::cameraPosition(camera);const double now=GetTime();
     std::lock_guard<std::mutex> lock(stateMutex);const auto& s=state.settings;
@@ -82,11 +82,16 @@ inline void __cdecl LegacyDraw() {
                 // A ground decal: not cut at the eye (a pilot stands in his
                 // blood) nor by its centre's projection: a wide one shows in part.
                 // T-842: its category's settings; its size was applied when made.
+                const bool isPilotBlood=mark.decal==kBLOOD_MARK,isHitBlood=mark.decal==kHIT_BLOOD_MARK;
                 const auto& look=ProfileOf(s,mark.profile);
-                if(!decals || !look.on || (mark.decal==kBLOOD_MARK?!s.blood:!s.scorch))return true;
+                if(!decals || (isPilotBlood?!s.blood:isHitBlood?!s.bloodDrops:(!look.on || !s.scorch)))return true;
+                const float decalLife=isPilotBlood?s.pilotLife:isHitBlood?s.holeLife:look.life;
+                const float decalFade=isPilotBlood?s.pilotFade:isHitBlood?s.holeFade:look.fade;
+                const float decalRange=isPilotBlood?s.pilotRange:isHitBlood?s.holeRange:look.range;
+                const float baseAlpha=isPilotBlood?s.pilotAlpha:isHitBlood?s.bloodAlpha:look.alpha;
                 const float wide=2*mark.radius*focal;
-                if(distance>look.range*look.range || (focal>0 && wide*wide<distance))return true;
-                const float alpha=Fade(now-mark.born,look.life,look.fade)*look.alpha;
+                if(distance>decalRange*decalRange || (focal>0 && wide*wide<distance))return true;
+                const float alpha=Fade(now-mark.born,decalLife,decalFade)*baseAlpha;
                 if(alpha<=.005f || Dot(normal,delta)>=0)return true;
                 if(clipDecals && decalClip.Outside(point,DecalBound(mark.radius,mark.grid))) {
                     ++clippedDecals;
@@ -94,7 +99,7 @@ inline void __cdecl LegacyDraw() {
                     // work must not change which later visible marks get drawn.
                     return ++total<s.holeDraw;
                 }
-                float colour[4];DecalColour(mark.decal,alpha,colour);
+                float colour[4];DecalColour(mark.decal,alpha,colour,isPilotBlood?s.pilotColorMode:s.bloodColorMode,mark.team,mark.teamRgb,isPilotBlood?s.pilotBrightness:s.bloodBrightness,isPilotBlood?s.pilotColor:s.bloodColor,mark.race);
                 Decal(decalPass,point,normal,mark.radius,colour,mark.seed,mark.decal,mark.grid?mark.lift:nullptr);
                 ++decalPass.marks;++decalShown;++shown;return ++total<s.holeDraw;
             }

@@ -251,25 +251,27 @@ int main(){
         Check(Near(ScorchRadius(Blast{}),.25f) && Near(ScorchRadius(Blast{nan,nan,false}),.25f) && Near(ScorchRadius(Blast{-5,-1,false}),.25f),"an unknown blast leaves the smallest mark");
         Check(BlastDecal(mortar)==kSTOMP_MARK && BlastDecal(cannon)==kSCORCH_MARK && BlastDecal(Blast{})==kSCORCH_MARK,"a mortar leaves its crack, any other round a scorch");
         Check(IsPersonClass("CLASS_PERSON") && !IsPersonClass("CLASS_WINGMAN") && !IsPersonClass(nullptr),"blood only where a person died");
-        std::set<int> scorch,blood;
+        std::set<int> scorch,blood,hitBlood;
         for(unsigned seed=1;seed<=600;++seed){
             scorch.insert(DecalCell(kSCORCH_MARK,seed));blood.insert(DecalCell(kBLOOD_MARK,seed));
+            hitBlood.insert(DecalCell(kHIT_BLOOD_MARK,seed));
             Check(DecalCell(kSTOMP_MARK,seed)==3,"a mortar's crack is GARGSTOMP's cell");
             Check(BloodRadius(seed)>=.8f && BloodRadius(seed)<=1.2f,"blood is 0.8..1.2 m");
         }
-        Check(scorch==std::set<int>{0,1,2} && blood==std::set<int>{4,5},"scorch varies among SCORCH1..3, blood between BIGBLOOD1 and 2");
+        Check(scorch==std::set<int>{0,1,2} && blood==std::set<int>{4,5} && hitBlood==std::set<int>{6,7,8,9,10,11,12,13},
+            "scorch varies among SCORCH1..3, death blood between BIGBLOOD1 and 2, hit blood across BLOOD1..8");
         // A small decal is one flat quad on the plane, inside its own cell.
         const float tone[]={0,0,0,.8f};
-        for(unsigned char kind:{kSCORCH_MARK,kSTOMP_MARK,kBLOOD_MARK}) for(unsigned seed:{3u,77u,1234u}) {
+        for(unsigned char kind:{kSCORCH_MARK,kSTOMP_MARK,kBLOOD_MARK,kHIT_BLOOD_MARK}) for(unsigned seed:{3u,77u,1234u}) {
             Geometry flat;Decal(flat,{10,20,30},{0,1,0},.6f,tone,seed,kind,nullptr);
             Check(flat.points.size()==4,"a small decal is one quad");
-            const int cell=DecalCell(kind,seed);const float u0=(cell%kDECAL_COLUMNS)*.25f,v0=(cell/kDECAL_COLUMNS)*.5f;
+            const int cell=DecalCell(kind,seed);const float u0=(cell%kDECAL_COLUMNS)*.25f,v0=(cell/kDECAL_COLUMNS)*.25f;
             for(size_t i=0;i<4;++i){
                 Check(Near(flat.points[i].y,20+kDECAL_OFFSET),"it lies just above the surface");
-                Check(flat.uvs[i][0]>=u0-1e-5f && flat.uvs[i][0]<=u0+.25f+1e-5f && flat.uvs[i][1]>=v0-1e-5f && flat.uvs[i][1]<=v0+.5f+1e-5f,"its UVs stay in its own cell");
+                Check(flat.uvs[i][0]>=u0-1e-5f && flat.uvs[i][0]<=u0+.25f+1e-5f && flat.uvs[i][1]>=v0-1e-5f && flat.uvs[i][1]<=v0+.25f+1e-5f,"its UVs stay in its own cell");
                 const Point gap=Add(flat.points[i],{-10,-20-kDECAL_OFFSET,-30});Check(Near(std::sqrt(Dot(gap,gap)),.6f*1.41421356f),"its half side is the mark's radius");
             }
-            Check(std::fabs(flat.uvs[0][0]-flat.uvs[1][0])>.2f && std::fabs(flat.uvs[1][1]-flat.uvs[2][1])>.4f,"it shows the whole cell");
+            Check(std::fabs(flat.uvs[0][0]-flat.uvs[1][0])>.2f && std::fabs(flat.uvs[1][1]-flat.uvs[2][1])>.2f,"it shows the whole cell");
         }
         // A wide one follows the ground: 4 x 4 quads, each corner at its lift.
         signed char lift[kDECAL_GRID*kDECAL_GRID]={};
@@ -285,16 +287,144 @@ int main(){
         Check(DecalLifts({10,20,30},{0,1,0},2,5,none,lift),"no ground found keeps the plane");
         for(signed char l:lift)Check(l==0,"its lifts are 0");
         Check(Lift(nan)==0 && Lift(100)==127 && Lift(-100)==-127 && Lift(.05f)==3,"lifts are 2 cm steps, clamped");
-        // Colours: multiply with premultiplied white; blood keeps a red tone.
+        // Colours: straight linear RGB + alpha; blood keeps a dark crimson tone by default.
         float c[4];DecalColour(kSCORCH_MARK,1,c);Check(c[0]==0 && c[1]==0 && c[2]==0 && Near(c[3],.9f),"a scorch darkens to black, 90 %");
         DecalColour(kSTOMP_MARK,.5f,c);Check(Near(c[3],.5f),"a mortar's crack at full strength");
-        DecalColour(kBLOOD_MARK,1,c);Check(c[0]>c[1]*10 && c[0]>c[2]*10 && Near(c[3],.9f) && Near(c[0],.45f*.9f),"blood is dark red");
+        DecalColour(kBLOOD_MARK,1,c);Check(c[0]>c[1]*10 && c[0]>c[2]*10 && Near(c[3],.9f) && Near(c[0],std::pow(80.f/255.f,2.2f)),"blood is linear dark red");
         DecalColour(kBLOOD_MARK,nan,c);Check(c[3]==0,"a broken fade draws nothing");
         Check(FromValues({}).scorch && FromValues({}).blood && Near(FromValues({}).scorchSize,1),"scorch and blood on by default, 100 %");
         Check(!FromValues({{"holes.scorch",0.f}}).scorch && !FromValues({{"holes.blood",0.f}}).blood && Near(FromValues({{"holes.scorchsize",250.f}}).scorchSize,2.5f) &&
             Near(FromValues({{"holes.scorchsize",9000.f}}).scorchSize,4) && Near(FromValues({{"holes.scorchsize",1.f}}).scorchSize,.25f) && Near(FromValues({{"holes.scorchsize",nan}}).scorchSize,1),
             "holes.scorch, holes.blood switch; holes.scorchsize 25..400 %");
         Mark mark;Check(!mark.decal && !mark.grid,"a new mark is a hole");
+        // T-946: Counter-Strike 1.6 style hit-blood splatter behind mobile units,
+        // stacking toggle, team colorization, and brightness control.
+        Check(IsBloodDecal(kBLOOD_MARK) && IsBloodDecal(kHIT_BLOOD_MARK) && !IsBloodDecal(kSCORCH_MARK) && !IsBloodDecal(kSTOMP_MARK) && !IsBloodDecal(0),
+            "both death blood and hit splatter count as blood decals");
+        Check(EligibleForHitBlood(true,false) && !EligibleForHitBlood(false,false) && !EligibleForHitBlood(true,true) && !EligibleForHitBlood(false,true),
+            "only mobile living craft/walkers and pilots bleed on hit; static buildings never bleed");
+        Check(BloodTargetMatch(true,false,false,0) && BloodTargetMatch(false,true,false,0) && !BloodTargetMatch(false,false,true,0) &&
+            !BloodTargetMatch(true,false,false,1) && BloodTargetMatch(false,true,false,1) &&
+            BloodTargetMatch(true,false,false,2) && !BloodTargetMatch(false,true,false,2) &&
+            BloodTargetMatch(false,false,true,3),
+            "blood target filter selects Mobile, Pilots, Craft, or All");
+        Check(HitBloodAllowed(0,false,false) && HitBloodAllowed(1,true,false) && !HitBloodAllowed(1,false,false) &&
+            HitBloodAllowed(2,false,false) && HitBloodAllowed(3,true,true) && !HitBloodAllowed(3,true,false),
+            "hit blood trigger filter distinguishes All, Direct, Hits, and Kills");
+        const Point hitPos{100,14,200},targetCenter{100,13,202},shotDir{0,-.2f,1};
+        Point drop{};
+        Check(ProjectHitBloodPoint(hitPos,targetCenter,shotDir,true,12.f,42u,drop) &&
+            drop.z<hitPos.z && std::fabs(drop.x-hitPos.x)<1.5f,
+            "default Impact mode paints back toward the attacker side from the struck point rather than punching out behind");
+        // Angled craft surface normal with incoming diagonal shot: attacker angle + surface normal vs Reflect vs Back vs Thru.
+        const Point hullCenter{100,13,200},hullHit{100,14,198},diagShot{.707f,0.f,.707f},frontNormal{0.f,0.f,-1.f};
+        Settings dirImpact,dirBack,dirReflect,dirThru;
+        dirImpact.bloodDir=0;dirBack.bloodDir=1;dirReflect.bloodDir=2;dirThru.bloodDir=3;
+        dirImpact.bloodSpread=dirBack.bloodSpread=dirReflect.bloodSpread=dirThru.bloodSpread=0.f;
+        Point dropImpact{},dropBack{},dropReflect{},dropThru{};
+        Check(ProjectHitBloodPoint(hullHit,hullCenter,diagShot,true,12.f,42u,dropImpact,.6f,dirImpact,frontNormal,true) &&
+            dropImpact.z<hullHit.z && dropImpact.x<hullHit.x &&
+            ProjectHitBloodPoint(hullHit,hullCenter,diagShot,true,12.f,42u,dropBack,.6f,dirBack,frontNormal,true) &&
+            dropBack.z<hullHit.z && dropBack.x<dropImpact.x &&
+            ProjectHitBloodPoint(hullHit,hullCenter,diagShot,true,12.f,42u,dropReflect,.6f,dirReflect,frontNormal,true) &&
+            dropReflect.z<hullHit.z && dropReflect.x>hullHit.x &&
+            ProjectHitBloodPoint(hullHit,hullCenter,diagShot,true,12.f,42u,dropThru,.6f,dirThru,frontNormal,true) &&
+            dropThru.z>hullCenter.z+.5f,
+            "Spray dir respects attacker angle and surface normal (Impact, Back, Reflect) while Thru retains behind-target splatter");
+        Point airDrop{},hoverDrop{};
+        Settings hoverCfg;hoverCfg.bloodHeight=9.f;hoverCfg.bloodReach=15.f;
+        Check(!ProjectHitBloodPoint({100,22,200},{100,21,202},shotDir,true,12.f,42u,airDrop) &&
+            ProjectHitBloodPoint({100,20,200},{100,19,202},shotDir,true,12.f,42u,hoverDrop,.6f,hoverCfg) &&
+            !ProjectHitBloodPoint({100,14,202},{100,13,202},{0,-1,0},false,12.f,42u,airDrop),
+            "airborne targets above Max height m spawn no blood underneath, while raising Max height/reach paints hovering targets");
+        Check(HitBloodRadius(42u,minigun,true)<HitBloodRadius(42u,cannon,false) && HitBloodRadius(42u,cannon,false)<=2.2f,
+            "pilot hit blood is smaller than craft cannon splatter");
+        Settings dmgCfg=FromValues({{"holes.bloodref",200.f},{"holes.bloodminalpha",8.f},{"holes.bloodminsize",35.f}});
+        Check(HitBloodOpacityFactor(5.f,dmgCfg)>.08f && HitBloodOpacityFactor(5.f,dmgCfg)<HitBloodOpacityFactor(100.f,dmgCfg) &&
+            HitBloodOpacityFactor(100.f,dmgCfg)<HitBloodOpacityFactor(200.f,dmgCfg) && Near(HitBloodOpacityFactor(400.f,dmgCfg),1.f) &&
+            Near(HitBloodOpacityFactor(-1.f,dmgCfg),1.f) &&
+            HitBloodRadius(42u,5.f,dmgCfg,false)<HitBloodRadius(42u,100.f,dmgCfg,false) &&
+            HitBloodRadius(42u,100.f,dmgCfg,false)<HitBloodRadius(42u,200.f,dmgCfg,false) &&
+            Near(HitBloodRadius(42u,200.f,dmgCfg,false),HitBloodRadius(42u,400.f,dmgCfg,false)),
+            "hit-blood opacity and radius scale monotonically with actual single-hit HP loss and stay faintly visible on small hits");
+        Marks noStack,stacked;
+        for(int i=0;i<5;++i){
+            Mark b;b.decal=kHIT_BLOOD_MARK;b.point={50.f+i*.15f,10.f,50.f};b.normal={0,1,0};b.radius=.5f+i*.2f;b.hitDamage=10.f+i*50.f;b.seed=100u+i;
+            noStack.PushBlood(b,64,false);
+            stacked.PushBlood(b,64,true);
+        }
+        Mark coalesced{};
+        noStack.Nearby({50.f,10.f,50.f},5.f,[&](int,const Mark& m){coalesced=m;return false;});
+        Check(noStack.Count()==1 && stacked.Count()==5 && Near(coalesced.hitDamage,210.f) && Near(coalesced.radius,1.3f),
+            "CS 1.6 non-stacking mode coalesces overlapping hit-blood decals while keeping the strongest HP hit damage and radius");
+        Mark pilotPool;pilotPool.decal=kBLOOD_MARK;pilotPool.point={50.f,10.f,50.f};pilotPool.normal={0,1,0};pilotPool.radius=1.0f;pilotPool.seed=7u;
+        noStack.Push(pilotPool,64);
+        pilotPool.seed=8u;
+        noStack.PushBlood(pilotPool,64,false);
+        Check(noStack.Count()==3,"pilot death blood pools (kBLOOD_MARK) always stack separately and never coalesce with hit splatter or each other");
+        float redTeam[4],blueTeam[4],brightTeam[4],whiteCustom[4],blackCustom[4];
+        float humanRace[4],scionRace[4],hadeanRace[4],cerberiRace[4];
+        const unsigned char customBlue[3]={35,120,255};
+        const unsigned char customRed[3]={235,45,45};
+        const float whiteRgb[3]={1,1,1},blackRgb[3]={0,0,0};
+        DecalColour(kHIT_BLOOD_MARK,1.f,redTeam,1,2,customRed,1.f);
+        DecalColour(kHIT_BLOOD_MARK,1.f,blueTeam,1,1,customBlue,1.f);
+        DecalColour(kHIT_BLOOD_MARK,1.f,brightTeam,1,1,customBlue,1.8f);
+        DecalColour(kHIT_BLOOD_MARK,1.f,whiteCustom,0,0,nullptr,1.f,whiteRgb);
+        DecalColour(kHIT_BLOOD_MARK,1.f,blackCustom,0,0,nullptr,1.f,blackRgb);
+        DecalColour(kBLOOD_MARK,1.f,humanRace,2,0,nullptr,1.f,nullptr,'i');
+        DecalColour(kBLOOD_MARK,1.f,scionRace,2,0,nullptr,1.f,nullptr,'f');
+        DecalColour(kBLOOD_MARK,1.f,hadeanRace,2,0,nullptr,1.f,nullptr,'e');
+        DecalColour(kBLOOD_MARK,1.f,cerberiRace,2,0,nullptr,1.f,nullptr,'c');
+        Check(redTeam[0]>redTeam[2]*2.f && blueTeam[2]>blueTeam[0]*2.f && brightTeam[2]>blueTeam[2],
+            "team blood colorizes by victim team color (red vs blue) and scales with blood brightness");
+        Check(Near(whiteCustom[0],1.f) && Near(whiteCustom[1],1.f) && Near(whiteCustom[2],1.f) && Near(whiteCustom[3],.9f) &&
+            blackCustom[0]==0 && blackCustom[1]==0 && blackCustom[2]==0 && Near(blackCustom[3],.9f),
+            "custom blood RGB reaches pure white and pure black");
+        Check(humanRace[0]>humanRace[1]*10.f && humanRace[0]>humanRace[2]*10.f &&
+            scionRace[0]>.75f && std::fabs(scionRace[0]-scionRace[1])<.05f && std::fabs(scionRace[1]-scionRace[2])<.05f &&
+            hadeanRace[0]>hadeanRace[1]*2.f && hadeanRace[1]>hadeanRace[2]*4.f &&
+            cerberiRace[2]>cerberiRace[0] && cerberiRace[0]>cerberiRace[1]*10.f && cerberiRace[2]>cerberiRace[1]*20.f,
+            "default race blood gives humans red, Scions white, Hadeans brown, and Cerberi purple");
+        const auto defBlood=FromValues({});
+        Check(defBlood.blood && defBlood.bloodDrops && !defBlood.bloodStack && defBlood.bloodColorMode==2 && Near(defBlood.bloodAlpha,.8f) && Near(defBlood.bloodBrightness,1.f) &&
+            Near(defBlood.bloodSize,1.f) && Near(defBlood.bloodLife,600.f) && Near(defBlood.bloodFade,600.f) && Near(defBlood.bloodRange,600.f) && Near(defBlood.bloodAngle,45.f) && Near(defBlood.bloodHeight,6.f) &&
+            Near(defBlood.bloodReach,10.f) && Near(defBlood.bloodSpread,1.f) && Near(defBlood.bloodExit,1.f) &&
+            defBlood.bloodOn==0 && defBlood.bloodTarget==0 && defBlood.bloodWhen==0 && defBlood.bloodDir==0 &&
+            Near(defBlood.bloodCooldown,5.f) && Near(defBlood.bloodRefHp,200.f) && Near(defBlood.bloodMinAlpha,.08f) && Near(defBlood.bloodMinSize,.35f) &&
+            Near(defBlood.bloodColor[0],80.f/255.f) && Near(defBlood.bloodColor[1],10.f/255.f) && Near(defBlood.bloodColor[2],8.f/255.f) &&
+            defBlood.pilotColorMode==2 && Near(defBlood.pilotAlpha,.8f) && Near(defBlood.pilotBrightness,1.f) && Near(defBlood.pilotSize,1.f) &&
+            Near(defBlood.pilotLife,600.f) && Near(defBlood.pilotFade,600.f) && Near(defBlood.pilotRange,600.f) &&
+            Near(defBlood.pilotColor[0],80.f/255.f) && Near(defBlood.pilotColor[1],10.f/255.f) && Near(defBlood.pilotColor[2],8.f/255.f),
+            "Blood, Spray and Pilots defaults: 5s cooldown, 200 ref HP, 8%/35% floors, Impact spray, 80%/600s/600m, Race colour");
+        const auto customBlood=FromValues({{"holes.blooddrops",0.f},{"holes.bloodstack",1.f},{"holes.bloodteam",0.f},{"holes.bloodalpha",45.f},{"holes.bloodbright",175.f},{"holes.bloodsize",250.f},{"holes.bloodlife",1200.f},{"holes.bloodfade",150.f},{"holes.bloodrange",1500.f},{"holes.bloodangle",30.f},{"holes.bloodheight",18.f},{"holes.bloodreach",28.f},{"holes.bloodspread",220.f},{"holes.bloodexit",150.f},{"holes.bloodon",2.f},{"holes.bloodtarget",3.f},{"holes.bloodwhen",1.f},{"holes.blooddir",2.f},{"holes.bloodcd",12.f},{"holes.bloodref",500.f},{"holes.bloodminalpha",20.f},{"holes.bloodminsize",60.f},{"holes.bloodr",255.f},{"holes.bloodg",240.f},{"holes.bloodb",0.f},{"holes.pilotteam",1.f},{"holes.pilotalpha",95.f},{"holes.pilotbright",140.f},{"holes.pilotsize",200.f},{"holes.pilotlife",900.f},{"holes.pilotfade",300.f},{"holes.pilotrange",1200.f},{"holes.pilotr",10.f},{"holes.pilotg",20.f},{"holes.pilotb",250.f}});
+        const auto clampedBlood=FromValues({{"holes.bloodteam",9.f},{"holes.bloodalpha",150.f},{"holes.bloodbright",500.f},{"holes.bloodlife",nan},{"holes.bloodfade",-10.f},{"holes.bloodrange",9999.f},{"holes.bloodangle",200.f},{"holes.bloodheight",99.f},{"holes.bloodreach",-2.f},{"holes.blooddir",9.f},{"holes.bloodcd",999.f},{"holes.bloodref",nan},{"holes.bloodminalpha",-5.f},{"holes.bloodminsize",2.f},{"holes.bloodr",999.f},{"holes.bloodg",-5.f},{"holes.bloodb",nan},{"holes.pilotteam",-1.f},{"holes.pilotalpha",-20.f},{"holes.pilotsize",9999.f},{"holes.pilotlife",nan}});
+        Check(!customBlood.bloodDrops && customBlood.bloodStack && customBlood.bloodColorMode==0 && Near(customBlood.bloodAlpha,.45f) && Near(customBlood.bloodBrightness,1.75f) &&
+            Near(customBlood.bloodSize,2.5f) && Near(customBlood.bloodLife,1200.f) && Near(customBlood.bloodFade,150.f) && Near(customBlood.bloodRange,1500.f) && Near(customBlood.bloodAngle,30.f) && Near(customBlood.bloodHeight,18.f) &&
+            Near(customBlood.bloodReach,28.f) && Near(customBlood.bloodSpread,2.2f) && Near(customBlood.bloodExit,1.5f) &&
+            customBlood.bloodOn==2 && customBlood.bloodTarget==3 && customBlood.bloodWhen==1 && customBlood.bloodDir==2 &&
+            Near(customBlood.bloodCooldown,12.f) && Near(customBlood.bloodRefHp,500.f) && Near(customBlood.bloodMinAlpha,.20f) && Near(customBlood.bloodMinSize,.60f) &&
+            Near(customBlood.bloodColor[0],1.f) && Near(customBlood.bloodColor[1],240.f/255.f) && customBlood.bloodColor[2]==0 &&
+            customBlood.pilotColorMode==1 && Near(customBlood.pilotAlpha,.95f) && Near(customBlood.pilotBrightness,1.4f) && Near(customBlood.pilotSize,2.f) &&
+            Near(customBlood.pilotLife,900.f) && Near(customBlood.pilotFade,300.f) && Near(customBlood.pilotRange,1200.f) &&
+            Near(customBlood.pilotColor[0],10.f/255.f) && Near(customBlood.pilotColor[1],20.f/255.f) && Near(customBlood.pilotColor[2],250.f/255.f) &&
+            clampedBlood.bloodColorMode==2 && Near(clampedBlood.bloodAlpha,1.f) && FromValues({{"holes.bloodteam",1.f}}).bloodColorMode==1 &&
+            Near(clampedBlood.bloodBrightness,2.f) && Near(clampedBlood.bloodLife,600.f) && Near(clampedBlood.bloodFade,0.f) && Near(clampedBlood.bloodRange,2000.f) &&
+            Near(customBlood.decalLife,1200.f) && Near(customBlood.decalRange,1500.f) &&
+            Near(clampedBlood.bloodAngle,90.f) && Near(clampedBlood.bloodHeight,30.f) &&
+            clampedBlood.bloodDir==3 && FromValues({{"holes.blooddir",nan}}).bloodDir==0 && Near(clampedBlood.bloodCooldown,120.f) && Near(clampedBlood.bloodRefHp,200.f) &&
+            Near(clampedBlood.bloodMinAlpha,0.f) && Near(clampedBlood.bloodMinSize,.10f) &&
+            Near(clampedBlood.bloodReach,1.f) && Near(FromValues({{"holes.bloodbright",1.f}}).bloodBrightness,.1f) &&
+            Near(clampedBlood.bloodColor[0],1.f) && clampedBlood.bloodColor[1]==0 && Near(clampedBlood.bloodColor[2],8.f/255.f) &&
+            clampedBlood.pilotColorMode==0 && FromValues({{"holes.pilotteam",nan}}).pilotColorMode==2 &&
+            Near(clampedBlood.pilotAlpha,0.f) && Near(clampedBlood.pilotSize,4.f) && Near(clampedBlood.pilotLife,600.f),
+            "independent Blood, Spray and Pilots controls and NaN/out-of-range clamping");
+        Check(RaceFromOdfFields("ispilo1","","")=='i' && RaceFromOdfFields("pspilo","","ispilo")=='i' &&
+            RaceFromOdfFields("pspilo","","")=='i' && RaceFromOdfFields("psuser","","")=='i' && RaceFromOdfFields("player","","")=='i' &&
+            RaceFromOdfFields("fspilo","","")=='f' && RaceFromOdfFields("fsuser_m","","fspilo")=='f' &&
+            RaceFromOdfFields("custom","e","")=='e' && RaceFromOdfFields("custom","","cspilo")=='c' &&
+            RaceFromOdfFields("pplant","","")==0,
+            "human pilots (including pspilo/psuser/player aliases) always resolve to ISDF red instead of Scion white or neutral");
     }
     // T-842: every decal has its own settings for each weapon category; what
     // the player never set follows the shared Bulletholes lines.
@@ -516,5 +646,110 @@ int main(){
     }
     SetValues({{"numbers.on",1.f}});{std::lock_guard<std::mutex> lock(stateMutex);state.numbers.Observe(1,100,100,10,{},true,0,state.settings);}
     SetValues({});Check(state.numbers.PendingCount()==0 && state.numbers.Visible().empty(),"turning numbers off discards pending evidence and visible sprites");
+    {
+        Check(FriendlyFireOffForSession(true,0) && !FriendlyFireOffForSession(true,1) && !FriendlyFireOffForSession(false,0),
+            "network ivar32 == 0 marks multiplayer Friendly Fire OFF without blocking single player");
+        Check(SameOrAlliedTeams(1,1,false) && SameOrAlliedTeams(1,2,true) && !SameOrAlliedTeams(1,2,false) && !SameOrAlliedTeams(0,1,true),
+            "same-team and allied units count as friendly while enemies and team 0 stay non-allied");
+        AlliedBloodTracker tracker;
+        Mark m;m.decal=kHIT_BLOOD_MARK;m.point={10,0,10};m.normal={0,1,0};m.radius=1.f;m.born=10.0;
+        std::vector<Mark> emitted;
+        const auto emit=[&](const Mark& x){emitted.push_back(x);};
+        // Enemy hit measures actual HP removed and emits even when session Friendly Fire is OFF.
+        tracker.NoteDamage(20,10,45.f,100,false,10.0);
+        Check(tracker.TryAcceptOrQueue(m,20,10,55,true,10.0,false,true)==AlliedBloodTracker::EmitNow && Near(m.hitDamage,45.f),
+            "enemy hits still emit blood drops with exact single-hit HP loss when Friendly Fire is OFF");
+        // Enemy deferred splash resolves with NoteDamage HP loss (0-damage enemy hit emits nothing).
+        tracker.Clear();emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,20,10,100,true,10.0,false,true)==AlliedBloodTracker::Defer,
+            "enemy hit before damage outcome defers cleanly to capture real HP loss");
+        tracker.NoteDamage(20,10,18.f,100,false,10.0);
+        tracker.Resolve(10.0,true,[](int,long& hp,bool& alive){hp=82;alive=true;return true;},emit);
+        Check(emitted.size()==1 && Near(emitted[0].hitDamage,18.f),
+            "deferred enemy hit carries measured single-hit HP loss after resolve");
+        emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,20,10,82,true,11.0,false,true)==AlliedBloodTracker::Defer,"second enemy splash");
+        tracker.NoteDamage(20,10,0.f,82,false,11.0);
+        tracker.Resolve(11.0,true,[](int,long& hp,bool& alive){hp=82;alive=true;return true;},emit);
+        Check(emitted.empty(),"zero-damage enemy hit emits no blood");
+        // Per-victim cooldown (default 5s) blocks rapid follow-up shots while independent targets still bleed.
+        tracker.Clear();emitted.clear();
+        tracker.NoteDamage(20,10,12.f,100,false,20.0);
+        Check(tracker.TryAcceptOrQueue(m,20,10,88,true,20.0,false,false,0.f,5.f)==AlliedBloodTracker::EmitNow,
+            "first hit off cooldown emits immediately");
+        tracker.NoteDamage(20,10,12.f,88,false,24.9);
+        Check(tracker.OnCooldown(20,24.9,5.f) &&
+            tracker.TryAcceptOrQueue(m,20,10,76,true,24.9,false,false,0.f,5.f)==AlliedBloodTracker::Suppress,
+            "rapid repeat hit within 5s cooldown is suppressed for that victim");
+        tracker.NoteDamage(21,10,12.f,100,false,21.0);
+        Check(tracker.TryAcceptOrQueue(m,21,10,88,true,21.0,false,false,0.f,5.f)==AlliedBloodTracker::EmitNow,
+            "other victims bleed independently while victim 20 is cooling down");
+        tracker.NoteDamage(20,10,80.f,76,false,25.0);
+        Check(!tracker.OnCooldown(20,25.0,5.f) &&
+            tracker.TryAcceptOrQueue(m,20,10,0,false,25.0,false,false,0.f,5.f)==AlliedBloodTracker::EmitNow && Near(m.hitDamage,80.f),
+            "hit after 5s cooldown expires emits again with new damage scale");
+        // Cooldown applies even when multiple hits were queued before Turn resolved them.
+        tracker.Clear();emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,25,10,100,true,30.0,false,false,0.f,5.f)==AlliedBloodTracker::Defer &&
+            tracker.TryAcceptOrQueue(m,25,11,100,true,30.02,false,false,0.f,5.f)==AlliedBloodTracker::Defer,
+            "queued simultaneous hits await turn resolution");
+        tracker.NoteDamage(25,10,10.f,100,false,30.0);
+        tracker.NoteDamage(25,11,10.f,90,false,30.02);
+        tracker.Resolve(30.02,true,[](int,long& hp,bool& alive){hp=80;alive=true;return true;},emit,5.f);
+        Check(emitted.size()==1,"5s cooldown emits only one blood splatter for burst hits queued on the same victim");
+        tracker.Clear();emitted.clear();
+        // Allied hit when Friendly Fire is OFF is suppressed immediately.
+        Check(tracker.TryAcceptOrQueue(m,20,10,100,true,10.0,true,true)==AlliedBloodTracker::Suppress,
+            "allied hits when Friendly Fire is OFF never emit blood drops");
+        // Sequence 1 (Damage before Impact): zero post-policy allied damage (e.g. ivar50=0 / shield) suppresses immediately.
+        tracker.NoteDamage(20,10,0.f,100,true,10.0);
+        Check(tracker.BlockedNow(20,10,10.0) &&
+            tracker.TryAcceptOrQueue(m,20,10,100,true,10.0,true,false)==AlliedBloodTracker::Suppress,
+            "allied zero-damage policy hit blocks blood drops immediately");
+        // Even if an enemy damages the same ally in the same tick, the ally's 0-damage hit stays suppressed.
+        tracker.Clear();
+        tracker.NoteDamage(20,99,40.f,100,false,10.0); // enemy 99 hits victim 20
+        Check(tracker.TryAcceptOrQueue(m,20,10,60,true,10.0,true,false)==AlliedBloodTracker::Defer,
+            "allied impact without confirmed allied damage defers rather than inheriting enemy damage");
+        tracker.Resolve(10.0,true,[](int,long& hp,bool& alive){hp=60;alive=true;return true;},emit);
+        Check(emitted.empty(),"enemy damage in the same tick never authorizes blood for a harmless allied hit");
+        // Sequence 1: allied hit with positive damage AND hull HP loss emits immediately.
+        tracker.Clear();
+        tracker.NoteDamage(20,10,25.f,100,true,10.0);
+        Check(tracker.TryAcceptOrQueue(m,20,10,75,true,10.0,true,false)==AlliedBloodTracker::EmitNow,
+            "damaging allied hit with actual HP loss emits blood immediately");
+        // Sequence 1 multi-hit in the same tick preserves pre-tick hpBefore.
+        tracker.NoteDamage(20,10,10.f,75,true,10.0);
+        Check(tracker.TryAcceptOrQueue(m,20,10,65,true,10.0,true,false)==AlliedBloodTracker::EmitNow,
+            "second allied hit in the same tick still confirms HP drop");
+        // Positive DamageEvent where hull remained untouched (godmode/invulnerable) defers and discards on Turn.
+        tracker.Clear();emitted.clear();
+        tracker.NoteDamage(20,10,25.f,100,true,10.0);
+        Check(tracker.TryAcceptOrQueue(m,20,10,100,true,10.0,true,false)==AlliedBloodTracker::Defer,
+            "allied hit with unchanged HP waits for turn verification");
+        tracker.Resolve(10.0,true,[](int,long& hp,bool& alive){hp=100;alive=true;return true;},emit);
+        Check(emitted.empty(),"invulnerable allied hit with unchanged HP emits no blood drops");
+        // Sequence 2 (Impact before DamageEvent splash): confirms when allied damage reduces HP, drops when 0 damage.
+        tracker.Clear();emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,20,10,100,true,11.0,true,false)==AlliedBloodTracker::Defer,"deferred allied splash awaits damage");
+        tracker.NoteDamage(20,10,15.f,100,true,11.0);
+        tracker.Resolve(11.0,true,[](int,long& hp,bool& alive){hp=85;alive=true;return true;},emit);
+        Check(emitted.size()==1,"deferred allied splash emits once hull damage lands");
+        emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,20,10,85,true,12.0,true,false)==AlliedBloodTracker::Defer,"second deferred splash");
+        tracker.NoteDamage(20,10,0.f,85,true,12.0);
+        tracker.Resolve(12.0,true,[](int,long& hp,bool& alive){hp=85;alive=true;return true;},emit);
+        Check(emitted.empty(),"deferred allied splash with 0 damage produces no blood");
+        // Lethal allied kill resolved through ResolveVictim emits blood; harmless deletion emits nothing.
+        emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,30,10,50,true,13.0,true,false)==AlliedBloodTracker::Defer,"lethal allied splash defers");
+        tracker.NoteDamage(30,10,80.f,50,true,13.0);
+        tracker.ResolveVictim(30,0,false,false,13.0,emit);
+        Check(emitted.size()==1,"lethal allied damage still emits hit blood upon victim death");
+        emitted.clear();
+        Check(tracker.TryAcceptOrQueue(m,31,10,50,true,14.0,true,false)==AlliedBloodTracker::Defer,"harmless allied hit before remove");
+        tracker.ResolveVictim(31,50,false,true,14.0,emit);
+        Check(emitted.empty(),"removing an undamaged ally after a harmless allied hit invents no blood");
+    }
     std::printf("PASS: %d combat visual storage, measured-HP and independent-motion checks\n",checks);
 }

@@ -39,6 +39,32 @@ static bool Call(void* entry,float* place,float* direction)
     }
     return before==after && result==outputMatrix;
 }
+__declspec(naked) static void RotationFixture()
+{
+    __asm {
+        mov eax,ecx
+        ret
+    }
+}
+static bool CallRotation(unsigned char* rig,float* base,float* result)
+{
+    unsigned before=0,after=0;
+    float* output=nullptr;
+    __asm {
+        push esi
+        push edi
+        mov before,esp
+        mov esi,base
+        mov edi,rig
+        mov ecx,result
+        call PreviewRotation
+        mov after,esp
+        mov output,eax
+        pop edi
+        pop esi
+    }
+    return before==after && output==result;
+}
 // Frozen public 2.0.185 bytes (SHA256 B3F07E6C...EE2C7, raw file, preferred
 // base 0xDE0000) at every RVA Install() and this fixture read: both preview
 // call sites from their seven argument bytes through the rotation block at
@@ -52,6 +78,8 @@ static const Window kProfile185[]={
     {0x21e843,5,{0x53,0x8b,0xdc,0x51,0x51}},
     {0xba851,5,{0xe8,0xed,0x3f,0x16,0x00}},
     {0x13abe5,5,{0xe8,0x59,0x3c,0x0e,0x00}},
+    {0xba7f5,14,{0x8d,0x4c,0x24,0x60,0xe8,0xa9,0x3f,0x16,0x00,0x0f,0x28,0x44,0x24,0x60}},
+    {0x13ab89,14,{0x8d,0x4c,0x24,0x60,0xe8,0x15,0x3c,0x0e,0x00,0x0f,0x28,0x44,0x24,0x60}},
 };
 static bool LoadCapture(const char* path,unsigned char* fake)
 {
@@ -98,6 +126,7 @@ int main(int argc,char**argv)
     for(int i=0;i<2;++i)memcpy(rotations[i],fake+kCALLS[i]+0x30,16);
     CHECK(!strcmp(Install(reinterpret_cast<HMODULE>(fake)),"active"));
     matrix=&MatrixFixture;
+    rotation=&RotationFixture;
     unsigned char actor[0x90]={};*reinterpret_cast<unsigned char**>(fake+kPLAYER)=actor;
     float original[]={0,0,1};player[0]=place[0]-30;player[1]=1000;player[2]=place[2];
     memcpy(actor+0x80,player,12);
@@ -108,6 +137,23 @@ int main(int argc,char**argv)
         CHECK(gotPlace==place && gotFront[0]==-1 && gotFront[1]==0 && gotFront[2]==0);
         CHECK(original[0]==0 && original[1]==0 && original[2]==1);
         CHECK(!memcmp(rotations[i],fake+kCALLS[i]+0x30,16));
+        CHECK(fake+kROTATE_CALLS[i]+5+*reinterpret_cast<const int*>(fake+kROTATE_CALLS[i]+1)==
+            reinterpret_cast<unsigned char*>(&PreviewRotation));
+        unsigned char rig[0xa70]={},building[0x80]={};
+        const unsigned at=i==0?0xa30:0x960,target=i==0?0xa04:0x934;
+        *reinterpret_cast<unsigned char**>(rig+target)=building;
+        auto* base=reinterpret_cast<float*>(rig+at);
+        base[8]=gotFront[0];base[10]=gotFront[2];
+        float rotated[16]={};rotated[10]=1.0f;
+        CHECK(CallRotation(rig,base,rotated));
+        CHECK(rotated[8]==-1.0f && rotated[10]==0.0f && rotated[2]==1.0f);
+        memcpy(building+0x68,"ibfact",7);
+        rotated[8]=0.0f;rotated[10]=1.0f;facePlayer=true;
+        CHECK(CallRotation(rig,base,rotated));
+        CHECK(rotated[8]==1.0f && rotated[10]==0.0f);
+        rotated[8]=1.0f;rotated[10]=0.0f;facePlayer=true;
+        CHECK(CallRotation(rig,base,rotated));
+        CHECK(rotated[8]==0.0f && rotated[10]==-1.0f && rotated[0]==-1.0f);
     }
     // Native AI/explicit-direction paths remain separate from both previews.
     for(const unsigned site:{0xba851u,0x13abe5u}) {

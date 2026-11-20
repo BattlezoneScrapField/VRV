@@ -267,6 +267,7 @@ private:
 	void AssignPools(void);
 	void UpdateScav(int s, int TPS);
 	void UpdateFighter(int f, int TPS);
+	void HeavyMoveFire();
 	bool UpdateFighterFight(int f, int Command, int TPS);
 	void ResumeGoto(int f);
 	void UpdateHunter(int f, int TPS);
@@ -630,11 +631,14 @@ private:
 	Handle m_LastFpsSelection[10]{};
 	int m_LastFpsSelectionCount = 0;
 	bool m_FpsWaypointKeyDown = false;
+	Handle m_SatelliteTerminal = 0;
 	void ProcessSatelliteWaypoints(int TPS);
 	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
 	bool TransferWaypoints(bool Loading);
 	// Health and ammo multipliers in percent, 100 = unchanged (DoubleStats.h).
 	int m_HpPercent = 100, m_AmmoPercent = 100;
+	Handle m_FighterHeavyHandle[MAX_FIGHTERS]{};
+	bool m_FighterHeavyValue[MAX_FIGHTERS]{};
 };
 
 #endif // UNIT_ORDERS_H__

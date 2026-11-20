@@ -1,4 +1,5 @@
 #include "ClassicWrecks.h"
+#include "DeathRagdoll.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -243,6 +244,37 @@ static void Advance() {
     now+=1.0f/tps;
 }
 int main() {
+    {
+        using namespace vrv::ragdoll;
+        std::vector<Matrix> pose(5, vrv::wreck::Identity());
+        pose[0].posit = Vector(0, 2, 0);
+        pose[1].posit = Vector(0, 1.5f, 0);
+        pose[2].posit = Vector(0, 0.7f, 0.24f);
+        pose[3].posit = Vector(0, 0.1f, 0);
+        pose[4].posit = Vector(0.6f, 1.6f, 0);
+        const std::vector<int> parents{-1,0,1,2,0};
+        const auto floor = [](float, float) { return 0.0f; };
+        vrv::ragdoll::Body body, kicked;
+        Check(body.Start(pose,parents,Vector(4,0,0),Vector(0,0,1),false,0) &&
+            kicked.Start(pose,parents,Vector(4,0,0),Vector(0,0,1),false,0),"articulated rig accepts its live joint hierarchy");
+        kicked.Impulse(Vector(-1,2,0),Vector(1,0,0),7,6);
+        body.Advance(0.25f,12.5f,floor);
+        kicked.Advance(0.25f,12.5f,floor);
+        Check(body.Pose(0).posit.x>0.5f && kicked.Pose(0).posit.x>body.Pose(0).posit.x+0.5f,
+            "ragdoll inherits motion and gains additional blast impulse");
+        for(int frame=31;frame<=480;++frame) body.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+        for(size_t i=0;i<pose.size();++i) {
+            const Matrix current=body.Pose(i);
+            Check(Finite(current.posit) && current.posit.y>=0.07f,"every ragdoll joint stays above terrain");
+            if(parents[i]<0) continue;
+            const auto parent=static_cast<size_t>(parents[i]);
+            const float span=vrv::ragdoll::Length(Sub(current.posit,body.Pose(parent).posit));
+            Check(std::fabs(span-vrv::ragdoll::Length(Sub(pose[i].posit,pose[parent].posit)))<0.035f,"ragdoll link preserves limb length");
+        }
+        Check(body.Pose(0).posit.y<1.4f,"ragdoll collapses after ground contact");
+        Check(!body.Start(pose,{-1,0,1,4,0},Vector(0,0,0),Vector(0,0,0),true,0),
+            "unsafe parent ordering preserves stock rendering");
+    }
     for(int rate:{10,20,30,60}) {
         Reset(rate);predictionFixture=true;
         const Handle first=(1<<20)|1,second=(2<<20)|1;

@@ -16,7 +16,7 @@ inline void SetValues(const std::map<std::string,float>& values) {
             return it==values.end() || !std::isfinite(it->second)?fallback:
                 static_cast<int>((std::clamp)(it->second,static_cast<float>(low),static_cast<float>(high)));
         };
-        next.bobble=get("bobble",0,0,1);next.bz1=get("aim",1,0,1);
+        next.bobble=get("bobble",0,0,1);next.bz1=get("aim",1,0,2);
         next.distance=get("distance",150,10,1000);next.hue=get("hue",120,0,359);
         next.yUnlock=get("yunlock",0,0,1);next.rigid=get("rigid",0,0,1);
         next.laser=get("laser",0,0,1);next.single=get("single",1,0,1);next.size=get("size",100,25,400);

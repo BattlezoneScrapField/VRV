@@ -515,6 +515,17 @@ Rules learned while making the hover aces network-safe (`shared/HoverAces.cpp`):
   the players' synced controls. The jets (`UnitOrders::PlayerJets`) fire on
   Special Weapon that way, on rules shared by all; local keys and the
   player's own settings serve local games and a sole MPI host only.
+- A peer's own player (`GetPlayerHandle`, `GetLocalPlayerTeamNumber`) and the
+  order of `GetAllGameObjectHandles` are local answers: never decide a
+  lockstep outcome from them. Take the subject from synchronized state (the
+  engine's named taker, `IsPlayer` on a craft) and order every scan that
+  reaches a decision by the shared sequence `h & 0xfffff`, the raw handle
+  last; this includes comparisons feeding float sums and slot registration
+  (`UnitOrders::GroupRefresh`, `HealAll::FightAround`, `CpuTactics`,
+  `UnitDefense::CompareCraftPlace`/`CompareGroundPlace`,
+  `ScrapRestoreHost`). A comparator that returns false for equal keys is not
+  total: `std::sort` may then expose the scan order. A callback writes only
+  under `curWorld == 0` (`PreSnipe`, `PreGetIn`).
 - The DLL's `Update` (Execute) runs in the lockstep world (0) only. The game
   simulates visual worlds (1, 2) ahead without the DLL's changes: physics or
   orders the DLL gives show as a small jump when the visual world catches up

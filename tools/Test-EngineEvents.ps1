@@ -28,7 +28,7 @@ try {
     $shared=Join-Path $repo 'src/shared';$fixture=Join-Path $PSScriptRoot 'tests/EngineEventsTests.cpp'
     $runner=Join-Path $work 'build.cmd';$exe=Join-Path $work 'events.exe'
     foreach($optimization in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
-        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $optimization /I`"$shared`" /I`"$work`" /Fe:`"$exe`" /Fo:`"$work\events.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 /D VRV_TEST_HOOKS $optimization /I`"$shared`" /I`"$work`" /Fe:`"$exe`" /Fo:`"$work\events.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if($LASTEXITCODE) {throw 'Public-engine event fixture did not compile.'}
         & $exe

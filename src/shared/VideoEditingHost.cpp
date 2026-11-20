@@ -349,12 +349,13 @@ void CacheHud() {
     for(const auto& c:controls)add(c.name,c.group);
     for(int i=0;i<8;++i){add("|StatsPanel.ColumnTitle"+std::to_string(i),Score);add("|StatsPanel.ScoreColumn"+std::to_string(i),Score);}
     for(int i=0;i<10;++i)for(const char* suffix:{"","On","Off","Turret","Medic","Scavenger","Apc"})add("|VrvCommand"+std::to_string(i)+suffix,Commands);
+    add("|VrvCommand4Satellite",Commands);
     // Own overlay roots are separately addressed; no parent window is hidden.
     for(int i=1;i<=32;++i){
         add("|VrvHitmark"+std::to_string(i),Overlays);
         for(const char* edge:{"T","R","B","L"})for(const char* prefix:{"|VrvDamageDirection","|VrvDamageShade","|VrvDamageAim"})add(std::string(prefix)+std::to_string(i)+edge,Overlays);
     }
-    for(int i=0;i<32;++i){add("|VrvAvionicsApd"+std::to_string(i),Overlays);add("|VrvAvionicsWarn"+std::to_string(i),Overlays);}
+    for(int i=0;i<32;++i){add("|VrvAvionicsApd"+std::to_string(i),Overlays);add("|VrvAvionicsWarn"+std::to_string(i),Overlays);add("|VrvAvionicsTad"+std::to_string(i),Overlays);}
     for(int i=1;i<=32;++i)add("|VrvTargetHud"+std::to_string(i),TargetView);
 }
 bool __cdecl PaintGate(const engine185::Registers* registers) {

@@ -47,6 +47,11 @@ inline void MeasureForget(int victim){if(healthObservers.forget)healthObservers.
 using BailObserver=void (*)(int);
 inline BailObserver& BailHook(){static BailObserver observer=nullptr;return observer;}
 inline void Bail(int victim){if(BailHook())BailHook()(victim);}
+using DamageOutcomeObserver=void (*)(int world,int owner,int victim,float finalDamage,bool friendlyFireDamage);
+inline DamageOutcomeObserver& DamageOutcomeHook(){static DamageOutcomeObserver observer=nullptr;return observer;}
+inline void ObserveDamageOutcome(int world,int owner,int victim,float finalDamage,bool friendlyFireDamage){
+    if(DamageOutcomeHook())DamageOutcomeHook()(world,owner,victim,finalDamage,friendlyFireDamage);
+}
 inline bool Listening(){return Hooks().kill!=nullptr;}
 inline void Publish(const Kill&k,int victim,int killer){if(Hooks().kill)Hooks().kill(k,victim,killer);}
 inline void Ordnance(int owner,int victim,const char*odf){if(Hooks().ordnance)Hooks().ordnance(owner,victim,odf);}
