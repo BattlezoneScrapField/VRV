@@ -78,8 +78,9 @@ static void IFace_ConsoleCmd(const char *Name) {
 	commands.push_back(Name);
 	if(!strcmp(Name,"control.command.cancel")) vrv::input::NativeContextChanged();
 }
-// The production diagnostic writes its own file; the fixture has no disk.
-static bool DoesFileExist(const char *) { return false; }
+static bool satelliteRecipe=false,satellitePlaced=false,satelliteAvailable=false;
+static bool DoesFileExist(const char* name) { return satelliteRecipe && !strcmp(name,"vrv_satellite_button.cfg"); }
+static bool Vrv185PlaceSatelliteButton() { return satellitePlaced; }
 // Windows' key state and foreground window, the production digit reader's
 // only inputs: the fixture types into them.
 static int fixtureKeys[256];
@@ -113,10 +114,7 @@ static bool IsAround(Handle h) { const int seq=h & 0xFFFFF; return seq>0 && (siz
 static Handle GetHandle(int sequence) { return sequence>0 && (size_t)sequence<=objects.size() ? HandleFor(sequence) : 0; }
 static bool IsAlive2(Handle h) { return IsAround(h) && ObjectFor(h).alive; }
 static bool IsPowered(Handle h) { return IsAlive2(h); }
-// The command panel's slot-4 satellite row asks the field-entry rule; this
-// fixture has no satellite and no test for that row, so it never fires. The
-// production rule is covered by the satellite host's own tests.
-static bool CanEnterSatelliteFromField() { return false; }
+static bool CanEnterSatelliteFromField() { return satelliteAvailable; }
 static bool IsPlayer(Handle h) { return ObjectFor(h).player; }
 static Handle GetLocalUserSelectHandle() { return aimed; }
 static bool IsCraftButNotPerson(Handle h) { return ObjectFor(h).cls && strcmp(ObjectFor(h).cls,"CLASS_BUILDING")!=0; }
@@ -269,6 +267,23 @@ static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 
 int main()
 {
+	{
+		auto owner=std::make_unique<UnitOrders>();
+		objects={{1,"CLASS_BUILDING",false}};
+		owner->m_SatelliteTerminal=HandleFor(1);
+		satelliteRecipe=satelliteAvailable=true;
+		visible["|BasePanel"]=visible["|BasePanel.Base4"]=active["|BasePanel.Base4"]=true;
+		owner->UpdateCommandPanel();
+		Check(!active["|VrvSatellite"] && active["|BasePanel.Base4"],"failed placement leaves native slot available");
+		satellitePlaced=true;
+		owner->UpdateCommandPanel();
+		Check(active["|VrvSatellite"] && !active["|BasePanel.Base4"],"powered terminal activates the single top-bar Satellite icon");
+		objects[0].alive=false;
+		owner->UpdateCommandPanel();
+		Check(!active["|VrvSatellite"] && !active["VrvCommand4Satellite"],"losing the terminal hides the Satellite icon");
+		satelliteRecipe=satelliteAvailable=satellitePlaced=false;
+		objects.clear();active.clear();visible.clear();
+	}
 	// Exercise the actual UI publisher, including native MPI group toggles
 	// and member selection. Simulation-world refreshes cannot overwrite it.
 	{
