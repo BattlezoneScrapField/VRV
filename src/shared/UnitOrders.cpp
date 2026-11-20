@@ -1112,6 +1112,7 @@ UnitOrders::~UnitOrders(void)
 void UnitOrders::Init(void)
 {
 	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
+	vrv::pilotretreat::boarding.clear();
 	// VRV's runtime data is mounted for this mission; a cache filled before
 	// that mount (or in the previous mission) can hold stock Factory/Recycler
 	// build lists. Read them again for this mission's files.
@@ -2972,15 +2973,19 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	if(IFace_IsActive("VrvCommand4")!=showDeploy) {
 		if(showDeploy) IFace_Activate("VrvCommand4");else IFace_Deactivate("VrvCommand4");
 	}
-	// Slot 4 carries one row: a selected recycler's AutoDeploy wins because
-	// key 4 issues that order; the satellite row appears only when the field
-	// entry is the action slot 4 can take.
-	const bool showSatellite = !showDeploy && CanEnterSatelliteFromField() && m_SatelliteTerminal &&
+	// The base bar owns the Satellite icon. AutoDeploy still owns command row 4.
+	const char* satelliteButton="|VrvSatellite";
+	const bool showSatellite = IFace_IsVisible("|BasePanel") && CanEnterSatelliteFromField() && m_SatelliteTerminal &&
 		IsAround(m_SatelliteTerminal) && IsAlive2(m_SatelliteTerminal) &&
 		GetTeamNum(m_SatelliteTerminal) == localTeam && IsPowered(m_SatelliteTerminal);
-	if(IFace_IsActive("VrvCommand4Satellite") != showSatellite) {
-		if(showSatellite) IFace_Activate("VrvCommand4Satellite");
-		else IFace_Deactivate("VrvCommand4Satellite");
+	if(DoesFileExist("vrv_satellite_button.cfg")) {
+		const bool active=IFace_IsActive(satelliteButton);
+		if(showSatellite && (active || Vrv185PlaceSatelliteButton())) {
+			if(IFace_IsVisible("|BasePanel.Base4")) IFace_Deactivate("|BasePanel.Base4");
+			if(!active) IFace_Activate(satelliteButton);
+		} else if(active) {
+			IFace_Deactivate(satelliteButton);
+		}
 	}
 	const bool showPod = (mode & 4) != 0;
 	const int podTeam=IsNetworkOn() && PublishedPodReady()?PublishedPodTeam():m_Tail.podTeam;
@@ -3249,6 +3254,7 @@ void UnitOrders::Execute(int TPS)
 	// same turn the player pressed it.
 	if(GetCurWorld()==0)
 	{
+		vrv::pilotretreat::BoardOffered();
 		// The order was given from the panel's dispatch, where a cancel is
 		// dropped: close the menu here, after the UI state has settled.
 		FlushTacticalMenuClose();

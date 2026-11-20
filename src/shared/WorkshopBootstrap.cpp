@@ -1157,6 +1157,10 @@ bool PrepareWorkshopRuntimeData()
         // where its rows sit elsewhere than the game's (BZ1 User Interface, T-496).
         const auto rows=CommandRows(commandSource,commandRows);
         if(rows!=commandRows) projected.emplace("vrv_runtime_command.cfg",rows);
+        if(DoesFileExist("bzgame_base.cfg")) {
+            auto satellite=SatelliteBaseButton(ReadResource("bzgame_base.cfg"));
+            if(!satellite.empty())projected.emplace("vrv_satellite_button.cfg",std::move(satellite));
+        }
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
         if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
@@ -1412,9 +1416,13 @@ void EnsureWorkshopRuntimeUi()
     LogInputBindings("after UI");
     // Every added row: a root loaded here reads as active but is not drawn
     // until an Activate call, and the panel activates only inactive rows.
-    for(const auto* name:{"VrvCommand4","VrvCommand4Satellite","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
+    for(const auto* name:{"VrvCommand4","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
                          "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Off","VrvCommand0On",
                          "VrvEscapeAces","VrvEscapeGraphic","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
+    if(DoesFileExist("vrv_satellite_button.cfg")) {
+        IFace_ExecScaled("vrv_satellite_button.cfg",false);
+        IFace_Deactivate("|VrvSatellite");
+    }
     // The Alt jet's HUD by the hull and ammo gauge, at HUD scale like the
     // command panel; UnitOrders::JetHud shows it in local games.
     if(DoesFileExist("vrv_jet_hud.cfg")) {

@@ -309,6 +309,16 @@ int main(int argc,char** argv) {
         const auto rowsOnly=CommandRows(fixed,own);
         Check(rowsOnly.find("Pos(2, 114); Size(170, 16);")!=rowsOnly.npos && rowsOnly.find("CommandPanelItemBG2")==rowsOnly.npos && rowsOnly.find("CommandPanel\"")==rowsOnly.npos);
         Check(CommandRows(panel,own)==own);
+        const std::string base="CreateControl(\"BasePanel\", \"STATIC\") { Size(208, 54); "
+            "CreateControl(\"Base2\", \"BUTTON\") { Pos(130, 0); } "
+            "CreateControl(\"Base3\", \"BUTTON\") { Pos(170, 0); } ";
+        const auto stockSat=SatelliteBaseButton(base+"}");
+        Check(stockSat.find("CreateControl(\"VrvSatellite\", \"STATIC\")")!=stockSat.npos && stockSat.find("Size(38, 54)")!=stockSat.npos &&
+              stockSat.find("NotifyParent(\"Button::Press\", \"VrvSatellite\")")!=stockSat.npos && stockSat.find("Text(\"4\")")!=stockSat.npos &&
+              stockSat.find("vrv_bzcsat64.dds")!=stockSat.npos && stockSat.find("script.vrv.tactical.satellite")!=stockSat.npos);
+        const auto vsrSat=SatelliteBaseButton(base+"CreateControl(\"Base4\", \"BasePanelButton\") { Align(\"<Base3\"); Image(\"icon_base_sat.tga\"); } }");
+        Check(vsrSat.find("Image(\"icon_base_sat.tga\");")!=vsrSat.npos && vsrSat.find("VrvCommand4Satellite")==vsrSat.npos);
+        Check(SatelliteBaseButton("unrelated UI").empty());
         // The game's panel at the right edge (Mirrored UI, T-504): VRV's rows
         // there too, by the panel's Pos; the game's own panel keeps them.
         const std::string gamePanel="CreateControl(\"CommandPanel\", \"STATIC\")\n{\n\tPos(10, 86);\n\tSize(185, 209);\n\tCreateControl(\"Cancel\", \"CommandPanelButton\") { Pos(0, 0); }\n"

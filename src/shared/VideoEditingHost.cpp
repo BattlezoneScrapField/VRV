@@ -338,7 +338,7 @@ void CacheHud() {
     struct Control {const char* name;int group;};
     static const Control controls[]={
         {"|StatusPanel",Gauges},{"|StatusIcon",Gauges},{"|ScrapGauge",Gauges},{"|VrvJetHud",Gauges},{"|VrvShieldHud",Gauges},{"|VrvPocketHud",Gauges},
-        {"|WeaponPanel",Weapons},{"|GroupPanel",Groups},{"|BasePanel",Groups},{"|TeamPanel",Groups},
+        {"|WeaponPanel",Weapons},{"|GroupPanel",Groups},{"|BasePanel",Groups},{"|VrvSatellite",Groups},{"|TeamPanel",Groups},
         {"|CommandPanel",Commands},{"|InfoPanel",Selection},{"|ActionPanel",Selection},{"|RequirePopup",Selection},
         {"|ObjectiveDisplay",Objectives},{"|InfoDisplay",Objectives},{"|StatsPanel.Messages",Chat},{"|StatsPanel.ChatLineIdentifier",Chat},{"|StatsPanel.GameChatEdit",Chat},
         {"|StatsPanel.TimeMessage",Score},{"|StatsPanel.BackDrop",Score},{"|VrvKillfeed",Killfeed},
@@ -349,7 +349,6 @@ void CacheHud() {
     for(const auto& c:controls)add(c.name,c.group);
     for(int i=0;i<8;++i){add("|StatsPanel.ColumnTitle"+std::to_string(i),Score);add("|StatsPanel.ScoreColumn"+std::to_string(i),Score);}
     for(int i=0;i<10;++i)for(const char* suffix:{"","On","Off","Turret","Medic","Scavenger","Apc"})add("|VrvCommand"+std::to_string(i)+suffix,Commands);
-    add("|VrvCommand4Satellite",Commands);
     // Own overlay roots are separately addressed; no parent window is hidden.
     for(int i=1;i<=32;++i){
         add("|VrvHitmark"+std::to_string(i),Overlays);

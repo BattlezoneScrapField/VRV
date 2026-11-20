@@ -20,6 +20,7 @@ struct alignas(16) Vector {float x=0,y=0,z=0,padding=0;};
 struct Matrix {Vector right,up,front,posit;};
 static bool IsNetworkOn();
 static Handle GetPlayerHandle(){return 7;}
+static float GetTime(){return 0;}
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
 enum DAMAGE_TYPE : unsigned char {DAMAGE_TYPE_UNKNOWN,DAMAGE_TYPE_ORDNANCE,DAMAGE_TYPE_EXPLOSION,
@@ -88,7 +89,8 @@ using VrvReticleDrawCallback=void(*)();
 static auto& reticleAnchor=vrv::engine185::reticlePresentation.native;
 static auto& reticleDrawCallback=vrv::engine185::reticlePresentation.callback;
 static unsigned char* Image() {return eventImage;}
-static bool IsNetworkOn() {return true;}
+static bool networkOn=true;
+static bool IsNetworkOn() {return networkOn;}
 static int GetLocalPlayerTeamNumber() {return 2;}
 static long GetLockstepTurn() {return 120;}
 static int IFace_GetInteger(const char*) {return probeEnabled;}
@@ -167,13 +169,58 @@ int main() {
         const Matrix aim{{1,0,0},{0,.8f,-.6f},{0,.6f,.8f},{3,4,5}};
         Matrix barrel=aim;
         Check(std::fabs(toWorld(aim.front).y-aim.front.y)>.1f,"uncompensated turret follows hull pitch");
-        vrv::stabilizedarmament::Stabilize(hull,barrel);
+        vrv::stabilizedarmament::Stabilize(hull,barrel,0.f,1.f);
         for(const auto& axes:{std::pair{barrel.right,aim.right},std::pair{barrel.up,aim.up},std::pair{barrel.front,aim.front}}) {
             const auto v=toWorld(axes.first);
             Check(std::fabs(v.x-axes.second.x)<1e-5f && std::fabs(v.y-axes.second.y)<1e-5f &&
                 std::fabs(v.z-axes.second.z)<1e-5f,"compensated barrel keeps its heading and elevation across pitch and roll");
         }
         Check(!memcmp(&barrel.posit,&aim.posit,sizeof(Vector)),"stabilization preserves physical barrel position");
+        {
+            vrv::trackedturret::Aim reference;
+            reference.Update(&hull,1.f,0.f,1.f);
+            reference.Update(&hull,1.1f,1.f,0.f);
+            const Matrix turned{{0,0,-1},{0,1,0},{1,0,0},{}};
+            Matrix turnedBarrel=aim;
+            vrv::stabilizedarmament::Stabilize(turned,turnedBarrel,reference.x,reference.z);
+            Check(std::fabs(turnedBarrel.front.x+.8f)<1e-5f && std::fabs(turnedBarrel.front.y-.6f)<1e-5f
+                && std::fabs(turnedBarrel.front.z)<1e-5f,"steering the chassis does not steer the turret");
+            turnedBarrel.front={.8f,.6f,0};
+            const auto direction=vrv::stabilizedarmament::InWorld(turnedBarrel.front,reference.x,reference.z);
+            Check(direction.x==.8f && direction.y==.6f && direction.z==0,"turret input still rotates the aim in world space");
+            reference.Update(&turned,1.2f,1.f,0.f);
+            Check(reference.x==1.f && reference.z==0 && !reference.Direction(&hull),"vehicle switch takes a fresh heading");
+            reference.Update(&turned,0.f,0.f,1.f);
+            Check(reference.x==0 && reference.z==1.f,"restored simulation time takes a fresh heading");
+        }
+        {
+            alignas(16) unsigned char craft[0xa10]{},turntable[0x100]{},gun[0x100]{};
+            alignas(16) unsigned char yawController[0x90]{},pitchController[0x90]{};
+            *reinterpret_cast<Handle*>(craft+0x2e0)=GetPlayerHandle();
+            *reinterpret_cast<int*>(craft+0x524)=2;
+            auto** slots=reinterpret_cast<unsigned char**>(craft+0x9f0);
+            slots[0]=yawController;
+            slots[1]=pitchController;
+            *reinterpret_cast<unsigned char**>(yawController+0x10)=turntable;
+            *reinterpret_cast<unsigned char**>(pitchController+0x10)=gun;
+            *reinterpret_cast<unsigned char**>(turntable+0xf0)=craft;
+            *reinterpret_cast<unsigned char**>(gun+0xf0)=turntable;
+            *reinterpret_cast<Matrix*>(craft+0x50)=hull;
+            auto& yaw=*reinterpret_cast<Matrix*>(turntable+0x50);
+            yaw={{1,0,0},{0,1,0},{0,0,1},{}};
+            auto& elevation=*reinterpret_cast<Matrix*>(gun+0x50);
+            elevation=aim;
+            vrv::engine185::Registers regs{};
+            regs.esi=reinterpret_cast<std::uintptr_t>(craft);
+            networkOn=false;
+            vrv::stabilizedarmament::AfterUpdate(&regs);
+            networkOn=true;
+            using vrv::stabilizedarmament::Rotate;
+            const auto ray=Rotate(hull,Rotate(yaw,elevation.front));
+            Check(!memcmp(&elevation,&aim,sizeof(Matrix)) && std::fabs(ray.x)<1e-5f &&
+                std::fabs(ray.y-.6f)<1e-5f && std::fabs(ray.z-.8f)<1e-5f,
+                "the barrel inherits stabilization from its parent exactly once");
+        }
         float nozzle[16]={1,0,0,0,0,1,0,0,0,0.6f,0.8f,0,7,8,9,1};
         vrv::engine185::Registers before{};
         before.esi=reinterpret_cast<uintptr_t>(nozzle);

@@ -186,6 +186,7 @@ namespace vrv { namespace fonttool {
 static void Begin(){}static void Update(){++fontToolUpdates;}static void Release(){}
 } }
 namespace vrv { namespace extras { static void Begin() { ++extrasBegins; } static void Update() { ++extrasUpdates; } } }
+namespace vrv { namespace pilotretreat { static std::map<Handle,Handle> boarding; } }
 static void ClearCachedODFInfo() {}
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"

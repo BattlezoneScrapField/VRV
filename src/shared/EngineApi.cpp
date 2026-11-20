@@ -430,6 +430,45 @@ bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
     reinterpret_cast<SetPosition>(image+0x32033f)(control,x,y);
     return true;
 }
+bool Vrv185PlaceSatelliteButton() {
+    using vrv::messages::Readable;
+    auto* image=Image();
+    constexpr auto layoutRva=0x320364;
+    constexpr unsigned char layoutBytes[]{0x55,0x8b,0xec,0x83,0xec,0x10,0x56,0x8b,0xf1,0x8b,0x86,0x54,0x01,0,0};
+    if(!image || !Readable(image+layoutRva,sizeof(layoutBytes)) ||
+       std::memcmp(image+layoutRva,layoutBytes,sizeof(layoutBytes)))return false;
+    using Find=unsigned char* (__stdcall*)(const char*,void*);
+    const auto find=reinterpret_cast<Find>(image+0x326e78);
+    const auto layout=reinterpret_cast<void (__thiscall*)(void*)>(image+layoutRva);
+    const auto position=reinterpret_cast<void (__thiscall*)(void*,int,int)>(image+0x32033f);
+    auto* bar=find("|BasePanel",nullptr);
+    auto* button=find("|VrvSatellite",nullptr);
+    auto* second=find("|BasePanel.Base2",nullptr);
+    auto* third=find("|BasePanel.Base3",nullptr);
+    if(!Readable(bar,0x154) || !Readable(button,0x154) || !Readable(second,0x154) || !Readable(third,0x154))return false;
+    // VSR aligns the slots to each other. An unbuilt factory or armory has an
+    // inactive control, so calculate those rectangles before using the pitch.
+    for(const auto* path:{"|BasePanel.Power","|BasePanel.Nav","|BasePanel.Base1","|BasePanel.Base2","|BasePanel.Base3"}) {
+        auto* slot=find(path,nullptr);
+        if(Readable(slot,0x15c))layout(slot);
+    }
+    const auto value=[](const unsigned char* control,int offset){return *reinterpret_cast<const int*>(control+offset);};
+    const int dx=value(third,0x14c)-value(second,0x14c);
+    const int dy=value(third,0x150)-value(second,0x150);
+    if((dx==0 && dy==0) || std::abs(dx)>1024 || std::abs(dy)>1024)return false;
+    const int x=value(bar,0x14c)+value(third,0x14c)+dx;
+    const int y=value(bar,0x150)+value(third,0x150)+dy;
+    position(button,x,y);
+    auto* groups=find("|GroupPanel",nullptr);
+    if(dx>0 && Readable(groups,0x15c)) {
+        const int gx=value(groups,0x14c),gy=value(groups,0x150);
+        if(gx>=x && gx<x+value(button,0x144) && gy<y+value(button,0x148) && gy+value(groups,0x148)>y) {
+            *reinterpret_cast<int*>(groups+0x12c)+=dx;
+            layout(groups);
+        }
+    }
+    return true;
+}
 bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom) {
     auto* image=Image();if(!image || !vrv::messages::Readable(image+0x5fc270,16))return false;
     const auto* rect=reinterpret_cast<const int*>(image+0x5fc270);

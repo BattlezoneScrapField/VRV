@@ -35,6 +35,11 @@ switches start off and save per view. Enabling both adds vertical look to the
 craft's camera basis. Aim distance controls the fallback when the ray hits
 nothing; it does not pull an actual surface hit closer.
 
+In local games, the third-person camera follows the turret on tracked
+vehicles with independent turret controls. Turns and bumps leave the turret
+and camera facing the same world direction. You can still steer the turret
+with the normal aim controls.
+
 **Ctrl+. > Bulletholes** controls surface marks and bouncing impact chips.
 
 **Debris bounce %** sets how much of a shipbit's impact speed it keeps after
@@ -187,7 +192,7 @@ never reaches a save or other players.
 | **WASD, RMB drag** | In Satellite View: pan camera in both modern profiles (plus configurable multi-pixel screen-edge scroll and MMB drag) and zoom with Mouse Wheel; **Q/E/F/X/Z/G/T** RTS tactical grid in WASD profile (configured on **Ctrl+. > Satellite**; **Classic** preset restores stock BZCC Satellite controls). | All games |
 | **Shift+LMB** | In Satellite View: append a ground waypoint to each selected unit's logical command queue on release; a press that moves no further than **Drag start px** stays a click, a longer drag is the Shift selection box (**Shift+G** also appends; **Alt+RMB** or **Z** loops a cyclic Patrol; **Backspace** pops the last waypoint; **X** stops and clears; **Ctrl+Shift+Space** appends an aimed ground waypoint from vehicle/pilot FPS). Each queued leg is drawn along the route the unit will really drive (the engine's own path around obstacles). | IA and MPI |
 | **Ctrl+1..0** | In Satellite View: assign RTS control group (`Ctrl+Shift+1..0` appends) without overwriting native `F1..F10` factory squads; **1..0** recalls when the command menu is closed, and double-tapping **1..0** centers the Satellite camera. | All games |
-| **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key; exit from Satellite, also over the panel's Hold. A build item, Upgrade or other row on 4 keeps the key there (Armory on a constructor's Build page). Logout also restores the previous view after a sessionless entry. | All games |
+| **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key. Click the Satellite icon beside Armory to enter from the base bar. A build item, Upgrade or other row on 4 keeps the key there (Armory on a constructor's Build page). In Satellite, press 4 to exit, including over the panel's Hold. Logout also restores the previous view after a sessionless entry. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
 | **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
 | **6** | Hunt; on scavengers Find Pool, on service trucks Heal All, on turrets Defend Pools, on APCs Air Raid. | IA and MPI |

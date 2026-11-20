@@ -99,6 +99,7 @@ using VrvReticleDrawCallback=void (__cdecl*)();
 void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback);
 bool Vrv185GetReticleScreenPosition(float&,float&);
 bool Vrv185IFaceSetPosition(ConstName,int,int);
+bool Vrv185PlaceSatelliteButton();
 bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom);
 
 namespace vrv { namespace engine185 {

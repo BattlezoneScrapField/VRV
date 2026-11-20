@@ -250,4 +250,15 @@ inline bool AdjustCamera(float* pose,const float* body,const float* aim,bool yUn
     pose[8]=front.x;pose[9]=front.y;pose[10]=front.z;pose[11]=0;pose[15]=1;
     return true;
 }
+
+inline bool AdjustTrackedCamera(float* pose,const float* body,const float* aim,Follow follow) {
+    if(!FinitePose(body))return false;
+    marker::Point front{aim[0],0,aim[2]};
+    if(!Unit(front))return false;
+    const float level[16]={front.z,0,-front.x,0, 0,1,0,0,
+        front.x,0,front.z,0, body[12],body[13],body[14],1};
+    follow.pitch=0;
+    follow.roll=0;
+    return AdjustCamera(pose,level,aim,true,true,follow);
+}
 }}

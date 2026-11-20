@@ -1,19 +1,20 @@
 #pragma once
 #include "EngineApiProfile.h"
-#include "EngineEvents.h"
+#include "EngineReticle.h"
+#include "TrackedTurretAim.h"
 #include <cmath>
 
 namespace vrv { namespace stabilizedarmament {
 
-// Retain the stock turret's yaw and elevation relative to the chassis heading.
-// Express that same orientation in the actual frame of the pitching and
-// rolling chassis before the engine propagates the hardpoints and fires.
-inline void Stabilize(const Matrix& hull, Matrix& barrel) {
-    const float horizontal = std::hypot(hull.front.x, hull.front.z);
-    if(!(horizontal > 0.1f) || !std::isfinite(horizontal)) return;
-    const float x = hull.front.x / horizontal, z = hull.front.z / horizontal;
+// Convert the stock turret orientation through its level reference frame
+// and back into the actual chassis frame before hardpoints and firing.
+inline Vector InWorld(const Vector& axis, float x, float z) {
+    return Vector{z * axis.x + x * axis.z, axis.y, z * axis.z - x * axis.x};
+}
+
+inline void Stabilize(const Matrix& hull, Matrix& barrel, float x, float z) {
     const auto compensate = [&](const Vector& axis) {
-        const Vector world{z * axis.x + x * axis.z, axis.y, z * axis.z - x * axis.x};
+        const Vector world=InWorld(axis,x,z);
         const auto project = [&](const Vector& onto) {
             return world.x * onto.x + world.y * onto.y + world.z * onto.z;
         };
@@ -25,33 +26,110 @@ inline void Stabilize(const Matrix& hull, Matrix& barrel) {
 }
 
 inline engine185::EventHook barrelUpdated;
+inline const unsigned char* engineImage=nullptr;
+
+inline Vector Rotate(const Matrix& basis,const Vector& axis) {
+    return Vector{basis.right.x*axis.x+basis.up.x*axis.y+basis.front.x*axis.z,
+        basis.right.y*axis.x+basis.up.y*axis.y+basis.front.y*axis.z,
+        basis.right.z*axis.x+basis.up.z*axis.y+basis.front.z*axis.z};
+}
+
+inline const unsigned char* Parent(const unsigned char* node) {
+    return *reinterpret_cast<const unsigned char* const*>(node+0xf0);
+}
 
 inline void __cdecl AfterUpdate(const engine185::Registers* registers) {
-    // ESI is the AssaultTank and EDI points to the just-updated turret slot.
-    // The native call already updated the turret's stored input and marked
-    // its node dirty. Only the node transform consumed by the firing and
-    // render paths needs the inverse chassis tilt.
+    // ESI is the tracked craft. The whole turret tree has its native local
+    // transforms now. A nested elevation joint inherits the stabilized turntable.
     if(IsNetworkOn()) return;
+    const Handle player=GetPlayerHandle();
+    if(!player) return;
     const auto* hull = reinterpret_cast<const unsigned char*>(registers->esi);
-    if(GetPlayerHandle() != *reinterpret_cast<const Handle*>(hull + 0x2e0)) return;
-    const auto* controller = *reinterpret_cast<const unsigned char* const*>(registers->edi);
-    if(!controller) return;
-    auto* node = *reinterpret_cast<unsigned char* const*>(controller + 0x10);
-    if(!node) return;
-    Stabilize(*reinterpret_cast<const Matrix*>(hull + 0x50), *reinterpret_cast<Matrix*>(node + 0x50));
+    if(player != *reinterpret_cast<const Handle*>(hull + 0x2e0)) return;
+    const int count=*reinterpret_cast<const int*>(hull+0x524);
+    if(count<1 || count>8)return;
+    const auto* const* controllers=reinterpret_cast<const unsigned char* const*>(hull+0x9f0);
+    unsigned char* nodes[8]{};
+    for(int i=0;i<count;++i)
+        if(controllers[i])nodes[i]=*reinterpret_cast<unsigned char* const*>(controllers[i]+0x10);
+    const auto& chassis=*reinterpret_cast<const Matrix*>(hull+0x50);
+    const float horizontal=std::hypot(chassis.front.x,chassis.front.z);
+    int world=-1,mode=-1;
+    const bool readView=engine185::ReadReticleView(engineImage,world,mode);
+    const bool third=readView && (mode==1 || mode==2);
+    if(readView && !third) trackedturret::aim[world]={};
+    const bool haveHeading=horizontal>.1f && std::isfinite(horizontal);
+    if(!haveHeading && (!third || trackedturret::aim[world].craft!=hull)) return;
+    float x=haveHeading ? chassis.front.x/horizontal : trackedturret::aim[world].x;
+    float z=haveHeading ? chassis.front.z/horizontal : trackedturret::aim[world].z;
+    if(third) {
+        auto& aim=trackedturret::aim[world];
+        const auto now=GetTime();
+        aim.Update(hull,now,x,z);
+        x=aim.x;
+        z=aim.z;
+    }
+    const unsigned char* primary=nullptr;
+    int primaryDepth=-1;
+    for(auto* node:nodes) {
+        if(!node)continue;
+        const auto* parent=Parent(node);
+        Matrix below{};
+        below.right=Vector{1,0,0};
+        below.up=Vector{0,1,0};
+        below.front=Vector{0,0,1};
+        bool inherited=false;
+        int depth=0;
+        for(;parent && parent!=hull && depth<32;parent=Parent(parent),++depth) {
+            for(const auto* other:nodes)if(parent==other)inherited=true;
+            const auto& matrix=*reinterpret_cast<const Matrix*>(parent+0x50);
+            below.right=Rotate(matrix,below.right);
+            below.up=Rotate(matrix,below.up);
+            below.front=Rotate(matrix,below.front);
+        }
+        if(parent!=hull)continue;
+        if(depth>primaryDepth){primary=node;primaryDepth=depth;}
+        if(inherited)continue;
+
+        auto& barrel=*reinterpret_cast<Matrix*>(node+0x50);
+        Matrix actual=below;
+        actual.right=Rotate(chassis,below.right);
+        actual.up=Rotate(chassis,below.up);
+        actual.front=Rotate(chassis,below.front);
+        barrel.right=Rotate(below,barrel.right);
+        barrel.up=Rotate(below,barrel.up);
+        barrel.front=Rotate(below,barrel.front);
+        Stabilize(actual,barrel,x,z);
+    }
+    if(!third || !primary)return;
+    auto& aim=trackedturret::aim[world];
+    Vector direction{0,0,1};
+    for(auto* node=primary;node!=hull;node=Parent(node))
+        direction=Rotate(*reinterpret_cast<const Matrix*>(node+0x50),direction);
+    direction=Rotate(chassis,direction);
+    aim.direction[0]=direction.x;
+    aim.direction[1]=direction.y;
+    aim.direction[2]=direction.z;
+    aim.hasDirection=true;
+#ifdef VRV_TEST_HOOKS
+    aim.inputX=*reinterpret_cast<const float*>(hull+0x710);
+    aim.inputY=*reinterpret_cast<const float*>(hull+0x714);
+#endif
 }
 
 inline bool Install(HMODULE module) {
-    // AssaultTank::Simulate updates each tracked turret through 0x2248ef.
-    // Rocket Tank and Assault Tank both use this class.
-    constexpr DWORD site = 0x12e1fc;
-    constexpr unsigned char bytes[]{0xf3, 0x0f, 0x10, 0x4c, 0x24, 0x0c};
+    // The native tracked turret virtual updates every controller through
+    // 0x2248ef. This covers all tracked variants using it, irrespective of ODF.
+    constexpr DWORD site = 0x12e20e;
+    constexpr unsigned char bytes[]{0x5f,0x5e,0x5b,0x8b,0xe5};
     auto* image = engine185::VerifiedApiImage(module);
-    if(!image || !messages::Readable(image + site - 5, 5) ||
-       std::memcmp(image + site - 5, "\xe8\xf3\x66\x0f\x00", 5)) return false;
+    if(!image || !messages::Readable(image+0x12e1f7,5) ||
+       std::memcmp(image+0x12e1f7,"\xe8\xf3\x66\x0f\x00",5)) return false;
     for(const auto& api : engine185::ApiSites)
         if(site < api.rva + api.size && api.rva < site + sizeof(bytes)) return false;
-    return barrelUpdated.Install(module, site, bytes, sizeof(bytes), &AfterUpdate);
+    if(!barrelUpdated.Install(module, site, bytes, sizeof(bytes), &AfterUpdate)) return false;
+    engineImage=image;
+    return true;
 }
 
 } }

@@ -70,13 +70,7 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ([regex]::Matches($panel, 'CreateControl\("VrvCommand9On"').Count -eq 1) "Custom row 9 [ON] must occur once."
 	Assert ($panel.Contains('Pos(10, 228);')) 'Custom row 7 matches native slot 7.'
 	Assert ($panel.Contains('Pos(10, 177);') -and $panel.Contains('Text("AutoDeploy");')) 'AutoDeploy is a visible row in native slot 4.'
-	# The existing VSR Experimental icon belongs to the Satellite action.
-	$satellite = [regex]::Match($panel, '(?ms)^CreateControl\("VrvCommand4Satellite", "STATIC"\).*?^\}')
-	Assert ($satellite.Success -and $satellite.Value.Contains('Pos(10, 177);') -and
-		$satellite.Value.Contains('Text("Satellite View");') -and $satellite.Value.Contains('Text("4");') -and
-		$satellite.Value.Contains('Image("vrv_bzcsat64.dds", 0, 0, 64, 64)') -and
-		$satellite.Value.Contains('Cmd("script.vrv.tactical.satellite");')) 'Satellite entry must show the existing icon and use its own click action in slot 4.'
-	Assert ([regex]::Matches($panel, [regex]::Escape('Image("vrv_bzcsat64.dds", 0, 0, 64, 64)')).Count -eq 1) 'Only Satellite entry carries the satellite icon.'
+	Assert (!$panel.Contains('VrvCommand4Satellite') -and !$panel.Contains('Text("Satellite View");')) 'Satellite belongs on the base bar.'
 	$iconPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'mod\Data\vrv_bzcsat64.dds'
 	Assert (Test-Path -LiteralPath $iconPath) 'The satellite icon file is missing.'
 	$icon = [IO.File]::ReadAllBytes($iconPath)
@@ -84,11 +78,11 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'
-	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 13) 'Every root must hide during Escape/menu rendering.'
+	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 12) 'Every root must hide during Escape/menu rendering.'
 	Assert ($panel.Contains('VrvCommand0Off') -and $panel.Contains('VrvCommand0On')) 'Both producer AutoBuild toggle states must exist on slot 0.'
 	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 2) 'Both AutoBuild buttons must use their own adapter without the native command hook.'
 	Assert (-not [regex]::IsMatch($panel, 'OnEvent\("Button::Press"\)')) 'A control never handles Button::Press itself: the press is raised to its parent.'
-	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 13) 'Every added row button raises its press to the row container.'
+	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 12) 'Every added row button raises its press to the row container.'
 	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Heal All'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
 		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "STATIC")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}

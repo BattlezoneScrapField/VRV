@@ -173,6 +173,35 @@ inline size_t OnlyBlock(const std::string& text, const std::string& pattern, siz
     std::smatch match; std::regex_search(first,last,match,start);
     return from+static_cast<size_t>(match.position()+match.length()-1);
 }
+
+// The engine has already created the base bar when the mission recipe loads.
+inline std::string SatelliteBaseButton(const std::string& text) {
+    const auto panel=OnlyBlock(text,R"vrv(CreateControl\("BasePanel",\s*"STATIC"\)\s*\{)vrv");
+    if(panel==text.npos)return {};
+    const auto end=ClosingBrace(text,panel);
+    const auto slot=[&](const char* name) {
+        return OnlyBlock(text,std::string("CreateControl\\(\"")+name+"\",\\s*\"[^\"]+\"\\)\\s*\\{",panel,end);
+    };
+    const auto second=slot("Base2"),third=slot("Base3");
+    if(second==text.npos || third==text.npos)return {};
+    int x2=0,y2=0,x3=0,y3=0;
+    const bool compact=OwnPair(text,second,"Pos",x2,y2) &&
+        OwnPair(text,third,"Pos",x3,y3) && x2==x3 && y2!=y3;
+    const std::string size=compact?"38, 16":"38, 54";
+    const std::string icon=text.find("\"icon_base_sat.tga\"",panel)<end
+        ? "Image(\"icon_base_sat.tga\");" : "Image(\"vrv_bzcsat64.dds\", 28, 18, 7, 10);";
+    return Bounded("CreateControl(\"VrvSatellite\", \"STATIC\")\r\n{\r\n"
+        "    Size("+size+"); Style(\"TRANSPARENT\", \"NORENDERMENU\");\r\n"
+        "    CreateControl(\"Click\", \"BUTTON\")\r\n    {\r\n"
+        "        Size("+size+"); Style(\"TRANSPARENT\", \"ROLLOVER\");\r\n"
+        "        NotifyParent(\"Button::Press\", \"VrvSatellite\");\r\n"+
+        (compact?"        CreateControl(\"Label\", \"STATIC\") { Pos(0, 0); Size(16, 16); Style(\"INERT\", \"TRANSPARENT\"); Font(\"TINY\"); Text(\"4\"); }\r\n":
+                  "        CreateControl(\"Label\", \"STATIC\") { Pos(0, 0); Size(38, 13); Style(\"INERT\"); Image(\"colorize.tga\", 89, 17); Font(\"MEDIUM\"); Text(\"4\"); }\r\n"
+                  "        CreateControl(\"Back\", \"STATIC\") { Pos(0, 13); Size(38, 41); Style(\"INERT\"); ColorGroup(\"GROUPBACK\"); Image(\"colorize.tga\", 89, 30); }\r\n")+
+        "        CreateControl(\"Icon\", \"STATIC\") { "+(compact?"Pos(18, 2); Size(12, 12);":"Pos(3, 13); Size(32, 32);")+
+        " Style(\"INERT\"); ColorGroup(\"GROUPICON\"); "+icon+" }\r\n"+
+        "    }\r\n    OnEvent(\"VrvSatellite\") { Cmd(\"script.vrv.tactical.satellite\"); }\r\n}\r\n");
+}
 // VRV's rows (vrv_runtime_command.cfg) are written for the game's panel: the
 // row of key N at Pos(10, 126 + 17 (N - 1)), key 0 after 9, 230 x 16. A panel
 // whose rows sit at fixed places (BZ1 User Interface, T-496) gets them on its

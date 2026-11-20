@@ -538,6 +538,19 @@ void DLLAPI DLLBasePreDamageCallback(const int curWorld, Handle h, const char* p
 
 void DLLAPI DLLBasePostBulletInitCallback(Handle shooterHandle, const Matrix &ordnanceMat, const Vector &ordnanceVel, int ordnanceTeam, float ordnanceLifespan, const char* pOrdnanceODF)
 {
+#ifdef VRV_TEST_HOOKS
+	static const bool trackedCameraProbe=[]{
+		char scenario[32]{};
+		size_t size=0;
+		return !getenv_s(&size,scenario,sizeof(scenario),"VRV_SCENARIO") && !strcmp(scenario,"baseboarding");
+	}();
+	if(trackedCameraProbe && GetCurWorld()==0 && shooterHandle==GetPlayerHandle()) {
+		const auto& aim=vrv::trackedturret::aim[0];
+		const auto& f=ordnanceMat.front;
+		if(aim.hasDirection) VrvLog("TEST tracked camera: shot %s aim dot %.5f",pOrdnanceODF,
+			f.x*aim.direction[0]+f.y*aim.direction[1]+f.z*aim.direction[2]);
+	}
+#endif
 	if(GetCurWorld()==0) vrv::combat::Shot(shooterHandle,pOrdnanceODF,ordnanceLifespan);
 	if(Mission && Mission->WantPostBulletInit)
 		Mission->PostBulletInit(shooterHandle, ordnanceMat, ordnanceVel, ordnanceTeam, ordnanceLifespan, pOrdnanceODF);

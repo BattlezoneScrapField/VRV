@@ -154,6 +154,18 @@ int main(int argc,char**argv) {
     CHECK(!BuildSurface(hit,{0,1,0},{INFINITY,0,0},settings,.5f,.5f,mesh));
     CHECK(!BuildSurface(hit,{0,1,0},{0,0,0},settings,NAN,.5f,mesh));
     settings.bz1=0;CHECK(!BuildSurface(hit,{0,1,0},{0,0,0},settings,.5f,.5f,mesh));
+    {
+        const float body[16]={0,0,-1,0, .6f,.8f,0,0, .8f,-.6f,0,0, 10,20,30,1};
+        const float aim[3]={0,.6f,.8f};
+        const float origin[3]={0,0,0};
+        float pose[16]={0,0,-1,0, 0,1,0,0, 1,0,0,0, -10,4,0,1};
+        Follow follow;
+        follow.origin=origin;
+        follow.orbit=true;
+        CHECK(AdjustTrackedCamera(pose,body,aim,follow));
+        CHECK(std::fabs(pose[8])<1e-5f && std::fabs(pose[9]-.6f)<1e-5f && std::fabs(pose[10]-.8f)<1e-5f);
+        CHECK(std::fabs(pose[12]-10.f)<1e-5f && std::fabs(pose[13]-24.f)<1e-5f && std::fabs(pose[14]-20.f)<1e-5f);
+    }
     // Complete craft rotations remain orthonormal when rigid camera and
     // vertical aim combine; horizontal aim angle must not change elevation.
     for(float pitch:{-.8f,0.f,.8f})for(float yaw:{-1.1f,.7f})for(float roll:{-.9f,.6f}) {

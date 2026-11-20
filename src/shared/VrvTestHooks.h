@@ -121,6 +121,13 @@
 #include "RecyclerDeploy.h"
 #include "CombatVisuals.h"
 #include "PilotRetreat.h"
+#pragma push_macro("near")
+#pragma push_macro("far")
+#include "EngineApiProfile.h"
+#include "EngineReticle.h"
+#pragma pop_macro("far")
+#pragma pop_macro("near")
+#include "TrackedTurretAim.h"
 #include "CombatEvents.h"
 #include "TacticsGoto.h"
 #include "SoundPoints.h"
@@ -2650,11 +2657,123 @@ static inline void VrvTestHoleTargets(int Turn,int TPS)
     }
 }
 
-// T-852: holes on animated skins. The player's own Scion tank, ISDF
-// Constructor and Scion scout 30 m ahead (no orders: idle), shot by scouts
-// beside the player; then the tank morphs and the Constructor walks, and the
-// holes must stay on them. Logs, per target, its marks, how many follow
-// bones, and how far their live points stand from the object's centre.
+// Sample the tracked camera and gun across pose changes in the real game.
+static inline void VrvTestTrackedCamera(int at,int tps,int team)
+{
+    static Handle tank=0;
+    static Matrix pose;
+    static Vector initialAim;
+    const char* models[]{"ivatank","ivrckt","fvatank"};
+    const int variant=(at-10*tps)/(6*tps),sample=(at-10*tps)%(6*tps);
+    const char* odf=models[variant];
+    int world=-1,mode=-1;
+    auto* image=vrv::engine185::VerifiedApiImage(GetModuleHandleW(nullptr));
+    if(!vrv::engine185::ReadReticleView(image,world,mode))return;
+    if(sample==0) {
+        reinterpret_cast<int*>(image+0xa87b730)[world]=0;
+        GetPosition(GetPlayerHandle(team),pose);
+        pose.posit.x+=20;
+        pose.posit.y=TerrainFindFloor(pose.posit.x,pose.posit.z)+5;
+        pose=Matrix(Vector(1,0,0),Vector(0,1,0),Vector(0,0,1),pose.posit);
+        tank=BuildObject(odf,team,pose);
+        if(tank) {
+            SetAsUser(tank,team);
+            SetCurAmmo(tank,GetMaxAmmo(tank));
+        }
+    }
+    if(sample==tps && tank)
+        reinterpret_cast<int*>(image+0xa87b730)[world]=variant==1?1:2;
+    if(sample==2*tps && tank) {
+        const auto& state=vrv::trackedturret::aim[world];
+        initialAim=Vector(state.direction[0],state.direction[1],state.direction[2]);
+    }
+    if(sample>=3*tps && sample<=4*tps && tank) {
+        const float yaw=1.13f,pitch=.23f,roll=.17f;
+        const Vector front(sinf(yaw)*cosf(pitch),sinf(pitch),cosf(yaw)*cosf(pitch));
+        const Vector side(cosf(yaw),0,-sinf(yaw));
+        const Vector up(-sinf(yaw)*sinf(pitch),cosf(pitch),-cosf(yaw)*sinf(pitch));
+        const auto combine=[](const Vector& a,float x,const Vector& b,float y) {
+            return Vector(a.x*x+b.x*y,a.y*x+b.y*y,a.z*x+b.z*y);
+        };
+        Matrix tilted(combine(side,cosf(roll),up,sinf(roll)),combine(up,cosf(roll),side,-sinf(roll)),front,pose.posit);
+        tilted.posit.z+=static_cast<float>(sample-3*tps)*.2f;
+        SetPosition(tank,tilted);
+    }
+    if(sample>4*tps && sample<5*tps && tank)FireAt(tank,0,false);
+    if((sample==2*tps || sample==4*tps) && tank) {
+        const auto& state=vrv::trackedturret::aim[world];
+        Vector eye,look;
+        GetCameraPosition(eye,look);
+        const Vector aim(state.direction[0],state.direction[1],state.direction[2]);
+        const int rays=*reinterpret_cast<const int*>(image+0xa87cbd8);
+        const auto* weapon=reinterpret_cast<const float*>(image+0x828160)+8;
+        const float weaponLength=sqrtf(weapon[0]*weapon[0]+weapon[1]*weapon[1]+weapon[2]*weapon[2]);
+        const float weaponDot=rays>0 && weaponLength>.01f?(weapon[0]*aim.x+weapon[1]*aim.y+weapon[2]*aim.z)/weaponLength:0;
+        VrvLog("TEST tracked camera: %s second %d mode %d initial dot %.5f camera dot %.5f weapon dot %.5f rays %d active %d origin %.3f %.3f input %.4f %.4f",
+            odf,sample/tps,mode,initialAim.x*aim.x+initialAim.y*aim.y+initialAim.z*aim.z,
+            look.x*aim.x+look.y*aim.y+look.z*aim.z,weaponDot,rays,state.hasDirection,state.x,state.z,state.inputX,state.inputY);
+    }
+}
+
+// Exercise the native base HUD and a retreating pilot in the same local map.
+static inline void VrvTestBaseBoarding(int turn, int tps)
+{
+    static int start=turn;
+    static Handle pilot=0, craft=0, terminal=0;
+    static bool ordered=false, boarded=false;
+    const int at=turn-start, team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);
+    if(!me)return;
+    if(at==5*tps) {
+        Matrix view;
+        GetPosition(me,view);
+        const auto spot=[&](float forward,float right) {
+            const float x=view.posit.x+view.front.x*forward+view.right.x*right;
+            const float z=view.posit.z+view.front.z*forward+view.right.z*right;
+            return Vector(x,TerrainFindFloor(x,z)+1,z);
+        };
+        const Handle home=BuildObject("ibrecy",team,spot(130,-80));
+        BuildObject("ibfact",team,spot(155,-68));
+        BuildObject("ibarmo",team,spot(155,-40));
+        BuildObject("ibpgen",team,spot(135,-100));
+        BuildObject("ibpgen",team,spot(150,-100));
+        terminal=BuildObject("ibcbun",team,spot(130,-110));
+        SetPower(team,20);
+        pilot=BuildObject("ispilo",team,spot(35,4));
+        craft=BuildEmptyCraftNear(me,"ivscout",team,14,20);
+        if(craft) {
+            Matrix pose;
+            GetPosition(craft,pose);
+            pose.posit=spot(42,12);
+            SetPosition(craft,pose);
+        }
+        if(pilot && home)Goto(pilot,home,1);
+        const Handle enemy=BuildObject("fvscout",team==1?2:1,spot(80,-10));
+        if(enemy){SetIndependence(enemy,0);SetMaxHealth(enemy,100000);SetCurHealth(enemy,100000);}
+        VrvLog("TEST base boarding: pilot %d empty craft %d native pilot %d terminal %d enemy %d home %d",pilot,craft,
+            craft?HasPilot(craft):0,terminal,enemy,home);
+    }
+    if(pilot && IsAround(pilot) && !ordered && GetCurrentCommand(pilot)==CMD_GET_IN && GetCurrentWho(pilot)==craft) {
+        ordered=true;
+        VrvLog("TEST base boarding: native boarding order accepted");
+    }
+    if(craft && IsAround(craft) && !boarded && HasPilot(craft)) {
+        boarded=true;
+        VrvLog("TEST base boarding: pilot entered empty craft");
+    }
+    if(at==9*tps) {
+        VrvLog("TEST base boarding: terminal powered %d top icon visible %d old row visible %d",terminal && IsPowered(terminal),
+            IFace_IsVisible("|VrvSatellite"),IFace_IsVisible("|VrvCommand4Satellite"));
+        IFace_ConsoleCmd("iface.screenshot");
+    }
+    if(at>=10*tps && at<28*tps)VrvTestTrackedCamera(at,tps,team);
+    if(at==29*tps) {
+        char dir[512]{};size_t size=0;FILE* file=nullptr;
+        if(!getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR") && dir[0] &&
+           !strcat_s(dir,"\\done.txt") && !fopen_s(&file,dir,"w") && file)fclose(file);
+    }
+}
+
 static inline void VrvTestDeathRagdoll(int turn, int tps)
 {
     static int start = turn;
@@ -3908,6 +4027,9 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "deathragdoll") && !IsNetworkOn() && TPS>0) {
 			VrvTestDeathRagdoll(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "baseboarding") && !IsNetworkOn() && TPS>0) {
+			VrvTestBaseBoarding(Turn,TPS);return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "mortarladder") && !IsNetworkOn() && TPS>0) {
 			VrvTestMortarLadder(Turn,TPS);return;

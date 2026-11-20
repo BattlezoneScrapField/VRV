@@ -102,15 +102,15 @@ int main() {
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
             Check(bindingStages==std::vector<std::string>{"after UI"},"the binding diagnostic runs only after successful UI loading");
-            Check(deactivated.size()==24,"all custom controls start inactive");
-    for(const char* row:{"VrvCommand4","VrvCommand4Satellite","VrvCommand0Off","VrvCommand0On"})
-        Check(std::find(deactivated.begin(),deactivated.end(),row)!=deactivated.end(),"every added command row starts inactive, so its first activation draws it (T-438)");
+            Check(deactivated.size()==23,"all custom controls start inactive");
+            for(const char* row:{"VrvCommand4","VrvCommand0Off","VrvCommand0On"})
+                Check(std::find(deactivated.begin(),deactivated.end(),row)!=deactivated.end(),"every added command row starts inactive, so its first activation draws it (T-438)");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeGraphic")!=deactivated.end(),"the graphic page starts inactive");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeCrosshair")!=deactivated.end(),"the crosshair page starts inactive (T-499)");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeExtras")!=deactivated.end(),"the extras page starts inactive (T-497)");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
-            Check(executed==expected&&deactivated.size()==24,"every later gameplay tick must be a no-op");
+            Check(executed==expected&&deactivated.size()==23,"every later gameplay tick must be a no-op");
             Check(bindingStages.size()==1,"subsequent ticks do not repeat the binding diagnostic");
             const auto required=resources;
             for(const auto& missing:required) {
@@ -120,6 +120,11 @@ int main() {
                 Check(!runtimeUiPending,"failed generation does not retry each gameplay tick");
             }
         }
+        Reset(false);
+        resources.insert("vrv_satellite_button.cfg");
+        EnsureWorkshopRuntimeUi();
+        Check(executed.size()==4 && executed.back()=="hud:vrv_satellite_button.cfg","Satellite recipe uses HUD scale");
+        Check(deactivated.size()==24 && deactivated.back()=="|VrvSatellite","new Satellite starts inactive until it can be placed");
         Reset(false);
         vrv::hitmarker::soundPlaying=true;const int priorReleases=vrv::hitmarker::releases;
         ReleaseWorkshopRuntimeData();

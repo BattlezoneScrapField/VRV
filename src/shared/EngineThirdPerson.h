@@ -3,6 +3,7 @@
 #include "EngineCommandMarker.h"
 #include "EngineReticle.h"
 #include "ThirdPersonCamera.h"
+#include "TrackedTurretAim.h"
 namespace vrv { namespace thirdperson {
 static_assert(offsetof(Settings,bobble)==0,"native camera setting offset");
 enum { SettingsStride=sizeof(Settings) };
@@ -14,6 +15,8 @@ inline engine185::EventHook poseHooks[2];
 inline unsigned frame=0;
 inline float one=1.f;
 inline Smoother smoothers[2];
+inline Smoother turretSmoothers[2];
+inline const void* trackedCameraCraft[2]{};
 inline unsigned long long lastPose[2];
 inline unsigned drawnPoses=0,simulationPoses=0;
 inline unsigned char savedCalls[3][5];
@@ -68,18 +71,29 @@ inline bool Trace(const marker::Point& origin,const marker::Point& direction,flo
     return hit!=0;
 }
 inline void __cdecl CameraPose(const engine185::Registers* registers) {
-    const int view=Current();if(view<0 || !registers || (!views[view].yUnlock && !views[view].rigid))return;
+    int world=-1,mode=-1;
+    if(!registers || !engine185::ReadReticleView(image,world,mode))return;
+    const int view=Index(mode);
+    if(view<0)return;
     auto* pose=reinterpret_cast<float*>(registers->esp+4+0x50);
     if(!messages::Readable(pose,64))return;
     const auto* player=*reinterpret_cast<const unsigned char* const*>(image+0x48d8c8);
     if(!messages::Readable(player,0x148))return;
+    const float* turretAim=trackedturret::aim[world].Direction(player);
+    const auto* tracked=turretAim?player:nullptr;
+    if(trackedCameraCraft[view]!=tracked) {
+        turretSmoothers[view]={};
+        trackedCameraCraft[view]=tracked;
+    }
+    const auto& settings=views[view];
+    if(!turretAim && !settings.yUnlock && !settings.rigid)return;
     float body[16];
     if(RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body))++drawnPoses;else ++simulationPoses;
     LARGE_INTEGER now{},rate{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&rate);
     const auto ticks=static_cast<unsigned long long>(now.QuadPart);
-    Follow follow;const auto& settings=views[view];
+    Follow follow;
     follow.pitch=settings.pitch/100.f;follow.roll=settings.roll/100.f;follow.lift=static_cast<float>(settings.lift);
-    follow.smooth=settings.smooth/100.f;follow.state=&smoothers[view];
+    follow.smooth=settings.smooth/100.f;follow.state=turretAim?&turretSmoothers[view]:&smoothers[view];
     // The native camera's anchor and offset (T-844): Shift+F2 adds its
     // configured offset in the aim basis, Shift+F3 orbits at its zoom.
     follow.origin=reinterpret_cast<const float*>(image+0x476f10);follow.orbit=view==1;
@@ -88,9 +102,11 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     follow.seconds=lastPose[view] && rate.QuadPart>0?static_cast<float>(static_cast<double>(ticks-lastPose[view])/static_cast<double>(rate.QuadPart)):0.f;
     lastPose[view]=ticks;
     float next[16];memcpy(next,pose,64);
-    if(!AdjustCamera(next,body,reinterpret_cast<const float*>(image+0x476f00),settings.yUnlock!=0,settings.rigid!=0,follow))return;
-    if(views[view].rigid) {
-        // Keep the rigid offset behind the craft while respecting nearby
+    const bool adjusted=turretAim ? AdjustTrackedCamera(next,body,turretAim,follow)
+        : AdjustCamera(next,body,reinterpret_cast<const float*>(image+0x476f00),settings.yUnlock!=0,settings.rigid!=0,follow);
+    if(!adjusted)return;
+    if(turretAim || settings.rigid) {
+        // Keep the camera offset while respecting nearby
         // terrain/objects. This is the same visual query used by native views.
         const marker::Point origin{body[12],body[13],body[14]};
         marker::Point direction{next[12]-origin.x,next[13]-origin.y,next[14]-origin.z},normal{};
