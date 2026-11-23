@@ -180,7 +180,9 @@ void CpuDirector::Init(void)
 	m_ApcLoaded = false;
 	m_TacticsLoaded = false;
 	m_MinesLoaded = false;
+	m_RegenLoaded = false;
 	m_Mines.Init();
+	m_Regen.Init();
 	m_Aces.Init();
 	m_Tactics.Init();
 }
@@ -926,6 +928,12 @@ void CpuDirector::AddScav(int k, Handle scavHandle)
 	}
 }
 
+// World-0 damage boundary: note a hit on a tracked extractor (T-972).
+void CpuDirector::ObserveExtractorDamage(Handle h, int TPS)
+{
+	m_Regen.ObserveDamage(h, TPS);
+}
+
 // Same rule as for any DLL AddObject(): never RemoveObject() here.
 bool CpuDirector::AddObject(Handle h, const char *ObjClass, const char *ODFName, float RandomNum)
 {
@@ -939,6 +947,8 @@ bool CpuDirector::AddObject(Handle h, const char *ObjClass, const char *ODFName,
 	char label[32];
 	if(GetODFStringInherited(ODFName, "GameObjectClass", "BZCClasslabel", label, sizeof(label)))
 		m_Carriers.AddObject(h, ODFName, label);
+	if(IsClass(ObjClass, "CLASS_EXTRACTOR"))
+		m_Regen.AddObject(h, ODFName);
 	const bool isTurret = IsClass(ObjClass, "CLASS_TURRETTANK");
 
 	if(IsHumanTeam(team))
@@ -1148,6 +1158,10 @@ bool CpuDirector::Execute(int TPS)
 	// Idle craft with combat mines lay a few where the enemy drives (T-335).
 	if(!IsNetworkOn() || GetCurWorld()==0)
 		m_Mines.Execute(m_TurnCounter, TPS, &WeaponCapOf, &m_Ai);
+	// Extractors mend themselves 90 s after the last attack; an upgraded
+	// extractor is a restoration aura for its side instead (T-972, T-980).
+	if(!IsNetworkOn() || GetCurWorld()==0)
+		m_Regen.Execute(TPS);
 	// And the mortars of craft whose target stands, lobbed by the DLL.
 	if(!IsNetworkOn() || GetCurWorld()==0)
 		vrv::weaponchoice::Lob(m_TurnCounter, TPS, &WeaponCapOf, &m_Ai);
@@ -1355,6 +1369,8 @@ bool CpuDirector::SaveTail(bool missionSave)
 		// The block's "TG" tag says the idle mine planner follows it.
 		ret = ret && m_Mines.Save();
 		ret = ret && m_Tactics.Save();
+		// T-972: extractor regen is last, so an older tail simply ends here.
+		ret = ret && m_Regen.Save();
 	}
 	return ret;
 }
@@ -1364,6 +1380,8 @@ bool CpuDirector::LoadTail(bool missionSave)
 	m_ApcLoaded = false;
 	m_TacticsLoaded = false;
 	m_MinesLoaded = false;
+	m_RegenLoaded = false;
+	m_Regen.Init();
 	m_Mines.Init();
 	if(!missionSave && !m_LoadTail)
 	{
@@ -1402,6 +1420,10 @@ bool CpuDirector::LoadTail(bool missionSave)
 		for(int k = 0; k < m_NumCPUs; ++k)
 			m_Tactics.AddTeam(m_CPUTeamNum[k]);
 	}
+	// T-972: a trailing regen block is optional; an older save simply starts
+	// the timers empty. A bad block costs only those timers, not the game.
+	if(m_TacticsLoaded)
+		m_RegenLoaded = m_Regen.Load();
 	// The loaded game keeps its own APC wait (the default in older saves).
 	m_Orders.SetApcWaitSeconds(m_Ai.ApcWaitSeconds());
 	if(!missionSave)
@@ -1422,6 +1444,8 @@ bool CpuDirector::PostLoadTail(bool missionSave)
 		m_Mines.PostLoad();
 	if(m_TacticsLoaded)
 		m_Tactics.PostLoad();
+	if(m_RegenLoaded)
+		m_Regen.PostLoad();
 	return ret;
 }
 

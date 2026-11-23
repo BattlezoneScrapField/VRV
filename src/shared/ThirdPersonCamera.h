@@ -46,7 +46,7 @@ inline bool QuatRows(Quat q,float* m) {
 // A camera anchored on +0x50 jumps against that drawn craft each turn: the
 // rigid camera's endless micro-stutter (T-811). Data that does not describe
 // the simulation pose leaves the simulation matrix in place.
-inline bool RenderedBody(const unsigned char* object,float fraction,float* body) {
+inline bool RenderedBody(const unsigned char* object,float fraction,float* body,bool translationOnly=false) {
     const auto* sim=reinterpret_cast<const float*>(object+0x50);
     std::memcpy(body,sim,64);
     if(!FinitePose(sim))return false;
@@ -54,18 +54,22 @@ inline bool RenderedBody(const unsigned char* object,float fraction,float* body)
     const auto* before=reinterpret_cast<const float*>(object+0x130);
     const auto* now=reinterpret_cast<const float*>(object+0x13c);
     for(int i=0;i<3;++i)if(!std::isfinite(before[i]) || !std::isfinite(now[i]))return false;
-    float current[16];if(!QuatRows(quat(0xe0),current))return false;
-    // The current turn must match the simulation pose it was made from.
-    const marker::Point simFront{sim[8],sim[9],sim[10]},simUp{sim[4],sim[5],sim[6]};
-    const marker::Point quatFront{current[8],current[9],current[10]},quatUp{current[4],current[5],current[6]};
     const float dx=now[0]-sim[12],dy=now[1]-sim[13],dz=now[2]-sim[14];
-    if(!(Dot(simFront,quatFront)>.9f) || !(Dot(simUp,quatUp)>.9f) || !(dx*dx+dy*dy+dz*dz<100))return false;
+    if(!(dx*dx+dy*dy+dz*dz<100))return false;
     const unsigned flags=*reinterpret_cast<const unsigned*>(object+0xfc);
     const float t=std::isfinite(fraction)?(std::clamp)(fraction,0.f,1.f):1.f;
-    float drawn[16];
-    if(!(flags&0x10) || !QuatRows(Slerp(quat(0xd0),quat(0xe0),t),drawn))std::memcpy(drawn,current,48);
-    for(int i=0;i<12;++i)if(!std::isfinite(drawn[i]))return false;
-    std::memcpy(body,drawn,48);
+    // Tracked views take their basis from the turret. A missing or stale
+    // hull quaternion should not discard a valid render-frame translation.
+    if(!translationOnly || !(flags&0x40)) {
+        float current[16];if(!QuatRows(quat(0xe0),current))return false;
+        const marker::Point simFront{sim[8],sim[9],sim[10]},simUp{sim[4],sim[5],sim[6]};
+        const marker::Point quatFront{current[8],current[9],current[10]},quatUp{current[4],current[5],current[6]};
+        if(!(Dot(simFront,quatFront)>.9f) || !(Dot(simUp,quatUp)>.9f))return false;
+        float drawn[16];
+        if(!(flags&0x10) || !QuatRows(Slerp(quat(0xd0),quat(0xe0),t),drawn))std::memcpy(drawn,current,48);
+        for(int i=0;i<12;++i)if(!std::isfinite(drawn[i]))return false;
+        if(!translationOnly)std::memcpy(body,drawn,48);
+    }
     for(int i=0;i<3;++i)body[12+i]=flags&0x40?before[i]+(now[i]-before[i])*t:now[i];
     body[15]=1;return true;
 }
@@ -106,7 +110,11 @@ inline void HoverBasis(marker::Point& right,marker::Point& up,marker::Point& fro
     up=Cross(front,right);
 }
 // Per view: the glide of the rigid basis and a steadied distance behind.
-struct Smoother {bool turned=false,placed=false,offsetSet=false,proven=false;marker::Point front{},up{},offset{};float behind=0,height=0;};
+struct Smoother {
+    bool turned=false,placed=false,offsetSet=false,proven=false;
+    marker::Point front{},up{},offset{},trackedLook{};
+    float behind=0,height=0;
+};
 // origin: the native camera's anchor (aim position, image+0x476f10). With it
 // the rigid camera keeps the native offset in its own frame instead of the
 // native pose's momentary place (T-844). orbit: Shift+F3's orbit camera;
@@ -251,14 +259,36 @@ inline bool AdjustCamera(float* pose,const float* body,const float* aim,bool yUn
     return true;
 }
 
+inline bool FollowTrackedAim(const float* aim,marker::Point& look,marker::Point* lastLook,float seconds) {
+    if(!aim)return false;
+    look={aim[0],aim[1],aim[2]};
+    if(!Unit(look))return false;
+    if(lastLook) {
+        // The gun aim is published in simulation steps. Follow those samples
+        // on the render clock, with a response time close to one game turn.
+        const auto previous=*lastLook;
+        if(seconds>0 && seconds<=.5f && Dot(previous,look)>-.95f) {
+            constexpr float responseSeconds=.045f;
+            const float blend=1-std::exp(-seconds/responseSeconds);
+            marker::Point next{previous.x+(look.x-previous.x)*blend,
+                previous.y+(look.y-previous.y)*blend,previous.z+(look.z-previous.z)*blend};
+            if(Unit(next))look=next;
+        }
+        *lastLook=look;
+    }
+    return true;
+}
+
 inline bool AdjustTrackedCamera(float* pose,const float* body,const float* aim,Follow follow) {
-    if(!FinitePose(body))return false;
-    marker::Point front{aim[0],0,aim[2]};
+    marker::Point look{};
+    if(!FinitePose(body) || !FollowTrackedAim(aim,look,follow.state?&follow.state->trackedLook:nullptr,follow.seconds))return false;
+    marker::Point front{look.x,0,look.z};
     if(!Unit(front))return false;
     const float level[16]={front.z,0,-front.x,0, 0,1,0,0,
         front.x,0,front.z,0, body[12],body[13],body[14],1};
     follow.pitch=0;
     follow.roll=0;
-    return AdjustCamera(pose,level,aim,true,true,follow);
+    const float visualAim[]{look.x,look.y,look.z};
+    return AdjustCamera(pose,level,visualAim,true,true,follow);
 }
 }}

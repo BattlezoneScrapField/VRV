@@ -1,6 +1,13 @@
-VRV-crosshair 1
-vac34_crosshair_pack_0.6
-size 100
-colour 2 38 27 100
-cursor 0 0 100 100
-radar 0 0 0 0
+VRV-prefs 1
+colour.blue 50.00
+colour.brightness 70.00
+colour.chat 1.00
+colour.command 1.00
+colour.gauges 1.00
+colour.green 90.00
+colour.groups 1.00
+colour.hue 20.00
+colour.menus 1.00
+colour.mode 1.00
+colour.red 100.00
+colour.saturation 30.00

@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 #include "EngineApi.h"
 #include "EngineHud.h"
@@ -152,19 +153,53 @@ inline bool Camera(const unsigned char* camera, marker::Point& front, marker::Po
         std::isfinite(position.x) && std::isfinite(position.y) && std::isfinite(position.z);
 }
 
-inline bool HasSelectedMortar(Handle h) {
-    const unsigned mask = static_cast<unsigned>(GetWeaponMask(h));
-    int slot = -1;
-    for(int i = 0; i < 5; ++i) if(mask & (1u << i)) { slot = i; break; }
-    if(slot < 0) return false;
-    char weapon[64] = "";
-    if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0Config + slot), weapon) || !weapon[0]) return false;
+// T-964: the class of a weapon ODF never changes during an install, so the
+// selection test must not parse the ODF again on every mission turn. The
+// ladder keeps a small per-mission cache; the fallback scan covers builds
+// that report an empty config for the selected slot.
+inline std::vector<std::pair<std::string, bool>>& MortarCache() {
+    static std::vector<std::pair<std::string, bool>> known;
+    return known;
+}
+
+inline bool MortarWeapon(const std::string& weapon) {
+    auto& known = MortarCache();
+    for(const auto& entry : known) if(entry.first == weapon) return entry.second;
     char category[32] = "";
-    if(GetODFStringInherited(weapon, "WeaponClass", "wpnCategory", category, sizeof(category), "WeaponClass") &&
-       _stricmp(category, "MORT") == 0) return true;
-    char kind[32] = "";
-    return GetODFStringInherited(weapon, "WeaponClass", "classLabel", kind, sizeof(kind)) &&
-        _stricmp(kind, "mortar") == 0;
+    bool mortar = GetODFStringInherited(weapon.c_str(), "WeaponClass", "wpnCategory", category, sizeof(category), "WeaponClass") &&
+        _stricmp(category, "MORT") == 0;
+    if(!mortar) {
+        char kind[32] = "";
+        mortar = GetODFStringInherited(weapon.c_str(), "WeaponClass", "classLabel", kind, sizeof(kind)) &&
+            _stricmp(kind, "mortar") == 0;
+    }
+    if(known.size() < 32) known.emplace_back(weapon, mortar);
+    return mortar;
+}
+
+inline bool HasSelectedMortar(Handle h) {
+    // Every selected slot is tested, not just the first set bit: a craft can
+    // carry the mortar behind a gun bit, and the owner's sessions logged the
+    // ladder as never deployed while he held one.
+    const unsigned mask = static_cast<unsigned>(GetWeaponMask(h));
+    bool gun = false;
+    char weapon[64] = "";
+    for(int i = 0; i < 5; ++i) {
+        if(!(mask & (1u << i))) continue;
+        weapon[0] = '\0';
+        if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0Config + i), weapon) || !weapon[0]) continue;
+        if(MortarWeapon(weapon)) return true;
+        gun = true;
+    }
+    if(gun) return false;
+    // The mask did not resolve to a real weapon at all. The craft may still
+    // carry the mortar in a slot the mask does not name.
+    for(int i = 0; i < 5; ++i) {
+        weapon[0] = '\0';
+        if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0Config + i), weapon) || !weapon[0]) continue;
+        if(MortarWeapon(weapon)) return true;
+    }
+    return false;
 }
 
 inline bool ready = false, active = false;
@@ -208,6 +243,8 @@ inline bool PlaceRow(int row, const int x[2], int y, int top, int bottom, int he
 inline void Begin() {
     ready = active = false;
     notes = 0;
+    // A new mission may load a different ODF set; classify weapons afresh.
+    MortarCache().clear();
     for(auto& mark : marks) mark = Mark();
 #ifdef VRV_TEST_HOOKS
     activeTurns = renderedFrames = 0;
@@ -216,8 +253,27 @@ inline void Begin() {
 
 inline void Turn() {
     const Handle h = GetPlayerHandle();
-    if(!h || GetCurWorld() != 0 || IsPerson(h) || !HasSelectedMortar(h)) {
+    if(!h || GetCurWorld() != 0 || !HasSelectedMortar(h)) {
         Once(1, "no mortar in the selected weapon slot");
+#ifdef VRV_TEST_HOOKS
+        static double lastWhy = 0.0;
+        const double nowWhy = GetTime();
+        if(nowWhy - lastWhy > 3.0) {
+            lastWhy = nowWhy;
+            char slots[160] = "";
+            size_t used = 0;
+            if(h) for(int i = 0; i < 5; ++i) {
+                char weapon[64] = "";
+                if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0Config + i), weapon) || !weapon[0]) continue;
+                const size_t room = sizeof(slots) - used;
+                if(room < 32) break;
+                used += static_cast<size_t>(snprintf(slots + used, room, " %d:%s", i, weapon));
+            }
+            VrvLog("Mortar ladder: hidden player %d world %d person %d mask %ld slots:%s",
+                static_cast<int>(h), GetCurWorld(), h && IsPerson(h) ? 1 : 0,
+                h ? static_cast<long>(GetWeaponMask(h)) : -1L, slots);
+        }
+#endif
         if(active) Hide();
         active = false;
         return;

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releases/v0.4.4.md"><img src="https://img.shields.io/badge/build-0.4.4%20%C2%B7%20candidate-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.4.4 candidate"></a>
+  <a href="docs/releases/v0.4.5.md"><img src="https://img.shields.io/badge/build-0.4.5%20%C2%B7%20candidate-5ce0b1?style=flat-square&amp;labelColor=101c30" alt="0.4.5 candidate"></a>
   <a href="https://gitlab.com/vacuum34/vrv"><img src="https://img.shields.io/badge/source-GitLab-fc6d26?style=flat-square&amp;labelColor=101c30" alt="Source on GitLab"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20x86-8bb8ff?style=flat-square&amp;labelColor=101c30" alt="Windows x86">
 </p>
@@ -27,10 +27,12 @@ VRV adds skirmish options, smarter computer opponents and new unit orders to
 Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 1.3 mission sources and new VRV code. You can read and build the source here.
 
-**Current local candidate: 0.4.4.** Subscribe through Workshop and select VRV in Mods;
+**Current local candidate: 0.4.5.** Subscribe through Workshop and select VRV in Mods;
 no setup scripts are required. Full IA-to-MPI parity remains future work.
 Third-person settings now include surface aim rings, matching hitmarkers,
-vertical aiming and a rigid rear camera that follows craft roll while hovering.
+vertical aiming and a stabilized cockpit camera that follows craft roll while
+hovering; death ragdolls articulate knees, elbows and a slumping neck, and an
+upgraded extractor is a restoration aura for its side.
 The [Workshop content inventory](workshop/CONTENT.md) explains the shipped
 files, source mapping and prepared-package checksums. The old
 The retired `VRV-Setup` scripts and the legacy item templates were deleted:

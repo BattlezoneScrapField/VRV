@@ -27,6 +27,9 @@ try {
         & $exe $profile $session
         if($LASTEXITCODE) {throw 'Local settings session failed.'}
     }
+    # SRC-842: one verbose session proves the four-megabyte rollover.
+    & $exe $profile 12
+    if($LASTEXITCODE) {throw 'Local settings log rollover session failed.'}
     if($LASTEXITCODE) {throw 'Local settings fixture failed.'}
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-local-settings-*') {throw 'Unexpected local settings fixture cleanup path.'}

@@ -101,7 +101,7 @@ int main(int argc, char **argv)
 		const Set &s = kSETS[l.set];
 		Check(LineOf(l.key) == i && l.low < l.high && l.game >= l.low && l.game <= l.high, "a line's key is its own, its game's value inside its range");
 		Check(l.page >= 1 && l.page < kPAGES && s.count >= 2 && s.count <= kBUTTONS_MAX, "a line is on a settings page with its buttons");
-		Check((l.kind == kSWITCH) == (l.set == SET_SWITCH) && (l.kind == kNUMBER) == (l.set <= SET_MULT || l.set == SET_DECAL_STEP || l.set == SET_RADAR_DENSITY), "a line's kind fits its buttons");
+		Check((l.kind == kSWITCH) == (l.set == SET_SWITCH) && (l.kind == kNUMBER) == (l.set <= SET_DECIMAL || l.set == SET_DECAL_STEP || l.set == SET_RADAR_DENSITY), "a line's kind fits its buttons");
 		if(l.kind != kNUMBER)
 		{
 			bool found = false;

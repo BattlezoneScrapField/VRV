@@ -153,7 +153,12 @@ void FilterAmmoText()
 }
 void PrepareClassicWreckCrash()
 {
-	const bool active=vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),ClassicWreckReplacesCrash);
+	const bool active=vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),[](int handle) {
+#ifdef VRV_TEST_HOOKS
+		if(vrv::ragdoll::OwnsWalkerCrash(handle)) return true;
+#endif
+		return ClassicWreckReplacesCrash(handle);
+	});
 	SetClassicWreckCrashOwned(active);
 	VrvLog("Native wreck crash ownership: %s",active?
 		"active":"unavailable (engine version/signature or patch conflict)");

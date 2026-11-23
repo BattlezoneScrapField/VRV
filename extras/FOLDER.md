@@ -12,6 +12,7 @@ The cards' two tabs: *HUD and look*, and *Sound, radar, more*.
 | Entry | What it is | In VRV |
 |---|---|---|
 | `BZ1 User Interface` | BZ1's look for the menus and the HUD (Workshop 3741883483) | Extras card BZ1 User Interface (`extras/bzui`, fixed for 2.0.185, T-496) |
+| `BZ1 User Interface_185` | standalone 2.0.185 Workshop build of BZ1 User Interface | standalone Workshop build for 2.0.185; VRV carries `extras/bzui` |
 | `Horizontal Gauge` | hull and ammo in a bar at the bottom (Workshop 3716130494) | Extras card Horizontal Gauge (`extras/gauge`) |
 | `Basic Cursor` | a plain arrow (Workshop 3715317845) | Extras card Basic Cursor (`extras/cursor`, redrawn for 2.0.185's cursor) |
 | `Blackout Background` | the menus' backgrounds black (Workshop 3715370363) | Extras card Blackout Background (`extras/blackout`) |

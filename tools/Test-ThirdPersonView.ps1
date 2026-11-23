@@ -19,7 +19,7 @@ try {
         Copy-Item -LiteralPath $NativeSource -Destination (Join-Path $subject 'EngineThirdPerson.h')
         $subjectIncludes="/I`"$subject`" $subjectIncludes"
     }
-    foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG')) {
+    foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG','/Od /MTd /D _DEBUG /D VRV_TEST_HOOKS')) {
         $exe=Join-Path $work 'scrap.exe';$runner=Join-Path $work 'build.cmd'
         [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags $subjectIncludes /Fe:`"$exe`" /Fo:`"$work/scrap.obj`" `"$PSScriptRoot/tests/ThirdPersonViewTests.cpp`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner

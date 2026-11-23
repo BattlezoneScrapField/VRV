@@ -5,6 +5,48 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.5 — extractor restoration aura, articulated ragdolls & cockpit camera
+
+- **Upgraded Extractors are a restoration aura** (T-980, SRC-858). An
+  upgraded extractor (an ODF that provides
+  `virtual_class_extractor_upgraded`, the same identity the killfeed icon
+  uses) mends its own hull 2% of its maximum every 30 s from the moment it
+  stands, with no damage wait. Around it, every allied object within 500 m,
+  buildings included, regains hull and ammunition: 2% of the object's
+  maximum per 30 s window, dripped continuously second by second (the
+  window's phase carries the rounding, so nothing jumps), at the full rate
+  within 100 m and linearly down to nothing at 500 m. Overlapping auras do
+  not stack; the towers themselves are excluded from the scan and heal once
+  in their own step. Plain extractors keep the T-972 rule: 1% every 30 s
+  after 90 s without attacks. Lockstep-safe: world 0 only, all timers in
+  turns, state saved with the mission tail.
+
+- **Death ragdolls are articulated** (T-960, T-966). Pilots and walkers now
+  fall as a pelvis plus chest joined by a flexible spine under anatomical
+  cones, with knees, elbows and ankles; a hit pitches the upper body over
+  planted feet; walker hulls tumble in 3D instead of freezing on one axis.
+  Constraint solving no longer creates speed (corpses stop launching and
+  pole-vaulting after a nearby blast), a corpse is put to sleep only while
+  lying down instead of balancing upright on its head or hips, and the rig
+  binds the visible drawn triangles instead of hidden collision vertices so
+  bodies rest on the terrain.
+
+- **Third-person cockpit camera** (T-959): the cockpit commit path is
+  stabilized on its own, removing the rigid camera's endless micro-stutter;
+  the camera hooks now cover the cockpit commit sites.
+
+- **Pilot landing input** (T-968): landing while a movement key is held keeps
+  the pilot walking instead of standing still until the key is released and
+  pressed again.
+
+- **Computer aim and the mortar ladder** (SRC-855/T-975, T-964): computer
+  attacks target extractors above the hull instead of the ground beside
+  them, and the mortar ladder keeps the mortar when another weapon slot is
+  selected, with a per-mission ODF cache for the selection test.
+
+- **Map pool screen** (T-976, T-977): the main menu no longer bleeds into the
+  map pool panel; the shell pages and profile defaults were regenerated.
+
 ## VRV 0.4.4 — battle FPS optimization, hit blood & AI/pod fixes
 
 - Battle-loop and decal rendering optimizations without altering game rules:

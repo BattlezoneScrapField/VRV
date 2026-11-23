@@ -20,7 +20,8 @@ struct Vector {
     Vector() : x(0), y(0), z(0) {}
     Vector(float a, float b, float c) : x(a), y(b), z(c) {}
 };
-enum ObjectInfoType { Get_CFG, Get_Weapon0Config, Get_Weapon1Config, Get_Weapon2Config, Get_Weapon3Config, Get_Weapon4Config };
+enum ObjectInfoType { Get_CFG, Get_Weapon0Config, Get_Weapon1Config, Get_Weapon2Config, Get_Weapon3Config, Get_Weapon4Config,
+    Get_GOClass = 30 };
 
 // ---- fake ODFs: file -> section -> key -> value
 typedef std::map<std::string, std::string> Keys;
@@ -50,6 +51,7 @@ struct Fake {
     Handle h = 0;
     int team = 0;
     std::string cfg;
+    std::string cls;
     std::string weapon[5];
     Vector pos, velocity;
     bool craft = true, building = false, player = false, unfolded = false;
@@ -113,7 +115,15 @@ bool GetObjInfo(Handle h, ObjectInfoType type, char out[64]) {
     out[0] = '\0';
     const Fake *f = Find(h);
     if (!f) return false;
-    const std::string &text = (type == Get_CFG) ? f->cfg : f->weapon[type - Get_Weapon0Config];
+    if(type == Get_CFG) {
+        strcpy_s(out, 64, f->cfg.c_str());
+        return true;
+    }
+    if(type == Get_GOClass) {
+        strcpy_s(out, 64, f->cls.c_str());
+        return true;
+    }
+    const std::string &text = f->weapon[type - Get_Weapon0Config];
     strcpy_s(out, 64, text.c_str());
     return true;
 }
@@ -445,6 +455,15 @@ int main() {
         Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on a building");
         down = Comes(aimed, kBUILDING_AIM);
         Check(fabsf(down.x - 100.f) < 0.05f, "above its base, where it stands");
+        // A Scion extractor is not IsBuilding() in the engine, but it still
+        // must be aimed above its base, not into the ground beside it.
+        Find(5)->building = false;
+        Find(5)->cls = "CLASS_EXTRACTOR";
+        Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on an extractor");
+        down = Comes(aimed, kBUILDING_AIM);
+        Check(fabsf(down.x - 100.f) < 0.05f, "above the extractor, not the ground beside it");
+        Find(5)->cls.clear();
+        Find(5)->building = true;
         // A collision mesh over its position: the round still goes for its base.
         g_Roof = 9.f;
         Check(AimRound(1, from, nose, "mortar_c.odf", aimed), "on a building with a roof");

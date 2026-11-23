@@ -699,8 +699,8 @@ foreach ($e in @(@('Add', 6), @('Remove', 7), @('Every', 8), @('Vacuum', 9))) {
 # launch its hidden map list: they rest (state 0) until Done shows Play
 # Presets again with its own.
 $playPage.AddRange([string[]]@("`tOnEvent(`"Done`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tDeactivate(`"|VrvPoolPanel`");",
-		"`t`tActivate(`"|ShellInstant.Instant.List`");", "`t`tFadeOut(`"|ShellInstant`");", "`t`tFadeIn(`"|ShellVrvPlay`");", "`t}",
-		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tActivate(`"|VrvPoolList`");",
+		"`t`tActivate(`"|ShellInstant.Instant.List`");", "`t`tFadeOut(`"|ShellInstant`");", "`t`tFadeOut(`"|ShellMain`");", "`t`tFadeIn(`"|ShellVrvPlay`");", "`t}",
+		"`tOnEvent(`"Control::ActivateSelf`")", "`t{", "`t`tFadeOut(`"|ShellMain`");", "`t`tDeactivate(`"|VrvPoolList`");", "`t`tActivate(`"|VrvPoolList`");",
 		"`t`tDeactivate(`"|ShellInstant.Instant.List`");", "`t`tDeactivate(`"|VrvPoolMaps`");", "`t`tActivate(`"|VrvPoolMaps`");", "`t}", '}'))
 Write-Cfg $shellDir 'vrv_shell_play.cfg' 'Play Presets: what PLAY NOW starts, and the map pool editor' $playPage
 # The editor's lists before any trip wrote them: equal to PlayRoll.h

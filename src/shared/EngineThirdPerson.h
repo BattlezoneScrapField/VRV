@@ -19,9 +19,31 @@ inline Smoother turretSmoothers[2];
 inline const void* trackedCameraCraft[2]{};
 inline unsigned long long lastPose[2];
 inline unsigned drawnPoses=0,simulationPoses=0;
-inline unsigned char savedCalls[3][5];
-inline constexpr unsigned sites[]={0x116017,0x112a10,0x1b0da4};
-inline constexpr unsigned targets[]={0x336ea0,0x336ea0,0x227bd7};
+inline constexpr unsigned cockpitCommitRva=0x2be5b0;
+inline constexpr unsigned sites[]={0x116017,0x112a10,0x1b0da4,0x11493c,0x114bbe};
+inline constexpr unsigned targets[]={0x336ea0,0x336ea0,0x227bd7,cockpitCommitRva,cockpitCommitRva};
+inline constexpr size_t callCount=sizeof(sites)/sizeof(sites[0]);
+inline constexpr size_t thirdPersonCalls=3;
+inline unsigned char savedCalls[callCount][5];
+inline bool callInstalled[callCount]={};
+inline bool thirdPersonInstalled=false,renderRegistered=false;
+struct CockpitFollow {
+    const void* craft=nullptr;
+    marker::Point seat{},look{};
+    unsigned long long lastFrame=0;
+#ifdef VRV_TEST_HOOKS
+    float nativeDrift=0,stableDrift=0;
+#endif
+};
+inline CockpitFollow cockpit[3];
+
+inline float FrameSeconds(unsigned long long& lastFrame) {
+    LARGE_INTEGER now{},rate{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&rate);
+    const auto ticks=static_cast<unsigned long long>(now.QuadPart);
+    const float seconds=lastFrame && rate.QuadPart>0?static_cast<float>(static_cast<double>(ticks-lastFrame)/static_cast<double>(rate.QuadPart)):0.f;
+    lastFrame=ticks;
+    return seconds;
+}
 inline int Current() {
     if(!image)return -1;
     const int world=*reinterpret_cast<const int*>(image+0x45d730);
@@ -50,6 +72,55 @@ inline void __fastcall Laser(void* transform,void*) {
     if(view>=0 && views[view].bz1 && !views[view].laser && marker::markerImage && marker::cameraPosition)return;
     reinterpret_cast<void(__thiscall*)(void*)>(nativeLaser)(transform);
 }
+
+inline bool StabilizeCockpit(void* camera,const float* native,float* next) {
+    int world=-1,mode=-1;
+    if(!engine185::ReadReticleView(image,world,mode) || mode!=0 ||
+       camera!=*reinterpret_cast<void* const*>(image+0x5fc298))return false;
+    const auto* player=*reinterpret_cast<const unsigned char* const*>(image+0x48d8c8);
+    const auto* aim=trackedturret::aim[world].Direction(player);
+    auto& follow=cockpit[world];
+    if(!aim || !messages::Readable(player,0x148)){follow={};return false;}
+    if(!messages::Readable(native,64) || !FinitePose(native))return false;
+    float body[16];
+    RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body,true);
+    if(!FinitePose(body))return false;
+    if(follow.craft!=player) {
+        const marker::Point seat{native[12]-body[12],native[13]-body[13],native[14]-body[14]};
+        if(Dot(seat,seat)>400.f)return false;
+        follow={};follow.craft=player;follow.seat=seat;
+    }
+    marker::Point front{};
+    if(!FollowTrackedAim(aim,front,&follow.look,FrameSeconds(follow.lastFrame)))return false;
+    marker::Point right{front.z,0,-front.x};
+    if(!Unit(right))return false;
+    const auto up=Cross(front,right);
+    // Carry the eye with the rendered centre of the hull. The sampled seat
+    // offset stays in world axes, so hull rotation cannot swing it sideways.
+    const float stable[16]={right.x,right.y,right.z,0, up.x,up.y,up.z,0,
+        front.x,front.y,front.z,0, body[12]+follow.seat.x,body[13]+follow.seat.y,body[14]+follow.seat.z,1};
+#ifdef VRV_TEST_HOOKS
+    // Native versus stabilized lateral displacement, both against this same
+    // rendered pose: the sideways share of the eye's drift from its seat.
+    const auto lateral=[&](const float* eye) {
+        const marker::Point seat{eye[12]-body[12],eye[13]-body[13],eye[14]-body[14]};
+        return std::fabs((seat.x-follow.seat.x)*right.x+(seat.y-follow.seat.y)*right.y+(seat.z-follow.seat.z)*right.z);
+    };
+    follow.nativeDrift=(std::max)(follow.nativeDrift,lateral(native));
+    follow.stableDrift=(std::max)(follow.stableDrift,lateral(stable));
+#endif
+    memcpy(next,stable,sizeof(stable));
+    return true;
+}
+
+// Both cockpit calls are thiscall(camera, pose). Use a local copy because the
+// incoming pose can belong to the model node rather than the caller's stack.
+inline void __fastcall CommitCockpit(void* camera,void*,const float* pose) {
+    float stable[16];
+    reinterpret_cast<void(__thiscall*)(void*,const float*)>(image+cockpitCommitRva)(camera,
+        StabilizeCockpit(camera,pose,stable)?stable:pose);
+}
+
 // Native scene trace has register arguments AND caller-clean stack arguments.
 // It is not an MSVC __fastcall function. Only AL is the boolean return value.
 inline bool Trace(const marker::Point& origin,const marker::Point& direction,float& distance,marker::Point& normal,void* exclude,void** hitObject=nullptr) {
@@ -88,9 +159,7 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     const auto& settings=views[view];
     if(!turretAim && !settings.yUnlock && !settings.rigid)return;
     float body[16];
-    if(RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body))++drawnPoses;else ++simulationPoses;
-    LARGE_INTEGER now{},rate{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&rate);
-    const auto ticks=static_cast<unsigned long long>(now.QuadPart);
+    if(RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body,turretAim!=nullptr))++drawnPoses;else ++simulationPoses;
     Follow follow;
     follow.pitch=settings.pitch/100.f;follow.roll=settings.roll/100.f;follow.lift=static_cast<float>(settings.lift);
     follow.smooth=settings.smooth/100.f;follow.state=turretAim?&turretSmoothers[view]:&smoothers[view];
@@ -99,8 +168,7 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     follow.origin=reinterpret_cast<const float*>(image+0x476f10);follow.orbit=view==1;
     if(view==1)follow.expectLength=*reinterpret_cast<const float*>(image+0xa86311c);
     else {const auto* offset=reinterpret_cast<const float*>(image+0x6d8494);follow.expect={offset[0],offset[1],offset[2]};}
-    follow.seconds=lastPose[view] && rate.QuadPart>0?static_cast<float>(static_cast<double>(ticks-lastPose[view])/static_cast<double>(rate.QuadPart)):0.f;
-    lastPose[view]=ticks;
+    follow.seconds=FrameSeconds(lastPose[view]);
     float next[16];memcpy(next,pose,64);
     const bool adjusted=turretAim ? AdjustTrackedCamera(next,body,turretAim,follow)
         : AdjustCamera(next,body,reinterpret_cast<const float*>(image+0x476f00),settings.yUnlock!=0,settings.rigid!=0,follow);
@@ -236,46 +304,84 @@ inline bool Write(unsigned char* call,const unsigned char* bytes) {
 }
 inline bool Remove() {
     if(!image)return true;
-    reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f047)(&Render);
+    if(renderRegistered)reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f047)(&Render);
     bool ok=true;for(auto& hook:poseHooks)ok=hook.Remove()&&ok;
-    for(int i=0;i<3;++i)ok=Write(image+sites[i],savedCalls[i])&&ok;
+    for(size_t i=0;i<callCount;++i)if(callInstalled[i])ok=Write(image+sites[i],savedCalls[i])&&ok;
+    trackedturret::cockpitCameraReady=false;
+    for(auto& view:cockpit)view={};
     engine185::InvalidateThirdPersonReticle();
-    if(ok){image=nullptr;sceneTrace=viewTransform=screenProject=screenSprite=nullptr;}return ok;
+    if(ok){image=nullptr;for(auto& installed:callInstalled)installed=false;
+        sceneTrace=viewTransform=screenProject=screenSprite=nullptr;
+        slerp=nativeLaser=nullptr;thirdPersonInstalled=renderRegistered=false;}return ok;
 }
 inline bool Install(HMODULE module) {
     if(image)return true;
     auto* base=messages::VerifiedImage(module);if(!base)return false;
-    for(int i=0;i<3;++i)if(!messages::Readable(base+sites[i],5) || base[sites[i]]!=0xe8 ||
-        base+sites[i]+5+*reinterpret_cast<const int*>(base+sites[i]+1)!=base+targets[i])return false;
-    const unsigned char registry[]={0x8b,0xc1,0x8b,0x0d};
-    if(!messages::Readable(base+0x14f032,4) || !messages::Readable(base+0x14f047,4) ||
-        memcmp(base+0x14f032,registry,4) || memcmp(base+0x14f047,registry,4))return false;
-    const unsigned char tracePrefix[]={0x6a,8,0x68,0xa8,0,0,0,0xb8};
-    const unsigned char traceBody[]={0xe8,0xbc,0x6f,0x0c,0,0x89,0x55,0xb4,0x89,0x4d,0xb0};
-    const unsigned char toView[]={0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x28};
-    const unsigned char toScreen[]={0x55,0x8b,0xec,0x56,0x8b,0x75,0x0c,0x57,0x8b,0xf9};
-    if(!messages::Readable(base+0x271d6b,23) || memcmp(base+0x271d6b,tracePrefix,sizeof(tracePrefix)) ||
-        memcmp(base+0x271d6b+12,traceBody,sizeof(traceBody)) || !messages::Readable(base+0x335d60,sizeof(toView)) ||
-        memcmp(base+0x335d60,toView,sizeof(toView)) || !messages::Readable(base+0x2270b,sizeof(toScreen)) ||
-        memcmp(base+0x2270b,toScreen,sizeof(toScreen)))return false;
-    const void* callbacks[]={&ForwardBlend,&ChaseBlend,&Laser};
-    for(int i=0;i<3;++i)memcpy(savedCalls[i],base+sites[i],5);
-    image=base;slerp=base+targets[0];nativeLaser=base+targets[2];sceneTrace=base+0x271d6b;viewTransform=base+0x335d60;screenProject=base+0x2270b;
-    constexpr unsigned char spriteEntry[]={0x55,0x8b,0xec,0x83,0xec,0x48,0xf3,0x0f,0x11,0x5d,0xdc};
-    if(messages::Readable(base+0x28182f,sizeof(spriteEntry)) && !memcmp(base+0x28182f,spriteEntry,sizeof(spriteEntry)))
-        screenSprite=base+0x28182f;
-    constexpr unsigned char forwardPose[]={0x8d,0x44,0x24,0x50,0x8b,0xce};
-    constexpr unsigned char chasePose[]={0x8d,0x44,0x24,0x50,0x50};
-    if(!poseHooks[0].Install(module,0x116228,forwardPose,sizeof(forwardPose),&CameraPose) ||
-        !poseHooks[1].Install(module,0x112b80,chasePose,sizeof(chasePose),&CameraPose)) {
-        for(auto& hook:poseHooks)hook.Remove();image=nullptr;return false;
+    const auto matchesCall=[&](size_t i) {
+        const auto* call=base+sites[i];
+        return messages::Readable(call,5) && call[0]==0xe8 && call+5+*reinterpret_cast<const int*>(call+1)==base+targets[i];
+    };
+    // The cockpit commits are a stabilization path of their own (T-959): a
+    // third-person path that cannot be proven never removes the cockpit.
+    const bool cockpitCalls=matchesCall(3)&&matchesCall(4);
+    bool thirdPerson=matchesCall(0)&&matchesCall(1)&&matchesCall(2);
+    if(thirdPerson) {
+        const unsigned char registry[]={0x8b,0xc1,0x8b,0x0d};
+        thirdPerson=!(!messages::Readable(base+0x14f032,4) || !messages::Readable(base+0x14f047,4) ||
+            memcmp(base+0x14f032,registry,4) || memcmp(base+0x14f047,registry,4));
+        if(thirdPerson) {
+            const unsigned char tracePrefix[]={0x6a,8,0x68,0xa8,0,0,0,0xb8};
+            const unsigned char traceBody[]={0xe8,0xbc,0x6f,0x0c,0,0x89,0x55,0xb4,0x89,0x4d,0xb0};
+            const unsigned char toView[]={0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x28};
+            const unsigned char toScreen[]={0x55,0x8b,0xec,0x56,0x8b,0x75,0x0c,0x57,0x8b,0xf9};
+            thirdPerson=!(!messages::Readable(base+0x271d6b,23) || memcmp(base+0x271d6b,tracePrefix,sizeof(tracePrefix)) ||
+                memcmp(base+0x271d6b+12,traceBody,sizeof(traceBody)) || !messages::Readable(base+0x335d60,sizeof(toView)) ||
+                memcmp(base+0x335d60,toView,sizeof(toView)) || !messages::Readable(base+0x2270b,sizeof(toScreen)) ||
+                memcmp(base+0x2270b,toScreen,sizeof(toScreen)));
+        }
     }
-    for(int i=0;i<3;++i) {
+    if(!thirdPerson && !cockpitCalls)return false;
+    const void* callbacks[callCount]={&ForwardBlend,&ChaseBlend,&Laser,&CommitCockpit,&CommitCockpit};
+    size_t chosen[callCount],chosenCount=0;
+    if(thirdPerson) {
+        for(size_t i=0;i<thirdPersonCalls;++i){chosen[chosenCount++]=i;memcpy(savedCalls[i],base+sites[i],5);}
+    }
+    if(cockpitCalls)for(int i=3;i<5;++i){chosen[chosenCount++]=i;memcpy(savedCalls[i],base+sites[i],5);}
+    image=base;
+    if(thirdPerson) {
+        slerp=base+targets[0];nativeLaser=base+targets[2];sceneTrace=base+0x271d6b;viewTransform=base+0x335d60;screenProject=base+0x2270b;
+        constexpr unsigned char spriteEntry[]={0x55,0x8b,0xec,0x83,0xec,0x48,0xf3,0x0f,0x11,0x5d,0xdc};
+        if(messages::Readable(base+0x28182f,sizeof(spriteEntry)) && !memcmp(base+0x28182f,spriteEntry,sizeof(spriteEntry)))
+            screenSprite=base+0x28182f;
+        constexpr unsigned char forwardPose[]={0x8d,0x44,0x24,0x50,0x8b,0xce};
+        constexpr unsigned char chasePose[]={0x8d,0x44,0x24,0x50,0x50};
+        if(!poseHooks[0].Install(module,0x116228,forwardPose,sizeof(forwardPose),&CameraPose) ||
+            !poseHooks[1].Install(module,0x112b80,chasePose,sizeof(chasePose),&CameraPose)) {
+            // The third-person observer cannot bind; the cockpit still can.
+            for(auto& hook:poseHooks)hook.Remove();
+            slerp=nativeLaser=sceneTrace=viewTransform=screenProject=screenSprite=nullptr;
+            thirdPerson=false;chosenCount=0;
+            if(cockpitCalls){chosen[chosenCount++]=3;chosen[chosenCount++]=4;}
+        }
+    }
+    if(!chosenCount){image=nullptr;return false;}
+    for(size_t k=0;k<chosenCount;++k) {
         unsigned char patch[5]={};
-        const auto delta=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(callbacks[i])-reinterpret_cast<std::uintptr_t>(base+sites[i]+5));
+        const auto delta=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(callbacks[chosen[k]])-reinterpret_cast<std::uintptr_t>(base+sites[chosen[k]]+5));
         patch[0]=0xe8;memcpy(patch+1,&delta,4);
-        if(!Write(base+sites[i],patch)){for(int j=0;j<=i;++j)Write(base+sites[j],savedCalls[j]);for(auto& hook:poseHooks)hook.Remove();image=nullptr;return false;}
+        if(!Write(base+sites[chosen[k]],patch)) {
+            for(size_t j=0;j<k;++j)Write(base+sites[chosen[j]],savedCalls[chosen[j]]);
+            for(auto& hook:poseHooks)hook.Remove();
+            image=nullptr;return false;
+        }
+        callInstalled[chosen[k]]=true;
     }
-    reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f032)(&Render);return true;
+    thirdPersonInstalled=thirdPerson;
+    trackedturret::cockpitCameraReady=callInstalled[3]&&callInstalled[4];
+    if(thirdPerson) {
+        reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f032)(&Render);
+        renderRegistered=true;
+    }
+    return true;
 }
 }}

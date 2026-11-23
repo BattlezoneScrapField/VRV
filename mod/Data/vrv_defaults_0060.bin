@@ -249,7 +249,7 @@ CreateInteger("vrv.prefs.menu.palette",0);CreateString("vrv.prefs.menu.palette_s
 	SetIntegerRange("vrv.prefs.menu.third.f2.bobble", 0, 1);
 	CreateInteger("vrv.prefs.menu.was.third.f2.bobble", 0);
 	CreateInteger("vrv.prefs.menu.third.f2.aim", 0);
-	SetIntegerRange("vrv.prefs.menu.third.f2.aim", 0, 1);
+	SetIntegerRange("vrv.prefs.menu.third.f2.aim", 0, 2);
 	CreateInteger("vrv.prefs.menu.was.third.f2.aim", 0);
 	CreateInteger("vrv.prefs.menu.third.f2.laser", 0);
 	SetIntegerRange("vrv.prefs.menu.third.f2.laser", 0, 1);
@@ -288,7 +288,7 @@ CreateInteger("vrv.prefs.menu.palette",0);CreateString("vrv.prefs.menu.palette_s
 	SetIntegerRange("vrv.prefs.menu.third.f3.bobble", 0, 1);
 	CreateInteger("vrv.prefs.menu.was.third.f3.bobble", 0);
 	CreateInteger("vrv.prefs.menu.third.f3.aim", 0);
-	SetIntegerRange("vrv.prefs.menu.third.f3.aim", 0, 1);
+	SetIntegerRange("vrv.prefs.menu.third.f3.aim", 0, 2);
 	CreateInteger("vrv.prefs.menu.was.third.f3.aim", 0);
 	CreateInteger("vrv.prefs.menu.third.f3.laser", 0);
 	SetIntegerRange("vrv.prefs.menu.third.f3.laser", 0, 1);
@@ -967,8 +967,8 @@ Cmd("vrv.prefs.menu.third.f2.bobble         0");
 Cmd("vrv.prefs.menu.was.third.f2.bobble         0");
 Cmd("vrv.prefs.menu.third.f2.aim         1");
 Cmd("vrv.prefs.menu.was.third.f2.aim         1");
-Cmd("vrv.prefs.menu.third.f2.laser         0");
-Cmd("vrv.prefs.menu.was.third.f2.laser         0");
+Cmd("vrv.prefs.menu.third.f2.laser         1");
+Cmd("vrv.prefs.menu.was.third.f2.laser         1");
 Cmd("vrv.prefs.menu.third.f2.single         1");
 Cmd("vrv.prefs.menu.was.third.f2.single         1");
 Cmd("vrv.prefs.menu.third.f2.distance       150");
@@ -979,8 +979,8 @@ Cmd("vrv.prefs.menu.third.f2.size       100");
 Cmd("vrv.prefs.menu.was.third.f2.size       100");
 Cmd("vrv.prefs.menu.third.f2.yunlock         1");
 Cmd("vrv.prefs.menu.was.third.f2.yunlock         1");
-Cmd("vrv.prefs.menu.third.f2.rigid         1");
-Cmd("vrv.prefs.menu.was.third.f2.rigid         1");
+Cmd("vrv.prefs.menu.third.f2.rigid         0");
+Cmd("vrv.prefs.menu.was.third.f2.rigid         0");
 Cmd("vrv.prefs.menu.third.f2.pitch        30");
 Cmd("vrv.prefs.menu.was.third.f2.pitch        30");
 Cmd("vrv.prefs.menu.third.f2.roll         0");
@@ -1267,10 +1267,10 @@ Cmd("vrv.prefs.menu.holes.bloodg        10");
 Cmd("vrv.prefs.menu.was.holes.bloodg        10");
 Cmd("vrv.prefs.menu.holes.bloodb         8");
 Cmd("vrv.prefs.menu.was.holes.bloodb         8");
-Cmd("vrv.prefs.menu.holes.bloodalpha       100");
-Cmd("vrv.prefs.menu.was.holes.bloodalpha       100");
-Cmd("vrv.prefs.menu.holes.bloodminalpha        35");
-Cmd("vrv.prefs.menu.was.holes.bloodminalpha        35");
+Cmd("vrv.prefs.menu.holes.bloodalpha        35");
+Cmd("vrv.prefs.menu.was.holes.bloodalpha        35");
+Cmd("vrv.prefs.menu.holes.bloodminalpha        10");
+Cmd("vrv.prefs.menu.was.holes.bloodminalpha        10");
 Cmd("vrv.prefs.menu.holes.bloodsize       300");
 Cmd("vrv.prefs.menu.was.holes.bloodsize       300");
 Cmd("vrv.prefs.menu.holes.bloodminsize        50");
@@ -1281,10 +1281,10 @@ Cmd("vrv.prefs.menu.holes.bloodstack         1");
 Cmd("vrv.prefs.menu.was.holes.bloodstack         1");
 Cmd("vrv.prefs.menu.holes.blooddrops         1");
 Cmd("vrv.prefs.menu.was.holes.blooddrops         1");
-Cmd("vrv.prefs.menu.holes.bloodref      2000");
-Cmd("vrv.prefs.menu.was.holes.bloodref      2000");
-Cmd("vrv.prefs.menu.holes.bloodcd         1");
-Cmd("vrv.prefs.menu.was.holes.bloodcd         1");
+Cmd("vrv.prefs.menu.holes.bloodref        30");
+Cmd("vrv.prefs.menu.was.holes.bloodref        30");
+Cmd("vrv.prefs.menu.holes.bloodcd         0");
+Cmd("vrv.prefs.menu.was.holes.bloodcd         0");
 Cmd("vrv.prefs.menu.holes.bloodbright        10");
 Cmd("vrv.prefs.menu.was.holes.bloodbright        10");
 Cmd("vrv.prefs.menu.holes.bloodrange      2000");
@@ -1293,8 +1293,8 @@ Cmd("vrv.prefs.menu.holes.bloodlife       600");
 Cmd("vrv.prefs.menu.was.holes.bloodlife       600");
 Cmd("vrv.prefs.menu.holes.bloodfade       600");
 Cmd("vrv.prefs.menu.was.holes.bloodfade       600");
-Cmd("vrv.prefs.menu.holes.blooddir         3");
-Cmd("vrv.prefs.menu.was.holes.blooddir         3");
+Cmd("vrv.prefs.menu.holes.blooddir         0");
+Cmd("vrv.prefs.menu.was.holes.blooddir         0");
 Cmd("vrv.prefs.menu.holes.bloodon         0");
 Cmd("vrv.prefs.menu.was.holes.bloodon         0");
 Cmd("vrv.prefs.menu.holes.bloodtarget         0");
@@ -2360,9 +2360,10 @@ CreateControl("VrvShellPrefs9", "WINDOW")
 		CreateControl("L81Label", "STATIC") { Position(0, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("View bobble"); Style("TRANSPARENT"); }
 		CreateControl("L81B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.bobble"); Value(0); }
 		CreateControl("L81B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.bobble"); Value(1); }
-		CreateControl("L82Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("BZ1 aim"); Style("TRANSPARENT"); }
+		CreateControl("L82Label", "STATIC") { Position(0, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Aim reticle"); Style("TRANSPARENT"); }
 		CreateControl("L82B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.aim"); Value(0); }
-		CreateControl("L82B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.aim"); Value(1); }
+		CreateControl("L82B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cockpit"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.aim"); Value(1); }
+		CreateControl("L82B2", "BUTTON") { ColorGroup("LISTBOX"); Position(262, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Ring"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.aim"); Value(2); }
 		CreateControl("L83Label", "STATIC") { Position(0, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Laser beam"); Style("TRANSPARENT"); }
 		CreateControl("L83B0", "BUTTON") { ColorGroup("LISTBOX"); Position(150, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.laser"); Value(0); }
 		CreateControl("L83B1", "BUTTON") { ColorGroup("LISTBOX"); Position(206, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f2.laser"); Value(1); }
@@ -2399,9 +2400,10 @@ CreateControl("VrvShellPrefs9", "WINDOW")
 		CreateControl("L94Label", "STATIC") { Position(370, 2); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("View bobble"); Style("TRANSPARENT"); }
 		CreateControl("L94B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.bobble"); Value(0); }
 		CreateControl("L94B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 4); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.bobble"); Value(1); }
-		CreateControl("L95Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("BZ1 aim"); Style("TRANSPARENT"); }
+		CreateControl("L95Label", "STATIC") { Position(370, 18); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Aim reticle"); Style("TRANSPARENT"); }
 		CreateControl("L95B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.aim"); Value(0); }
-		CreateControl("L95B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.aim"); Value(1); }
+		CreateControl("L95B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Cockpit"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.aim"); Value(1); }
+		CreateControl("L95B2", "BUTTON") { ColorGroup("LISTBOX"); Position(632, 20); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Ring"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.aim"); Value(2); }
 		CreateControl("L96Label", "STATIC") { Position(370, 34); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Laser beam"); Style("TRANSPARENT"); }
 		CreateControl("L96B0", "BUTTON") { ColorGroup("LISTBOX"); Position(520, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("Off"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.laser"); Value(0); }
 		CreateControl("L96B1", "BUTTON") { ColorGroup("LISTBOX"); Position(576, 36); Size(46, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("On"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.laser"); Value(1); }
@@ -2435,7 +2437,7 @@ CreateControl("VrvShellPrefs9", "WINDOW")
 		CreateControl("L106Label", "STATIC") { Position(370, 194); Size(96, 8); Font("Small"); JustifyText("LEFT"); Text("Lift m"); Style("TRANSPARENT"); }
 		CreateControl("L106Value", "STATIC") { Position(466, 194); Size(44, 8); Font("Small"); JustifyText("RIGHT"); Text("%d"); UseVar("vrv.prefs.menu.third.f3.lift"); Style("TRANSPARENT"); }
 		CreateControl("L106Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 195); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.third.f3.lift"); }
-		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Left: Shift+F2. Right: Shift+F3. Each view saves bobble, BZ1 aim, laser, one reticle, range, hue, ring size and the camera rows."); Style("TRANSPARENT"); }
+		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Left: Shift+F2. Right: Shift+F3. Cockpit uses the first-person reticle. Ring puts a BZ1-style mark on the surface."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Rigid camera follows the drawn craft; pitch and roll shares 0 keep the horizon level for hovering, Lift raises the camera."); Style("TRANSPARENT"); }
 		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Y aim unlock permits vertical native aim. Saved for the next mission. In play: Ctrl+. > 3rd person."); Style("TRANSPARENT"); }
 		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(40, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
@@ -3048,7 +3050,7 @@ CreateControl("VrvShellPrefs15", "WINDOW")
 		CreateControl("L275Slider", "SLIDER") { ColorGroup("LISTBOX"); Position(519, 19); Size(200, 6); BorderSize(3); BevelSize(0); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.prefs.menu.holes.bloodexit"); }
 		CreateControl("Note0", "STATIC") { Position(0, 214); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Hit-blood spray trajectory: Spray angle, Max height m and Max reach m control how steeply droplets trace down to ground or pads."); Style("TRANSPARENT"); }
 		CreateControl("Note1", "STATIC") { Position(0, 226); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Scatter % widens sideways fan and Hit offset % shifts the start along Spray dir (Impact, Back, Reflect or Thru)."); Style("TRANSPARENT"); }
-		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("Changes save for the next mission and apply at once in play. In play: Ctrl+. > Spray (with live sliders)."); Style("TRANSPARENT"); }
+		CreateControl("Note2", "STATIC") { Position(0, 238); Size(740, 8); Font("TINY"); JustifyText("LEFT"); Text("In play: Ctrl+. > Spray."); Style("TRANSPARENT"); }
 		CreateControl("Back", "BUTTON") { ColorGroup("LISTBOX"); Position(4, 272); Size(40, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("<< Play"); Cursor("Highlight"); NotifyParent("Button::Press", "Back"); }
 		OnEvent("Back") { FadeOut("|VrvShellPrefs15"); FadeIn("|EscapePlay"); FadeIn("|VrvShellPlay"); }
 		CreateControl("T1", "BUTTON") { ColorGroup("LISTBOX"); Position(56, 272); Size(32, 4); BorderSize(4); BevelSize(0); Style("ROLLOVER", "RADIO", "OUTLINE"); Font("TINY"); Text("HUD"); Cursor("Highlight"); UseVar("vrv.prefs.menu.page"); Value(1); NotifyParent("Button::Select", "T1"); }

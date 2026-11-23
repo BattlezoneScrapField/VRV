@@ -2,7 +2,7 @@
 Cmd("options.instant.bool20 0");
 Cmd("vrv.orders.repairpercent 25");
 Cmd("vrv.orders.podseconds 10");
-Cmd("options.instant.bool24 1");
+Cmd("options.instant.bool24 0");
 Cmd("options.instant.bool25 0");
 Cmd("options.instant.bool27 0");
 Cmd("options.instant.bool28 13");

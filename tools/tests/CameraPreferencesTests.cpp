@@ -7,6 +7,8 @@
 #include "IFaceText.h"
 #include <atomic>
 #include <mutex>
+#include <cmath>
+#include <string>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -246,6 +248,11 @@ int main(int argc,char **argv){
     Check(LiveValue("holes.bloodcd")==120 && LiveValue("holes.bloodref")==2000 && LiveValue("holes.bloodminalpha")==100 && LiveValue("holes.bloodminsize")==100,
         "Blood cooldown, Full dmg HP and Min dmg opac/size sliders update live and save");
     Reset(s,cdRow);Reset(s,refRow);Reset(s,minAlphaRow);Reset(s,minSizeRow);
+    Check(kLINES[cdRow].set==SET_DECIMAL && Shown(kLINES[cdRow],5.f)=="5.0",
+        "Blood cooldown uses a decimal-seconds row and prints one decimal place");
+    Press(s,cdRow,2); // +0.1 s
+    Check(std::fabs(LiveValue("holes.bloodcd")-5.1f)<.001f,"Blood cooldown button adds a tenth of a second");
+    Reset(s,cdRow);
     auto apart=[](const vrv::hudtune::Box&a,const vrv::hudtune::Box&b){return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;};
     for(int checkPage:{13,14,15}){
         Show(checkPage);

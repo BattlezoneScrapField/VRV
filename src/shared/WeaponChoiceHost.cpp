@@ -333,16 +333,25 @@ bool ArcingRound(const char *odf) {
     return arcing;
 }
 
+// A Scion extractor is its own engine class (CLASS_EXTRACTOR): IsBuilding()
+// does not see it, so without this a lob aimed at its base lands in the ground
+// beside it (SRC-855).
+bool StaticAimTarget(Handle target) {
+    if (IsBuilding(target)) return true;
+    char cls[64] = "";
+    return GetObjInfo(target, Get_GOClass, cls) && _stricmp(cls, "CLASS_EXTRACTOR") == 0;
+}
+
 // Where a round has to come down: the middle of a craft, just above a building's
 // position, so that it meets the building on the way down whatever its shape. Not by
 // the floor: TerrainFindFloor and TerrainGetHeightAndNormal read its collision mesh,
 // 9 m up on a Scion extractor, and rounds aimed there flew 36 m past it from 80 m
 // and did 3 (lab).
 Vector AimPoint(Handle target, const Vector &where) {
-    return IsBuilding(target) ? Vector(where.x, where.y + kBUILDING_AIM, where.z) : where;
+    return StaticAimTarget(target) ? Vector(where.x, where.y + kBUILDING_AIM, where.z) : where;
 }
 Point MotionOf(Handle target) {
-    if (IsBuilding(target)) return Point();
+    if (StaticAimTarget(target)) return Point();
     const Vector v = GetVelocity(target);
     return Point(v.x, v.y, v.z);
 }

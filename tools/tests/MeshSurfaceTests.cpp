@@ -86,6 +86,25 @@ int main(int argc, char **argv) {
         Check(!Cast(sample, scaled, back, 20, hit) && Cast(big, scaled, back, 20, hit) && Near(hit.t, 10), "a scaled child moves with the scale");
         Check(sample.radius > 5 && std::isfinite(sample.radius), "the radius covers the model");
     }
+    {
+        auto w = Start();
+        w.Node("root", 0, 0, 0, 0, false); w.U32(meshfixture::kPUSH);
+        w.Node("foot", 0, 2, 0, 1, true); w.U32(meshfixture::kEND);
+        w.U32(meshfixture::kSIBLING);
+        w.Node("collision", 0, -12, 0, 1, true); w.U32(meshfixture::kEND);
+        w.U32(meshfixture::kEND);
+        w.U32(meshfixture::kEOF);
+        Shape rigid;
+        std::vector<vrv::meshskin::Vertex> samples;
+        Check(Read(w.b, 1.0f, rigid, &samples) && samples.size() == 4,
+            "rigid contact uses the drawn foot vertices once each and ignores the hidden hull");
+        bool localSpace = !samples.empty();
+        for(const auto& vertex : samples) {
+            localSpace = localSpace && vertex.weights.size() == 1 && vertex.weights[0].bone == 1 &&
+                vertex.weights[0].share == 1.0f && Near(vertex.rest[1], vertex.weights[0].local[1] + 2.0f);
+        }
+        Check(localSpace, "rigid contact samples stay in their moving node's local space");
+    }
     // A turret and what it carries turn; the hull does not.
     {
         auto w = Start();

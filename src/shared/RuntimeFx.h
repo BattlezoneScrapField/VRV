@@ -110,17 +110,24 @@ inline int ProjectPilotMotion(const std::map<std::string,std::string>& originals
 // walker classes, including inherited race variants.
 static const char *const kWalkerRoots[] = { "iv_walker", "fv_walker", "walker" };
 
+inline std::string MeshBytes(std::string bytes);
+inline std::vector<std::string> MeshHardPoints(const std::string& bytes);
+inline std::string BurnPoint(const std::vector<std::string>& points, const std::string& current, int tier);
+
 inline int ProjectDeathBodies(const std::map<std::string,std::string>& originals,
-    std::map<std::string,std::string>& projected,const std::function<bool(const std::string&)>& exists) {
+    std::map<std::string,std::string>& projected,const std::function<bool(const std::string&)>& exists,
+    const std::function<std::string(const std::string&)>& read) {
     std::map<std::string,Ini> parsed;
+    std::map<std::string,std::string> smokePoints;
     for(const auto& file : originals)
         if(SafeOdfName(file.first)) parsed.emplace(Lower(file.first.substr(0,file.first.size()-4)),ParseIni(file.second));
     int count = 0;
     for(const auto& entry : parsed) {
         const auto& name = entry.first;
         const auto kind = RootClass(parsed,name);
-        if(kind != "person" && kind != "constructionrig" &&
-           std::find(std::begin(kWalkerRoots), std::end(kWalkerRoots), kind) == std::end(kWalkerRoots)) continue;
+        const bool walker = kind == "constructionrig" ||
+            std::find(std::begin(kWalkerRoots), std::end(kWalkerRoots), kind) != std::end(kWalkerRoots);
+        if(!walker && kind != "person") continue;
         const std::string carrier = "vrv_body_" + name + ".odf";
         if(carrier.size() > 63 || !SafeOdfName(carrier)) continue;
         const auto geometry = InheritedIniValue(parsed,name,"gameobjectclass","geometryname");
@@ -131,12 +138,23 @@ inline int ProjectDeathBodies(const std::map<std::string,std::string>& originals
             "[GameObjectClass]", "classLabel = \"powerup\"", "geometryName = " + geometry,
             "canSelect = false", "canCollide = false", "canDetect = false", "canInteract = false",
             "radarSignature = 0", "heatSignature = 0", "imageSignature = 0", "ignoreMissingInf = true",
-            "maxHealth = 0", "lifeSpan = 4.0", "aiName = \"PowerUpProcess\"",
+            "maxHealth = 0", walker ? "lifeSpan = 6.0" : "lifeSpan = 4.0", "aiName = \"PowerUpProcess\"",
             "[PowerUpClass]", "HitMask = 0", "PowerupClassProvides = 0", "ExplodeEndOfLifespan = false",
             "FLOAT_HEIGHT = 0.0", "LIFT_SPRING = 0.0", "LIFT_DAMP = 0.0"
         };
         const auto scale = InheritedIniValue(parsed,name,"gameobjectclass","geometryscale");
         if(!scale.empty()) lines.insert(lines.begin() + 3,"geometryScale = " + scale);
+        if(walker) {
+            auto burn = Unquote(InheritedIniValue(parsed,name,"craftclass","damageeffect4"));
+            if(burn.empty()) burn = Unquote(InheritedIniValue(parsed,name,"gameobjectclass","damageeffect4"));
+            if(burn.empty()) burn = "dmgvhcl4";
+            auto [point, inserted] = smokePoints.try_emplace(model);
+            if(inserted) point->second = BurnPoint(MeshHardPoints(MeshBytes(read(model.substr(0,dot) + ".msh"))), "", 3);
+            if(!point->second.empty() && Lower(burn) != "null") {
+                const auto section = std::find(lines.begin(), lines.end(), "[PowerUpClass]");
+                lines.insert(section, {"effectHard1 = \"" + point->second + "\"", "effectName1 = \"" + burn + "\""});
+            }
+        }
         if(projected.emplace(carrier,Join(lines)).second) ++count;
     }
     return count;

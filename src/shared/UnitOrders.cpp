@@ -6248,6 +6248,7 @@ static bool JetControl(Handle Ship)
 	return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);
 }
 // Hover craft, morph tanks, Camera Pods and a player's pilot share the Jet clock.
+// Tracked and walking hulls never get Jet: HOVER means flying, not walking or crawling.
 static bool JetCraft(Handle Ship)
 {
 	char kind[64] = {};

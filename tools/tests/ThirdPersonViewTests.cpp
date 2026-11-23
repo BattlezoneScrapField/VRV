@@ -30,6 +30,12 @@ __declspec(naked) static void SlerpFixture() {
     __asm ret 8
 }
 static void __fastcall LaserFixture(void*,void*){++laserCalls;}
+static float committedCockpit[16];
+static void* committedCamera=nullptr;
+static void __fastcall CockpitCommitFixture(void* camera,void*,const float* pose) {
+    committedCamera=camera;
+    memcpy(committedCockpit,pose,sizeof(committedCockpit));
+}
 static bool CallBlend(void* function,float weight) {
     unsigned before=0,after=0;
     __asm {
@@ -56,6 +62,8 @@ static void EmbeddedImage(unsigned char* fake) {
         {0x116017,5,{0xe8,0x84,0x0e,0x22,0x00}},
         {0x112a10,5,{0xe8,0x8b,0x44,0x22,0x00}},
         {0x1b0da4,5,{0xe8,0x2e,0x6e,0x07,0x00}},
+        {0x11493c,5,{0xe8,0x6f,0x9c,0x1a,0x00}},
+        {0x114bbe,5,{0xe8,0xed,0x99,0x1a,0x00}},
         {0x14f032,9,{0x8b,0xc1,0x8b,0x0d,0x98,0xd8,0x26,0x01,0x85}},
         {0x14f047,9,{0x8b,0xc1,0x8b,0x0d,0x98,0xd8,0x26,0x01,0x85}},
         {0x271d6b,23,{0x6a,0x08,0x68,0xa8,0,0,0,0xb8,0x0a,0xa0,0x12,0x01,0xe8,0xbc,0x6f,0x0c,0,0x89,0x55,0xb4,0x89,0x4d,0xb0}},
@@ -165,6 +173,26 @@ int main(int argc,char**argv) {
         CHECK(AdjustTrackedCamera(pose,body,aim,follow));
         CHECK(std::fabs(pose[8])<1e-5f && std::fabs(pose[9]-.6f)<1e-5f && std::fabs(pose[10]-.8f)<1e-5f);
         CHECK(std::fabs(pose[12]-10.f)<1e-5f && std::fabs(pose[13]-24.f)<1e-5f && std::fabs(pose[14]-20.f)<1e-5f);
+
+        // A new simulation aim sample must not turn the camera in one render frame.
+        Smoother state;
+        follow.state=&state;
+        follow.seconds=1.f/120.f;
+        const float nativePose[16]={0,0,-1,0, 0,1,0,0, 1,0,0,0, -10,4,0,1};
+        const float initial[3]={0,0,1},turned[3]={.36f,.48f,.8f};
+        memcpy(pose,nativePose,sizeof(pose));
+        CHECK(AdjustTrackedCamera(pose,body,initial,follow) && std::fabs(pose[10]-1)<1e-5f);
+        memcpy(pose,nativePose,sizeof(pose));
+        CHECK(AdjustTrackedCamera(pose,body,turned,follow));
+        CHECK(pose[8]>.025f && pose[8]<.15f && pose[9]>.04f && pose[9]<.18f);
+        for(int sample=0;sample<40;++sample) {
+            memcpy(pose,nativePose,sizeof(pose));
+            AdjustTrackedCamera(pose,body,turned,follow);
+        }
+        CHECK(std::fabs(pose[8]-turned[0])<.001f && std::fabs(pose[9]-turned[1])<.001f);
+        follow.seconds=1.f;
+        memcpy(pose,nativePose,sizeof(pose));
+        CHECK(AdjustTrackedCamera(pose,body,initial,follow) && std::fabs(pose[10]-1)<1e-5f);
     }
     // Complete craft rotations remain orthonormal when rigid camera and
     // vertical aim combine; horizontal aim angle must not change elevation.
@@ -384,8 +412,86 @@ int main(int argc,char**argv) {
         const auto address=reinterpret_cast<std::uintptr_t>(&registryDummy);memcpy(fake+rva+4,&address,4);fake[rva+8]=0xc3;
     }
     vrv::marker::markerImage=fake;vrv::marker::cameraPosition=SurfaceCamera;
+    vrv::messages::Jump(fake+0x2be5b0,reinterpret_cast<const void*>(&CockpitCommitFixture));
+    {
+        // The tracked camera uses the rendered translation even when it has
+        // no usable chassis quaternion. It gets orientation from the turret.
+        image=fake;
+        sceneTrace=nullptr;
+        alignas(16) unsigned char object[0x150]={};
+        alignas(16) unsigned char stack[0x50+64]={};
+        vrv::engine185::Registers registers{};
+        registers.esp=reinterpret_cast<std::uintptr_t>(stack)-4;
+        const float sim[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 10,20,30,1};
+        const float native[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 0,3,-10,1};
+        const float before[3]={6,20,30};
+        memcpy(object+0x50,sim,sizeof(sim));
+        memcpy(object+0x130,before,sizeof(before));
+        memcpy(object+0x13c,sim+12,sizeof(before));
+        *reinterpret_cast<unsigned*>(object+0xfc)=0x40;
+        *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=object;
+        *reinterpret_cast<int*>(fake+0x45d730)=0;
+        *reinterpret_cast<int*>(fake+0xa87b730)=1;
+        memset(fake+0x476f10,0,3*sizeof(float));
+        const float offset[3]={0,3,-10};
+        memcpy(fake+0x6d8494,offset,sizeof(offset));
+        auto& aim=vrv::trackedturret::aim[0];
+        aim.craft=object;aim.hasDirection=true;aim.direction[2]=1;
+        auto* pose=reinterpret_cast<float*>(stack+0x50);
+        for(float fraction:{0.f,.25f,.75f,1.f}) {
+            *reinterpret_cast<float*>(fake+0x48c8dc)=fraction;
+            memcpy(pose,native,sizeof(native));
+            CameraPose(&registers);
+            CHECK(std::fabs(pose[12]-(6+4*fraction))<1e-5f && std::fabs(pose[13]-23)<1e-5f && std::fabs(pose[14]-20)<1e-5f);
+        }
+        aim={};
+        *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=nullptr;
+        image=nullptr;
+    }
     for(int cycle=0;cycle<2;++cycle) {
         CHECK(Install(reinterpret_cast<HMODULE>(fake)));slerp=&SlerpFixture;nativeLaser=&LaserFixture;
+        {
+            // Execute both native cockpit call destinations. Bumps perturb
+            // the engine's eye and basis, but the craft itself still moves.
+            alignas(16) unsigned char object[0x150]={};
+            const float level[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 100,20,300,1};
+            memcpy(object+0x50,level,sizeof(level));
+            auto* body=reinterpret_cast<float*>(object+0x50);
+            *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=object;
+            *reinterpret_cast<unsigned char**>(fake+0x5fc298)=fake;
+            *reinterpret_cast<int*>(fake+0x45d730)=0;
+            *reinterpret_cast<int*>(fake+0xa87b730)=0;
+            auto& aim=vrv::trackedturret::aim[0];
+            aim.craft=object;aim.hasDirection=true;aim.direction[2]=1;
+            const auto commit=[&](unsigned site,const float* pose) {
+                auto* target=fake+site+5+*reinterpret_cast<const int*>(fake+site+1);
+                reinterpret_cast<void(__thiscall*)(void*,const float*)>(target)(fake,pose);
+            };
+            float eye[16];memcpy(eye,level,sizeof(eye));eye[13]+=2;eye[14]+=1;
+            commit(0x11493c,eye);
+            CHECK(committedCamera==fake && committedCockpit[12]==100 && committedCockpit[13]==22);
+            body[12]+=3;body[14]+=5;
+            const float bumped[16]={.8f,.6f,0,0, -.6f,.8f,0,0, .3f,0,.953939f,0, 101,21,309,1};
+            for(unsigned site:{0x11493cu,0x114bbeu}) {
+                commit(site,bumped);
+                CHECK(committedCockpit[12]==103 && committedCockpit[13]==22 && committedCockpit[14]==306);
+                CHECK(committedCockpit[8]==0 && committedCockpit[9]==0 && committedCockpit[10]==1 && committedCockpit[1]==0);
+            }
+#ifdef VRV_TEST_HOOKS
+            // The bump sways the native eye sideways; the stabilized eye
+            // keeps its seat against the same rendered pose.
+            auto& drift=vrv::thirdperson::cockpit[0];
+            CHECK(drift.craft!=nullptr && drift.nativeDrift>1.f && drift.stableDrift<1e-6f);
+#endif
+            *reinterpret_cast<int*>(fake+0xa87b730)=1;
+            commit(0x11493c,bumped);
+            CHECK(!memcmp(committedCockpit,bumped,sizeof(bumped)));
+            *reinterpret_cast<int*>(fake+0xa87b730)=0;
+            aim={};commit(0x114bbe,bumped);
+            CHECK(!memcmp(committedCockpit,bumped,sizeof(bumped)));
+            *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=nullptr;
+            *reinterpret_cast<unsigned char**>(fake+0x5fc298)=nullptr;
+        }
         CHECK(screenSprite==fake+0x28182f);
         screenSprite=&SpriteFixture;
         unsigned char hud[0x400]={};
@@ -393,8 +499,7 @@ int main(int argc,char**argv) {
         *reinterpret_cast<int*>(fake+0xa8b2ecc)=12;
         *reinterpret_cast<int*>(fake+0x4b0e1c)=7;
         *reinterpret_cast<unsigned*>(fake+0x46a498)=0x7045b2ff;
-        CHECK(DrawCockpitReticle({321.7f,202.4f,0}));
-        CHECK(gotContext==reinterpret_cast<uintptr_t>(hud) && spriteId==7 && spriteColor==0x7045b2ff);
+        CHECK(DrawCockpitReticle({321.7f,202.4f,0}));        CHECK(gotContext==reinterpret_cast<uintptr_t>(hud) && spriteId==7 && spriteColor==0x7045b2ff);
         CHECK(spriteX==322 && spriteY==202 && spriteFlags==0x45);
         *reinterpret_cast<int*>(fake+0x4b0e1c)=12;
         CHECK(!DrawCockpitReticle({321.7f,202.4f,0}));
@@ -412,6 +517,67 @@ int main(int argc,char**argv) {
         vrv::marker::markerImage=fake;vrv::marker::cameraPosition=nullptr;Laser(nullptr,nullptr);CHECK(laserCalls==before+5);
         vrv::marker::cameraPosition=SurfaceCamera;
         CHECK(Remove());for(int i=0;i<3;++i)CHECK(fake[sites[i]]==0xe8 && fake+sites[i]+5+*reinterpret_cast<int*>(fake+sites[i]+1)==fake+targets[i]);
+    }
+    {
+        // T-959: the cockpit path stands on its own. With the third-person
+        // call unreadable the cockpit still installs and stabilizes; with
+        // both paths unreadable nothing installs; Remove restores exactly
+        // what was installed and never touches the rest.
+        unsigned char original[callCount][5];
+        for(size_t i=0;i<callCount;++i)memcpy(original[i],fake+sites[i],5);
+        const auto callLands=[&](size_t i,const void* target)->bool {
+            const auto* call=fake+sites[i];
+            return call[0]==0xe8 && static_cast<const void*>(call+5+*reinterpret_cast<const int*>(call+1))==target;
+        };
+        fake[sites[0]]=0x90;fake[sites[3]]=0x90;
+        CHECK(!Install(reinterpret_cast<HMODULE>(fake)) && !image && !vrv::trackedturret::cockpitCameraReady);
+        CHECK(fake[sites[0]]==0x90 && fake[sites[3]]==0x90);
+        memcpy(fake+sites[3],original[3],5);
+        CHECK(Install(reinterpret_cast<HMODULE>(fake)));
+        CHECK(vrv::trackedturret::cockpitCameraReady);
+        CHECK(!sceneTrace && !viewTransform && !screenProject && !screenSprite && !slerp && !nativeLaser);
+        CHECK(fake[sites[0]]==0x90 && !memcmp(fake+sites[1],original[1],5) && !memcmp(fake+sites[2],original[2],5));
+        CHECK(callLands(3,static_cast<const void*>(&CommitCockpit)) && callLands(4,static_cast<const void*>(&CommitCockpit)));
+        {
+            alignas(16) unsigned char object[0x150]={};
+            const float level[16]={1,0,0,0, 0,1,0,0, 0,0,1,0, 100,20,300,1};
+            memcpy(object+0x50,level,sizeof(level));
+            auto* body=reinterpret_cast<float*>(object+0x50);
+            *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=object;
+            *reinterpret_cast<unsigned char**>(fake+0x5fc298)=fake;
+            *reinterpret_cast<int*>(fake+0x45d730)=0;
+            *reinterpret_cast<int*>(fake+0xa87b730)=0;
+            auto& aim=vrv::trackedturret::aim[0];
+            aim.craft=object;aim.hasDirection=true;aim.direction[2]=1;
+            const auto commit=[&](unsigned site,const float* pose) {
+                auto* target=fake+site+5+*reinterpret_cast<const int*>(fake+site+1);
+                reinterpret_cast<void(__thiscall*)(void*,const float*)>(target)(fake,pose);
+            };
+            float eye[16];memcpy(eye,level,sizeof(eye));eye[13]+=2;eye[14]+=1;
+            commit(0x11493c,eye);
+            CHECK(committedCamera==fake && committedCockpit[12]==100 && committedCockpit[13]==22);
+            body[12]+=3;body[14]+=5;
+            const float bumped[16]={.8f,.6f,0,0, -.6f,.8f,0,0, .3f,0,.953939f,0, 101,21,309,1};
+            for(unsigned site:{0x11493cu,0x114bbeu}) {
+                commit(site,bumped);
+                CHECK(committedCockpit[12]==103 && committedCockpit[13]==22 && committedCockpit[14]==306);
+                CHECK(committedCockpit[8]==0 && committedCockpit[9]==0 && committedCockpit[10]==1 && committedCockpit[1]==0);
+            }
+#ifdef VRV_TEST_HOOKS
+            auto& drift=vrv::thirdperson::cockpit[0];
+            CHECK(drift.craft!=nullptr && drift.nativeDrift>1.f && drift.stableDrift<1e-6f);
+#endif
+            aim={};
+            *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=nullptr;
+            *reinterpret_cast<unsigned char**>(fake+0x5fc298)=nullptr;
+        }
+        CHECK(Remove());
+        CHECK(!vrv::trackedturret::cockpitCameraReady && !image);
+        CHECK(!memcmp(fake+sites[3],original[3],5) && !memcmp(fake+sites[4],original[4],5));
+        CHECK(fake[sites[0]]==0x90 && !memcmp(fake+sites[1],original[1],5) && !memcmp(fake+sites[2],original[2],5));
+        memcpy(fake+sites[0],original[0],5);
+        CHECK(Install(reinterpret_cast<HMODULE>(fake)) && vrv::trackedturret::cockpitCameraReady);
+        CHECK(Remove() && !vrv::trackedturret::cockpitCameraReady);
     }
     vrv::marker::markerImage=nullptr;vrv::marker::cameraPosition=nullptr;
     RunThirdPersonNativeChecks(fake);

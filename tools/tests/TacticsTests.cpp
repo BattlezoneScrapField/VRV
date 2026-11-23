@@ -1097,6 +1097,46 @@ int main()
 		Check(lastBuild.empty(), "two pods by the base: the recycler builds no third");
 	}
 
+	// T-972b: an idle rig heals itself; building is the priority and is never
+	// broken off just because the rig is hurt.
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "ivcons", 30.0f, -30.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "ibscup", 400.0f, 300.0f);
+		const Handle pod = Add(CPU, "CLASS_POWERUP_REPAIR", "ibpod", 70.0f, 30.0f);
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::HARD, turn);
+		world[rig].idle = true;
+		world[rig].health = 0.2f;
+		Tick(t, turn);
+		Check(world[rig].cmd == CMD_GO && DistanceXZ(world[rig].where, world[pod].pos) < 1.0f,
+			"a hurt idle rig drives itself to the repair pod");
+	}
+	Reset();
+	{
+		CpuTactics t;
+		int turn = 3000;
+		rig = Add(CPU, "CLASS_CONSTRUCTIONRIG", "ivcons", 30.0f, -30.0f);
+		const Handle mine = Add(CPU, "CLASS_EXTRACTOR", "ibscup", 400.0f, 300.0f);
+		const Handle pod = Add(CPU, "CLASS_POWERUP_REPAIR", "ibpod", 70.0f, 30.0f);
+		scrap[CPU] = 300;
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartTower(CPU, t.m_View[CPU]), "a tower op starts with a repair pod nearby");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_TOWER);
+		Tick(t, turn);
+		Check(o && o->stage == CpuTactics::ST_MOVE, "the rig is on its way to the site");
+		const int savedStage = o->stage;
+		const int savedBank = o->bank;
+		world[rig].health = 0.2f;
+		Tick(t, turn);
+		Check(o && o->stage == savedStage && o->bank == savedBank &&
+			DistanceXZ(world[rig].where, world[pod].pos) > 5.0f,
+			"a rig with a build keeps building at low hull, it does not go to the pod");
+		(void)mine;
+	}
+
 	// Save / load: the operations come back whole.
 	Reset();
 	{

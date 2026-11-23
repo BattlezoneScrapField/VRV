@@ -35,7 +35,7 @@ $kSUITE = @(
     'Test-MpiDifficulty.ps1', 'Test-EngineEvents.ps1', 'Test-EnginePilotSteer.ps1', 'Test-PilotFpsResponse.ps1', 'Test-EngineParallelScrap.ps1', 'Test-EngineBuildFacing.ps1', 'Test-ThirdPersonView.ps1', 'Test-VideoEditing.ps1', 'Test-VideoFrameExport.ps1', 'Test-ObjectTrace.ps1', 'Test-ChecksumTrace.ps1',
     'Test-RecyclerDeploy.ps1', 'Test-EngineBuildQueue.ps1', 'Test-EngineBuildProgress.ps1', 'Test-BuildProgressUi.ps1', 'Test-EngineDyndataGuard.ps1', 'Test-RadarGrid.ps1', 'Test-CamPodWatch.ps1', 'Test-AutoBuildOpening.ps1',
     'Test-LocalSettings.ps1', 'Test-NewUserLauncher.ps1', 'Test-NativeMissionRouter.ps1', 'Test-StartingPlayer.ps1', 'Test-WorkshopOutputs.ps1',
-    'Test-Announcer.ps1', 'Test-Killfeed.ps1', 'Test-MeshIcon.ps1', 'Test-MeshSurface.ps1', 'Test-MeshSkin.ps1', 'Test-MeshLod.ps1', 'Test-FontTool.ps1', 'Test-DamageDirection.ps1', 'Test-Avionics.ps1', 'Test-WeaponChoice.ps1', 'Test-IdleMines.ps1', 'Test-Bz2Classic.ps1',
+    'Test-Announcer.ps1', 'Test-Killfeed.ps1', 'Test-MeshIcon.ps1', 'Test-MeshSurface.ps1', 'Test-MeshSkin.ps1', 'Test-MeshLod.ps1', 'Test-FontTool.ps1', 'Test-DamageDirection.ps1', 'Test-Avionics.ps1', 'Test-WeaponChoice.ps1', 'Test-IdleMines.ps1', 'Test-ExtractorRegen.ps1', 'Test-Bz2Classic.ps1',
     'Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-AiJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1',
     'Test-PackageData.ps1 -Builder release', 'Test-PackageData.ps1 -Builder native', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1',
     'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-ManualAttack.ps1', 'Test-MpiRules.ps1', 'Test-DoubleStats.ps1', 'Test-Preferences.ps1',
@@ -46,7 +46,7 @@ $kSUITE = @(
     'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-MenuKeys.ps1', 'Test-LoadBar.ps1', 'Test-EditorEnvironment.ps1', 'Test-EditorSave.ps1', 'Test-EngineCheats.ps1', 'Test-MapHeading.ps1', 'Test-ShellPages.ps1', 'Test-MyMaps.ps1', 'Test-InstantMemory.ps1', 'Test-SoundPoints.ps1',
     'Test-EditorObjects.ps1', 'Test-EditorPath.ps1', 'Test-Terrain.ps1', 'Test-Hitmarker.ps1', 'Test-CombatVisuals.ps1', 'Test-CombatDraw.ps1', 'Test-HudTuner.ps1', 'Test-GamePrefs.ps1',
     'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
-    'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-PilotRetreat.ps1', 'Test-LaserRocket.ps1',
+    'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-PilotLanding.ps1', 'Test-PilotRetreat.ps1', 'Test-LaserRocket.ps1',
     'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1',
     'Test-ScrapAbsorb.ps1', 'Test-MdmDetonator.ps1'
 )

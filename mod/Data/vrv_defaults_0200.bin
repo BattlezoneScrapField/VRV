@@ -1,8 +1,6 @@
-VRV-extras 1
-bzui 0
-lesssound 0
-blackout 0
-cursor 1
-icons 3
-gauge 0
-classicfx 1
+VRV-crosshair 1
+vac34_crosshair_pack_0.6
+size 100
+colour 2 38 27 100
+cursor 0 0 100 100
+radar 0 0 0 0

@@ -1,8 +1,9 @@
-[h2]VRV 0.4.4 - fresh Workshop candidate[/h2]
+[h2]VRV 0.4.5 - extractor aura, articulated ragdolls, cockpit camera[/h2]
 [list]
-[*]Battle FPS optimizations: cached mission ODF collision radii and craft speeds, score-before-lane pruning, single-pass Hunt adoption, planar single-quad ground decals, 12,288-entry open-addressed decal geometry cache, 128-slot skinned mesh cache, linear-RGB LUT, and cached ODF race and nearby pad lookups.
-[*]Living combat craft, walkers and pilots leave hit-blood splatters (`BLOOD1..8`) projected onto terrain and building pads (Ctrl+. > Blood); static structures never bleed.
-[*]Defend fits compact and crater maps; Hard computer runs two-prong raids, pushes turrets out and claims look-at mortar bikes; Scion scouts stay active and flank to service pods.
-[*]Pocket Service pods count one charge per pickup, Q ground-scrap consume requires loose scrap within 15 m, cooldown rings stay visible, and AutoBuild keeps producing while producer menus stay open.
+[*]Upgraded Extractors are a restoration aura: the tower heals itself 2% of its hull every 30 s with no damage wait, and allied units and buildings within 500 m regain 2% hull and ammo per 30 s, dripped continuously every second - full rate to 100 m, fading to zero at 500 m. Plain extractors keep the 1%/30 s repair after 90 s without attacks.
+[*]Articulated death ragdolls: pilots and walkers fall with knees, elbows, ankles and a slumping neck; hits pitch the body over its feet, walker hulls tumble in 3D, and corpses sleep only lying down - no launching, no balancing on the head, no pole-vaulting after a blast.
+[*]Third-person cockpit camera stabilized: the rigid cockpit view no longer micro-stutters; pilots keep walking when they land with a movement key held.
+[*]Computer aim targets extractors above the hull instead of the ground beside them; the mortar ladder keeps the mortar when another weapon slot is selected.
+[*]Map pool screen fix: the main menu no longer bleeds into the map-pool panel.
 [/list]
 Local candidate; native gameplay, live FPS and two-client multiplayer acceptance remain separate from automated checks.

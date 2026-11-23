@@ -125,6 +125,7 @@
 #pragma push_macro("far")
 #include "EngineApiProfile.h"
 #include "EngineReticle.h"
+#include "EngineThirdPerson.h"
 #pragma pop_macro("far")
 #pragma pop_macro("near")
 #include "TrackedTurretAim.h"
@@ -2663,6 +2664,7 @@ static inline void VrvTestTrackedCamera(int at,int tps,int team)
     static Handle tank=0;
     static Matrix pose;
     static Vector initialAim;
+    static const bool cockpit=GetEnvironmentVariableA("VRV_TEST_TRACKED_COCKPIT",nullptr,0)!=0;
     const char* models[]{"ivatank","ivrckt","fvatank"};
     const int variant=(at-10*tps)/(6*tps),sample=(at-10*tps)%(6*tps);
     const char* odf=models[variant];
@@ -2682,7 +2684,7 @@ static inline void VrvTestTrackedCamera(int at,int tps,int team)
         }
     }
     if(sample==tps && tank)
-        reinterpret_cast<int*>(image+0xa87b730)[world]=variant==1?1:2;
+        reinterpret_cast<int*>(image+0xa87b730)[world]=cockpit?0:(variant==1?1:2);
     if(sample==2*tps && tank) {
         const auto& state=vrv::trackedturret::aim[world];
         initialAim=Vector(state.direction[0],state.direction[1],state.direction[2]);
@@ -2704,8 +2706,14 @@ static inline void VrvTestTrackedCamera(int at,int tps,int team)
         const auto& state=vrv::trackedturret::aim[world];
         Vector eye,look;
         GetCameraPosition(eye,look);
+        if(cockpit && mode==0) {
+            auto& camera=vrv::thirdperson::cockpit[world];
+            VrvLog("TEST tracked camera: %s cockpit lateral drift native %.5f stable %.5f active %d",
+                odf,camera.nativeDrift,camera.stableDrift,camera.craft!=nullptr);
+            camera.nativeDrift=camera.stableDrift=0;
+        }
         const Vector aim(state.direction[0],state.direction[1],state.direction[2]);
-        const int rays=*reinterpret_cast<const int*>(image+0xa87cbd8);
+        const int rays=mode==0?0:*reinterpret_cast<const int*>(image+0xa87cbd8);
         const auto* weapon=reinterpret_cast<const float*>(image+0x828160)+8;
         const float weaponLength=sqrtf(weapon[0]*weapon[0]+weapon[1]*weapon[1]+weapon[2]*weapon[2]);
         const float weaponDot=rays>0 && weaponLength>.01f?(weapon[0]*aim.x+weapon[1]*aim.y+weapon[2]*aim.z)/weaponLength:0;
@@ -2780,38 +2788,43 @@ static inline void VrvTestDeathRagdoll(int turn, int tps)
     static Handle pilot = 0, walker = 0, scout = 0;
     static Handle family[5] = {};
     static const char* walkerFamily = std::getenv("VRV_WALKER_FAMILY");
-    static bool settingsSet = false;
+    static Vector cameraEye, cameraDirection;
+    static bool filming = false;
     const int elapsed = turn - start;
     // Additional factions may compile shaders on their first visible frame.
     const int spawnAt = (walkerFamily ? 10 : 2) * tps;
-    const int deathAt = spawnAt + (walkerFamily ? 4 : 2) * tps;
+    const bool extended = walkerFamily && std::strcmp(walkerFamily, "extra") == 0;
+    const int deathAt = spawnAt + (extended ? 7 : walkerFamily ? 4 : 2) * tps;
     const auto player = GetPlayerHandle();
     if(!player) return;
-    if(!settingsSet) {
-        settingsSet = true;
-        // The probe runs the two ragdoll switches on regardless of the
-        // profile; the owner's own switches stay untouched on disk.
-        vrv::combatvisuals::SetValues({{"ragdoll.pilot", 1}, {"ragdoll.walker", 1},
-            {"ragdoll.pilotkick", 100}, {"ragdoll.walkerkick", 100}});
-        VrvLog("TEST ragdoll: pilot and walker enabled for the probe");
-    }
     if(elapsed == spawnAt) {
         Matrix pose;
         GetPosition(player, pose);
+        const float heading = std::atan2(pose.front.x, pose.front.z);
+        const Vector forward(std::sin(heading), 0, std::cos(heading));
+        const Vector right(forward.z, 0, -forward.x);
         const auto target = [&](float ahead, float side) {
-            const float x = pose.posit.x + pose.front.x * ahead + pose.right.x * side;
-            const float z = pose.posit.z + pose.front.z * ahead + pose.right.z * side;
+            const float x = pose.posit.x + forward.x * ahead + right.x * side;
+            const float z = pose.posit.z + forward.z * ahead + right.z * side;
             return Vector(x, TerrainFindFloor(x, z) + 1, z);
         };
+        const auto eye = target(walkerFamily ? 0.0f : 3.0f, 0);
+        const auto focus = target(walkerFamily ? 60.0f : 23.0f, 0);
+        cameraEye = Vector(eye.x, eye.y + (walkerFamily ? 7.0f : 2.2f), eye.z);
+        cameraDirection = Vector(focus.x-cameraEye.x, focus.y+2.5f-cameraEye.y, focus.z-cameraEye.z);
+        const float length=std::sqrt(cameraDirection.x*cameraDirection.x+cameraDirection.y*cameraDirection.y+
+            cameraDirection.z*cameraDirection.z);
+        cameraDirection.x/=length; cameraDirection.y/=length; cameraDirection.z/=length;
+        filming = CameraReady();
         const int team = GetLocalPlayerTeamNumber();
         if(walkerFamily) {
             const char* stock[] = {"ivwalk", "fvwalk", "ivcons", "fvcons"};
             const char* extra[] = {"cvwalk", "cvcons", "evwalk", "evcons", "evlegs_vsr"};
-            const bool extended = std::strcmp(walkerFamily, "extra") == 0;
             const int count = extended ? 5 : 4;
             const auto* kinds = extended ? extra : stock;
+            const float spacing = extended ? 13.0f : 15.0f;
             for(int i = 0; i < count; ++i) {
-                family[i] = BuildObject(kinds[i], team, target(60, 18.0f * (i - 0.5f * (count - 1))));
+                family[i] = BuildObject(kinds[i], team, target(60, spacing * (i - 0.5f * (count - 1))));
                 char config[64]{};
                 char kind[64]{};
                 GetObjInfo(family[i], Get_CFG, config);
@@ -2827,6 +2840,7 @@ static inline void VrvTestDeathRagdoll(int turn, int tps)
             VrvLog("TEST ragdoll: pilot %d, walker %d, scout %d", pilot, walker, scout);
         }
     }
+    if(filming) SetCameraPosition(cameraEye, cameraDirection);
     if(elapsed == deathAt) {
         for(Handle unit : family) if(unit) Damage(unit, player, 1000000);
         if(pilot) Damage(pilot, player, 1000000);
@@ -2839,9 +2853,11 @@ static inline void VrvTestDeathRagdoll(int turn, int tps)
     // The fall, sampled from the first frame to the resting pose.
     const int afterDeath = elapsed - deathAt;
     if(afterDeath == 1 || afterDeath == 4 || afterDeath == 9 || afterDeath == 18 ||
-       afterDeath == 36 || afterDeath == 2 * tps || afterDeath == 3 * tps - 4)
+       afterDeath == 36 || afterDeath == 2 * tps || afterDeath == 3 * tps - 4 ||
+       afterDeath == 3 * tps || afterDeath == 4 * tps || afterDeath == 5 * tps)
         IFace_ConsoleCmd("iface.screenshot");
-    if(afterDeath == 3 * tps) {
+    if(afterDeath == 11 * tps / 2) {
+        if(filming) { CameraFinish(); filming = false; }
         char dir[512] = "";
         size_t size = 0;
         FILE* file = nullptr;
@@ -2869,6 +2885,16 @@ static inline void VrvTestMortarLadder(int turn, int tps)
         VrvLog("TEST mortar ladder: %s slot 2 = %s, mask %ld", cfg, weapon, GetWeaponMask(player));
     }
     const int elapsed = turn - start;
+    // T-964: a craft can hold the mortar behind another selected bit. From
+    // four seconds both slot 1 (a gun) and slot 2 (the mortar) are selected,
+    // so a first-set-bit-only test hides the ladder for every later capture.
+    if(elapsed == 4 * tps) {
+        // A real non-mortar (Thumper, wpnCategory SPEC) in slot 1 so the
+        // first set bit is not a mortar; the mortar stays in slot 2.
+        GiveWeapon(player, 0, "gthumper");
+        SetWeaponMask(player, 3);
+        VrvLog("TEST mortar ladder: thumper in slot 1, mortar in slot 2, mask %ld", GetWeaponMask(player));
+    }
     if(elapsed > 5 * tps && elapsed < 7 * tps) Vrv185SetPitch(player, 0.35f);
     if(elapsed == 5 * tps || elapsed == 7 * tps) {
         Vector eye, look;

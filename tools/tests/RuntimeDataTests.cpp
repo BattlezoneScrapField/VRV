@@ -47,12 +47,13 @@ int main(int argc,char** argv) {
             {"tank.odf","[GameObjectClass]\nclassLabel = \"wingman\"\ngeometryName = \"pilot.fbx\"\n"}
         };
         std::map<std::string,std::string> projected;
-        Check(ProjectDeathBodies(source,projected,[](const std::string& name){return name=="pilot.msh";})==2);
+        const auto read=[](const std::string&){return std::string{};};
+        Check(ProjectDeathBodies(source,projected,[](const std::string& name){return name=="pilot.msh";},read)==2);
         const auto& variant=projected.at("vrv_body_variant.odf");
         Check(variant.find("geometryName = \"pilot.fbx\"")!=std::string::npos &&
             variant.find("geometryScale = 1.25")!=std::string::npos && variant.find("HitMask = 0")!=std::string::npos &&
             variant.find("canInteract = false")!=std::string::npos && variant.find("canCollide = false")!=std::string::npos);
-        Check(ProjectDeathBodies(source,projected,[](const std::string&){return true;})==3 && projected.size()==5);
+        Check(ProjectDeathBodies(source,projected,[](const std::string&){return true;},read)==3 && projected.size()==5);
         Check(projected.at("vrv_body_builder_variant.odf").find("geometryName = \"builder.fbx\"")!=std::string::npos);
     }
     {
@@ -675,6 +676,20 @@ int main(int argc,char** argv) {
                 Check(points.size()==4 && points[0]=="hp_dust_1" && points[1]=="HP_COM_1" && points[2]=="hp_smoke_1" && points[3]=="hp_vehicle_1");
                 Check(BurnPoint(points,"hp_dust_1",2)=="hp_smoke_1" && BurnPoint(points,"hp_dust_1",1)=="hp_dust_1" &&
                     BurnPoint(points,"",1)=="hp_smoke_1" && BurnPoint(points,"hp_com_9",1)=="hp_smoke_1"); // the ODF's point not in the mesh
+                const std::map<std::string,std::string> units{
+                    {"walker.odf","[GameObjectClass]\nclassLabel = \"constructionrig\"\ngeometryName = \"unit.fbx\"\n"},
+                    {"pilot.odf","[GameObjectClass]\nclassLabel = \"person\"\ngeometryName = \"unit.fbx\"\n"},
+                    {"silent.odf","[GameObjectClass]\nclassLabel = \"walker\"\n[CraftClass]\ndamageEffect4 = \"NULL\"\n"}};
+                std::map<std::string,std::string> bodies;
+                Check(ProjectDeathBodies(units,bodies,[](const auto& name){return name=="unit.msh";},
+                    [&](const auto& name){return name=="unit.msh" ? hpMesh : std::string{};})==3);
+                const auto walker=ParseIni(bodies.at("vrv_body_walker.odf"));
+                const auto pilot=ParseIni(bodies.at("vrv_body_pilot.odf"));
+                Check(IniValue(walker,"gameobjectclass","effecthard1")=="\"hp_smoke_1\"" &&
+                    IniValue(walker,"gameobjectclass","effectname1")=="\"dmgvhcl4\"");
+                Check(IniValue(walker,"gameobjectclass","lifespan")=="6.0" &&
+                    IniValue(pilot,"gameobjectclass","lifespan")=="4.0" && IniValue(pilot,"gameobjectclass","effectname1").empty());
+                Check(IniValue(ParseIni(bodies.at("vrv_body_silent.odf")),"gameobjectclass","effectname1").empty());
                 Check(BurnPoint({"hp_eyepoint","hp_dust_1","hp_gun_1"},"",2)=="hp_gun_1" && BurnPoint({"hp_eyepoint","hp_dust_1"},"",2)=="hp_dust_1" &&
                     BurnPoint({"hp_eyepoint","hp_trail_1"},"",2)=="hp_trail_1" && BurnPoint({"hp_dummyroot"},"",2).empty() && BurnPoint({},"hp_x",2)=="hp_x");
                 std::map<std::string,std::string> fire={

@@ -7,6 +7,8 @@
 // My Games\Battlezone Combat Commander\VRV). The file is started
 // fresh the first time a DLL writes to it after loading, after archiving its
 // previous contents. Nine timestamped archives plus VRV.log are retained.
+// SRC-842: a session that would grow the file past four megabytes has it
+// archived and restarted, so the log stays bounded without losing history.
 //
 // Local file output only: safe to call from lockstep code, but never let
 // game state depend on it.

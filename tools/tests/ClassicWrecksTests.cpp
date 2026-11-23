@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 struct Body {Vector p,v,w;std::string cfg;bool around=true;Matrix pose;};
@@ -24,6 +26,51 @@ static bool inheritedMesh=false;
 static bool Variant(const char* file) {return inheritedMesh&&!_strnicmp(file,"variant",7);}
 static bool integrateSpin=false;
 static void Check(bool ok,const char* text) {++checks;if(!ok){fprintf(stderr,"FAIL: %s\n",text);exit(1);}}
+template<class Walker>
+static void ApplyWalkerGround(Walker& walker,float clearance,const Matrix* pose,Vector support) {
+    // Keep the same terrain fixture usable with older physics subjects.
+    if constexpr(std::is_invocable_v<decltype(&Walker::GroundContact),Walker&,float,const Matrix*,Vector>)
+        walker.GroundContact(clearance,pose,support);
+    else
+        walker.GroundContact(clearance);
+}
+template<class Solver>
+static bool StartWalkerBody(Solver& walker,const std::vector<Matrix>& pose,const std::vector<int>& parents,
+    const std::vector<vrv::ragdoll::JointRole>& roles,Vector center) {
+    // Keep the exact regression oracle usable with the pre-fix solver. The
+    // detection is an unevaluated call: is_invocable ignores defaulted
+    // trailing parameters, so a longer signature would silently fall back.
+    using Weighted=decltype(std::declval<Solver&>().Start(std::declval<const std::vector<Matrix>&>(),
+        std::declval<const std::vector<int>&>(),std::declval<Vector>(),std::declval<Vector>(),true,0.0f,
+        std::declval<const std::vector<vrv::ragdoll::JointRole>&>(),std::declval<std::optional<Vector>>()));
+    if constexpr(std::is_same_v<Weighted,bool>)
+        return walker.Start(pose,parents,Vector(0,0,0),Vector(0,0,-0.4f),true,0,roles,center);
+    else
+        return walker.Start(pose,parents,Vector(0,0,0),Vector(0,0,-0.4f),true,0,roles);
+}
+template<class Walker>
+static auto ApplyWalkerFootLoad(Walker& walker, const Matrix* pose, unsigned foot, int)
+    -> decltype(walker.GroundContacts(std::array<typename Walker::Contact, vrv::ragdoll::Body::MaxJoints>{}, pose, foot), void()) {
+    std::array<typename Walker::Contact, vrv::ragdoll::Body::MaxJoints> contacts;
+    contacts[foot] = {0, pose[foot].posit};
+    walker.GroundContacts(contacts, pose, foot);
+}
+template<class Walker>
+static void ApplyWalkerFootLoad(Walker&, const Matrix*, unsigned, long) {}
+template<class Walker>
+static float LegSag(Walker& walker,size_t index) {
+    // Keep the same terrain fixture usable with older physics subjects.
+    if constexpr(std::is_invocable_v<decltype(&Walker::LegSag),Walker&,size_t>)
+        return walker.LegSag(index);
+    else
+        return 0.0f;
+}
+template<class Walker>
+static void SetWalkerNormal(Walker& walker,Vector normal) {
+    // Keep the same terrain fixture usable with older physics subjects.
+    if constexpr(std::is_invocable_v<decltype(&Walker::GroundNormal),Walker&,Vector>)
+        walker.GroundNormal(normal);
+}
 int GetCurWorld() {return world;}
 float GetTime() {return now;}
 void EnableHighTPS(int& rate) {rate=tps;}
@@ -274,6 +321,474 @@ int main() {
         Check(body.Pose(0).posit.y<1.4f,"ragdoll collapses after ground contact");
         Check(!body.Start(pose,{-1,0,1,4,0},Vector(0,0,0),Vector(0,0,0),true,0),
             "unsafe parent ordering preserves stock rendering");
+        Check(BoneRole("hip",false)==JointRole::Core && BoneRole("torso",false)==JointRole::Brace &&
+            BoneRole("lthigh",false)==JointRole::Limb && BoneRole("rnkle",false)==JointRole::Hinge &&
+            BoneRole("lwrist",false)==JointRole::End && BoneRole("lowerarm",false)==JointRole::Attachment,
+            "pilot bones keep their joint roles");
+        Check(BoneRole("main_body",true)==JointRole::Core && BoneRole("lquad",true)==JointRole::Limb &&
+            BoneRole("rcalf",true)==JointRole::Hinge && BoneRole("rfoot",true)==JointRole::End &&
+            BoneRole("leg_l_tip",true)==JointRole::End && BoneRole("lquad",false)==JointRole::Attachment,
+            "walker bones keep their joint roles");
+        Check(BoneRole("leg_l",true)==JointRole::Limb && BoneRole("thigh_r",true)==JointRole::Limb &&
+            BoneRole("knee_l",true)==JointRole::Hinge && BoneRole("ankle_r",true)!=JointRole::Attachment &&
+            BoneRole("ankle_r",true)!=JointRole::Hinge &&
+            BoneRole("foot_r",true)==JointRole::End && BoneRole("hindleg_btm_tip",true)==JointRole::End,
+            "construction rigs and Scion hind legs map to their actual joints");
+        Check(BoneRole("mainbody",true)==JointRole::Core && BoneRole("flleg_inner",true)==JointRole::Limb &&
+            BoneRole("rrleg_middle",true)==JointRole::Hinge && BoneRole("rrleg_outer",true)==JointRole::End &&
+            BoneRole("lthigh",true)==JointRole::Limb && BoneRole("rknee1",true)==JointRole::Hinge &&
+            BoneRole("lankle",true)==BoneRole("ankle_r",true) &&
+            BoneRole("jnt4_1",true)==JointRole::Limb && BoneRole("jnt4_2",true)==JointRole::Hinge &&
+            BoneRole("eff4",true)==JointRole::End && BoneRole("jnt3_1",true)==JointRole::Arm &&
+            BoneRole("piston_thigh_1_r",true)==JointRole::Attachment,
+            "additional factions fold their legs without treating arms or pistons as hips");
+    }
+    {
+        // T-960: the full walker rig, as production ships it.
+        std::vector<Matrix> walker(7, vrv::wreck::Identity());
+        walker[0].posit=Vector(0,4.05f,0);
+        walker[1].posit=Vector(0.55f,3.45f,0);
+        walker[2].posit=Vector(-0.55f,3.45f,0);
+        walker[3].posit=Vector(0.62f,2.4f,0);
+        walker[4].posit=Vector(-0.62f,2.4f,0);
+        walker[5].posit=Vector(0.66f,1.5f,0.1f);
+        walker[6].posit=Vector(-0.66f,1.5f,0.1f);
+        const std::vector<int> walkerParents{-1,0,0,1,2,3,4};
+        const std::vector<vrv::ragdoll::JointRole> walkerRoles{vrv::ragdoll::JointRole::Core,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Hinge,
+            vrv::ragdoll::JointRole::Hinge,vrv::ragdoll::JointRole::End,vrv::ragdoll::JointRole::End};
+        const std::vector<vrv::ragdoll::JointRole> noCore(7,vrv::ragdoll::JointRole::Hinge);
+        const auto floor=[](float,float){return 0.0f;};
+        vrv::ragdoll::Body chassis;
+        Check(chassis.Start(walker,walkerParents,Vector(2,0,0),Vector(0,0,0),true,0,walkerRoles),
+            "walker rig accepts the role-tagged joint hierarchy");
+        vrv::ragdoll::Body rejected;
+        Check(!rejected.Start(walker,walkerParents,Vector(0,0,0),Vector(0,0,0),true,0,noCore),
+            "a walker rig without a Core joint is refused and keeps stock rendering");
+        const float walkerApex=walker[0].posit.y+0.6f;
+        for(int frame=1;frame<=300;++frame) {
+            chassis.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            for(size_t i=0;i<walker.size();++i)
+                Check(chassis.Pose(i).posit.y<walkerApex,"no walker part jumps above its fall at any frame");
+        }
+        for(size_t i=0;i<walker.size();++i) {
+            const Matrix current=chassis.Pose(i);
+            Check(vrv::ragdoll::Finite(current.posit) && current.posit.y>=0.4f,"every walker joint stays above its contact radius");
+            if(walkerParents[i]<0) continue;
+            const auto parent=static_cast<size_t>(walkerParents[i]);
+            const float jointSpan=vrv::ragdoll::Length(vrv::ragdoll::Sub(current.posit,chassis.Pose(parent).posit));
+            Check(std::fabs(jointSpan-vrv::ragdoll::Length(vrv::ragdoll::Sub(walker[i].posit,walker[parent].posit)))<0.08f,"walker link preserves limb length");
+        }
+        Check(chassis.Pose(0).posit.y<3.4f,"walker core settles after ground contact");
+        vrv::ragdoll::Body articulated;
+        // SRC-843: MSVC's is_invocable misreports this member pointer, so the
+        // weighted-center call is detected by an unevaluated call expression.
+        Check(StartWalkerBody(articulated,walker,walkerParents,walkerRoles,Vector(0,4.45f,0)),
+            "the weighted walker starts from a chassis center offset from its draw pivot");
+        Check(vrv::ragdoll::Length(vrv::ragdoll::Sub(articulated.Pose(0).posit,walker[0].posit)) < 0.001f,
+            "changing the simulated center does not move the drawn rig at death");
+        const auto uneven=[](float x,float){return 0.5f*x;};
+        const auto localFoot=[](Matrix foot,Matrix hull){return vrv::ragdoll::ParentLocal(foot,hull).posit;};
+        float independentMotion=0;
+        for(int frame=1;frame<=300;++frame) {
+            articulated.Advance(static_cast<float>(frame)/120.0f,12.5f,uneven);
+            const auto hull=articulated.Pose(0);
+            const float first=vrv::ragdoll::Length(vrv::ragdoll::Sub(localFoot(articulated.Pose(5),hull),localFoot(walker[5],walker[0])));
+            const float second=vrv::ragdoll::Length(vrv::ragdoll::Sub(localFoot(articulated.Pose(6),hull),localFoot(walker[6],walker[0])));
+            independentMotion=(std::max)(independentMotion,std::fabs(first-second));
+        }
+        Check(independentMotion>0.18f,"uneven ground moves the walker's legs independently of each other and the chassis");
+        for(size_t i=1;i<walker.size();++i) {
+            const auto parent=static_cast<size_t>(walkerParents[i]);
+            const float actual=vrv::ragdoll::Length(vrv::ragdoll::Sub(articulated.Pose(i).posit,articulated.Pose(parent).posit));
+            const float original=vrv::ragdoll::Length(vrv::ragdoll::Sub(walker[i].posit,walker[parent].posit));
+            if(std::fabs(actual-original)>=0.002f) {
+                fprintf(stderr,"bone %zu drift %.4f actual %.4f original %.4f\n",i,std::fabs(actual-original),actual,original);
+                for(size_t k=0;k<walker.size();++k) {
+                    const Matrix p=articulated.Pose(k);
+                    fprintf(stderr,"  %zu pos %.3f %.3f %.3f floor %.3f\n",k,p.posit.x,p.posit.y,p.posit.z,uneven(p.posit.x,p.posit.z));
+                }
+            }
+            Check(std::fabs(actual-original)<0.002f,"weighted walker renders without stretching any native bone link");
+        }
+        // SRC-843: a corpse can die wedged half under the ground (steep
+        // gulley, crater lip): the same CONSISTENT rig, merely sunk below the
+        // floor -- links and knee limits stay honest, only the terrain cuts
+        // through the legs. Climbing back out must never become a jump.
+        std::vector<Matrix> buried(walker);
+        for(size_t i=0;i<buried.size();++i) buried[i].posit.y-=0.8f;
+        vrv::ragdoll::Body sinker;
+        Check(sinker.Start(buried,walkerParents,Vector(0,0,0),Vector(0,0,0),true,0,walkerRoles),
+            "a slope-buried walker rig is still accepted");
+        for(int frame=1;frame<=240;++frame) {
+            sinker.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            for(size_t i=0;i<buried.size();++i)
+                Check(sinker.Pose(i).posit.y<buried[0].posit.y+1.0f,"a buried walker digs out without jumping");
+        }
+        for(size_t i=0;i<buried.size();++i)
+            Check(sinker.Pose(i).posit.y>=0.2f,"the dug-out walker rests on the terrain");
+        vrv::ragdoll::WalkerFall fall;
+        Check(fall.Start(walker,walkerParents,walkerRoles,Vector(3,1,0),Vector(0,0,-1),0),
+            "mechanical walker fall starts");
+        // Drive the ground the way the host does: the lowest joint point
+        // against a flat floor lifts the chassis, and a touch reports rest.
+        const auto drive=[&](vrv::ragdoll::WalkerFall& driven){
+            Matrix drove[7];
+            driven.Solve(walkerParents,drove);
+            Vector support=drove[0].posit;
+            for(size_t i=1;i<walker.size();++i)
+                if(drove[i].posit.y<support.y) support=drove[i].posit;
+            ApplyWalkerGround(driven,-support.y,drove,support);
+        };
+        Matrix upright[7];
+        fall.Solve(walkerParents,upright);
+        Check(upright[0].up.y>0.999f && std::fabs(upright[3].up.y-1.0f)<0.001f,
+            "a just-started walker fall keeps the native rig pose");
+        for(int frame=1;frame<=240;++frame) {
+            fall.Advance(static_cast<float>(frame)/120.0f,12.5f);
+            drive(fall);
+        }
+        Matrix tipped[7];
+        fall.Solve(walkerParents,tipped);
+        for(size_t i=0;i<walker.size();++i) Check(vrv::ragdoll::Finite(tipped[i].posit),"the rolling walker stays finite");
+        Check(tipped[0].up.y<0.999f && tipped[0].posit.x>1.0f && tipped[0].posit.y<4.0f,
+            "the mechanical walker falls over and keeps its slide");
+        Check(vrv::ragdoll::Finite(tipped[3].up) && vrv::wreck::Dot(tipped[3].up,tipped[0].up)<0.999f,
+            "walker knees fold while the chassis rolls");
+        fall.Impulse(Vector(1,1,0),4,8);
+        for(int frame=241;frame<=600;++frame) {
+            fall.Advance(static_cast<float>(frame)/120.0f,12.5f);
+            drive(fall);
+        }
+        Matrix shoved[7];
+        fall.Solve(walkerParents,shoved);
+        Check(vrv::ragdoll::Finite(shoved[0].posit) && shoved[0].up.y>=-0.1f && shoved[0].up.y<=1.0f,
+            "a blasted walker keeps a valid chassis orientation");
+        // The same knee should bend differently as the terrain shifts the
+        // load from one foot to the other, independent of the fall side.
+        const auto kneeUnderLoad = [&](unsigned foot) {
+            vrv::ragdoll::WalkerFall loaded;
+            Check(loaded.Start(walker, walkerParents, walkerRoles, Vector(0,0,0), Vector(0,0,-1), 0),
+                "walker with an uneven foot contact starts");
+            Matrix pose[7];
+            for(int frame=0; frame<=40; ++frame) {
+                loaded.Advance(static_cast<float>(frame)/120.0f, 12.5f);
+                loaded.Solve(walkerParents, pose);
+                ApplyWalkerFootLoad(loaded, pose, foot, 0);
+                ApplyWalkerGround(loaded, 0, pose, pose[foot].posit);
+            }
+            return vrv::ragdoll::ParentLocal(pose[3], pose[1]).up;
+        };
+        Check(vrv::ragdoll::Length(vrv::ragdoll::Sub(kneeUnderLoad(5), kneeUnderLoad(6))) > 0.2f,
+            "a planted walker knee gives way independently of the unloaded knee");
+    }
+    {
+        // SRC-843: a corpse must fall asleep, not jump apart.
+        std::vector<Matrix> rig(10, vrv::wreck::Identity());
+        rig[0].posit=Vector(0,2.4f,0);
+        rig[1].posit=Vector(0,2.9f,0);
+        rig[2].posit=Vector(0.25f,2.0f,0);
+        rig[3].posit=Vector(0.3f,0.35f,0);
+        rig[4].posit=Vector(-0.25f,2.0f,0);
+        rig[5].posit=Vector(-0.3f,0.35f,0.1f);
+        rig[6].posit=Vector(0.4f,2.5f,0);
+        rig[7].posit=Vector(0.5f,1.8f,0.2f);
+        rig[8].posit=Vector(-0.4f,2.5f,0);
+        rig[9].posit=Vector(-0.5f,1.8f,0.2f);
+        const std::vector<int> rigParents{-1,0,1,2,1,4,1,6,1,8};
+        const std::vector<vrv::ragdoll::JointRole> rigRoles{vrv::ragdoll::JointRole::Core,
+            vrv::ragdoll::JointRole::Brace,vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::End,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::End,vrv::ragdoll::JointRole::Limb,
+            vrv::ragdoll::JointRole::End,vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::End};
+        const auto floor=[](float,float){return 0.0f;};
+        vrv::ragdoll::Body body;
+        Check(body.Start(rig,rigParents,Vector(1.5f,0,0.5f),Vector(0,0,0.4f),false,0,rigRoles),
+            "pilot corpse starts from a seated rig");
+        const float apex=rig[0].posit.y+0.5f;
+        for(int frame=1;frame<=720;++frame) {
+            body.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            bool jumped=false;
+            for(size_t i=0;i<rig.size();++i) {
+                const Matrix current=body.Pose(i);
+                if(current.posit.y>apex) jumped=true;
+                const float spread=vrv::ragdoll::Length(vrv::ragdoll::Sub(current.posit,body.Pose(0).posit));
+                const float reach=vrv::ragdoll::Length(vrv::ragdoll::Sub(rig[i].posit,rig[0].posit));
+                if(spread>reach+0.35f) jumped=true;
+            }
+            Check(!jumped,"the corpse never jumps or tears itself apart on flat ground");
+            if(frame==720) {
+                float highest=-1e30f;
+                for(size_t i=0;i<rig.size();++i) {
+                    const Matrix current=body.Pose(i);
+                    highest=(std::max)(highest,current.posit.y);
+                    const auto parent=rigParents[i];
+                    if(parent<0) continue;
+                    const float jointSpan=vrv::ragdoll::Length(vrv::ragdoll::Sub(current.posit,body.Pose(static_cast<size_t>(parent)).posit));
+                    const float rest=vrv::ragdoll::Length(vrv::ragdoll::Sub(rig[i].posit,rig[static_cast<size_t>(parent)].posit));
+                    Check(std::fabs(jointSpan-rest)<0.04f,"the resting corpse keeps its limb lengths");
+                }
+                Check(highest<apex,"the resting corpse lies below its start apex");
+            }
+        }
+        Check(body.Pose(0).posit.y>=0.13f,"the resting corpse core stays on the terrain");
+        int floorSamples=0;
+        body.Advance(6.2f,12.5f,[&](float,float){++floorSamples;return 0.0f;});
+        Check(floorSamples==0,"a settled pilot stops resampling the terrain");
+        // A close blast must wake a resting pilot and move it along the ground.
+        const Vector restingCore=body.Pose(0).posit;
+        body.Impulse(vrv::ragdoll::Sub(restingCore,Vector(0.3f,0.6f,0)),Vector(0,1,0),12.0f,5.0f);
+        float highestCore=restingCore.y;
+        for(int frame=745;frame<=984;++frame) {
+            body.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            highestCore=(std::max)(highestCore,body.Pose(0).posit.y);
+        }
+        Check(body.Pose(0).posit.x>restingCore.x+0.1f,"a blast wakes and moves a resting pilot");
+        Check(highestCore<restingCore.y+0.8f,"a nearby blast does not catapult the resting pilot");
+        // T-966: a limp corpse may straighten a limb away from the body, so
+        // the initial core-to-joint spread is no longer its maximum. The
+        // physically impossible distance is the sum of the link lengths along
+        // the parent chain; beyond that the rig really has come apart.
+        std::vector<float> chainReach(rig.size(),0);
+        for(size_t i=1;i<rig.size();++i) {
+            const auto parent=static_cast<size_t>(rigParents[i]);
+            chainReach[i]=chainReach[parent]+vrv::ragdoll::Length(vrv::ragdoll::Sub(rig[i].posit,rig[parent].posit));
+        }
+        for(size_t i=0;i<rig.size();++i) {
+            const Matrix current=body.Pose(i);
+            const float spread=vrv::ragdoll::Length(vrv::ragdoll::Sub(current.posit,body.Pose(0).posit));
+            Check(spread<chainReach[i]+0.05f,"the blasted corpse stays one body");
+        }
+        vrv::ragdoll::Body onHillside;
+        const auto hillside=[](float x,float z){return 0.24f*x-0.12f*z;};
+        Check(onHillside.Start(rig,rigParents,Vector(2,0,-1),Vector(0,0,0.4f),false,0,rigRoles),
+            "pilot corpse starts above a slope");
+        float clearance=1e30f;
+        for(int frame=1;frame<=360;++frame) {
+            onHillside.Advance(static_cast<float>(frame)/120.0f,12.5f,hillside);
+            for(size_t i=0;i<rig.size();++i) {
+                const auto point=onHillside.Pose(i).posit;
+                clearance=(std::min)(clearance,point.y-hillside(point.x,point.z));
+            }
+        }
+        // SRC-843: each joint rests on the slope at its own contact radius
+        // (0.045 m scaled by the body); it must not cut into the terrain.
+        Check(clearance>=0.06f,"pilot joints rest on the slope at their contact radius");
+        // T-966: a trooper killed while standing must fall under gravity, not
+        // launch itself and freeze balanced upright. The chest cone used to
+        // snap the chest half a metre per pass, and the ground clamp turned
+        // that into 3 m of lift; then a slow core was put to sleep mid-fall.
+        std::vector<Matrix> standing(15, vrv::wreck::Identity());
+        standing[0].posit=Vector(0,0.98f,0);       // pelvis
+        standing[1].posit=Vector(0,1.50f,0);       // torso
+        standing[2].posit=Vector(0,1.70f,0);       // head
+        standing[3].posit=Vector(0.14f,1.00f,0);   // lthigh
+        standing[4].posit=Vector(0.16f,0.54f,0);   // lknee
+        standing[5].posit=Vector(0.17f,0.10f,0);   // lfoot
+        standing[6].posit=Vector(-0.14f,1.00f,0);  // rthigh
+        standing[7].posit=Vector(-0.16f,0.54f,0);  // rknee
+        standing[8].posit=Vector(-0.17f,0.10f,0);  // rfoot
+        standing[9].posit=Vector(0.26f,1.50f,0);   // larm
+        standing[10].posit=Vector(0.27f,1.18f,0);  // lelbow
+        standing[11].posit=Vector(0.28f,0.86f,0);  // lhand
+        standing[12].posit=Vector(-0.26f,1.50f,0); // rarm
+        standing[13].posit=Vector(-0.27f,1.18f,0); // relbow
+        standing[14].posit=Vector(-0.28f,0.86f,0); // rhand
+        const std::vector<int> standingParents{-1,0,1,0,3,4,0,6,7,1,9,10,1,12,13};
+        const std::vector<vrv::ragdoll::JointRole> standingRoles{vrv::ragdoll::JointRole::Core,
+            vrv::ragdoll::JointRole::Brace,vrv::ragdoll::JointRole::Brace,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Knee,vrv::ragdoll::JointRole::End,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Knee,vrv::ragdoll::JointRole::End,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Elbow,vrv::ragdoll::JointRole::End,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Elbow,vrv::ragdoll::JointRole::End};
+        vrv::ragdoll::Body standingBody;
+        Check(standingBody.Start(standing,standingParents,Vector(0,0,0),Vector(0,0,0),false,0,standingRoles),
+            "a standing death pose is accepted");
+        float highest=0;
+        for(int frame=1;frame<=1200;++frame) {
+            standingBody.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            for(size_t i=0;i<standing.size();++i)
+                highest=(std::max)(highest,standingBody.Pose(i).posit.y);
+        }
+        Check(highest<2.0f,"a standing corpse never launches itself off the ground");
+        const Vector trunk=vrv::ragdoll::Sub(standingBody.Pose(1).posit,standingBody.Pose(0).posit);
+        std::printf("standing corpse: peak %.2f m, trunk up %.2f, asleep %d\n",
+            highest,trunk.y/vrv::ragdoll::Length(trunk),standingBody.Asleep()?1:0);
+        Check(std::fabs(trunk.y)<0.45f*vrv::ragdoll::Length(trunk),
+            "a standing corpse finishes lying down, not balanced upright");
+        Check(standingBody.Asleep(),"a corpse that has lain down is put to sleep");
+        vrv::ragdoll::WalkerFall settle;
+        std::vector<Matrix> walker(7, vrv::wreck::Identity());
+        walker[0].posit=Vector(0,4.05f,0);
+        walker[1].posit=Vector(0.55f,3.45f,0);
+        walker[2].posit=Vector(-0.55f,3.45f,0);
+        walker[3].posit=Vector(0.62f,2.4f,0);
+        walker[4].posit=Vector(-0.62f,2.4f,0);
+        walker[5].posit=Vector(0.66f,1.5f,0.1f);
+        walker[6].posit=Vector(-0.66f,1.5f,0.1f);
+        const std::vector<int> walkerParents{-1,0,0,1,2,3,4};
+        const std::vector<vrv::ragdoll::JointRole> walkerRoles{vrv::ragdoll::JointRole::Core,
+            vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Hinge,
+            vrv::ragdoll::JointRole::Hinge,vrv::ragdoll::JointRole::End,vrv::ragdoll::JointRole::End};
+        Check(settle.Start(walker,walkerParents,walkerRoles,Vector(2,0,0),Vector(0,0,-1),0),
+            "walker corpse starts a mechanical fall");
+        vrv::ragdoll::WalkerFall slopeFall=settle;
+        const auto drive=[&](vrv::ragdoll::WalkerFall& driven,float grade){
+            Matrix drove[7];
+            driven.Solve(walkerParents,drove);
+            Vector support=drove[0].posit;
+            const auto clearance=[&](Vector point){return grade*point.x-point.y;};
+            for(size_t i=1;i<walker.size();++i)
+                if(clearance(drove[i].posit)>clearance(support)) support=drove[i].posit;
+            ApplyWalkerGround(driven,clearance(support),drove,support);
+        };
+        float peakSlopeLead=0.0f;
+        for(int frame=1;frame<=720;++frame) {
+            const float elapsed=static_cast<float>(frame)/120.0f;
+            settle.Advance(elapsed,12.5f);
+            drive(settle,0.0f);
+            slopeFall.Advance(elapsed,12.5f);
+            drive(slopeFall,-0.7f);
+            Matrix here[7], onSlope[7];
+            settle.Solve(walkerParents,here);
+            slopeFall.Solve(walkerParents,onSlope);
+            peakSlopeLead=(std::max)(peakSlopeLead,onSlope[0].up.x-here[0].up.x);
+            if(here[0].posit.y>walker[0].posit.y+0.6f && frame>60) {
+                Check(false,"the walker corpse never bounces upward after its fall");
+            }
+        }
+        Matrix here[7];
+        settle.Solve(walkerParents,here);
+        Check(here[0].up.y>=-0.05f && here[0].up.y<=1.001f,
+            "the walker never rolls past its side");
+        Check(peakSlopeLead>0.10f,
+            "the walker leans downhill when one foot meets a slope first");
+        Matrix later[7];
+        for(int frame=721;frame<=960;++frame) {
+            settle.Advance(static_cast<float>(frame)/120.0f,12.5f);
+            drive(settle,0.0f);
+        }
+        settle.Solve(walkerParents,later);
+        Check(std::fabs(later[0].up.y-here[0].up.y)<0.05f,
+            "the grounded walker stops rolling instead of shivering");
+        const float loadedKnee=vrv::wreck::Dot(later[3].up,later[1].up);
+        const float otherKnee=vrv::wreck::Dot(later[4].up,later[2].up);
+        Check(loadedKnee>=0.35f && otherKnee<=1.0f,
+            "walker knee flex stays within its mechanical travel");
+        Check(loadedKnee<otherKnee-0.08f,
+            "the loaded knee buckles farther than the opposite knee");
+
+        // SRC-843: a walker corpse on a grade lies on the slope. A fixed
+        // world roll left the hull at a constant angle that floats one end
+        // of the machine above the hill.
+        {
+            const auto hillside=[](float x,float){return -0.7f*x;};
+            const Vector slopeNormal=vrv::ragdoll::Unit(Vector(0.7f,1,0),Vector(0,1,0));
+            vrv::ragdoll::WalkerFall onGrade;
+            Check(onGrade.Start(walker,walkerParents,walkerRoles,Vector(0,0,0),Vector(0,0,-1),0),
+                "a walker on a grade starts its fall");
+            for(int frame=1;frame<=960;++frame) {
+                onGrade.Advance(static_cast<float>(frame)/120.0f,12.5f);
+                Matrix posed[7];
+                onGrade.Solve(walkerParents,posed);
+                Vector support=posed[0].posit;
+                const auto clearance=[&](Vector point){return hillside(point.x,point.z)-point.y;};
+                for(size_t i=1;i<walker.size();++i)
+                    if(clearance(posed[i].posit)>clearance(support)) support=posed[i].posit;
+                SetWalkerNormal(onGrade,slopeNormal);
+                ApplyWalkerGround(onGrade,clearance(support),posed,support);
+            }
+            Matrix resting[7];
+            onGrade.Solve(walkerParents,resting);
+            const float against=vrv::wreck::Dot(resting[0].up,slopeNormal);
+            fprintf(stderr,"slope rest: up.normal %.3f up.y %.3f\n",against,resting[0].up.y);
+            Check(std::fabs(against)<0.25f,"a walker resting on a grade lies along the slope");
+        }
+
+        // SRC-843: once the hull stops rolling the dead hips give way, so
+        // the legs settle onto the terrain instead of staying in the air.
+        {
+            // The hull rolls onto its side while the thin legs hang: the live
+            // mesh carries the weight there, so the dead hips must give way.
+            vrv::ragdoll::WalkerFall hanging;
+            // Roll toward the side the offset support makes unstable.
+            Check(hanging.Start(walker,walkerParents,walkerRoles,Vector(0,0,0),Vector(0,0,1),0),
+                "a walker settles to check the dead leg hang");
+            const auto settleDrive=[&](vrv::ragdoll::WalkerFall& driven){
+                Matrix posed[7];
+                driven.Solve(walkerParents,posed);
+                std::array<vrv::ragdoll::WalkerFall::Contact,vrv::ragdoll::Body::MaxJoints> contacts;
+                for(auto& contact:contacts) contact.clearance=-1e30f;
+                // Only the hull is supported; the legs hang free.
+                for(size_t i=1;i<walker.size();++i) contacts[i].point=posed[i].posit;
+                const float clearance=1.2f-posed[0].posit.y;
+                contacts[0]={clearance,posed[0].posit};
+                // The hull rests on its flank: the support is offset from the
+                // chassis centre, so gravity keeps tipping it onto its side.
+                Vector support=posed[0].posit;
+                support.y-=1.2f;
+                support.x+=1.0f;
+                driven.GroundContacts(contacts,posed,0);
+                SetWalkerNormal(driven,Vector(0,1,0));
+                ApplyWalkerGround(driven,clearance,posed,support);
+            };
+            const auto legLow=[&](vrv::ragdoll::WalkerFall& driven) {
+                Matrix posed[7];
+                driven.Solve(walkerParents,posed);
+                float low=1e30f;
+                for(size_t i=1;i<walker.size();++i) low=(std::min)(low,posed[i].posit.y);
+                return low;
+            };
+            const auto hullHeight=[&](vrv::ragdoll::WalkerFall& driven) {
+                Matrix posed[7];
+                driven.Solve(walkerParents,posed);
+                return posed[0].posit.y;
+            };
+            for(int frame=1;frame<=240;++frame) {
+                hanging.Advance(static_cast<float>(frame)/120.0f,12.5f);
+                settleDrive(hanging);
+            }
+            const float legsBefore=legLow(hanging), hullBefore=hullHeight(hanging);
+            for(int frame=241;frame<=960;++frame) {
+                hanging.Advance(static_cast<float>(frame)/120.0f,12.5f);
+                settleDrive(hanging);
+            }
+            const float legsAfter=legLow(hanging), hullAfter=hullHeight(hanging);
+            fprintf(stderr,"leg settle: legs %.3f -> %.3f hull %.3f -> %.3f\n",
+                legsBefore,legsAfter,hullBefore,hullAfter);
+            fprintf(stderr,"leg sag: %.3f tilt %.2f resting %d after the hull rests\n",LegSag(hanging,0),hanging.HullTilt(),(int)hanging.HullResting());
+            Check(hanging.HullTilt()>1.50f,"a resting hull lies on its flank, never balanced at a middle angle");
+            Check(LegSag(hanging,0)>0.8f,"dead hips give way while the hull lies on its side");
+            Check(std::fabs(hullAfter-hullBefore)<0.2f,"hanging legs do not lift the resting hull");
+            // SRC-843: the owner saw the corpses twitch at the end. A settled
+            // body stops simulating, so two later samples are identical.
+            for(int frame=961;frame<=1320;++frame) { hanging.Advance(static_cast<float>(frame)/120.0f,12.5f); settleDrive(hanging); }
+            Matrix settled[7];
+            hanging.Solve(walkerParents,settled);
+            Check(hanging.Frozen(),"a settled walker stops simulating so it cannot twitch");
+            for(int frame=1321;frame<=1680;++frame) { hanging.Advance(static_cast<float>(frame)/120.0f,12.5f); settleDrive(hanging); }
+            Matrix later[7];
+            hanging.Solve(walkerParents,later);
+            float twitch=0;
+            for(size_t i=0;i<walker.size();++i) {
+                twitch=(std::max)(twitch,vrv::ragdoll::Length(vrv::ragdoll::Sub(later[i].posit,settled[i].posit)));
+                twitch=(std::max)(twitch,vrv::ragdoll::Length(vrv::ragdoll::Sub(later[i].up,settled[i].up)));
+            }
+            fprintf(stderr,"rest twitch after settle: %.6f\n",twitch);
+            Check(twitch==0.0f,"a frozen corpse never twitches again");
+        }
+
+        walker[5].posit.z=0.5f;
+        vrv::ragdoll::WalkerFall bentLeg;
+        Check(bentLeg.Start(walker,walkerParents,walkerRoles,Vector(0,0,0),Vector(0,0,-1),0),
+            "a pre-bent walker knee starts in the native pose");
+        const float beforeReach=vrv::ragdoll::Length(vrv::ragdoll::Sub(walker[5].posit,walker[1].posit));
+        for(int frame=1;frame<=120;++frame) bentLeg.Advance(static_cast<float>(frame)/120.0f,12.5f);
+        Matrix folded[7];
+        bentLeg.Solve(walkerParents,folded);
+        const float afterReach=vrv::ragdoll::Length(vrv::ragdoll::Sub(folded[5].posit,folded[1].posit));
+        Check(afterReach<beforeReach-0.1f,"the knee flexes farther in its native direction instead of straightening");
+        Check(vrv::wreck::Dot(folded[5].up,folded[0].up)>0.995f,
+            "a folding knee lets the foot retain its own contact orientation");
     }
     for(int rate:{10,20,30,60}) {
         Reset(rate);predictionFixture=true;
@@ -939,5 +1454,5 @@ int main() {
         f=Ram("ivtank",Vector(0.5f,1.2f,0.3f),Vector(),Vector(),level,40);
         Check(f.up<4.0f&&f.height<4.2f,"a unit inside a wreck pushes it out, not up into the air");
     }
-    printf("PASS: %d wreck flight, bounce, roll and reload checks\n",checks);
+    printf("PASS: %d wreck flight, bounce, roll and death ragdoll checks\n",checks);
 }

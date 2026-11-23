@@ -1028,7 +1028,7 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native pilot response: %d person definition(s)",ProjectPilotMotion(originals,projected,readGame));
 #ifdef VRV_TEST_HOOKS
             if(!IsNetworkOn()) VrvLog("Death ragdoll: %d pilot and walker models",ProjectDeathBodies(originals,projected,
-                [](const std::string& name){return DoesFileExist(name.c_str());}));
+                [](const std::string& name){return DoesFileExist(name.c_str());},readGame));
 #endif
             VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));

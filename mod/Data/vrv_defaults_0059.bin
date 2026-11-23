@@ -1,4 +1,4 @@
-// VRV writes this file: the next PLAY NOW game (seed 022S-D36Q: vsrconsc.bzn, Hadean vs ISDF, hard, standard bases, plans vsr_, aces flying).
+// VRV writes this file: the next PLAY NOW game (seed 01P7-DWM6: vsrSahara.bzn, Scion vs Cerberi, hard, standard bases, plans vsr_, aces flying).
 CreateControl("VrvPlayNowRoll", "WINDOW")
 {
 	Geometry("LEFT", "TOP");
@@ -6,15 +6,15 @@ CreateControl("VrvPlayNowRoll", "WINDOW")
 	Style("TRANSPARENT", "INERT");
 	OnEvent("Control::ActivateSelf")
 	{
-		Cmd("vrv.play.lastseed '022S-D36Q'");
-		Cmd("vrv.play.lastmap 'vsrconsc.bzn'");
+		Cmd("vrv.play.lastseed '01P7-DWM6'");
+		Cmd("vrv.play.lastmap 'vsrSahara.bzn'");
 		Cmd("vrv.play.pending 1");
 		cmd("shell.stopSound mire22_2.wav");
 		Cmd("shell.instant.load");
-		Cmd("shell.instant.name 'vsrconsc.bzn'");
+		Cmd("shell.instant.name 'vsrSahara.bzn'");
 		cmd("shell.instant.loadDataSelChanged");
-		Cmd("vrv.play.startmyrace 101");
-		Cmd("vrv.play.starthisrace 105");
+		Cmd("vrv.play.startmyrace 102");
+		Cmd("vrv.play.starthisrace 99");
 		Cmd("shell.instant.difficulty 2");
 		Cmd("shell.instant.computerforce 0");
 		Cmd("shell.instant.playerforce 0");
@@ -25,7 +25,7 @@ CreateControl("VrvPlayNowRoll", "WINDOW")
 		Cmd("options.instant.int30 0");
 		Cmd("options.instant.string0 'vsr_'");
 		Cmd("options.instant.int28 0");
-		Cmd("options.instant.bool0 1");
+		Cmd("options.instant.bool0 0");
 		Cmd("options.instant.int5 0");
 		Cmd("options.instant.bool3 1");
 		Cmd("vrv.match.doublehp 10");

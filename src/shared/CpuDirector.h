@@ -13,6 +13,7 @@
 #include "HoverAces.h"
 #include "CpuTactics.h"
 #include "IdleMinesHost.h"
+#include "ExtractorRegenHost.h"
 
 // Runs the computer teams of a skirmish: where their bases go, their
 // starting forces, alliances, AIP plans, scrap, siege and assault
@@ -139,6 +140,8 @@ public:
 	// (the human built a recycler building).
 	bool AddObject(Handle h, const char *ObjClass, const char *ODFName, float RandomNum);
 	void DeleteObject(Handle h, const char *ObjClass);
+	// T-972: a world-0 hull hit, for the extractor self-repair timer.
+	void ObserveExtractorDamage(Handle h, int TPS);
 
 	// Once per Execute(): scrap income and the AIP switches (first stage,
 	// siege, anti-assault). Returns true if any plan changed.
@@ -279,10 +282,12 @@ private:
 	HoverAces m_Aces; // saved by SaveTail(), last in the mission data
 	CpuTactics m_Tactics; // saved after the APC block (AiDispatch "TC")
 	IdleMinesHost m_Mines; // T-335: saved between the APC block and the tactics (AiDispatch "TG")
+	ExtractorRegenHost m_Regen; // T-972: saved after the tactics, so older tails still load
 	bool m_LoadTail;  // the save being loaded has SaveTail() data (not saved)
 	bool m_ApcLoaded; // LoadTail() read the APC block (not saved)
 	bool m_TacticsLoaded; // LoadTail() read CpuTactics' block (not saved)
 	bool m_MinesLoaded; // LoadTail() read the idle mine block (not saved)
+	bool m_RegenLoaded; // LoadTail() read the extractor regen block (not saved)
 
 	char *Variant(void) { return reinterpret_cast<char *>(m_VariantInts); }
 	const char *Variant(void) const { return reinterpret_cast<const char *>(m_VariantInts); }

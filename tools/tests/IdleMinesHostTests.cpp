@@ -26,7 +26,8 @@ struct Vector {
     Vector() : x(0), y(0), z(0) {}
     Vector(float a, float b, float c) : x(a), y(b), z(c) {}
 };
-enum ObjectInfoType { Get_CFG, Get_Weapon0Config, Get_Weapon1Config, Get_Weapon2Config, Get_Weapon3Config, Get_Weapon4Config };
+enum ObjectInfoType { Get_CFG, Get_Weapon0Config, Get_Weapon1Config, Get_Weapon2Config, Get_Weapon3Config, Get_Weapon4Config,
+    Get_GOClass = 30 };
 const int DLL_TEAM_SLOT_RECYCLER = 1;
 const int DLL_TEAM_SLOT_FACTORY = 2;
 

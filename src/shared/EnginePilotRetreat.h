@@ -1,5 +1,6 @@
 #pragma once
 #include "EngineEvents.h"
+#include "PilotLandingInput.h"
 #include <cmath>
 #include <map>
 #include <utility>
@@ -154,7 +155,13 @@ class Adapter {
     static void Dispatch(const engine185::Registers* r,bool after) {
         auto* self=owner_;auto* object=reinterpret_cast<unsigned char*>(r->edi);
         if(!self || !messages::Readable(object,0x728) ||
-           *reinterpret_cast<unsigned char**>(object)!=self->image_+0x3c260c || (object[0x2e8]&0xc0))return;
+           *reinterpret_cast<unsigned char**>(object)!=self->image_+0x3c260c)return;
+        if(object[0x2e8]&0xc0) {
+            // A local human pilot uses this same Sim boundary. Restore a held
+            // WASD walk control that the landing transition cleared (T-968).
+            if(!after) pilotlanding::RepairHeldMovement(self->image_,object);
+            return;
+        }
         const auto callback=after?self->afterCallback_:self->callback_;
         if(callback)callback(object);
     }

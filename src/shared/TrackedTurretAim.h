@@ -32,5 +32,6 @@ struct Aim {
 // the entry heading as its world reference so chassis steering isn't added
 // to that input. Each local prediction world keeps its own reference.
 inline Aim aim[3];
+inline bool cockpitCameraReady=false;
 
 } }

@@ -23,7 +23,7 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.4
+VRV - Vacuum Recycler Variant 0.4.5
 ```
 
 ## Short description
@@ -52,18 +52,20 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.4.4[/h2]
+[h2]What is new in 0.4.5[/h2]
 [list]
-[*]Hit-blood splatters (Ctrl+. > Blood): living combat units, walkers and pilots bleed onto terrain and building pads (race/team/custom colour, stacking, brightness and filters); static buildings never bleed.
-[*]Battle FPS optimizations: cached mission ODF collision radii and craft speeds, score-before-lane checks, single-pass Hunt adoption, planar single-quad ground decals, 12,288-entry open-addressed decal cache, 128-slot skinned surface cache, linear-RGB LUT, and cached race and nearby pad lookups.
-[*]AI & Defend fixes: Defend fits compact and crater maps; Hard computer uses two-prong raids, pushes turrets out and claims look-at mortar bikes; Scion scouts stay active and flank to service pods.
-[*]Pocket pods & AutoBuild: one pod pickup grants one charge once, Q ground-scrap consume uses loose scrap within 15 m with visible timers, and AutoBuild keeps building with producer menus open.
+[*]Upgraded Extractors are a restoration aura: the tower heals itself 2% of its hull every 30 s with no damage wait, and allied units and buildings within 500 m regain 2% hull and ammo per 30 s, dripped continuously every second - full rate to 100 m, fading to zero at 500 m. Plain extractors keep the 1%/30 s repair after 90 s without attacks.
+[*]Articulated death ragdolls: pilots and walkers fall with knees, elbows, ankles and a slumping neck; hits pitch the body over its feet, walker hulls tumble in 3D, and corpses sleep only lying down - no launching, no balancing on the head, no pole-vaulting after a blast.
+[*]Stabilized third-person cockpit camera without micro-stutter; pilots keep walking when they land with a movement key held.
+[*]Computer aim targets extractors above the hull instead of the ground beside them; the mortar ladder keeps the mortar when another weapon slot is selected.
+[*]Map pool screen fix: the main menu no longer bleeds into the map-pool panel.
 [/list]
 [b]Local candidate:[/b] in-game performance, visual/audio and two-client acceptance still pending.
 
-[h2]From 0.4.3 / 0.4.1 / 0.4.0 / 0.3.20[/h2]
+[h2]From 0.4.4 / 0.4.3 / 0.4.1 / 0.4.0 / 0.3.20[/h2]
 [b]Use Default Public Version (2.0.185).[/b] MPI/late join remains experimental.
 [list]
+[*]Hit blood (Ctrl+. > Blood) on terrain and building pads, battle FPS optimizations, Defend on compact maps, pocket service pods and AutoBuild fixes.
 [*]Third-person surface aim ring, per-view vertical aim and rigid camera; faster pilot flicks, pilot catapult and shield; bottom loading bar; free service pods.
 [*]Square menus (#43321F), SAIPELION_DUET3 main image, live HUD colour preview.
 [*]Race-specific killfeed images and per-row combos. Announcer needs your own voice files.
@@ -160,12 +162,13 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.4.4 - fresh Workshop candidate[/h2]
+[h2]VRV 0.4.5 - extractor aura, articulated ragdolls, cockpit camera[/h2]
 [list]
-[*]Battle FPS optimizations: cached mission ODF collision radii and craft speeds, score-before-lane pruning, single-pass Hunt adoption, planar single-quad ground decals, 12,288-entry open-addressed decal geometry cache, 128-slot skinned mesh cache, linear-RGB LUT, and cached ODF race and nearby pad lookups.
-[*]Living combat craft, walkers and pilots leave hit-blood splatters (`BLOOD1..8`) projected onto terrain and building pads (Ctrl+. > Blood); static structures never bleed.
-[*]Defend fits compact and crater maps; Hard computer runs two-prong raids, pushes turrets out and claims look-at mortar bikes; Scion scouts stay active and flank to service pods.
-[*]Pocket Service pods count one charge per pickup, Q ground-scrap consume requires loose scrap within 15 m, cooldown rings stay visible, and AutoBuild keeps producing while producer menus stay open.
+[*]Upgraded Extractors are a restoration aura: the tower heals itself 2% of its hull every 30 s with no damage wait, and allied units and buildings within 500 m regain 2% hull and ammo per 30 s, dripped continuously every second - full rate to 100 m, fading to zero at 500 m. Plain extractors keep the 1%/30 s repair after 90 s without attacks.
+[*]Articulated death ragdolls: pilots and walkers fall with knees, elbows, ankles and a slumping neck; hits pitch the body over its feet, walker hulls tumble in 3D, and corpses sleep only lying down - no launching, no balancing on the head, no pole-vaulting after a blast.
+[*]Third-person cockpit camera stabilized: the rigid cockpit view no longer micro-stutters; pilots keep walking when they land with a movement key held.
+[*]Computer aim targets extractors above the hull instead of the ground beside them; the mortar ladder keeps the mortar when another weapon slot is selected.
+[*]Map pool screen fix: the main menu no longer bleeds into the map-pool panel.
 [/list]
 Local candidate; native gameplay, live FPS and two-client multiplayer acceptance remain separate from automated checks.
 ```

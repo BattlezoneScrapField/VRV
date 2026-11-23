@@ -214,6 +214,9 @@ private:
 	bool NeedsService(Handle h) const;
 	Handle ServicePod(int Team, const Vector &Where, bool Hurt, const Handle *Taken, int NumTaken) const;
 	bool SendForService(int Team, Handle h, Handle *Taken, int &NumTaken);
+	// A hurt construction rig with no job goes to a repair pod on its own.
+	// Building always wins: a rig with an order is never pulled off the site.
+	void RepairIdleRigs(void);
 	// T-911 (PocketService.h, owner SRC-794): on its own repair trip a craft
 	// spends a pocket charge instead when it was not hit in 15 s, and an AI
 	// craft serviced at a bay with hull and ammo whole stocks both back.

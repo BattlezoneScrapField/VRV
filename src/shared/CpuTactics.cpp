@@ -45,6 +45,9 @@ static const int kRIG_ESCORTS = 2;
 static const float kGOAL_SLACK = 40.0f;
 // A craft under this hull or this much ammo leaves its operation for a
 // service/ammo pod (else home), then comes back to the AIP idle.
+// An idle construction rig below this hull drives itself to a repair pod.
+// A rig with a build order is never interrupted, however hurt it is.
+static const float kRIG_REPAIR_HEALTH = 0.50f;
 static const float kSERVICE_HEALTH = 0.30f;
 static const float kSERVICE_AMMO = 0.10f;
 static const float kSERVICE_RANGE = 2000.0f;
@@ -1912,6 +1915,34 @@ bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken
 	return true;
 }
 
+// T-972b: a construction rig with nothing to do heals itself. Building is
+// the priority: a rig under any command (build, deploy, go to a site) stays
+// on the job even at low hull. Only an idle, unowned rig is sent to a pod.
+void CpuTactics::RepairIdleRigs(void)
+{
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if(!T.constructor || (T.team <= 0) || (T.team >= MAX_TEAMS) || !m_TeamOn[T.team])
+			continue;
+		const Handle h = T.h;
+		if(!IsAround(h) || !IsAlive2(h) || IsPlayer(h) || Owns(h))
+			continue;
+		const int command = GetCurrentCommand(h);
+		if((command != CMD_NONE) && (command != CMD_LOOK_AT) && !IsIdle(h))
+			continue;
+		if(GetHealth(h) >= kRIG_REPAIR_HEALTH)
+			continue;
+		Handle taken[MAX_OP_UNITS];
+		int numTaken = 0;
+		const Handle pod = ServicePod(T.team, T.pos, true, taken, numTaken);
+		if(pod == 0)
+			continue;
+		Goto(h, Pos(pod), kTACTICS_PRIORITY);
+		VrvLog("Tactics: team %d idle rig %d at %.0f%% drives to repair pod %d", T.team, h, 100.0f * GetHealth(h), pod);
+	}
+}
+
 // T-911 (PocketService.h, owner SRC-794): on its own repair trip a craft
 // spends a pocket service charge instead of driving off, as long as it has
 // one and was not hit in the last 15 s. The charge repairs and reloads it in
@@ -2351,6 +2382,8 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 	const char *odf = O.queue[O.pos];
 	const int inStage = m_Turn - O.stageTurn;
 	const int command = GetCurrentCommand(rig);
+	// Building is the rig's priority: a hurt rig never leaves its job here.
+	// An idle, unoccupied rig is sent for repair by Execute() instead.
 	const CachedODFInfo *info = GetCachedODFInfo(odf);
 	const int cost = info ? info->scrapCost : 0;
 	const Vector rigAt = Pos(rig);
@@ -2563,6 +2596,8 @@ void CpuTactics::Execute(int Turn, int TPS)
 			BuildView(t, m_View[t]);
 			HomePods(t);
 		}
+	// Idle rigs heal themselves; one with a build order keeps building.
+	RepairIdleRigs();
 	for(int i = 0; i < MAX_OPS; ++i)
 		if((m_Ops[i].type != OP_NONE) && (m_Ops[i].team > 0) && (m_Ops[i].team < MAX_TEAMS))
 			Update(m_Ops[i], i, m_View[m_Ops[i].team]);

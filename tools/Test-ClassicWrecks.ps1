@@ -1,8 +1,51 @@
 <# Executes the production wreck callbacks with inertial flight and terrain fixtures. #>
 [CmdletBinding()]
-param([string]$SourceRoot)
+param([string]$SourceRoot,[string]$WiringRoot,[string]$PhysicsSubject)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) {(Resolve-Path -LiteralPath $SourceRoot).Path} else {Split-Path $PSScriptRoot -Parent}
+
+# SRC-843: the owner keeps the death ragdoll a TEST-ONLY variant until he
+# approves it, so every production binding must stay inside a VRV_TEST_HOOKS
+# region: a release DLL must not contain a live ragdoll.
+$cases=@(
+    @{file='CombatVisualsHost.h';needle='#include "DeathRagdollHost.h"'},
+    @{file='CombatVisualsHost.h';needle='ragdoll::Turn('},
+    @{file='CombatVisualsHost.h';needle='ragdoll::Reset();'},
+    @{file='CombatVisualsHost.h';needle='ragdoll::Remove();'},
+    @{file='CombatVisualsHost.h';needle='inline bool LoadRagdollSkin'},
+    @{file='CombatVisuals.h';needle='pilotRagdoll'},
+    @{file='DllBase.cpp';needle='vrv::ragdoll::ObserveDeath(h, 0);'},
+    @{file='DllBase.cpp';needle='vrv::ragdoll::ObserveDeath(DeadObjectHandle, KillersHandle);'},
+    @{file='EngineApi.h';needle='void Vrv185SetRagdollDeathCallback(VrvRagdollDeathCallback);'},
+    @{file='EngineApi.cpp';needle='VrvRagdollDeathCallback ragdollDeath=nullptr;'},
+    @{file='EngineApi.cpp';needle='if(ragdollDeath) ragdollDeath(victim,killer,craft);'},
+    @{file='WorkshopBootstrap.cpp';needle='ProjectDeathBodies(originals,projected,'},
+    @{file='SceneSaveAssets.h';needle='ProjectDeathBodies(originals,projected,present,mixed);'}
+)
+$ragdollWiring=if($WiringRoot) {(Resolve-Path -LiteralPath $WiringRoot).Path} else {Join-Path $repo 'src/shared'}
+function Test-Ungated {
+    param([string[]]$Lines)
+    $stack=New-Object 'System.Collections.Generic.List[string]'
+    foreach($line in $Lines) {
+        if($line -match '^\s*#\s*ifndef\s+VRV_TEST_HOOKS\b' -or ($line -match '^\s*#\s*if\b' -and $line -notmatch '^\s*#\s*ifdef\s+VRV_TEST_HOOKS\b')) {$stack.Add('OTHER');continue}
+        if($line -match '^\s*#\s*ifdef\s+VRV_TEST_HOOKS\b') {$stack.Add('VRV');continue}
+        if($line -match '^\s*#\s*if\b') {$stack.Add('OTHER');continue}
+        if($line -match '^\s*#\s*else\b') {if($stack.Count -gt 0 -and $stack[$stack.Count-1] -eq 'VRV') {$stack[$stack.Count-1]='OTHER'};continue}
+        if($line -match '^\s*#\s*endif\b') {if($stack.Count -gt 0){$stack.RemoveAt($stack.Count-1)};continue}
+    }
+    foreach($region in $stack) {if($region -eq 'VRV') {return $false}}
+    return $true
+}
+foreach($case in $cases) {
+    $path=Join-Path $ragdollWiring $case.file
+    if(-not(Test-Path -LiteralPath $path)) {throw "Ragdoll wiring file missing: $($case.file)"}
+    $lines=Get-Content -LiteralPath $path
+    $at=-1
+    for($i=0;$i -lt $lines.Count;++$i) {if($lines[$i].Contains($case.needle)) {$at=$i;break}}
+    if($at -lt 0) {throw "Ragdoll binding missing: $($case.file): $($case.needle)"}
+    if(Test-Ungated $lines[0..$at]) {throw "Ragdoll binding went live in production (owner keeps it test-only): $($case.file): $($case.needle)"}
+}
+
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work=Join-Path $tempRoot ('VRV-wreck-motion-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
@@ -24,6 +67,12 @@ struct Vector {float x,y,z;Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){
 struct Matrix {Vector right,up,front,posit;Matrix():right(1,0,0),up(0,1,0),front(0,0,1){} Matrix(Vector r,Vector u,Vector f,Vector p):right(r),up(u),front(f),posit(p){}};
 enum {Get_CFG,Get_EntityType};
 '@,[Text.Encoding]::ASCII)
+    # A physics subject override lands the pre-fix DeathRagdoll.h in front
+    # of the shared include path, so the red half proves the old behaviour.
+    if($PhysicsSubject) {
+        if(-not(Test-Path -LiteralPath $PhysicsSubject)) {throw "Physics subject missing: $PhysicsSubject"}
+        Copy-Item -LiteralPath $PhysicsSubject -Destination (Join-Path $work 'DeathRagdoll.h')
+    }
     $vcvars=$env:VCVARS
     if(-not $vcvars) {
         $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

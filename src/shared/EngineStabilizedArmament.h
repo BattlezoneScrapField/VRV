@@ -56,13 +56,13 @@ inline void __cdecl AfterUpdate(const engine185::Registers* registers) {
     const float horizontal=std::hypot(chassis.front.x,chassis.front.z);
     int world=-1,mode=-1;
     const bool readView=engine185::ReadReticleView(engineImage,world,mode);
-    const bool third=readView && (mode==1 || mode==2);
-    if(readView && !third) trackedturret::aim[world]={};
+    const bool stabilizedView=readView && (mode==1 || mode==2 || (mode==0 && trackedturret::cockpitCameraReady));
+    if(readView && !stabilizedView) trackedturret::aim[world]={};
     const bool haveHeading=horizontal>.1f && std::isfinite(horizontal);
-    if(!haveHeading && (!third || trackedturret::aim[world].craft!=hull)) return;
+    if(!haveHeading && (!stabilizedView || trackedturret::aim[world].craft!=hull)) return;
     float x=haveHeading ? chassis.front.x/horizontal : trackedturret::aim[world].x;
     float z=haveHeading ? chassis.front.z/horizontal : trackedturret::aim[world].z;
-    if(third) {
+    if(stabilizedView) {
         auto& aim=trackedturret::aim[world];
         const auto now=GetTime();
         aim.Update(hull,now,x,z);
@@ -101,7 +101,7 @@ inline void __cdecl AfterUpdate(const engine185::Registers* registers) {
         barrel.front=Rotate(below,barrel.front);
         Stabilize(actual,barrel,x,z);
     }
-    if(!third || !primary)return;
+    if(!stabilizedView || !primary)return;
     auto& aim=trackedturret::aim[world];
     Vector direction{0,0,1};
     for(auto* node=primary;node!=hull;node=Parent(node))

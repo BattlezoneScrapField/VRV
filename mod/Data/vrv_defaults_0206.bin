@@ -1,83 +1,59 @@
-VRV-preferences 3
-options.instant.bool20 0
-vrv.orders.repairpercent 25
-vrv.orders.podseconds 10
-options.instant.bool24 1
-options.instant.bool25 0
-options.instant.bool27 0
-options.instant.bool28 13
-vrv.orders.autotarget 1
-vrv.orders.turretsecureshare 100
-vrv.heal.mode 2
-vrv.heal.recycler 65
-vrv.heal.factory 50
-vrv.heal.buildings 35
-vrv.heal.share 50
-vrv.heal.patient 90
-vrv.orders.securemode 2
-vrv.orders.huntmode 3
-vrv.orders.defenddeepness 100
-vrv.orders.buildrecycleritem 2
-vrv.orders.buildfactoryitem 3
-vrv.orders.buildpriority 2
-vrv.orders.turretdefendshare 100
-vrv.orders.autobasenav 1
-vrv.orders.apcwait 30
-vrv.orders.newturrets 0
-inputbind.pitch.scale 4
-inputbind.steer.scale 7
-options.play.taunts 0
-vrv.view.hitflash 70
-vrv.view.hitred 255
-vrv.view.hitgreen 0
-vrv.view.hitblue 0
-vrv.view.podflash 5
-vrv.view.podtime 1
-vrv.view.podred 40
-vrv.view.podgreen 120
-vrv.view.podblue 255
-vrv.view.ammoflash 0
-vrv.view.ammotime 1
-vrv.view.ammored 0
-vrv.view.ammogreen 1
-vrv.view.ammoblue 0
-vrv.view.hittime 6
-vrv.view.shieldflash 5
-vrv.view.shieldtime 3
-vrv.view.shieldred 170
-vrv.view.shieldgreen 60
-vrv.view.shieldblue 255
-vrv.jet.on 1
-vrv.jet.thrust 60
-vrv.jet.burn 6
-vrv.jet.ground 4
-vrv.jet.cooldown 100
-vrv.jet.key1 18
-vrv.jet.key2 0
-vrv.escape.landing 1
-options.instant.bool4 1
-options.instant.bool5 30
-options.instant.bool6 12
-options.instant.bool7 2
-options.instant.bool8 11
-options.instant.bool9 4
-options.instant.bool10 220
-options.instant.bool11 6
-options.instant.bool12 1
-options.instant.bool13 30
-options.instant.bool14 12
-options.instant.bool15 2
-options.instant.bool16 11
-options.instant.bool17 4
-options.instant.bool18 220
-options.instant.bool19 6
-options.graphics.defaultfov 90
-options.graphics.anisotropy 16
-vrv.orders.secureturretnav 1
-vrv.orders.secureturretnavpriority 0
-vrv.orders.secureunitnav 0
-vrv.orders.secureunitnavpriority 0
-vrv.lod 1
-vrv.orders.builddelay 0
-vrv.jet.ai 1
-vrv.pocket.key 81
+VRV my maps 1
+Missions/Instant/VRV Skirmish/my_new_blank1/my_new_blank1.bzn
+VRV Maps/duel_map_27/duel_map_27.bzn
+VRV Maps/duel_map_26/duel_map_26.bzn
+VRV Maps/mire_like1/mire_like1.bzn
+Missions/Instant/VRV Skirmish/blank_duel/blank_duel.bzn
+Missions/Instant/VRV Skirmish/test2_map/test2_map.bzn
+Missions/Instant/VRV Skirmish/my_map_test1/my_map_test1.bzn
+VRV Maps/duel_map_25/duel_map_25.bzn
+VRV Maps/duel_map_24/duel_map_24.bzn
+VRV Maps/duel_map_23/duel_map_23.bzn
+Maps/test1.bzn
+VRV Maps/duel_map_22/duel_map_22.bzn
+VRV Maps/duel_map_21/duel_map_21.bzn
+VRV Maps/duel_map_20/duel_map_20.bzn
+VRV Maps/duel_map_19/duel_map_19.bzn
+VRV Maps/duel_map_18/duel_map_18.bzn
+VRV Maps/duel_map_17/duel_map_17.bzn
+VRV Maps/duel_map_16/duel_map_16.bzn
+VRV Maps/duel_map_15/duel_map_15.bzn
+Maps/vac1/vac1_1.bzn
+VRV Maps/duel_map_14/duel_map_14.bzn
+VRV Maps/duel_map_13/duel_map_13.bzn
+VRV Maps/duel_map_12/duel_map_12.bzn
+VRV Maps/duel_map_11/duel_map_11.bzn
+VRV Maps/duel_map_10/duel_map_10.bzn
+VRV Maps/duel_map_9/duel_map_9.bzn
+VRV Maps/duel_map_8/duel_map_8.bzn
+VRV Maps/duel_map_7/duel_map_7.bzn
+VRV Maps/ice_field_4/ice_field_4.bzn
+VRV Maps/duel_map_6/duel_map_6.bzn
+VRV Maps/duel_map_5/duel_map_5.bzn
+VRV Maps/duel_map_4/duel_map_4.bzn
+VRV Maps/duel_map_3/duel_map_3.bzn
+VRV Maps/big_map_4/big_map_4.bzn
+VRV Maps/big_map_3/big_map_3.bzn
+VRV Maps/lava_arena/lava_arena.bzn
+VRV Maps/moon_base_3/moon_base_3.bzn
+VRV Maps/big_map_2/big_map_2.bzn
+VRV Maps/moon_base_2/moon_base_2.bzn
+VRV Maps/ice_field_3/ice_field_3.bzn
+VRV Maps/big_map/big_map.bzn
+VRV Maps/ice_field_2/ice_field_2.bzn
+VRV Maps/ice_field/ice_field.bzn
+VRV Maps/duel_map_2/duel_map_2.bzn
+VRV Maps/duel_map/duel_map.bzn
+VRV Maps/moon_base/moon_base.bzn
+stable_autosave_01.bzn
+my_new_blank1_autosave_01.bzn
+chill_autosave_01.bzn
+vsrspecial_autosave_01.bzn
+duel_map_27_autosave_02.bzn
+duel_map_27_autosave_01.bzn
+vrv_new_blank_autosave_01.bzn
+mire_like1_autosave_04.bzn
+mire_like1_autosave_03.bzn
+mire_like1_autosave_02.bzn
+mire_like1_autosave_01.bzn
+mire_like1_autosave_05.bzn

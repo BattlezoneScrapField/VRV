@@ -225,6 +225,7 @@ try {
 		if ($list -notmatch 'UseVar\("shell\.instant\.name"\);' -or $list -notmatch 'OnEvent\("Pick"\)\s*\{\s*cmd\("shell\.instant\.loadDataSelChanged"\);' -or
 			$list -notmatch 'OnEvent\("Toggle"\)\s*\{\s*Cmd\("vrv\.play\.trip 10"\);\s*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);') { $errors.Add('the map pool''s map list does not preview and toggle (trip 10)') }
 		if ($play -notmatch 'Deactivate\("\|ShellInstant\.Instant\.List"\);' -or $play -notmatch 'OnEvent\("Done"\)\s*\{[^}]*(?<![A-Za-z])Activate\("\|ShellInstant\.Instant\.List"\);') { $errors.Add('the map pool editor does not take the Instant Action list''s place, or keeps it hidden') }
+		if ($play -notmatch 'OnEvent\("Done"\)\s*\{[^}]*FadeOut\("\|ShellMain"\);' -or $play -notmatch 'OnEvent\("Control::ActivateSelf"\)\s*\{[^}]*FadeOut\("\|ShellMain"\);') { $errors.Add('the map pool editor leaves the main menu tab strip showing through it') }
 		$roll = $Files['vrv_playnow_roll.cfg']
 		foreach ($need in @("shell.instant.name 'braveliltoaster.bzn'", 'shell.instant.loadDataSelChanged', 'vrv.play.startmyrace ', 'vrv.play.starthisrace ', 'shell.instant.launch')) {
 			if (-not $roll -or -not $roll.Contains($need)) { $errors.Add("PLAY NOW roll lacks $need") }

@@ -19,7 +19,7 @@ No setup program or command is required. On startup VRV prepares compatible
 copies of installed maps, then returns to the menu or pilot login. After Steam
 updates a map dependency, restart VRV before playing its changed maps.
 
-Multiplayer players need matching VRV and dependency versions. The 0.4.4
+Multiplayer players need matching VRV and dependency versions. The 0.4.5
 candidate sends Hunt/Defend/Secure Pools, role orders, Follow, AutoBuild 0 and
 AutoPod 9 through native player command history. Joining players no longer
 disable these controls. Each team keeps its own production choices and switches.

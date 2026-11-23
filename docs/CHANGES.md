@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+- **Upgraded extractors are a restoration aura** (2026-11-23, T-980, SRC-858).
+  An upgraded extractor (an ODF that provides
+  `virtual_class_extractor_upgraded`, the same identity the killfeed uses for
+  its icon) mends its own hull 2% of its maximum every 30 s from the moment
+  it stands, with no damage-silence wait. Around it, every allied object
+  within 500 m, buildings included, regains hull and ammunition: 2% of the
+  object's maximum per 30 s window, dripped continuously (the window's phase
+  carries the rounding, so a slow object never jumps), at the full rate
+  within 100 m and linearly down to nothing at 500 m. Overlapping auras do
+  not stack: the strongest rate applies. The towers themselves are excluded
+  from the scan and heal once, in their own step. Plain extractors keep the
+  T-972 rule (1% every 30 s after 90 s without attacks). Lockstep-safe:
+  world 0 only, all timers in turns, state saved with the mission tail. The
+  host fixture (`Test-ExtractorRegen.ps1`, `ExtractorRegenHostTests.cpp`,
+  54 checks) covers the trickle, the falloff (50 m, 300 m, 600 m), the
+  allied/enemy split, the under-fire aura, and the save/load timers.
+
+- **Death ragdolls are articulated** (2026-11-23, T-960, T-966).
+  `DeathRagdoll.h` turns a pilot into a pelvis and a chest joined by a
+  flexible spine: anatomical cones keep each segment in range, knees, elbows,
+  ankles and arm hinges with a fixed bend direction were added, and the
+  neck slumps under its own weight. A shot or blast calls a new
+  `HitUpper` so the chest pitches over planted feet instead of sliding
+  upright. Walker hulls get a full 3D gravity lever (`rx_/ry_/rz_`) instead
+  of a one-axis roll that froze them propped on a gun pod, claw or head.
+  Constraint solving no longer creates speed: ground clamping and link
+  projection cap per-pass correction (a sliding body had gained 8 m/s
+  upward and pole-vaulted), a one-sided knee snap is limited to 2 cm per
+  pass, and a corpse is put to sleep only while lying down (an upright or
+  kneeling pose had been frozen balanced on its head). The visible-vertex
+  rig bind in `CombatVisualsHost.h` prefers drawn triangles over hidden
+  collision or effect vertices, which could suspend the visible hull above
+  the terrain. Covered by the production fixtures the ragdoll suite already
+  runs; live acceptance stays separate.
+
+- **Third-person cockpit camera is stabilized** (2026-11-23, T-959).
+  `EngineThirdPerson.h` adds the cockpit commit RVAs (`0x11493c`,
+  `0x114bbe`) as two more hooked call sites and a `CockpitFollow` state with
+  a frame-time smoother, removing the rigid camera's endless micro-stutter
+  (T-811) on the commit path while leaving the native pose the data describes
+  (T-844). `ThirdPersonCamera.h` reads the same state.
+
+- **Pilot landing keeps the held walk** (2026-11-23, T-968).
+  `PilotLandingInput.h` mirrors a held physical W/S/A/D byte into the idle
+  walk control immediately before `Person::Sim`: native `ClearThrust`
+  zeroes walk controls on the mode switch and does not rebuild them while
+  the key stays down, so a pilot landing with a key held stood still until
+  it was released and pressed again.
+
+- **Extractor aim and mortar ladder** (2026-11-23, SRC-855/T-975, T-964).
+  `WeaponChoiceHost.cpp` treats a `CLASS_EXTRACTOR` as a static aim target
+  when `IsBuilding` is false and raises the aim point by `kBUILDING_AIM`
+  instead of firing at the ground beside the hull (regression:
+  `WeaponChoiceHostTests.cpp:458-464`). `MortarLadder.h` keeps the mortar on
+  the ladder when another weapon slot is selected and caches the inherited
+  `wpnCategory` per mission instead of parsing the weapon ODF every turn.
+
 - **Warning banner bearing as an arrow** (2026-11-20, T-864, SRC-746). The
   avionics warning line (`avionics.banner`, `Warn banner` in the preferences)
   is a three-value choice: 0 off, 1 the old `N O'CLOCK` text, 2 (default) a

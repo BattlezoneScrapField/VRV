@@ -118,8 +118,11 @@ struct Override {
     std::vector<char> set;
     std::vector<float> local;
 };
-inline bool ReadList(Reader &r, const float *parent, bool hidden, bool moving, int depth, Shape &out, std::vector<Node> &nodes, const Override *posed);
-inline bool ReadNode(Reader &r, const float *parent, bool hidden, bool moving, int depth, Shape &out, std::vector<Node> &nodes, const Override *posed) {
+using RigidSamples = std::vector<meshskin::Vertex>;
+inline bool ReadList(Reader &r, const float *parent, bool hidden, bool moving, int depth, Shape &out,
+    std::vector<Node> &nodes, const Override *posed, RigidSamples *samples = nullptr);
+inline bool ReadNode(Reader &r, const float *parent, bool hidden, bool moving, int depth, Shape &out,
+    std::vector<Node> &nodes, const Override *posed, RigidSamples *samples) {
     if(depth > meshicon::kMAX_DEPTH || nodes.size() >= (size_t)meshicon::kMAX_NODES) return false;
     const size_t index = nodes.size();
     nodes.emplace_back();
@@ -172,6 +175,7 @@ inline bool ReadNode(Reader &r, const float *parent, bool hidden, bool moving, i
     nodes[index].hardpoint = name.compare(0, 3, "hp_") == 0;
     nodes[index].first = nodes[index].last = (uint32_t)out.triangles.size();
     if(!gone && !(flags & kNOT_DRAWN) && verts && indices) {
+        std::vector<bool> sampled(samples ? vertices : 0);
         for(const Record &record : records) {
             if(record.count > total || record.first > total - record.count) return false;
             if(!record.shown) continue;
@@ -185,6 +189,11 @@ inline bool ReadNode(Reader &r, const float *parent, bool hidden, bool moving, i
                     memcpy(v, verts + 32 * (size_t)vertex, 12);
                     for(int j = 0; j < 3; ++j) corner[k][j] = v[0] * world[j] + v[1] * world[4 + j] + v[2] * world[8 + j] + world[12 + j];
                     for(float c : corner[k]) if(!std::isfinite(c)) return false;
+                    if(samples && !sampled[vertex]) {
+                        sampled[vertex] = true;
+                        samples->push_back({{corner[k][0], corner[k][1], corner[k][2]},
+                            {{1.0f, static_cast<unsigned>(index), {v[0], v[1], v[2]}}}});
+                    }
                 }
                 if(out.triangles.size() >= kMAX_TRIANGLES) return false;
                 Triangle t;
@@ -207,15 +216,16 @@ inline bool ReadNode(Reader &r, const float *parent, bool hidden, bool moving, i
     const uint32_t after = r.U32();
     if(!r.ok) return false;
     bool ok = true;
-    if(after == meshicon::kPUSH) ok = ReadList(r, world, gone, turns, depth + 1, out, nodes, posed);
+    if(after == meshicon::kPUSH) ok = ReadList(r, world, gone, turns, depth + 1, out, nodes, posed, samples);
     else if(after == meshicon::kEOF) r.Back4();
     else if(after != meshicon::kEND) return false;
     nodes[index].end = (int)nodes.size();
     return ok;
 }
-inline bool ReadList(Reader &r, const float *parent, bool hidden, bool moving, int depth, Shape &out, std::vector<Node> &nodes, const Override *posed) {
+inline bool ReadList(Reader &r, const float *parent, bool hidden, bool moving, int depth, Shape &out,
+    std::vector<Node> &nodes, const Override *posed, RigidSamples *samples) {
     for(;;) {
-        if(!ReadNode(r, parent, hidden, moving, depth, out, nodes, posed)) return false;
+        if(!ReadNode(r, parent, hidden, moving, depth, out, nodes, posed, samples)) return false;
         const uint32_t next = r.U32();
         if(!r.ok) return false;
         if(next == meshicon::kSIBLING) continue;
@@ -451,8 +461,9 @@ inline std::shared_ptr<const Shape> Unfolded(const std::string &bytes, size_t at
 
 // False for anything not understood, or a model with nothing a round can
 // hit; never reads out of bounds. Scale is the ODF's geometryScale.
-inline bool Read(const std::string &bytes, float scale, Shape &out) {
+inline bool Read(const std::string &bytes, float scale, Shape &out, std::vector<meshskin::Vertex> *rigidSamples = nullptr) {
     out = Shape();
+    if(rigidSamples) rigidSamples->clear();
     if(bytes.size() < 54 || memcmp(bytes.data(), "DOCB", 4) || !(scale > 0) || !std::isfinite(scale)) return false;
     uint32_t version = 0, layout = 0;
     memcpy(&version, bytes.data() + 4, 4);
@@ -469,8 +480,10 @@ inline bool Read(const std::string &bytes, float scale, Shape &out) {
         for(int j = 0; j < 3; ++j) { shape.lo[j] = 1e30f; shape.hi[j] = -1e30f; }
         meshicon::Reader r(bytes, at);
         std::vector<detail::Node> nodes;
+        detail::RigidSamples samples;
         const float identity[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-        if(!detail::ReadList(r, identity, false, false, 0, shape, nodes, nullptr) || shape.triangles.empty()) continue;
+        if(!detail::ReadList(r, identity, false, false, 0, shape, nodes, nullptr, rigidSamples ? &samples : nullptr) ||
+           shape.triangles.empty()) continue;
         shape.nodes = (int)nodes.size();
         memcpy(shape.root, nodes[0].local, 64);
         // The name as an animation list has it: a 16-bit length, the letters, a zero.
@@ -499,6 +512,7 @@ inline bool Read(const std::string &bytes, float scale, Shape &out) {
             shape.padMovedOnDeploy = moved;
         }
         detail::Finish(shape, scale);
+        if(rigidSamples && !shape.skinned) *rigidSamples = std::move(samples);
         out = std::move(shape);
         return true;
     }

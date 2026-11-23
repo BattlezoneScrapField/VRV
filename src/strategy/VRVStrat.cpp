@@ -2971,6 +2971,10 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 	const float beforeShield=dmg.value;
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);
 	if(curWorld==0)vrv::hitmarker::ObserveShieldDamage(dmg.owner,h,beforeShield-dmg.value,dmg.source);
+	// T-972: only hull damage counts as an attack on an extractor. A repair
+	// (negative), a zero/harmless hit and a shot stopped by the shield do not.
+	if(curWorld==0 && dmg.value > 0.0f)
+		m_Cpu.ObserveExtractorDamage(h, m_GameTPS);
 }
 
 void Strategy02::PreOrdnanceHit(Handle shooterHandle, Handle victimHandle, int ordnanceTeam, const char* pOrdnanceODF)

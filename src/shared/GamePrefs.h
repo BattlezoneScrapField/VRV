@@ -68,12 +68,13 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
 	{ 6, { "-1000", "-100", "-10", "+10", "+100", "+1000" }, { -1000, -100, -10, 10, 100, 1000 } },
 	{ 4, { "-0.1", "-0.01", "+0.01", "+0.1" }, { -0.1f, -0.01f, 0.01f, 0.1f } },
+	{ 4, { "-1.0", "-0.1", "+0.1", "+1.0" }, { -1.0f, -0.1f, 0.1f, 1.0f } },
 	{ 14, { "Std", "Dark", "Black", "Light", "Grey", "Gold", "Yellow", "Green", "Red", "Cyan", "Orange", "Purple", "Ice", "Invert" },
 		{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 } },
 	{ 2, { "Shift", "One hue" }, { 0, 1 } },
@@ -405,7 +406,7 @@ static const Line kLINES[] = {
 	{ "Stack drops", "holes.bloodstack", kSWITCH, kLIVE, 13, 0, 8, SET_SWITCH, 0, 1, 0 },
 	{ "Hit blood", "holes.blooddrops", kSWITCH, kLIVE, 13, 0, 9, SET_SWITCH, 0, 1, 1 },
 	{ "Full dmg HP", "holes.bloodref", kNUMBER, kLIVE, 13, 1, 0, SET_RANGE, 10, 2000, 200 },
-	{ "Cooldown s", "holes.bloodcd", kNUMBER, kLIVE, 13, 1, 1, SET_PERCENT, 0, 120, 5 },
+	{ "Cooldown s", "holes.bloodcd", kNUMBER, kLIVE, 13, 1, 1, SET_DECIMAL, 0, 120, 5 },
 	{ "Blood bright %", "holes.bloodbright", kNUMBER, kLIVE, 13, 1, 2, SET_PERCENT, 10, 200, 100 },
 	{ "Range m", "holes.bloodrange", kNUMBER, kLIVE, 13, 1, 3, SET_RANGE, 25, 2000, 600 },
 	{ "Lifetime s", "holes.bloodlife", kNUMBER, kLIVE, 13, 1, 4, SET_RANGE, 1, 3600, 600 },
@@ -655,6 +656,7 @@ static inline std::string Shown(const Line &l, float value)
 		if(!strcmp(l.key, decals::EditKeys[decals::Blend]) && v >= -1 && v <= 4) return decals::BlendLabels[v + 1];
 	}
 	if(l.set == SET_MULT) snprintf(text, sizeof(text), "%.2f", value);
+	else if(l.set == SET_DECIMAL) snprintf(text, sizeof(text), "%.1f", value);
 	else snprintf(text, sizeof(text), "%d", static_cast<int>(std::floor(value + 0.5f)));
 	return text;
 }

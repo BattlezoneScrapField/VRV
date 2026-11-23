@@ -426,9 +426,40 @@ inline std::shared_ptr<const meshsurface::Shape> LoadShape(const std::string& ki
 inline bool LoadRagdollSkin(const std::string& kind, meshskin::Model& skin) {
     char geometry[128] = "";
     if(!GetODFStringInherited(kind.c_str(), "GameObjectClass", "geometryName", geometry, sizeof(geometry))) return false;
-    // The baked mesh has weights even on walkers the decal reader classifies
-    // as static. Ground contact uses the original combined surface.
-    return meshskin::Read(GameBytes(meshicon::Stem(geometry) + ".msh"), skin);
+    const auto bytes = GameBytes(meshicon::Stem(geometry) + ".msh");
+    if(!meshskin::Read(bytes, skin)) return false;
+    meshsurface::Shape shape;
+    std::vector<meshskin::Vertex> rigid;
+    if(!meshsurface::Read(bytes, 1.0f, shape, &rigid)) return true;
+    std::vector<std::array<meshskin::Point, 3>> corners(shape.triangles.size());
+    for(size_t i = 0; i < shape.triangles.size(); ++i) {
+        const auto& triangle = shape.triangles[i];
+        for(int j = 0; j < 3; ++j) {
+            corners[i][0][j] = triangle.a[j];
+            corners[i][1][j] = triangle.a[j] + triangle.e1[j];
+            corners[i][2][j] = triangle.a[j] + triangle.e2[j];
+        }
+    }
+    const auto bound = meshskin::Bind(skin, corners);
+    if(std::getenv("VRV_RAGDOLL_RIG"))
+        VrvLog("Death ragdoll rig: %s visible triangles bound %zu/%zu", kind.c_str(), bound, corners.size());
+    // Prefer the vertices of the surface the game draws. Hidden collision
+    // or effect vertices can suspend the visible hull above the terrain.
+    if(bound * 4 >= corners.size() * 3) {
+        std::vector<bool> visible(skin.vertices.size());
+        for(const auto& face : skin.triangles)
+            if(face[0] != meshskin::kNONE) for(const auto index : face) visible[index] = true;
+        std::vector<meshskin::Vertex> samples;
+        for(size_t i = 0; i < visible.size(); ++i)
+            if(visible[i]) samples.push_back(std::move(skin.vertices[i]));
+        skin.vertices = std::move(samples);
+    } else if(!rigid.empty() && static_cast<unsigned>(shape.nodes) == skin.bones) {
+        // Rigid walkers can store their foot and armour vertices directly
+        // on each visible node, with no match in the combined bind pose.
+        skin.vertices = std::move(rigid);
+    }
+    skin.triangles.clear();
+    return true;
 }
 #endif
 // T-843: the surface the object shows now. A model that unfolds is drawn at
