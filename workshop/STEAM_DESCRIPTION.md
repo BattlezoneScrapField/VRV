@@ -29,7 +29,7 @@ VRV - Vacuum Recycler Variant 0.4.5
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant: Instant Action skirmishes on 189 multiplayer maps, up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6; 0.3.16 Jet & Shield Update: a thruster jet with each race's own sound and trail, shields for every craft, and hull, shield and ammo bars on the target view, at every HUD scale. Open source: gitlab.com/vacuum34/vrv
+VRV - Vacuum Recycler Variant 0.4.5: Instant Action skirmishes on 189 multiplayer maps with up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6. New in 0.4.5: Untouchable speed buff with a HUD bar, Portable Service Pod row on the weapon panel, Experimental IA ragdolls and VRV Tactical Radar, Random Map picker. Open source: gitlab.com/vacuum34/vrv
 ```
 
 ## Description
@@ -54,26 +54,21 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
 [h2]What is new in 0.4.5[/h2]
 [list]
-[*]Upgraded Extractors are a restoration aura: the tower heals itself 2% of its hull every 30 s with no damage wait, and allied units and buildings within 500 m regain 2% hull and ammo per 30 s, dripped continuously every second - full rate to 100 m, fading to zero at 500 m. Plain extractors keep the 1%/30 s repair after 90 s without attacks.
-[*]Articulated death ragdolls: pilots and walkers fall with knees, elbows, ankles and a slumping neck; hits pitch the body over its feet, walker hulls tumble in 3D, and corpses sleep only lying down - no launching, no balancing on the head, no pole-vaulting after a blast.
-[*]Stabilized third-person cockpit camera without micro-stutter; pilots keep walking when they land with a movement key held.
-[*]Computer aim targets extractors above the hull instead of the ground beside them; the mortar ladder keeps the mortar when another weapon slot is selected.
-[*]Map pool screen fix: the main menu no longer bleeds into the map-pool panel.
+[*][b]Untouchable buff & HUD bar:[/b] moving without damage builds up to +25% speed/agility over 5 min for all combat & service units (plus lighter air-glide for airborne hovercraft); any hit (even shield) resets to 0 for 30 s. Shown as a 10-cell #3932FF inner ammo bar.
+[*][b]Portable Service Pod row:[/b] moved into the bottom row of the weapon panel (old pocket discs, SCRAP shard and JET word removed); 2 charges (1500 hull + 1500 ammo, left cell spends first, right-to-left 60 s / 15 s cooldown) then "use scrap" (30 s / 30 s).
+[*][b]Experimental (IA Only) in Play settings (default Off):[/b] Articulated pilot/walker death ragdolls and playable VRV Tactical Radar (APD, RWR, MWS, IFF, TAD, CMS, Ctrl+Alt+R DEM/TSM/THR modes, 3D target brackets).
+[*][b]Upgraded Extractor aura:[/b] self-heals 2%/30 s unconditionally; allied units & buildings within 500 m trickle 2%/30 s hull & ammo (full to 100 m, fading to 500 m).
+[*][b]Mortar ladder & green build zones:[/b] mortar ladder reads live selected weapon slot and projects at launch; green build-zone tiles no longer give false CAN'T DEPLOY.
+[*][b]AutoBuild & Hadean fixes:[/b] tech-locked combat unit fallback, dual-producer scrap fairness, Min scavengers in VRV Orders (saved per match with Concurrent Scrap), Hadean slot 11 (F) AutoBuild keeping key 0 native, Hadean bulletholes & audio fixes.
+[*][b]UI, Camera & Editor:[/b] Instant Action Random Map button, end-of-game Main Menu overlap fix, stabilized cockpit camera, pilot landing walk fix, live Races previews, and Map Creator My maps Edit/Play switch.
 [/list]
-[b]Local candidate:[/b] in-game performance, visual/audio and two-client acceptance still pending.
 
 [h2]From 0.4.4 / 0.4.3 / 0.4.1 / 0.4.0 / 0.3.20[/h2]
 [b]Use Default Public Version (2.0.185).[/b] MPI/late join remains experimental.
 [list]
-[*]Hit blood (Ctrl+. > Blood) on terrain and building pads, battle FPS optimizations, Defend on compact maps, pocket service pods and AutoBuild fixes.
-[*]Third-person surface aim ring, per-view vertical aim and rigid camera; faster pilot flicks, pilot catapult and shield; bottom loading bar; free service pods.
-[*]Square menus (#43321F), SAIPELION_DUET3 main image, live HUD colour preview.
-[*]Race-specific killfeed images and per-row combos. Announcer needs your own voice files.
-[*]Cached far models: ~30% shorter frames in a 1,000-object test.
-[*]Satellite full-map RTS controls and rotating minimap.
-[*]Ctrl+.: HUD layout, colours, radar and Font Tool.
-[*]Keyboard menus, Esc and popups.
-[*]AI uses all guns, aims mortars and deploys recyclers with one order.
+[*]Hit blood (Ctrl+. > Blood), battle FPS optimizations, compact-map Defend, pocket service pods & AutoBuild.
+[*]Third-person aim ring, per-view aim & rigid camera; faster pilot flicks, catapult & shield; loading bar; free pods.
+[*]Square menus (#43321F), live HUD colour preview, race killfeed icons & combos, cached LODs, Satellite RTS, Ctrl+. panel, keyboard menus, smarter AI.
 [/list]
 [img]https://i.ibb.co/3YdhXyht/ff4f404q.gif[/img]
 
@@ -84,62 +79,41 @@ Orders use the command panel; manual commands override autonomous jobs.
 
 [h3]Essential Hotkeys[/h3]
 [list]
-[*][b]7 - Defend:[/b] guard extractors, escort scavs, patrol, intercept raiders, hit enemy economy (combat/artillery).
-[*][b]8 - Secure Pools:[/b] capture and defend pools, flank, attack extractors; turrets auto-face enemies.
-[*][b]9 - Auto Service Pod:[/b] recycler makes pods every 5-15s when idle/funded, capped at 8 nearby.
-[*][b]Space - Reactive Go To:[/b] fight attackers en route, then continue.
-[*][b]Ctrl+Space - Forced Go To:[/b] ignore enemies and move straight to target.
-[*][b]Ctrl+2 / Nav# - Forced Go To Nav:[/b] reach beacon without stopping to fight.
-[*][b]Slot 5 - Smart Pickup:[/b] healthiest craft in a 2+ group gets crate; others resume work.
+[*][b]7 - Defend:[/b] guard extractors, escort scavs, patrol, intercept raiders, hit enemy economy.
+[*][b]8 - Secure Pools:[/b] capture/defend pools, flank, raid extractors; turrets auto-face enemies.
+[*][b]9 - Auto Service Pod:[/b] recycler drops pods every 5-15s when idle/funded (cap 8 nearby).
+[*][b]Space / Ctrl+Space:[/b] Reactive Go To (fight en route) / Forced Go To (ignore fire).
+[*][b]Ctrl+2 / Nav#:[/b] Forced Go To Nav without stopping to fight.
+[*][b]Slot 5 - Smart Pickup:[/b] healthiest craft in a 2+ group picks you up; rest resume work.
 [/list]
 
 [h3]Slot 6 - Autonomous Roles[/h3]
 [list]
 [*][b]Combat - Hunt:[/b] Adaptive (default), Chaos or Group.
 [*][b]Scavenger - Find Pool:[/b] secure a pool or collect loose scrap.
-[*][b]Service Truck - Heal All:[/b] base repair by default; Medics/Defend medics can follow patients.
+[*][b]Service Truck - Heal All:[/b] base repair by default; Medics/Defend medics follow patients.
 [*][b]Turret - Defend Pools:[/b] send a chosen percentage to forward pools.
 [*][b]APC - Air Raid:[/b] 2-3-unit squads strike separate targets, economy first.
 [/list]
 
-[h3]Autonomous Behavior[/h3]
+[h3]Autonomous Behavior & VRV Orders (Esc > Play > VRV Orders)[/h3]
 [list]
-[*][b]Anti-Stuck / Friendly Fire:[/b] stuck craft free themselves; friendlies leave firing lanes.
-[*][b]Self-Service:[/b] Defend/Hunt units below 25% hull or 8% ammo seek repairs, then return.
-[*][b]Smart Scavenging:[/b] avoids scrap traffic jams and spreads scavs out.
+[*]Anti-Stuck, Friendly Fire lane clearing, Self-Service (<25% hull or <8% ammo) and smart scavenging.
+[*]Defend / Secure Pools turret sliders, Auto Target (180m), AutoBuild at Cap, Min scavengers, New Unit autonomy/groups, Quiet Radio, Heal All thresholds and Hover Aces (Esc > Play > Advanced).
 [/list]
-
-[h3]VRV Orders Menu: Esc > Play > VRV Orders >[/h3]
-[list]
-[*]Independent Defend / Secure Pools turret sliders (10%-100%, default 100%).
-[*][b]Auto Target:[/b] idle units engage visible enemies within 180m.
-[*][b]AutoBuild at Cap:[/b] spend full scrap on selected craft or replace lost scavs.
-[*][b]New Unit Autonomy / Groups:[/b] new craft join jobs and groups.
-[*][b]Quiet Radio:[/b] mute AI chatter, keep manual confirmations.
-[*][b]Heal All:[/b] configure medic follow and base-repair thresholds.
-[/list]
-[b]Hover Aces:[/b] Esc > Play > Advanced; 8 toggles per side.
 
 [img]https://i.ibb.co/prhKwncZ/lk9ldxlh.png[/img]
 [img]https://i.ibb.co/8LYgccLd/1r8o7e8t.gif[/img][img]https://i.ibb.co/Xf7jGntS/1xqs4eej.png[/img]
 
 [h2]Instant Action - 189 Maps[/h2]
 [list]
-[*]179 maps from VSR, Aegeis and Gravey packs + 10 VRV maps by vacuum34.
-[*]Up to 14 AI bots in FFA layouts, with alliances, co-op and free-for-all.
-[*]Difficulty, starting scrap/forces, AI bonuses, VSR mode, sniper rules, AI Commander and plans: VSR, Boxhead 1-3, Aegeis 4-5, Stock.
-[/list]
-
-[h3]Computer AI & Hover Aces[/h3]
-[list]
-[*]Bots raid economy, patrol, ambush, defend pools, escort armies and retreat for repairs.
-[*][b]AI Commander:[/b] roaming commanders coordinate attacks and talk trash.
-[*][b]Hover Aces:[/b] bunny hops, climbs and air strafes; Light, Medium, Flying and Vets Around presets.
+[*]179 maps from VSR, Aegeis and Gravey packs + 10 VRV maps by vacuum34, with Random Map picker.
+[*]Up to 14 AI bots in FFA layouts, alliances, co-op, AI Commander, Hover Aces and plans: VSR, Boxhead 1-3, Aegeis 4-5, Stock.
 [/list]
 [img]https://i.ibb.co/wZ4kGXK7/s5bbu2ru.gif[/img]
 
 [h2]Multiplayer / MPI Co-op - Experimental[/h2]
-[b]MPI Co-op, Strategy PvP and ST Capture use VRV DLLs, but two-client testing is unfinished.[/b] Roles work; sync and host setup need testing. Every player must use matching VRV/VSR versions. Expect bugs and desyncs: solo testing does not certify multiplayer.
+[b]MPI Co-op, Strategy PvP and ST Capture use VRV DLLs, but two-client testing is unfinished.[/b] Every player must use matching VRV/VSR versions. Expect bugs and desyncs: solo testing does not certify multiplayer.
 
 [h2]Credits & Attribution[/h2]
 [list]
@@ -147,7 +121,7 @@ Orders use the command panel; manual commands override autonomous jobs.
 [*][b]Maps/assets:[/b] General BlackDragon, Jayden, Aegeis, Gravey, Boxhead, ExE, community; vacuum34 (10 maps).
 [*][b]BZ2 1.3 source:[/b] Nathan Mates, Ken Miller and original developers.
 [*][b]BZCC Stock Expansion:[/b] AI_Unit (JJ173).
-[*][b]ExtraUtilities2:[/b] VTrider, [url=https://github.com/VTrider/ExtraUtilities2]source[/url] / [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3515140097]Workshop[/url]. Reference only; VRV does not bundle or load EXU2.
+[*][b]ExtraUtilities2:[/b] VTrider, [url=https://github.com/VTrider/ExtraUtilities2]source[/url] / [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3515140097]Workshop[/url]. Reference only; not bundled or loaded.
 [/list]
 
 [b]Bottom line:[/b] AI-written code, human direction, no full human code audit. Check the source and play at your own risk.
@@ -162,15 +136,18 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
-[h2]VRV 0.4.5 - extractor aura, articulated ragdolls, cockpit camera[/h2]
+[h2]VRV 0.4.5 - Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes[/h2]
 [list]
-[*]Upgraded Extractors are a restoration aura: the tower heals itself 2% of its hull every 30 s with no damage wait, and allied units and buildings within 500 m regain 2% hull and ammo per 30 s, dripped continuously every second - full rate to 100 m, fading to zero at 500 m. Plain extractors keep the 1%/30 s repair after 90 s without attacks.
-[*]Articulated death ragdolls: pilots and walkers fall with knees, elbows, ankles and a slumping neck; hits pitch the body over its feet, walker hulls tumble in 3D, and corpses sleep only lying down - no launching, no balancing on the head, no pole-vaulting after a blast.
-[*]Third-person cockpit camera stabilized: the rigid cockpit view no longer micro-stutters; pilots keep walking when they land with a movement key held.
-[*]Computer aim targets extractors above the hull instead of the ground beside them; the mortar ladder keeps the mortar when another weapon slot is selected.
-[*]Map pool screen fix: the main menu no longer bleeds into the map-pool panel.
+[*][b]Untouchable mobility buff & HUD bar:[/b] every mobile combat and service unit builds up to +25% movement/agility over 5 min of movement without taking damage (plus up to 25% lighter gravity for airborne hovercraft; tracked service trucks & walkers stay grounded). Any hit (including shield hits) resets to 0 with a 30 s lockout. Displayed as a 10-segment #3932FF band on the inner edge of the ammo bar.
+[*][b]Portable Service Pod weapon-panel row:[/b] moved into the bottom strip of the weapon panel (craft wireframe rises above it; old pocket discs, SCRAP shard and JET word/counter removed). Two charges heal 1500 hull + 1500 ammo each (left cell spends first, right-to-left fill, 60 s cooldown / 15 s hit block) before switching to "use scrap" (30 s / 30 s).
+[*][b]Experimental (IA Only) Play settings (default Off):[/b] new Ragdoll and VRV Tactical Radar toggles in both Esc > Play and Main Menu > Options > Play. Articulated pilot/walker death ragdolls can be tested live in IA; VRV Tactical Radar enables APD, RWR, MWS, IFF, TAD, CMS, Ctrl+Alt+R RLD modes (DEM/TSM/THR grid override) and live 3D target reticle brackets.
+[*][b]Mortar elevation ladder fix:[/b] reads the player's live selected weapon slot (WeaponHolder+0x9c) and projects rungs at mission start so the ladder draws reliably on any mortar slot.
+[*][b]Green build-zone placement fix:[/b] removes false CAN'T DEPLOY rejections on green build-zone tiles bordering differently flattened buildings while keeping all red-zone, slope and occupancy checks.
+[*][b]AutoBuild & Hadean fixes:[/b] tech-locked unit fallback to the highest-cost available combat unit below it, dual-producer scrap fairness & Drop Off idle fix, Min scavengers slider in VRV Orders (counting mobile scavengers only, saved with Concurrent Scrap), Hadean slot 11 (F) AutoBuild keeping key 0 native, plus Hadean bulletholes and weapon audio fixes.
+[*][b]Instant Action Random Map & Menu/Editor fixes:[/b] Random Map button under the minimap preview (click or Enter), end-of-game Main Menu / debrief overlap fix, Map Creator My maps index fix and Edit (no script) / Play switch without enemy base respawns.
+[*][b]Upgraded Extractor aura & polish:[/b] upgraded extractors self-heal 2%/30 s unconditionally and trickle 2%/30 s hull & ammo to allies within 500 m (full to 100 m); stabilized third-person cockpit camera, pilot landing walk preservation, live Races previews and map-pool fix.
 [/list]
-Local candidate; native gameplay, live FPS and two-client multiplayer acceptance remain separate from automated checks.
+Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv
 ```
 
 ## Guide, post 1: controls and settings

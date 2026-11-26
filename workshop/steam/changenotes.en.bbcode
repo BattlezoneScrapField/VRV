@@ -1,9 +1,12 @@
-[h2]VRV 0.4.5 - extractor aura, articulated ragdolls, cockpit camera[/h2]
+[h2]VRV 0.4.5 - Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes[/h2]
 [list]
-[*]Upgraded Extractors are a restoration aura: the tower heals itself 2% of its hull every 30 s with no damage wait, and allied units and buildings within 500 m regain 2% hull and ammo per 30 s, dripped continuously every second - full rate to 100 m, fading to zero at 500 m. Plain extractors keep the 1%/30 s repair after 90 s without attacks.
-[*]Articulated death ragdolls: pilots and walkers fall with knees, elbows, ankles and a slumping neck; hits pitch the body over its feet, walker hulls tumble in 3D, and corpses sleep only lying down - no launching, no balancing on the head, no pole-vaulting after a blast.
-[*]Third-person cockpit camera stabilized: the rigid cockpit view no longer micro-stutters; pilots keep walking when they land with a movement key held.
-[*]Computer aim targets extractors above the hull instead of the ground beside them; the mortar ladder keeps the mortar when another weapon slot is selected.
-[*]Map pool screen fix: the main menu no longer bleeds into the map-pool panel.
+[*][b]Untouchable mobility buff & HUD bar:[/b] every mobile combat and service unit builds up to +25% movement/agility over 5 min of movement without taking damage (plus up to 25% lighter gravity for airborne hovercraft; tracked service trucks & walkers stay grounded). Any hit (including shield hits) resets to 0 with a 30 s lockout. Displayed as a 10-segment #3932FF band on the inner edge of the ammo bar.
+[*][b]Portable Service Pod weapon-panel row:[/b] moved into the bottom strip of the weapon panel (craft wireframe rises above it; old pocket discs, SCRAP shard and JET word/counter removed). Two charges heal 1500 hull + 1500 ammo each (left cell spends first, right-to-left fill, 60 s cooldown / 15 s hit block) before switching to "use scrap" (30 s / 30 s).
+[*][b]Experimental (IA Only) Play settings (default Off):[/b] new Ragdoll and VRV Tactical Radar toggles in both Esc > Play and Main Menu > Options > Play. Articulated pilot/walker death ragdolls can be tested live in IA; VRV Tactical Radar enables APD, RWR, MWS, IFF, TAD, CMS, Ctrl+Alt+R RLD modes (DEM/TSM/THR grid override) and live 3D target reticle brackets.
+[*][b]Mortar elevation ladder fix:[/b] reads the player's live selected weapon slot (WeaponHolder+0x9c) and projects rungs at mission start so the ladder draws reliably on any mortar slot.
+[*][b]Green build-zone placement fix:[/b] removes false CAN'T DEPLOY rejections on green build-zone tiles bordering differently flattened buildings while keeping all red-zone, slope and occupancy checks.
+[*][b]AutoBuild & Hadean fixes:[/b] tech-locked unit fallback to the highest-cost available combat unit below it, dual-producer scrap fairness & Drop Off idle fix, Min scavengers slider in VRV Orders (counting mobile scavengers only, saved with Concurrent Scrap), Hadean slot 11 (F) AutoBuild keeping key 0 native, plus Hadean bulletholes and weapon audio fixes.
+[*][b]Instant Action Random Map & Menu/Editor fixes:[/b] Random Map button under the minimap preview (click or Enter), end-of-game Main Menu / debrief overlap fix, Map Creator My maps index fix and Edit (no script) / Play switch without enemy base respawns.
+[*][b]Upgraded Extractor aura & polish:[/b] upgraded extractors self-heal 2%/30 s unconditionally and trickle 2%/30 s hull & ammo to allies within 500 m (full to 100 m); stabilized third-person cockpit camera, pilot landing walk preservation, live Races previews and map-pool fix.
 [/list]
-Local candidate; native gameplay, live FPS and two-client multiplayer acceptance remain separate from automated checks.
+Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv
