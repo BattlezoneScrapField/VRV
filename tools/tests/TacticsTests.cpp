@@ -192,7 +192,7 @@ struct CachedODFInfo
 	int scrapCost, numReqs, numProvides;
 	char reqs[12][48];
 	char provides[16][48];
-	char buildItems[10][48];
+	char buildItems[11][48];
 	bool exists, isBuilding;
 	char powerName[48];
 };

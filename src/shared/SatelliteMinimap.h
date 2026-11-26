@@ -129,4 +129,32 @@ inline void HideQuad(const Turn &t, void *vertices, int count, int stride) {
     }
 }
 
+// T-997: guard Satellite minimap dragging against stuck ICButton capture
+// (released LMB outside the window / Alt+Tab / empty-corner click in the
+// expanded diamond AABB). Only a press that began inside the drawn map while
+// LMB is physically held in the foreground window may drag the minimap.
+struct MapDragState {
+    bool active = false;
+    bool prevButtonDown = false;
+    void Reset() { active = false; prevButtonDown = false; }
+};
+
+inline bool UpdateMapDrag(MapDragState &s, bool buttonDown, bool physicalLmbDown, bool foreground, bool turned, bool inDiamond) {
+    if (!physicalLmbDown || !foreground) {
+        s.active = false;
+        s.prevButtonDown = false;
+        return false;
+    }
+    if (!buttonDown) {
+        s.active = false;
+        s.prevButtonDown = false;
+        return false;
+    }
+    if (!s.prevButtonDown) {
+        s.prevButtonDown = true;
+        s.active = !turned || inDiamond;
+    }
+    return s.active && (!turned || inDiamond);
+}
+
 } } // namespace vrv::satmap

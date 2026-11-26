@@ -23,6 +23,7 @@ struct State
 {
 	bool loaded = false;
 	int choice[kSWITCH_COUNT] = {};
+	RaceOverrides appliedRace;
 	std::set<std::string> taken; // the names other folders of addon held at the last copying
 	int ticks = 0;
 };
@@ -204,18 +205,25 @@ void Update()
 	{
 		Load(s.choice);
 		for(int i = 0; i < kSWITCH_COUNT; ++i) IFace_SetInteger(Var(i).c_str(), s.choice[i]);
-		Project(s.choice);
+		s.appliedRace = gRaceOverrides;
+		int eff[kSWITCH_COUNT];
+		for(int i = 0; i < kSWITCH_COUNT; ++i) eff[i] = s.choice[i];
+		ApplyRaceOverrides(eff);
+		Project(eff);
 		vrv::gameprefs::Refresh(); // the HUD's colours over the game's file the next mission has
 		s.loaded = true;
-		VrvLog("Extras: %s (VRV-extras.txt)", Summary(s.choice).c_str());
+		VrvLog("Extras: %s (VRV-extras.txt)", Summary(eff).c_str());
 		return;
 	}
 	ShowPage();
+	int eff[kSWITCH_COUNT];
+	for(int i = 0; i < kSWITCH_COUNT; ++i) eff[i] = s.choice[i];
+	ApplyRaceOverrides(eff);
 	bool any = false;
-	for(int i = 0; i < kSWITCH_COUNT; ++i) any = any || s.choice[i];
+	for(int i = 0; i < kSWITCH_COUNT; ++i) any = any || eff[i];
 	if(any && ++s.ticks % kRECHECK_TICKS == 0 && Taken() != s.taken)
 	{
-		const bool ok = Project(s.choice);
+		const bool ok = Project(eff);
 		vrv::gameprefs::Refresh();
 		VrvLog("Extras: other folders of addon changed, VRV's copies made again%s", ok ? "" : " (not all, see above)");
 	}
@@ -229,9 +237,30 @@ void Update()
 	if(!changed) return;
 	for(int i = 0; i < kSWITCH_COUNT; ++i) s.choice[i] = now[i];
 	Store(now);
-	const bool ok = Project(now);
+	for(int i = 0; i < kSWITCH_COUNT; ++i) eff[i] = now[i];
+	ApplyRaceOverrides(eff);
+	const bool ok = Project(eff);
 	vrv::gameprefs::Refresh();
-	VrvLog("Extras: %s from the next start of the game%s", Summary(now).c_str(), ok ? "" : " (VRV's copies could not all be made, see above)");
+	VrvLog("Extras: %s from the next start of the game%s", Summary(eff).c_str(), ok ? "" : " (VRV's copies could not all be made, see above)");
+}
+
+void CurrentChoices(int out[kSWITCH_COUNT])
+{
+	const State &s = Current();
+	if(s.loaded) { for(int i = 0; i < kSWITCH_COUNT; ++i) out[i] = s.choice[i]; return; }
+	Load(out);
+}
+
+void SyncRaceOverrides()
+{
+	State &s = Current();
+	if(!s.loaded) return;
+	if(s.appliedRace == gRaceOverrides) return;
+	s.appliedRace = gRaceOverrides;
+	int eff[kSWITCH_COUNT];
+	for(int i = 0; i < kSWITCH_COUNT; ++i) eff[i] = s.choice[i];
+	ApplyRaceOverrides(eff);
+	Project(eff);
 }
 
 int Chosen(const char *name)
@@ -240,6 +269,7 @@ int Chosen(const char *name)
 	if(s < 0) return 0;
 	int choice[kSWITCH_COUNT];
 	Load(choice);
+	ApplyRaceOverrides(choice);
 	return choice[s];
 }
 

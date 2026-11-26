@@ -11,10 +11,12 @@
 #include "HudTunerHost.h"
 #include "ProfilePath.h"
 #include "TargetHud.h"
+#include "MortarBallistics.h"
 #include "EngineHud.h"
 #include "VrvLog.h"
 #include "RuntimeData.h"
 #include "ParallelScrap.h"
+#include "EngineParallelScrap.h"
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
 #include "WeaponFx.h"
@@ -349,7 +351,7 @@ void RemoveStrayProfileFiles()
     std::error_code error;
     if(!std::filesystem::is_directory(addon,error)) return;
     int removed=0;
-    const struct { const wchar_t* folder; const wchar_t* files[26]; } owned[]={
+    const struct { const wchar_t* folder; const wchar_t* files[56]; } owned[]={
         {L"VRV Menu",{L"bzshell_option.cfg",L"bzshell_option.cfg.tmp",L"vrv_menu_values.cfg",L"vrv_playnow_roll.cfg",
             L"vrv_play_values.cfg",L"vrv_mpi_values.cfg",L"vrv_playnow_roll.cfg.tmp",L"vrv_play_values.cfg.tmp",
             L"vrv_last_map.cfg",L"vrv_last_map.cfg.tmp",L"vrv_shell_prefs.cfg",L"vrv_shell_prefs.cfg.tmp",
@@ -360,7 +362,14 @@ void RemoveStrayProfileFiles()
         {L"VRV Crosshair",{L"ir_cann.dds",L"ir_com.dds",L"ir_horn.dds",L"ir_mag.dds",L"ir_mort.dds",L"ir_rckt.dds",L"ir_shad.dds",
             L"sr_cann.dds",L"sr_mort.dds",L"sr_rcksp.dds",L"ir_cann.dds.tmp",L"ir_com.dds.tmp",L"ir_horn.dds.tmp",L"ir_mag.dds.tmp",
             L"ir_mort.dds.tmp",L"ir_rckt.dds.tmp",L"ir_shad.dds.tmp",L"sr_cann.dds.tmp",L"sr_mort.dds.tmp",L"sr_rcksp.dds.tmp",
-            L"sprite.stb",L"sprite.stb.tmp",L"vrv_crosshair_made.txt",L"vrv_crosshair_made.txt.tmp",L"cursor.dds",L"cursor.dds.tmp"}}};
+            L"sprite.stb",L"sprite.stb.tmp",L"vrv_crosshair_made.txt",L"vrv_crosshair_made.txt.tmp",L"cursor.dds",L"cursor.dds.tmp",
+            L"vrv_cursor.dds",L"vrv_cursor.dds.tmp",
+            L"vrv_cursor_8.dds",L"vrv_cursor_8.dds.tmp",L"vrv_cursor_16.dds",L"vrv_cursor_16.dds.tmp",
+            L"vrv_cursor_24.dds",L"vrv_cursor_24.dds.tmp",L"vrv_cursor_32.dds",L"vrv_cursor_32.dds.tmp",
+            L"vrv_cursor_40.dds",L"vrv_cursor_40.dds.tmp",L"vrv_cursor_48.dds",L"vrv_cursor_48.dds.tmp",
+            L"vrv_cursor_56.dds",L"vrv_cursor_56.dds.tmp",L"vrv_cursor_64.dds",L"vrv_cursor_64.dds.tmp",
+            L"vrv_cursor_72.dds",L"vrv_cursor_72.dds.tmp",L"vrv_cursor_80.dds",L"vrv_cursor_80.dds.tmp",
+            L"vrv_cursor_88.dds",L"vrv_cursor_88.dds.tmp",L"vrv_cursor_96.dds",L"vrv_cursor_96.dds.tmp"}}};
     for(const auto& entry:owned) {
         const auto directory=addon/entry.folder;
         if(!std::filesystem::is_directory(directory,error)) continue;
@@ -678,7 +687,11 @@ static void NoteMapCreatorStart()
     mapCreatorCheats=false;
     mapEditing=false;
     if(IsNetworkOn()) return;
-    const bool menuEdit=vrv::playnow::MenuReady() && IFace_GetInteger("vrv.maps.edit")==1;
+    // T-1009: the request is ours and only the shell sets it, so it is read
+    // even when the menu files are not mounted yet -- this runs at BuildMission,
+    // before Load and AddPlayer, and the nested budget/AddPlayer callbacks must
+    // not build a recycler for an editing session.
+    const bool menuEdit=IFace_GetInteger("vrv.maps.edit")==1;
     const bool launchEdit=vrv::editorload::TakeLaunchRequest();
     if(menuEdit || launchEdit) {
         if(menuEdit) IFace_SetInteger("vrv.maps.edit",0);
@@ -699,6 +712,13 @@ bool TakeMapCreatorCheats()
     return take;
 }
 bool MapEditing() { return mapEditing; }
+bool EditingSession()
+{
+    // The consumed answer, or the request still in the variable (a callback
+    // before BuildMission); NoteMapCreatorStart clears the variable when it
+    // takes it, so a later mission cannot inherit it.
+    return mapEditing || IFace_GetInteger("vrv.maps.edit")==1;
+}
 
 // The target's bars after the HUD layout panel moved the target camera view
 // (T-474). The game reads its gameprefs every frame, but the bars are files
@@ -997,6 +1017,13 @@ bool PrepareWorkshopRuntimeData()
                 bytes.resize(length);
                 return bytes;
             };
+            const auto readAudio=[&](const std::string& name) {
+                const auto lower=Lower(name);
+                if(lower.size()>=4 && lower.compare(lower.size()-4,4,".wav")==0) return ReadRadioResource(name);
+                return readGame(name);
+            };
+            VrvLog("Deploy zones: %d deployable/constructor ODF(s) no longer run extra build-zone rejection",ProjectDeployZone(originals,projected));
+            VrvLog("Weapon audio: %d file(s) projected from the engine's current VFS",ProjectWeaponAudio(originals,projected,readAudio));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
                 [&](const std::string& name) {
@@ -1026,10 +1053,8 @@ bool PrepareWorkshopRuntimeData()
             };
             // Each wreck burns on a hard point its own mesh has.
             VrvLog("Native pilot response: %d person definition(s)",ProjectPilotMotion(originals,projected,readGame));
-#ifdef VRV_TEST_HOOKS
             if(!IsNetworkOn()) VrvLog("Death ragdoll: %d pilot and walker models",ProjectDeathBodies(originals,projected,
                 [](const std::string& name){return DoesFileExist(name.c_str());},readGame));
-#endif
             VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
             VrvLog("Editor Camera Pods: %d visible, boardable race definition(s)",ProjectEditorCameraPods(originals,projected));
@@ -1112,7 +1137,12 @@ bool PrepareWorkshopRuntimeData()
                     [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },impacts,blastInfo);
                 VrvLog("Native decal sources: %d explosion copie(s) and ordnance file(s) so a blast's decals follow its weapon category",sources);
                 {
-                    std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);vrv::combatvisuals::state.impactNames=std::move(impacts);
+                    std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);
+                    vrv::combatvisuals::state.impactNames.reserve(vrv::combatvisuals::state.impactNames.size()+impacts.size());
+                    vrv::combatvisuals::state.impactNames.insert(vrv::combatvisuals::state.impactNames.end(),impacts.begin(),impacts.end());
+                    std::sort(vrv::combatvisuals::state.impactNames.begin(),vrv::combatvisuals::state.impactNames.end());
+                    vrv::combatvisuals::state.impactNames.erase(std::unique(vrv::combatvisuals::state.impactNames.begin(),
+                        vrv::combatvisuals::state.impactNames.end()),vrv::combatvisuals::state.impactNames.end());
                     // T-832: each blast's strength, for its scorch mark.
                     auto& blasts=vrv::combatvisuals::state.blasts;blasts.clear();
                     for(const auto& blast:blastInfo)blasts[blast.first]={blast.second.damage,blast.second.radius,blast.second.mortar,blast.second.source};
@@ -1127,13 +1157,19 @@ bool PrepareWorkshopRuntimeData()
         // Concurrent extractors (ParallelScrap.h, T-791): before the LOD pass,
         // which reads the same projected files back.
         if(!sourceOdfs.empty()) {
-            if(ParallelScrapWanted()) ProjectParallelScrap(sourceOdfs,projected);
+            const bool parallelWanted = ParallelScrapWanted();
+            vrv::parallelscrap::SetEnabled(parallelWanted ? 1 : 0);
+            if(parallelWanted) ProjectParallelScrap(sourceOdfs,projected);
             else VrvLog("Parallel extractors: off in the player's settings; the scrap bar keeps its sequence");
             lap("scrap");
         }
         // Coarser models for far objects (MeshLod.h, T-677, T-679, T-683).
         const bool lodStore=!sourceOdfs.empty() && PrepareLods(sourceOdfs,projected);
         lap("lod");
+        // T-993 / T-995: Hadean AutoBuild lives on slot 11 (key F), leaving key 0
+        // (buildItem10) native. Keep Hadean [FactoryClass] buildItem1..10 intact so
+        // VRV Orders and AutoBuild see every factory unit.
+        VrvLog("Hadean factory build items kept native (AutoBuild uses slot 11 F)");
         std::map<std::string,std::string> aips;
         for(const auto &name:DiscoverAips(CurrentSourceRoots())) aips.emplace(name,ReadResource(name));
         auto layouts=vrv::layout::ProjectAips(aips);
@@ -1189,9 +1225,26 @@ bool PrepareWorkshopRuntimeData()
             // The bands by the HUD's own hull and ammo bars where it has them
             // (BZ1 User Interface, T-496), else by the game's ring.
             vrv::hud::GaugeBars bars{};
-            const bool ownBars=DoesFileExist("bzgame_weapon.cfg") && vrv::hud::StatusBars(ReadResource("bzgame_weapon.cfg"),bars);
+            const std::string weapon=DoesFileExist("bzgame_weapon.cfg")?ReadResource("bzgame_weapon.cfg"):std::string();
+            const bool ownBars=!weapon.empty() && vrv::hud::StatusBars(weapon,bars);
+            // T-1013: the weapon panel gets one row taller, so the four weapon
+            // rows rise and the Portable Service Pod row takes the free strip
+            // at its bottom; the craft wireframe above the panel rises with it
+            // (GaugeHud.h GrowWeaponPanel, PspHudFiles).
+            vrv::hud::WeaponPanelRow psp{};
+            if(!weapon.empty()) {
+                const std::string grown=vrv::hud::GrowWeaponPanel(weapon);
+                if(grown!=weapon) projected.emplace("bzgame_weapon.cfg",grown);
+                vrv::hud::WeaponPanelRect(grown,psp);
+            }
             for(auto& file:vrv::hud::GaugeHudFiles(scale,ownBars?&bars:nullptr)) projected.emplace(std::move(file));
+            for(auto& file:vrv::hud::PspHudFiles(scale,psp)) projected.emplace(std::move(file));
+            VrvLog("Native HUD: the Portable Service Pod row on the weapon panel (%d x %d at %d, %d)",psp.w,vrv::hud::kPSP_ROW_H,psp.x,psp.y);
             for(auto& file:vrv::hud::TargetHudFiles(view,height,scale)) projected.emplace(std::move(file));
+            // T-1017: project the mortar elevation ladder directly into the mission
+            // runtime stream so MortarLadder::Deploy never fails on addon mount timing.
+            projected.emplace(vrv::mortarladder::kCfg,vrv::mortarladder::MarkCfg(scale));
+            projected.emplace(vrv::mortarladder::kMarkImage,vrv::mortarladder::MarkTga());
             // The hitmarker (Hitmarker.h): its window and frames for the
             // player's settings and the reticle this mission draws. Off by
             // default, the files are there all the same (the settings page
@@ -1416,8 +1469,8 @@ void EnsureWorkshopRuntimeUi()
     LogInputBindings("after UI");
     // Every added row: a root loaded here reads as active but is not drawn
     // until an Activate call, and the panel activates only inactive rows.
-    for(const auto* name:{"VrvCommand4","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
-                         "VrvCommand7","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Off","VrvCommand0On",
+    for(const auto* name:{"VrvCommand4","VrvCommand5Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
+                         "VrvCommand7","VrvCommand7Medic","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn",
                          "VrvEscapeAces","VrvEscapeGraphic","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     if(DoesFileExist("vrv_satellite_button.cfg")) {
         IFace_ExecScaled("vrv_satellite_button.cfg",false);
@@ -1441,6 +1494,10 @@ void EnsureWorkshopRuntimeUi()
             IFace_Deactivate("VrvTargetHud");
         }
         IFace_SetInteger("vrv.shield.hud",1);
+    }
+    if(DoesFileExist("vrv_untouchable_hud.cfg")) {
+        IFace_ExecScaled("vrv_untouchable_hud.cfg",false);
+        IFace_Deactivate("VrvUntouchableHud");
     }
     // The pocket service charges (PocketService.h, UnitOrders::PocketHud):
     // two discs by the gauge, at HUD scale.

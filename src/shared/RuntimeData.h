@@ -5,6 +5,8 @@
 // Text-only projection of VRV edits onto installed originals. No engine or OS API.
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <functional>
 #include <map>
 #include <regex>
 #include <sstream>
@@ -85,33 +87,54 @@ inline std::string Get(const std::vector<std::string>& lines, const std::string&
     return result;
 }
 inline void Set(std::vector<std::string>& lines, const std::string& section, const std::string& key, const std::string& value) {
+    const auto targetSection=Lower(section), targetKey=Lower(key);
     std::string current;
     size_t end=lines.size(); bool sectionSeen=false, replaced=false;
     for (size_t i=0;i<lines.size();++i) {
         const auto s=Section(lines[i]);
         if (!s.empty()) {
-            if (current==section) end=i;
-            current=s; if (s==section) sectionSeen=true;
-        } else if (current==section && Key(lines[i])==key) {
+            if (current==targetSection) end=i;
+            current=s; if (s==targetSection) sectionSeen=true;
+        } else if (current==targetSection && Key(lines[i])==targetKey) {
             lines[i]=key+" = "+value+" // VRV"; replaced=true;
         }
     }
     if (replaced) return;
     if (!sectionSeen) { lines.push_back("["+section+"]"); end=lines.size(); }
-    else if (current==section) end=lines.size();
+    else if (current==targetSection) end=lines.size();
     lines.insert(lines.begin()+end,key+" = "+value+" // VRV");
 }
-inline std::string ProjectOdf(const std::string& original, const std::string& recipe) {
-    auto lines=Lines(original);
+inline std::vector<std::string> WithoutBuildGroups(const std::string& text) {
+    const auto lines=Lines(text);
+    std::vector<std::string> kept;
+    std::string current;
+    for(const auto& line:lines) {
+        const auto section=Section(line);
+        if(!section.empty()) {
+            current=section;
+            if(current.rfind("buildgroup",0)==0)continue;
+        }
+        if(current.rfind("buildgroup",0)!=0)kept.push_back(line);
+    }
+    return kept;
+}
+inline std::string ProjectOdf(const std::string& original, const std::string& recipe, bool stripBuildGroups=false) {
+    auto lines=stripBuildGroups?WithoutBuildGroups(original):Lines(original);
     std::string section; std::map<std::string,std::string> edits;
+    std::map<std::string,std::vector<std::string>> groups;
     // Remember before replacing the source radio reports.
     for (const auto& line : Lines(recipe)) {
         const auto s=Section(line); if (!s.empty()) {
             section=s;
-            if (s!="vrvrecipe" && s!="set.gameobjectclass" && s!="set.craftclass" && s!="remember.craftclass") throw std::runtime_error("unknown recipe section");
+            if (s!="vrvrecipe" && s.compare(0,4,"set.")!=0 && s!="remember.craftclass" &&
+                s.compare(0,11,"buildgroup.")!=0) throw std::runtime_error("unknown recipe section");
             continue;
         }
         const auto k=Key(line); if (k.empty()) { if (!Trim(line).empty()) throw std::runtime_error("invalid recipe line"); continue; }
+        if (section.compare(0,11,"buildgroup.")==0) {
+            groups[section].push_back(k+" = "+Value(line));
+            continue;
+        }
         if (!edits.emplace(section+"/"+k,Value(line)).second) throw std::runtime_error("duplicate recipe key");
     }
     const auto source=edits.find("vrvrecipe/source");
@@ -126,7 +149,215 @@ inline std::string ProjectOdf(const std::string& original, const std::string& re
         const auto slash=edit.first.find('/'); const auto group=edit.first.substr(0,slash);
         if (group.compare(0,4,"set.")==0) Set(lines,group.substr(4),edit.first.substr(slash+1),edit.second);
     }
+    lines.erase(std::remove_if(lines.begin(),lines.end(),[](const std::string& line) {
+        const auto section=Section(line);
+        return section.rfind("buildgroup",0)==0;
+    }),lines.end());
+    for (const auto& group : groups) {
+        const auto& suffix=group.first.substr(11);
+        // Section() lowercases recipe names; restore the engine's canonical
+        // [BuildGroupN] spelling when the suffix itself names a build group.
+        const std::string header="["+(suffix.compare(0,10,"buildgroup")==0 ?
+            std::string("BuildGroup")+suffix.substr(10) : suffix)+"]";
+        lines.push_back(header);
+        for(const auto& line:group.second) lines.push_back(line+" // VRV");
+    }
     return Join(lines);
+}
+// Hadean factory (T-985, SRC-862): produce top-level build groups 1..9 so
+// slots 6 and 7 are Hedoux submenus (1 normal, 2 upgraded). The unit that was
+// in slot 10 (the engine's key 0) becomes slot 9; the old slot 9 moves into
+// the slot 7 group, leaving key 0 free for AutoBuild. Pure and deterministic:
+// the same installed ODFs give every network peer the same menu.
+inline std::string TrimQuotes(const std::string& v) { auto s=Trim(v); if(s.size()>1 && s.front()=='"' && s.back()=='"') s=s.substr(1,s.size()-2); return Lower(s); }
+inline int ProjectHadeanFactories(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected) {
+    std::map<std::string,const std::string*> byLower;
+    for(const auto& source:originals) byLower.emplace(Lower(source.first),&source.second);
+    const auto isFactory=[&](const std::vector<std::string>& own) {
+        std::string label=TrimQuotes(Get(own,"gameobjectclass","classlabel"));
+        for(int depth=0;depth<8 && !label.empty();++depth) {
+            if(label=="factory") return true;
+            const auto parent=byLower.find(label+".odf");
+            if(parent==byLower.end()) break;
+            label=TrimQuotes(Get(Lines(*parent->second),"gameobjectclass","classlabel"));
+        }
+        return false;
+    };
+    int files=0;
+    for(const auto& source:originals) {
+        const auto& name=source.first;
+        const auto lower=Lower(name);
+        if(lower.size()<9 || lower.compare(lower.size()-4,4,".odf")!=0) continue;
+        const auto stem=lower.substr(0,lower.size()-4);
+        if(stem.compare(0,6,"ebfact")!=0 || stem.find("cpu")!=std::string::npos) continue;
+        const auto at=projected.find(name);
+        const auto& text=at!=projected.end()?at->second:source.second;
+        auto data=Lines(source.second);
+        if(!isFactory(data)) continue;
+        const bool mega=stem.compare(0,7,"ebfact2")==0 || stem.compare(0,7,"ebfact4")==0;
+        std::string item[11];
+        for(int n=1;n<=10;++n) {
+            char key[32]="";sprintf_s(key,"builditem%d",n);
+            item[n]=TrimQuotes(Get(data,"factoryclass",key));
+        }
+        if(item[6].empty() && item[7].empty()) continue;
+        const auto upgraded=[&](const std::string& normal)->std::string {
+            std::string base=normal,suffix;
+            if(base.size()>4 && base.compare(base.size()-4,4,"_vsr")==0) {
+                suffix="_vsr";base.resize(base.size()-4);
+            }
+            std::string mapped;
+            if(mega) {
+                if(base=="evatanku" || base=="evatanks") mapped="evatanks";
+            } else {
+                if(base=="evatankl" || base=="evatank") mapped="evatanku";
+                else if(base=="evatanks") mapped="evatanks";
+            }
+            return mapped.empty()?std::string():mapped+suffix;
+        };
+        std::string recipe="[VRVRecipe]\nsource="+lower+"\n";
+        auto group=[&](int n,const char* label,const std::string& a,const std::string& b,const std::string& c) {
+            recipe+=std::string("[BuildGroup.BuildGroup")+std::to_string(n)+"]\nbuildLabel=\""+label+"\"\n";
+            recipe+="buildItem1="+a+"\n";
+            if(!b.empty()) recipe+="buildItem2="+b+"\n";
+            if(!c.empty()) recipe+="buildItem3="+c+"\n";
+        };
+        for(int n=1;n<=5;++n) {
+            if(item[n].empty()) continue;
+            std::string label=std::to_string(n);
+            recipe+="[BuildGroup.BuildGroup"+label+"]\nbuildLabel=\""+label+"\"\nbuildItem1="+item[n]+"\n";
+        }
+        const auto up6=upgraded(item[6]);
+        const auto upgraded6=(up6.empty() || !byLower.count(up6+".odf") || up6==item[6])?"":up6;
+        if(!item[6].empty()) group(6,"Hedoux",item[6],upgraded6,"");
+        const auto up7=upgraded(item[7]);
+        const auto upgraded7=(up7.empty() || !byLower.count(up7+".odf") || up7==item[7])?"":up7;
+        if(!item[7].empty()) group(7,"Hedoux",item[7],upgraded7,!item[9].empty()?item[9]:"");
+        if(!item[8].empty()) group(8,"8",item[8],"","");
+        if(!item[10].empty()) group(9,"9",item[10],"","");
+        else if(!item[9].empty()) group(9,"9",item[9],"","");
+        recipe+="[Set.FactoryClass]\nbuildItem6=\"\"\nbuildItem7=\"\"\nbuildItem8=\"\"\nbuildItem9=\"\"\nbuildItem10=\"\"\n";
+        projected[name]=ProjectOdf(text,recipe,true);
+        ++files;
+    }
+    return files;
+}
+// T-986: let constructors deploy where the terrain preview is green. The
+// engine's extra build-zone clearance check rejects such spots from the
+// native command panel even when the ground is buildable; the ODF key
+// DoExtraBuildzoneCheck=false disables that extra check. Only deployable
+// craft with a build list are touched, and only the installed ODFs decide.
+inline std::string AudioValue(const std::string& value) {
+    const auto unquoted=TrimQuotes(value);
+    if(unquoted.empty())return {};
+    return SafeName(unquoted,".wav")?unquoted:std::string();
+}
+inline int ProjectWeaponAudio(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<std::string(const std::string&)>& read) {
+    std::map<std::string,const std::string*> byLower;
+    for(const auto& source:originals) byLower.emplace(Lower(source.first),&source.second);
+    std::map<std::string,std::string> files, cached;
+    const auto text=[&](const std::string& name)->const std::string& {
+        const auto lower=Lower(name);
+        const auto own=byLower.find(lower);
+        if(own!=byLower.end())return *own->second;
+        const auto made=projected.find(name);
+        if(made!=projected.end())return made->second;
+        const auto madeLower=projected.find(lower);
+        if(madeLower!=projected.end())return madeLower->second;
+        const auto hit=cached.find(lower);
+        if(hit!=cached.end())return hit->second;
+        return cached.emplace(lower,read?read(lower):std::string()).first->second;
+    };
+    const auto inherited=[&](std::string name,const char* section,const char* key) {
+        for(int depth=0;depth<8 && !name.empty();++depth) {
+            const auto& body=text(name);
+            if(body.empty())break;
+            const auto lines=Lines(body);
+            const auto value=TrimQuotes(Get(lines,section,key));
+            if(!value.empty())return value;
+            auto parent=TrimQuotes(Get(lines,section,"classlabel"));
+            if(parent.empty())break;
+            if(parent.size()<4 || parent.compare(parent.size()-4,4,".odf"))parent+=".odf";
+            if(!SafeName(parent,".odf") || Lower(parent)==Lower(name) || text(parent).empty())break;
+            name=parent;
+        }
+        return std::string();
+    };
+    const auto wave=[&](const std::string& raw)->std::string {
+        const auto name=AudioValue(raw);
+        if(name.empty())return {};
+        if(name.compare(0,10,"vrv_audio_")==0) {
+            return (projected.count(name) || files.count(name))?name:std::string();
+        }
+        const auto alias="vrv_audio_"+name;
+        if(!SafeName(alias,".wav"))return {};
+        // An alias once projected is stable: a repeat reads no file again and
+        // never overwrites a name this projection does not own.
+        if(projected.count(alias) || files.count(alias))return alias;
+        auto bytes=read?read(name):std::string();
+        if(bytes.size()<12 || bytes.compare(0,4,"RIFF") || bytes.compare(8,4,"WAVE"))return {};
+        if(bytes.size()>MaxFileBytes)throw std::runtime_error("weapon audio too large");
+        files.emplace(alias,std::move(bytes));
+        return alias;
+    };
+    for(const auto& source:originals) {
+        const auto prepared=files.find(source.first);
+        const auto existing=projected.find(source.first);
+        const auto& baseText=prepared!=files.end()?prepared->second:(existing!=projected.end()?existing->second:source.second);
+        auto dataLines=Lines(baseText);
+        if(Get(dataLines,"weaponclass","classlabel").empty())continue;
+        const auto fire=wave(inherited(source.first,"weaponclass","firesound"));
+        if(fire.empty())continue;
+        Set(dataLines,"weaponclass","firesound","\""+fire+"\"");
+        files[source.first]=Join(dataLines);
+    }
+    for(auto& file:files)projected[file.first]=std::move(file.second);
+    return static_cast<int>(files.size());
+}
+inline int ProjectDeployZone(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected) {
+    std::map<std::string,const std::string*> byLower;
+    for(const auto& source:originals) byLower.emplace(Lower(source.first),&source.second);
+    const auto resolveKind=[&](const std::vector<std::string>& own) -> int {
+        // 1 = DeployBuildingClass (tracked deployable/recycler/scavenger, engine RVA 0x149638),
+        // 2 = DeployBuildingHClass (hover deployable/recyclerH/scavengerH, engine RVA 0xbf2d8),
+        // 3 = ConstructionRig / ConstructionRigT.
+        if(!Get(own,"deploybuildinghclass","deployname").empty()) return 2;
+        if(!Get(own,"deploybuildingclass","deployname").empty()) return 1;
+        if(!Get(own,"constructionrigclass","builditem1").empty()) return 3;
+        std::string label=TrimQuotes(Get(own,"gameobjectclass","classlabel"));
+        for(int depth=0;depth<8 && !label.empty();++depth) {
+            if(label=="deploybuildingh" || label=="recyclervehicleh" || label=="scavengerh") return 2;
+            if(label=="deploybuilding" || label=="recyclervehicle" || label=="scavenger") return 1;
+            if(label=="constructionrig" || label=="constructionrigt") return 3;
+            const auto parent=byLower.find(label+".odf");
+            if(parent==byLower.end()) break;
+            const auto plines=Lines(*parent->second);
+            if(!Get(plines,"deploybuildinghclass","deployname").empty()) return 2;
+            if(!Get(plines,"deploybuildingclass","deployname").empty()) return 1;
+            if(!Get(plines,"constructionrigclass","builditem1").empty()) return 3;
+            label=TrimQuotes(Get(plines,"gameobjectclass","classlabel"));
+        }
+        return 0;
+    };
+    int files=0;
+    for(const auto& source:originals) {
+        const auto& name=source.first;
+        const auto lower=Lower(name);
+        if(lower.size()<5 || lower.compare(lower.size()-4,4,".odf")!=0) continue;
+        const auto at=projected.find(name);
+        const auto text=at!=projected.end()?at->second:source.second;
+        auto lines=Lines(text);
+        const int kind=resolveKind(lines);
+        if(!kind) continue;
+        const char* section=(kind==2)?"DeployBuildingHClass":"DeployBuildingClass";
+        Set(lines,section,"DoExtraBuildzoneCheck","false");
+        projected[name]=Join(lines);
+        ++files;
+    }
+    return files;
 }
 inline std::string RecipeSource(const std::string& recipe) {
     const auto source=Get(Lines(recipe),"vrvrecipe","source");
@@ -224,9 +455,11 @@ inline std::string FixedRows(const std::string& text, const std::string& additio
     size_t from=0;
     const std::regex place(R"vrv(Pos\(10, (\d+)\); Size\(230, 16\);)vrv");
     for(auto it=std::sregex_iterator(additions.begin(),additions.end(),place);it!=std::sregex_iterator();++it) {
-        const int at=std::stoi((*it)[1].str())-126, key=(at/17+1)%10;
-        if(at<0 || at%17 || at/17>9) throw std::runtime_error("unsupported VRV command row");
-        rows+=additions.substr(from,static_cast<size_t>(it->position())-from)+"Pos("+std::to_string(px+x[key])+", "+std::to_string(py+y[key])+"); Size("+
+        const int at=std::stoi((*it)[1].str())-126, slot=at/17;
+        if(at<0 || at%17 || slot>10) throw std::runtime_error("unsupported VRV command row");
+        const int key=(slot+1)%10;
+        const int rowX=slot==10?x[0]:x[key], rowY=slot==10?(y[0]+(y[0]-y[9])):y[key];
+        rows+=additions.substr(from,static_cast<size_t>(it->position())-from)+"Pos("+std::to_string(px+rowX)+", "+std::to_string(py+rowY)+"); Size("+
             std::to_string(width)+", "+std::to_string(height)+");";
         from=static_cast<size_t>(it->position()+it->length());
     }
@@ -287,7 +520,7 @@ inline std::string ProjectCommand(const std::string& original, const std::string
     auto text=Join(Lines(original));
     // A source already projected by VRV is not a clean dependency.
     if (text.find("VRV COMMAND ROOTS BEGIN")!=text.npos) throw std::runtime_error("command source already projected");
-    for(int key=6;key<=9;++key) {
+    for(int key=5;key<=9;++key) {
         const auto digit=std::to_string(key);
         const std::regex event("(OnEvent\\(\"PressCommand"+digit+"\"\\)\\s*\\{\\s*)Cmd\\(\"control\\.command\\.item"+digit+"\\.trigger\"\\);");
         text=std::regex_replace(text,event,"$1Cmd(\"script.vrv.tactical.key"+digit+"\");");

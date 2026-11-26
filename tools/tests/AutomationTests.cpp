@@ -9,12 +9,14 @@
 #include "ControllerFixtureInit.h"
 enum { DLL_TEAM_SLOT_RECYCLER,DLL_TEAM_SLOT_FACTORY,DLL_TEAM_SLOT_SERVICE,Get_GOClass,Get_CFG };
 enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY,CMD_BUILD };
-struct Object { bool alive=true,busy=false,powered=true;int cmd=0,group=0,team=1;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
-struct CachedODFInfo { bool exists=true,isBuilding=false,isScout=false;int scrapCost=5;char baseClassLabel[32]="wingman";char buildItems[10][64]={}; };
-static Object objects[8];static int bases[3]={1,0,0},basesB[3]={4,5,0};
+struct Object { bool alive=true,busy=false,powered=true,deployed=false;int cmd=0,group=0,team=1,hp=100;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
+struct CachedODFInfo { bool exists=true,isBuilding=false,isScout=false;int scrapCost=5;char baseClassLabel[32]="wingman";char buildItems[11][64]={}; };
+static Object objects[24];static int bases[3]={1,0,0},basesB[3]={4,5,0};
+static int extraObjectCount=0;
 static bool pairedAutomation=false;
-static CachedODFInfo recycler,factory,scout,tank,scav;
+static CachedODFInfo recycler,factory,scout,tank,scav,midTank,cheapBike,heavyTank;
 static bool selected,groupSelected,liveScav=true,squadSpace=true,buildable=true;
+static const char *lockedODF=NULL;
 static int scavCount=2;
 static float gameClock=30.0f;
 static float GetTime() {return gameClock;}
@@ -32,11 +34,32 @@ static bool IsHumanTeam(int team) {return team==1 || (pairedAutomation && team==
 static int GetTeamNum(Handle h) {return objects[h].team;}
 static int GetGroup(Handle h) {return objects[h].group;}
 static bool IsSelected(Handle h) {return selected && h==2;}
-static bool GetAllGameObjectHandles(size_t &count,Handle *out) {count=objects[6].alive?3:2;if(out) {out[0]=1;out[1]=2;if(count==3) out[2]=6;}return true;}
+static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
+    std::vector<Handle> list={1,2};
+    if(objects[6].alive) list.push_back(6);
+    if(extraObjectCount>0) {
+        for(int i=0;i<extraObjectCount;++i) list.push_back(8+i);
+    } else {
+        int slot=8;
+        for(int i=0;i<scavCount;++i) {
+            objects[slot]=Object();objects[slot].cls="CLASS_SCAVENGER";objects[slot].cfg="scav";objects[slot].team=1;
+            list.push_back(slot++);
+        }
+        if(pairedAutomation) for(int i=0;i<scavCount;++i) {
+            objects[slot]=Object();objects[slot].cls="CLASS_SCAVENGER";objects[slot].cfg="scav";objects[slot].team=2;
+            list.push_back(slot++);
+        }
+    }
+    count=list.size();
+    if(out) for(size_t i=0;i<count;++i) out[i]=list[i];
+    return true;
+}
 static int IFace_GetInteger(const char *name) {return groupSelected && !strcmp(name,"control.group.select2") ? 1 : 0;}
 static bool IFace_IsVisible(const char *name) {return commandPanel && !strcmp(name,"|CommandPanel");}
-static bool IsAround(Handle h) {return h>0&&h<8&&objects[h].alive;}
+static bool IsAround(Handle h) {return h>0&&h<24&&objects[h].alive;}
 static bool IsAlive2(Handle h) {return IsAround(h);}
+static long GetCurHealth(Handle h) {return IsAround(h)?objects[h].hp:0;}
+static bool IsDeployed(Handle h) {return IsAround(h)&&objects[h].deployed;}
 static bool IsBuilding(Handle) {return true;}
 static bool IsPowered(Handle h) {return objects[h].powered;}
 static bool IsBusy(Handle h) {return objects[h].busy;}
@@ -56,11 +79,12 @@ static void RemoveObject(Handle h) {if(h!=3) abort();++navRemoved;objects[h].ali
 static void SetObjectiveName(Handle h,const char *name) {if(h!=3) abort();navName=name;}
 static int GetScrap(int) {return scrap;}
 static int GetMaxScrap(int) {return cap;}
-static bool CanTeamBuildODF(int,const char*) {return buildable;}
+static bool CanTeamBuildODF(int,const char *s) {return buildable && (!lockedODF || !s || strcmp(s,lockedODF)!=0);}
 static bool IsCombatClassLabelName(const char *s) {return !strcmp(s,"wingman");}
 static const CachedODFInfo *GetCachedODFInfo(const char *s) {
     if(!strcmp(s,"recycler")) return &recycler;if(!strcmp(s,"factory")) return &factory;
     if(!strcmp(s,"scout")) return &scout;if(!strcmp(s,"tank")) return &tank;if(!strcmp(s,"scav")) return &scav;
+    if(!strcmp(s,"midtank")) return &midTank;if(!strcmp(s,"cheapbike")) return &cheapBike;if(!strcmp(s,"heavytank")) return &heavyTank;
     if(!strcmp(s,"fvscout_vsr")) return &tank;return NULL;
 }
 static bool GetODFStringInherited(const char*,const char*,const char*,char *out,size_t size) {strcpy_s(out,size,"5");return true;}
@@ -91,18 +115,18 @@ HealAll::HealAll() {memset(this,0,sizeof(*this));}
 UnitOrders::UnitOrders() {InitOrdersFixture(*this);ResetTail();m_Build.producer=AUTOBUILD_FACTORY;m_Build.item=3;m_AutoRecyclerItem=2;m_AutoFactoryItem=3;m_AutoBuildNext=AUTOBUILD_FACTORY;}
 UnitOrders::~UnitOrders() {}
 bool UnitOrders::HasLiveScavenger(int) const {return liveScav;}
-int UnitOrders::CountScavengers(int) const {return scavCount;}
 bool UnitOrders::HasSquadSpace(int) const {return squadSpace;}
 int UnitOrders::SelectedOnDone(int,Handle,int &count) const {count=0;return 0;}
 #include "automation_impl.inc"
 static void Check(bool pass,const char *label) {++checks;if(!pass) {++failures;fprintf(stderr,"FAIL: %s\n",label);} }
 static void Reset(UnitOrders &u) {
     pairedAutomation=false;objects[1]=Object();objects[2]=Object();objects[2].cls="CLASS_FACTORY";objects[2].cfg="factory";objects[2].group=1;
-    objects[6]=Object();objects[6].alive=false;bases[2]=0;navMoves=0;
-    bases[0]=1;bases[1]=0;selected=groupSelected=false;messageNetwork=false;liveScav=squadSpace=buildable=true;cap=scrap=50;buildCalls=0;builtODF[0]=0;
+    objects[6]=Object();objects[6].alive=false;bases[2]=0;navMoves=0;extraObjectCount=0;
+    bases[0]=1;bases[1]=0;selected=groupSelected=false;messageNetwork=false;liveScav=squadSpace=buildable=true;lockedODF=NULL;cap=scrap=50;buildCalls=0;builtODF[0]=0;
     scavCount=2;gameClock=30.0f;
     commandPanel=false;panelTakeovers=0;
     recycler=CachedODFInfo();factory=CachedODFInfo();tank=CachedODFInfo();scout=CachedODFInfo();scout.isScout=true;scav=CachedODFInfo();
+    midTank=CachedODFInfo();cheapBike=CachedODFInfo();heavyTank=CachedODFInfo();
     strcpy_s(scav.baseClassLabel,"scavenger");strcpy_s(recycler.buildItems[1],"scav");strcpy_s(recycler.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
     u=UnitOrders();u.m_TurnCounter=100;u.m_CapFullTurn=-1; // Init gives a fresh game no cap wait
 }
@@ -140,6 +164,62 @@ int main() {
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"Factory immediate AutoBuild starts its chosen Tank at its cost below Cap");
     Reset(immediate);bases[1]=2;scrap=19;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;immediate.AutoBuildStep(10);
     Check(buildCalls==0,"Factory immediate AutoBuild waits when one scrap short instead of substituting a cheaper unit");
+    // T-1014: when the configured immediate unit is tech-locked (unavailable),
+    // fall back to the highest-cost available combat unit ranked below it.
+    Reset(immediate);bases[1]=2;scrap=68;cap=100;
+    scout.scrapCost=50;midTank.scrapCost=60;tank.scrapCost=65;
+    strcpy_s(factory.buildItems[1],"scout");strcpy_s(factory.buildItems[2],"midtank");strcpy_s(factory.buildItems[3],"tank");
+    lockedODF="tank";immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"midtank"),"T-1014: locked immediate slot 3 (65) falls back to slot 2 (60) over slot 1 (50)");
+    Reset(immediate);bases[1]=2;scrap=55;cap=100;
+    scout.scrapCost=50;midTank.scrapCost=60;tank.scrapCost=65;
+    strcpy_s(factory.buildItems[1],"scout");strcpy_s(factory.buildItems[2],"midtank");strcpy_s(factory.buildItems[3],"tank");
+    lockedODF="tank";immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"T-1014: locked immediate slot 3 waits for best fallback slot 2 (60) instead of spending 55 on slot 1 (50)");
+    Reset(immediate);bases[1]=2;scrap=68;cap=100;
+    scout.scrapCost=50;midTank.scrapCost=60;cheapBike.scrapCost=50;heavyTank.scrapCost=80;
+    strcpy_s(factory.buildItems[1],"scout");strcpy_s(factory.buildItems[2],"midtank");strcpy_s(factory.buildItems[8],"cheapbike");strcpy_s(factory.buildItems[9],"heavytank");
+    factory.buildItems[3][0]=0;lockedODF="heavytank";immediate.m_AutoFactoryItem=9;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"midtank"),"T-1014: locked immediate slot 9 (80) picks slot 2 (60) over cheaper higher-slot combat unit slot 8 (50)");
+    Reset(immediate);bases[1]=2;scrap=68;cap=100;
+    scout.scrapCost=50;midTank.scrapCost=60;tank.scrapCost=65;
+    strcpy_s(factory.buildItems[1],"scout");strcpy_s(factory.buildItems[2],"midtank");strcpy_s(factory.buildItems[3],"tank");
+    lockedODF=NULL;immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"T-1014: once slot 3 unlocks, immediate AutoBuild resumes slot 3");
+    Reset(immediate);bases[1]=2;scrap=68;cap=100;
+    scav.scrapCost=20;tank.scrapCost=65;
+    strcpy_s(factory.buildItems[2],"scav");strcpy_s(factory.buildItems[3],"tank");
+    lockedODF="tank";immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"T-1014: locked immediate slot never falls back to non-combat units");
+    // Factory with a Drop Off rally point (CMD_DROPOFF) and !busy is idle and must still build.
+    Reset(immediate);bases[1]=2;scrap=68;cap=100;midTank.scrapCost=60;
+    strcpy_s(factory.buildItems[2],"midtank");objects[2].cmd=CMD_DROPOFF;
+    immediate.m_AutoFactoryItem=2;immediate.m_ImmediateBuild[1]=1;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"midtank"),"T-1014: factory with CMD_DROPOFF rally point still runs immediate AutoBuild");
+    // Dual immediate AutoBuild starvation guard: Factory (60) turn holds at scrap 55 so Recycler (50) cannot steal scrap forever.
+    Reset(immediate);bases[1]=2;scrap=55;cap=140;scout.scrapCost=50;midTank.scrapCost=60;
+    strcpy_s(factory.buildItems[2],"midtank");
+    immediate.m_AutoFactoryItem=2;immediate.m_AutoRecyclerItem=2;
+    immediate.m_ImmediateBuild[0]=immediate.m_ImmediateBuild[1]=1;
+    immediate.m_AutoBuildNext=UnitOrders::AUTOBUILD_FACTORY;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"T-1014: dual immediate AutoBuild holds Factory turn at 55 scrap instead of letting Recycler (50) starve it");
+    scrap=60;immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"midtank")&&immediate.m_AutoBuildNext==UnitOrders::AUTOBUILD_RECYCLER,"T-1014: once scrap hits 60, Factory builds and hands turn to Recycler");
+    // If Factory's unit exceeds maxScrap (unaffordable even at full Cap), Recycler is not starved.
+    Reset(immediate);bases[1]=2;scrap=55;cap=80;scout.scrapCost=50;heavyTank.scrapCost=100;
+    strcpy_s(factory.buildItems[9],"heavytank");
+    immediate.m_AutoFactoryItem=9;immediate.m_AutoRecyclerItem=2;
+    immediate.m_ImmediateBuild[0]=immediate.m_ImmediateBuild[1]=1;
+    immediate.m_AutoBuildNext=UnitOrders::AUTOBUILD_FACTORY;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"T-1014: Factory item above maxScrap does not block Recycler");
     // T-912: a craft keeps its weapon modifications because AutoBuild queues
     // the configured ODF name itself (the weapon slots come from that name's
     // _config.odf when the unit joins the world); a variant must not be
@@ -181,14 +261,50 @@ int main() {
     Reset(waits);bases[1]=2;waits.m_BuildDelay=10;waits.m_ImmediateBuild[1]=1;scrap=20;waits.AutoBuildStep(10);
     Check(buildCalls==1&&!strcmp(builtODF,"tank"),"Immediate AutoBuild ignores the cap wait");
     Reset(u);liveScav=false;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"no scavenger left: one first, also with the scrap full");
-    // T-660: the opening. The owner's game: Cap on the recycler's scout, scrap full, no scavenger.
-    Reset(u);scavCount=0;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: the first build is a scavenger");
-    Reset(u);scavCount=1;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: and the second");
-    Reset(u);scavCount=2;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"opening over: the capped unit");
-    Reset(u);scavCount=1;bases[1]=2;objects[1].busy=true;u.AutoBuildStep(10);Check(buildCalls==0,"opening: recycler busy, the factory waits too");
-    Reset(u);scavCount=1;bases[1]=2;scrap=10;scav.scrapCost=20;u.m_ImmediateBuild[1]=1;tank.scrapCost=5;u.AutoBuildStep(10);Check(buildCalls==0,"opening: no scrap for the scavenger, nothing else takes it");
-    Reset(u);scavCount=1;gameClock=601.0f;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"after the opening one lost scavenger stops nothing");
+    // T-660 / T-990: configurable minimum automatically built scavengers (0..10, default 1).
+    Reset(u);scavCount=0;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: default minimum 1 builds the first scavenger");
+    Reset(u);scavCount=1;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"opening: default minimum 1 is satisfied by one scavenger");
+    Reset(u);scavCount=0;liveScav=false;u.m_MinScavengers=0;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"minimum 0 disables automatic scavengers even when none is alive");
+    Reset(u);scavCount=1;u.m_MinScavengers=2;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"opening: minimum 2 builds the second scavenger");
+    Reset(u);scavCount=2;u.m_MinScavengers=2;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"opening over at minimum 2: the capped unit");
+    Reset(u);scavCount=1;u.m_MinScavengers=2;bases[1]=2;objects[1].busy=true;u.AutoBuildStep(10);Check(buildCalls==0,"opening: recycler busy below minimum, the factory waits too");
+    Reset(u);scavCount=1;u.m_MinScavengers=2;bases[1]=2;scrap=10;scav.scrapCost=20;u.m_ImmediateBuild[1]=1;tank.scrapCost=5;u.AutoBuildStep(10);Check(buildCalls==0,"opening: no scrap for the scavenger below minimum, nothing else takes it");
+    Reset(u);scavCount=1;gameClock=601.0f;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"after the opening default minimum 1 lets capped unit build when 1 scavenger exists");
+    Reset(u);scavCount=1;gameClock=601.0f;u.m_MinScavengers=3;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"after the opening minimum 3 still rebuilds up to 3 scavengers");
+    Reset(u);scavCount=0;liveScav=false;u.m_MinScavengers=0;gameClock=601.0f;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scout"),"after the opening minimum 0 never forces a scavenger");
+    // T-994: CountScavengers counts only mobile, non-deployed scavengers (excludes deployed extractors and deployed scavengers).
+    Reset(u);extraObjectCount=6;
+    objects[8]=Object();objects[8].cls="CLASS_SCAVENGER";objects[8].deployed=false;
+    objects[9]=Object();objects[9].cls="CLASS_SCAVENGERH";objects[9].deployed=false;
+    objects[10]=Object();objects[10].cls="CLASS_EXTRACTOR";objects[10].deployed=true;
+    objects[11]=Object();objects[11].cls="CLASS_EXTRACTOR";objects[11].deployed=false;
+    objects[12]=Object();objects[12].cls="CLASS_SCAVENGER";objects[12].deployed=true;
+    objects[13]=Object();objects[13].cls="CLASS_SCAVENGER";objects[13].team=2;
+    Check(u.CountScavengers(1)==2,"CountScavengers counts only alive mobile team scavengers and excludes extractors and deployed scavengers");
+    u.m_MinScavengers=3;u.AutoBuildStep(10);
+    Check(buildCalls==1&&!strcmp(builtODF,"scav"),"with 2 deployed extractors and 2 mobile scavengers, minimum 3 builds a 3rd mobile scavenger");
+    Reset(u);extraObjectCount=4;
+    objects[8]=Object();objects[8].cls="CLASS_SCAVENGER";objects[8].deployed=false;
+    objects[9]=Object();objects[9].cls="CLASS_EXTRACTOR";objects[9].deployed=true;
+    objects[10]=Object();objects[10].cls="CLASS_EXTRACTOR";objects[10].deployed=true;
+    objects[11]=Object();objects[11].cls="CLASS_EXTRACTOR";objects[11].deployed=true;
+    u.m_MinScavengers=3;gameClock=601.0f;u.AutoBuildStep(10);
+    Check(buildCalls==1&&!strcmp(builtODF,"scav"),"after opening, 3 deployed extractors do not satisfy minimum 3 mobile scavengers");
     Reset(u);scavCount=0;liveScav=false;u.m_Build.producer=UnitOrders::AUTOBUILD_OFF;u.AutoBuildStep(10);Check(buildCalls==0,"Cap off: no change");
+    // T-995: Factory slot 10 (e.g. Hadean Krahanos) builds on Immediate and Cap AutoBuild,
+    // and an unbuildable/unaffordable Factory must never starve an enabled Recycler.
+    Reset(u);bases[1]=2;u.m_AutoFactoryItem=10;strcpy_s(factory.buildItems[10],"tank");u.m_ImmediateBuild[1]=1;scrap=20;tank.scrapCost=20;
+    u.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"factory slot 10 builds immediately when scrap reaches cost");
+    Reset(u);bases[1]=2;u.m_AutoBuildNext=UnitOrders::AUTOBUILD_FACTORY;u.m_AutoFactoryItem=9;u.m_AutoRecyclerItem=2;
+    u.m_ImmediateBuild[0]=1;u.m_ImmediateBuild[1]=1;scrap=30;scout.scrapCost=20;tank.scrapCost=80;
+    strcpy_s(factory.buildItems[9],"tank");
+    u.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"when Factory cannot afford its immediate item, enabled Recycler still builds instead of starving");
+    Reset(u);bases[1]=2;u.m_AutoBuildNext=UnitOrders::AUTOBUILD_FACTORY;u.m_AutoFactoryItem=9;u.m_AutoRecyclerItem=2;
+    u.m_ImmediateBuild[0]=1;u.m_ImmediateBuild[1]=1;scrap=50;scout.scrapCost=20;factory.buildItems[9][0]=0;
+    u.AutoBuildStep(10);
+    Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"when Factory item slot is empty/locked, enabled Recycler still builds instead of starving");
     Reset(u);liveScav=false;scrap=20;u.AutoBuildStep(10);Check(!strcmp(builtODF,"scav"),"missing scavenger still recovers below Cap");
     Reset(u);u.m_Build.producer=UnitOrders::AUTOBUILD_OFF;u.AutoBuildStep(10);Check(buildCalls==0,"explicit AutoBuild Off does not queue fallback Scouts");
     Reset(u);selected=true;u.AutoBuildStep(10);Check(buildCalls==1,"fallback no longer stalls while the player keeps a unit selected");

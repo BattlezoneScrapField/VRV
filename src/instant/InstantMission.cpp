@@ -1003,6 +1003,7 @@ void instantMission::DoGenericStrategy()
 		const int hpPercent = IFace_GetInteger("vrv.match.doublehp");
 		const int ammoPercent = IFace_GetInteger("vrv.match.doubleammo");
 		vrv::doublestats::Init(hpPercent, ammoPercent);
+		vrv::parallelscrap::SetEnabled(IFace_GetInteger("vrv.match.concurrentextractor") != 0 ? 1 : 0);
 		VrvLog("Stats: health %d%%, ammo %d%%", vrv::doublestats::HpPercent(), vrv::doublestats::AmmoPercent());
 		m_HumanScrapCheat = IFace_GetInteger("options.instant.int5");
 		// The 1.3 IA respawns with the sniper rifle.

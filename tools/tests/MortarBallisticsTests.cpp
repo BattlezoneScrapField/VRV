@@ -37,6 +37,15 @@ int main() {
     Check(!Elevation(speed, gravity, -20.0f, angle), "negative range is refused");
     Check(!Elevation(std::nanf(""), gravity, 100.0f, angle), "nan speed is refused");
     Check(!Elevation(speed, gravity, std::nanf(""), angle), "nan range is refused");
+    // T-1017: projected mortar rung TGA and cfg generator.
+    const std::string tga = MarkTga();
+    Check(tga.size() == 18u + 16u * 4u * 4u, "rung TGA has exact 16x4 BGRA byte length");
+    Check(tga[2] == 2 && tga[12] == 16 && tga[14] == 4 && tga[16] == 32 && tga[17] == 0x20, "rung TGA header is uncompressed 32-bit top-left");
+    Check(static_cast<unsigned char>(tga[18 + 1]) == 130 && static_cast<unsigned char>(tga[18 + 4 + 1]) == 255 && static_cast<unsigned char>(tga[18 + 3]) == 255, "rung TGA carries green bar with darker ends");
+    const std::string cfg = MarkCfg(1.0f);
+    Check(cfg.find("VrvMortarLadderMark0L") != std::string::npos && cfg.find("VrvMortarLadderMark12R") != std::string::npos, "rung cfg defines all 13 L/R rows");
+    Check(cfg.find("VrvMortarLadderMark6L\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size(16,4);") != std::string::npos, "horizon row is twice as wide as standard rungs");
+    Check(cfg.find("VrvMortarLadderMark0L\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size(8,4);") != std::string::npos, "off-horizon rung uses base width");
     std::printf("PASS: %d mortar ladder ballistics checks\n", checks);
     return 0;
 }

@@ -26,6 +26,7 @@
 #include "MapUtils.h"
 #include "HitmarkerHost.h"
 #include "CombatEvents.h"
+#include "Untouchable.h"
 #include "LocalSoundPool.h"
 #include "ProfilePath.h"
 #include "SatelliteRtsHost.h"
@@ -555,7 +556,7 @@ const Settings &Current() { return S().settings; }
 void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value,int Source)
 {
 	if(GetCurWorld()==0)combat::Measure(Owner,Victim,HpBefore,MaxHp,Value);
-	if(GetCurWorld()==0) {combat::NoteHit(Owner,Victim,Value,GetTime());combat::Damage(Owner,Victim,Source,Value);}
+	if(GetCurWorld()==0) {combat::NoteHit(Owner,Victim,Value,GetTime());combat::Damage(Owner,Victim,Source,Value);if(std::isfinite(Value)&&Value>0.0f)vrv::untouchable::NoteDamage(Victim);}
 	State &s = S();
 	if(!s.started || (GetCurWorld() != 0) || !Victim) return;
 	if(!Allowed() || !s.settings.enabled) return;

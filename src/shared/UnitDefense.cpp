@@ -2879,13 +2879,14 @@ void UnitDefense::GateTurretFire(Handle h) const
 Handle UnitDefense::ClearMoveTarget(Handle h, Handle Preferred) const
 {
 	if(!h || !IsAlive2(h) || IsPlayer(h)) return 0;
-	if(GetCurrentCommand(h) != CMD_GO) return 0;
+	const int cmd = GetCurrentCommand(h);
+	if((cmd != CMD_GO) && (cmd != CMD_FOLLOW) && (cmd != CMD_FORMATION) && (cmd != CMD_DEFEND)) return 0;
 	if((GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= kLOW_AMMO_RATIO)) return 0;
 	const int team = GetTeamNum(h);
 	if(team <= 0) return 0;
 	const Vector pos = PositionOf(h);
 	const float ownReach = WeaponReach(h, m_Turn);
-	const float range = (ownReach > 0.0f) ? (ownReach * 0.95f) : 155.0f;
+	const float range = (ownReach > 0.0f) ? (ownReach * 0.95f) : 185.0f;
 	if(IsEnemyOf(team, Preferred) && (DistanceXZ(pos, PositionOf(Preferred)) <= range) && ClearFireLane(h, Preferred))
 		return Preferred;
 	const Handle current = GetTarget(h);
@@ -2908,7 +2909,8 @@ Handle UnitDefense::ClearMoveTarget(Handle h, Handle Preferred) const
 	for(int i = 0; i < m_NumFoes; ++i) consider(m_Foe[i].h);
 	for(int i = 0; i < m_NumSoft; ++i) consider(m_Soft[i].h);
 	for(int i = 0; i < m_NumGuns; ++i) consider(m_Gun[i].h);
-	if(!best && (m_ScanTurn < 0)) {
+	const bool scanStale = (m_ScanTurn < 0) || ((m_Turn - m_ScanTurn) > std::max(1, m_TPS));
+	if(!best && scanStale) {
 		size_t count = 0; GetAllGameObjectHandles(count, NULL);
 		std::vector<Handle> all(count);
 		if(count && GetAllGameObjectHandles(count, all.data())) {
@@ -2926,9 +2928,17 @@ void UnitDefense::HeavyMoveFire()
 	for(int u = 0; u < m_NumUnits; ++u)
 	{
 		const Unit &U = m_Unit[u];
-		if(!U.job || !U.heavy || (U.state == STATE_REPAIR) || !U.h) continue;
-		const Handle target = ClearMoveTarget(U.h, U.target);
-		if(target) FireAt(U.h, target, true);
+		if(!U.job || (U.state == STATE_REPAIR) || !U.h || !IsAlive2(U.h)) continue;
+		if(U.heavy) {
+			const Handle target = ClearMoveTarget(U.h, U.target);
+			if(target) FireAt(U.h, target, true);
+		} else if((U.state == STATE_RESPOND || U.state == STATE_STRIKE) && U.orderCmd == CMD_NONE &&
+			IsEnemyOf(GetTeamNum(U.h), U.target) && (GetMaxAmmo(U.h) <= 0.0f || GetAmmo(U.h) > kLOW_AMMO_RATIO)) {
+			const float ownReach = WeaponReach(U.h, m_Turn);
+			if(ownReach > 0.0f && DistanceXZ(PositionOf(U.h), PositionOf(U.target)) < ownReach * 0.95f &&
+				ClearFireLane(U.h, U.target))
+				FireAt(U.h, U.target, true);
+		}
 	}
 }
 
@@ -2999,7 +3009,11 @@ bool UnitDefense::HoldDefendDistance(int u, Handle Enemy)
 		const Handle h=m_Gun[g].h;
 		if(!IsEnemyOf(team,h) || (!IsBuilding(h) && !IsDeployed(h)) || !IsPowered(h)) continue;
 		const float reach=WeaponReach(h,m_Turn);
-		if(reach>0 && (DistanceXZ(PositionOf(h),target)<reach+80 || DistanceXZ(PositionOf(h),pos)<reach+80)) ++guns;
+		if(reach<=0) continue;
+		const Vector gunPos=PositionOf(h);
+		const bool coversTarget=DistanceXZ(gunPos,target)<reach+45 && TerrainView(gunPos,target);
+		const bool coversPos=DistanceXZ(gunPos,pos)<reach+25 && TerrainView(gunPos,pos);
+		if(coversTarget || coversPos) ++guns;
 	}
 	if(!guns) return false;
 	if(LocalAdvantage(U.h,Enemy)) return false;
@@ -3678,19 +3692,15 @@ void UnitDefense::UpdateSecureUnit(int u, const TeamView &V, int TPS)
 		}
 	}
 
-	// Engage any enemy fighter close to the unit or close to the pool being secured.
+	// Engage any nearby enemy (combat or harvester/support) close to the unit.
+	// HoldDefendDistance still prevents suiciding into a protecting tower.
 	const Handle nearFoe = ThreatNear(team, pos, 145.0f);
 	if(!hit && (nearFoe != 0) && (nearFoe != U.post))
 	{
-		char foeClass[64] = "";
-		GetObjInfo(nearFoe, Get_GOClass, foeClass);
-		if(!IsSoftClass(foeClass))
-		{
-			U.state = STATE_RESPOND;
-			U.respondPost = U.post;
-			U.respondBase = false;
-			U.target = nearFoe;
-		}
+		U.state = STATE_RESPOND;
+		U.respondPost = U.post;
+		U.respondBase = false;
+		U.target = nearFoe;
 	}
 
 	if(U.state == STATE_RESPOND)
@@ -3903,8 +3913,30 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 	if(U.job && U.state!=STATE_REPAIR && (U.state!=STATE_RESPOND || U.heavy) && m_Turn>=U.flankUntil &&
 		(formationCommand==CMD_ATTACK || formationCommand==CMD_NONE ||
 		 (formationCommand==CMD_GO && DistanceXZ(current,Vector(U.orderX,0,U.orderZ))<18))) {
+		// T-1003: Walkers and Treaded actively engaging a clear in-range target keep
+		// attacking unless physically overlapping another ally (<12 m) instead of
+		// dropping Attack to slowly shuffle into a wide formation berth.
+		bool skipCombatShuffle = false;
+		if(U.heavy && formationCommand==CMD_ATTACK) {
+			const int unitTeam = GetTeamNum(U.h);
+			const Handle activeTarget = IsEnemyOf(unitTeam, GetCurrentWho(U.h)) ? GetCurrentWho(U.h) : U.target;
+			if(IsEnemyOf(unitTeam, activeTarget) && ClearFireLane(U.h, activeTarget)) {
+				const float ownReach = WeaponReach(U.h, m_Turn);
+				const float engageRange = (ownReach > 0.0f) ? (ownReach * 0.95f) : 185.0f;
+				if(DistanceXZ(current, PositionOf(activeTarget)) <= engageRange) {
+					bool overlapping = false;
+					for(int j = 0; j < m_NumUnits && !overlapping; ++j) {
+						const Unit &other = m_Unit[j];
+						if(j == u || !other.job || !other.h || !IsAlive2(other.h)) continue;
+						if(GetTeamNum(other.h) != unitTeam && !IsTeamAllied(unitTeam, GetTeamNum(other.h))) continue;
+						if(DistanceXZ(current, PositionOf(other.h)) < 12.0f) overlapping = true;
+					}
+					skipCombatShuffle = !overlapping;
+				}
+			}
+		}
 		Vector place;
-		if(FormationPlace(u,current,place) && DistanceXZ(current,place)>6) {
+		if(!skipCombatShuffle && FormationPlace(u,current,place) && DistanceXZ(current,place)>6) {
 			GiveGoto(u,place);U.flankUntil=m_Turn+3*TPS;return;
 		}
 	}

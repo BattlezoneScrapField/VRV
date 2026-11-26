@@ -33,7 +33,11 @@ try {
         if($LASTEXITCODE -ne 1 -or ($redOutput -join "`n") -notmatch 'FAIL: fast flick passes original turn cap at unchanged gain'){
             throw 'Native preimage must fail the unchanged flick oracle.'
         }
-        Write-Host 'Preimage control rejected by the same flick oracle.'
+        $redScaleOutput=& $exe $capture red-scale 2>&1
+        if($LASTEXITCODE -ne 1 -or ($redScaleOutput -join "`n") -notmatch 'FAIL: pilot uniform FPS look sensitivity equalizes 40/70 to 40/40'){
+            throw 'Native preimage must fail the unchanged uniform pilot scale oracle.'
+        }
+        Write-Host 'Preimage controls rejected by the same flick and uniform-scale oracles.'
         & $exe $capture
         if($LASTEXITCODE){throw "Native pilot fixture failed ($flags)."}
     }

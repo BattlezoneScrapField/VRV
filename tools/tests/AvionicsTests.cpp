@@ -3,6 +3,7 @@
 // Pure core only; the host is exercised live.
 #include "GamePrefs.h"
 #include "Avionics.h"
+#include "ExperimentalPrefs.h"
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -520,6 +521,46 @@ int main() {
         CHECK(!ApdPlacement(On(),9,0,0,1920,1080).w&&!WarnPlacement(On(),1,0,0,0,0).w&&!TadPlacement(On(),1,0,0,0,0).w&&
             !ApdPlacement(On(),1,0,0,100,10).w);
     }
+
+    // T-1018: RLD modes (DEM/TSM/THR), threat-priority contact ordering, 3D reticle brackets, and ExperimentalPrefs round-trip.
+    {
+        CHECK(std::string(RadarModeName(RadarDem))=="DEM"&&std::string(RadarModeName(RadarTsm))=="TSM"&&
+            std::string(RadarModeName(RadarThreat))=="THR");
+        CHECK(RadarModeGridDensity(RadarDem)==0&&RadarModeGridDensity(RadarTsm)==50&&RadarModeGridDensity(RadarThreat)==25);
+        Contacts c;
+        c.Observe(1.0,{{10,{10,0,0},Friendly,1},{20,{100,0,0},Hostile,2}});
+        const Panel p=Evaluate(On(),{true,true,2,0,false,0,0,false,0,-1,{}});
+        const auto demRows=TargetRowsForMode(c,p,0,{1,0,0},{0,1,0},{0,0,1},RadarDem);
+        const auto thrRows=TargetRowsForMode(c,p,0,{1,0,0},{0,1,0},{0,0,1},RadarThreat);
+        CHECK(demRows.size()==2&&demRows[0].find("FRIENDLY")!=std::string::npos);
+        CHECK(thrRows.size()==2&&thrRows[0].find("HOSTILE")!=std::string::npos);
+        for(int kind=0;kind<BracketKindCount;++kind) {
+            const auto px=BracketPixels(kind,28);
+            CHECK(px.size()==28u*28u*4u);
+            // Hollow centre so the target craft remains visible inside the bracket.
+            CHECK(px[(14u*28u+14u)*4u+3]==0);
+            // Corner pixel lit with the bracket's colour.
+            CHECK(px[0]==kBRACKET_RGB[kind][0]&&px[1]==kBRACKET_RGB[kind][1]&&px[2]==kBRACKET_RGB[kind][2]&&px[3]>200);
+            CHECK(!BracketTexture(kind,1.f).empty());
+        }
+        const auto withBox=PresentationFiles(On(),"VrvAvionicsApd4","VrvAvionicsWarn4","VrvAvionicsTad4","vrv_avionics4.cfg","vrv_avionics_track4.wav",1.f,"VrvAvionicsBox4");
+        CHECK(withBox.size()==3+12+BracketKindCount);
+        const auto& bcfg=withBox.at("vrv_avionics4.cfg");
+        CHECK(Has(bcfg,"CreateControl(\"VrvAvionicsBox4\",\"STATIC\")")&&Has(bcfg,"Cmd(\"iface.deactivate |VrvAvionicsBox4\")"));
+        for(int kind=0;kind<BracketKindCount;++kind) {
+            CHECK(withBox.count(BracketFile("vrv_avionics4.cfg",kind)+".dds"));
+            CHECK(Has(bcfg,"Cmd(\"iface.deactivate |"+BracketName("VrvAvionicsBox4",kind)+"\")"));
+        }
+        vrv::experimental::Settings exp;
+        CHECK(exp.ragdoll==0&&exp.radar==0);
+        exp.ragdoll=1;exp.radar=1;
+        vrv::experimental::Settings parsed;
+        CHECK(vrv::experimental::Parse(vrv::experimental::Text(exp),parsed)&&parsed==exp);
+        CHECK(!vrv::experimental::Parse("bogus\n",parsed));
+        const std::string menu=vrv::experimental::MenuCommands(exp);
+        CHECK(Has(menu,"Cmd(\"vrv.exp.ragdoll 1\");")&&Has(menu,"Cmd(\"vrv.exp.radar 1\");"));
+    }
+
     std::printf("PASS: avionics core %d checks\n",checks);
     return 0;
 }

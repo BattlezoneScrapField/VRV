@@ -14,7 +14,7 @@ static Picture Image(int value){Picture out;out.w=32;out.h=16;out.rgba.resize(32
 [[maybe_unused]] static bool DoesFileExist(const char*name){return vfs.count(name)!=0;}
 [[maybe_unused]] static bool LoadFile(const char*name,void*out,size_t&size){const auto found=vfs.find(name);if(found==vfs.end())return false;const auto n=advertised?advertised:found->second.size();if(!out){size=n;return false;}++bodyReads;if(size<found->second.size())return false;std::memcpy(out,found->second.data(),found->second.size());size=found->second.size();return true;}
 namespace vrv {namespace crosshair {
-struct State {bool loaded=true;int pack=0;Tint tint[kTINT_TARGETS];};
+struct State {bool loaded=true;int pack=0;Tint tint[kTINT_TARGETS];uint8_t themeRgb[3]={0,112,224};};
 static State state;
 static State& Current(){return state;}
 static fs::path Folder(){return fs::path("private-profile");}
@@ -43,5 +43,8 @@ int main(){Picture out;vfs["ir_cann.dds"]=PictureDds(Image(210));
     Check(ReticleSheet("ir_cann",out)&&out.rgba==tinted.rgba,"owned generated sheet uses original source and applies tint once");
     profile.clear();vfs["ir_cann.dds"]=PictureDds(Image(210));auto external=Image(210);Colour(external,state.tint[kTINT_RETICLES]);
     Check(ReticleSheet("ir_cann",out)&&out.rgba==external.rgba,"installed art retains transparency under the selected tint");
+    state.tint[kTINT_RETICLES]=MakeTintFor(kTINT_RETICLES,kTINT_THEME,0,100,100);state.themeRgb[0]=220;state.themeRgb[1]=40;state.themeRgb[2]=10;
+    auto themed=Image(210);Colour(themed,EffectiveTint(state.tint[kTINT_RETICLES],220,40,10));
+    Check(ReticleSheet("ir_cann",out)&&out.rgba==themed.rgba,"Theme reticle mode tints installed art with the active HUD theme colour");
     std::printf("PASS: %d production Crosshair source checks\n",checks);
 }

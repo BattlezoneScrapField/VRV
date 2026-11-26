@@ -33,7 +33,7 @@ try {
 	if ($prep -notmatch 'else if\(mode==vrv::mymaps::kTRIP\)\s*\{[^}]*OpenMyMap\(projected,myMaps\)') { throw 'The menu trip does not open My maps rows (MapPreparation.cpp OpenMyMap).' }
 	if ($prep -notmatch 'myMaps=mode==vrv::mymaps::kTRIP\?vrv::mymaps::ReadTable\(\)') { throw 'The trip must read the rows the menu showed before it lists the maps again.' }
 	if (([regex]::Matches($prep, 'projected\.emplace\(vrv::mymaps::kLIST,vrv::mymaps::Publish\(\)\)')).Count -ne 2) { throw 'The startup and every trip must mount the list.' }
-	if ($prep -notmatch 'IFace_SetInteger\("vrv\.maps\.edit",1\)') { throw 'A map opened from My maps must be an editing session (vrv.maps.edit).' }
+	if ($prep -notmatch 'IFace_SetInteger\("vrv\.maps\.edit",edit\)') { throw 'A map opened from My maps must be an editing session (vrv.maps.edit from vrv.maps.editload, T-1009).' }
 	$boot = & $strip 'src/shared/WorkshopBootstrap.cpp'
 	if ($boot -notmatch '(?s)void ReleaseWorkshopRuntimeData\(\).*?vrv::mymaps::Publish\(') { throw 'The end of a mission must list the maps it saved (WorkshopBootstrap.cpp ReleaseWorkshopRuntimeData).' }
 	$package = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Get-PackageData.ps1'))
@@ -42,6 +42,14 @@ try {
 	$trip = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'src/shared/MyMaps.h')), 'kTRIP = (\d+);').Groups[1].Value
 	if ($maps -notmatch 'ExecOptional\("vrv_mymaps_list\.cfg"\);' -or $maps -notmatch ('Cmd\("vrv\.play\.trip ' + $trip + '"\);\s*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);') -or
 		$maps -notmatch 'OnEvent\("ShowMine"\)\s*\{[^}]*Activate\("\|VrvMyMaps"\);') { throw 'Map Creator''s My maps does not show the list or open its row (New-MainMenu.ps1).' }
+	# T-1011: the list's integer variable is the selected row's 0-based index.
+	if ($prep -notmatch 'RowFromSelection\(IFace_GetInteger\("vrv\.maps\.open"\)\)') { throw 'OpenMyMap must turn the list selection (0-based) into the 1-based row (MyMaps.h RowFromSelection).' }
+	$vars = [IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Shell/vrv_maps_vars.cfg'))
+	if ($vars -notmatch 'CreateInteger\("vrv\.maps\.open", 0\);') { throw 'vrv.maps.open is the list selection index: it must default to 0 (the first row).' }
+	if ($maps -notmatch 'Cmd\("vrv\.maps\.open 0"\);') { throw 'ShowMine must pick the first row by its index (0), not 1 (New-MainMenu.ps1).' }
+	# T-1012: the MPI tick builds the computers' bases; an editing session must skip it.
+	$strat = & $strip 'src/strategy/VRVStrat.cpp'
+	if ($strat -notmatch '(?s)void Strategy02::ExecuteMpi\(void\)\s*\{\s*if\(EditingSession\(\)\)\s*return;') { throw 'An editing session must skip the MPI tick that builds the computers (VRVStrat.cpp ExecuteMpi, T-1012).' }
 	Write-Host 'PASS: My maps list, table, trip and wiring.'
 } finally {
 	if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }

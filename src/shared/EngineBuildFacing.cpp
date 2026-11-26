@@ -139,4 +139,58 @@ const char* Install(HMODULE module)
     }
     return "active";
 }
+// T-1015: On public BZCC 2.0.185, CheckBuildCells (RVA 0x271ac0) already validates
+// every cell of a building footprint (empty occupancy, passable buildable ground,
+// allied base zone, buildSupport). Preview commands then also call CheckFlat
+// (RVA 0x27191c), which rejects any green build-zone cell bordering two existing
+// flattened buildings whose pads differ by more than 0.02 m (2 cm) even though
+// actual build execution (0xb7895 / 0xbd065) never calls CheckFlat. Returning true
+// here preserves all red-zone/cliff/water/occupied/enemy rejections from
+// CheckBuildCells while allowing placement on every green build-zone tile.
+const char* InstallGreenBuildZones(HMODULE module)
+{
+    static bool active = false;
+    if(active) return "active";
+    auto* candidate = vrv::messages::VerifiedImage(module);
+    if(!candidate) return "unavailable (engine identity)";
+    constexpr unsigned kCHECK_FLAT = 0x27191c;
+    constexpr unsigned kCOOKIE_RVA = 0x45c034;
+    constexpr unsigned kFLAT_CALLS[] = { 0xb9d5d, 0xbe4c9, 0x1398d9, 0x148842 };
+    const unsigned char patchedBytes[] = { 0xb0, 0x01, 0xc3 }; // mov al, 1; ret
+    if(!vrv::messages::Readable(candidate + kCHECK_FLAT, 16))
+        return "unavailable (checkflat unreadable)";
+    if(memcmp(candidate + kCHECK_FLAT, patchedBytes, sizeof(patchedBytes)) == 0) {
+        active = true;
+        return "active";
+    }
+    const unsigned char head[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x0c, 0xa1 };
+    const unsigned char tail[] = { 0x33, 0xc5, 0x89, 0x45, 0xfc };
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(candidate);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(candidate + dos->e_lfanew);
+    const auto liveCookieVa = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(candidate + kCOOKIE_RVA));
+    const auto preferredCookieVa = static_cast<std::uint32_t>(nt->OptionalHeader.ImageBase + kCOOKIE_RVA);
+    std::uint32_t seenCookie = 0;
+    memcpy(&seenCookie, candidate + kCHECK_FLAT + 7, sizeof(seenCookie));
+    if(memcmp(candidate + kCHECK_FLAT, head, sizeof(head)) ||
+       (seenCookie != liveCookieVa && seenCookie != preferredCookieVa) ||
+       memcmp(candidate + kCHECK_FLAT + 11, tail, sizeof(tail)))
+        return "unavailable (checkflat prologue signature)";
+    const unsigned char afterCall[] = { 0x33, 0xc9, 0x83, 0xc4, 0x0c, 0x84, 0xc0 };
+    for(const auto site : kFLAT_CALLS) {
+        if(!vrv::messages::Readable(candidate + site, 12) || candidate[site] != 0xe8 ||
+           candidate + site + 5 + *reinterpret_cast<const int*>(candidate + site + 1) != candidate + kCHECK_FLAT ||
+           memcmp(candidate + site + 5, afterCall, sizeof(afterCall)))
+            return "unavailable (checkflat caller signature)";
+    }
+    DWORD old = 0;
+    if(!VirtualProtect(candidate + kCHECK_FLAT, sizeof(patchedBytes), PAGE_EXECUTE_READWRITE, &old))
+        return "unavailable (checkflat patch protection)";
+    memcpy(candidate + kCHECK_FLAT, patchedBytes, sizeof(patchedBytes));
+    const bool flushed = FlushInstructionCache(GetCurrentProcess(), candidate + kCHECK_FLAT, sizeof(patchedBytes)) != FALSE;
+    DWORD ignored = 0;
+    if(!VirtualProtect(candidate + kCHECK_FLAT, sizeof(patchedBytes), old, &ignored) || !flushed)
+        return "unavailable (checkflat patch finalize)";
+    active = true;
+    return "active";
+}
 }}

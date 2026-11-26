@@ -10,15 +10,18 @@ namespace vrv { namespace pilotsteer {
 constexpr int Range=64;
 constexpr DWORD BeforeRva=0x1957eb,AfterRva=0x195877,SimRva=0x16b35b;
 constexpr DWORD PitchRva=0x19576e;
-constexpr DWORD AxisRva=0x468754+2*0x54,SteerRva=0x8062e0,PlayerRva=0x48d8c8;
+constexpr DWORD ScaleEnterRva=0x19563e,ScaleExitRva=0x1958ca;
+constexpr DWORD AxisTableRva=0x468754;
+constexpr DWORD AxisRva=AxisTableRva+2*0x54,PitchAxisRva=AxisTableRva+3*0x54;
+constexpr DWORD SteerRva=0x8062e0,PitchOutRva=0x8062e4,ScaleExitByteRva=0x8062e9,PlayerRva=0x48d8c8;
 constexpr unsigned char AfterBytes[]={0x8b,0x55,0xf4,0x3b,0xfe};
 constexpr unsigned char SimBytes[]={0xf3,0x0f,0x10,0x87,0x18,0x07,0,0};
 
 class Adapter {
-    engine185::EventHook before_,after_,sim_,pitch_;
+    engine185::EventHook before_,after_,sim_,pitch_,scaleEnter_,scaleExit_;
     unsigned char* image_=nullptr;
-    bool active_=false,pending_=false,encoded_=false;
-    int previous_=0,slot_=0;
+    bool active_=false,pending_=false,encoded_=false,scalesSaved_=false;
+    int previous_=0,slot_=0,savedSteerScale_=0,savedPitchScale_=0;
     std::uintptr_t actor_=0,bindings_[2]={};
     int remainder_[2]={};
     inline static Adapter* owner_=nullptr;
@@ -101,6 +104,36 @@ class Adapter {
         const auto full=static_cast<std::int64_t>(static_cast<std::int32_t>(r->eax))*Range;
         const_cast<engine185::Registers*>(r)->eax=static_cast<std::uint32_t>(full<-32767?-32767:full>32767?32767:full);
     }
+    void RestoreScales() {
+        if(!scalesSaved_ || !image_)return;
+        *reinterpret_cast<int*>(image_+AxisRva+4)=savedSteerScale_;
+        *reinterpret_cast<int*>(image_+PitchAxisRva+4)=savedPitchScale_;
+        scalesSaved_=false;
+    }
+    static void __cdecl ScaleEnter(const engine185::Registers*) {
+        auto* self=owner_;
+        if(!self || !self->active_ || !self->image_)return;
+        self->RestoreScales();
+        auto* player=*reinterpret_cast<unsigned char**>(self->image_+PlayerRva);
+        if(!self->HumanPerson(player))return;
+        // Pilot FPS look uses min(Steer, Pitch) equally for yaw and pitch
+        // during the analog input pass, preserving the player's slider values.
+        auto* steerScale=reinterpret_cast<int*>(self->image_+AxisRva+4);
+        auto* pitchScale=reinterpret_cast<int*>(self->image_+PitchAxisRva+4);
+        const int steer=*steerScale,pitch=*pitchScale;
+        if(steer==pitch)return;
+        const int uniform=steer<pitch?steer:pitch;
+        self->savedSteerScale_=steer;
+        self->savedPitchScale_=pitch;
+        self->scalesSaved_=true;
+        *steerScale=uniform;
+        *pitchScale=uniform;
+    }
+    static void __cdecl ScaleExit(const engine185::Registers*) {
+        auto* self=owner_;
+        if(!self)return;
+        self->RestoreScales();
+    }
 public:
     bool Install(HMODULE module) {
         auto* candidate=messages::VerifiedImage(module);
@@ -110,11 +143,17 @@ public:
         std::memcpy(before+1,&options,4);
         unsigned char pitch[]={0xf3,0x0f,0x10,0x05,0,0,0,0};
         const auto one=reinterpret_cast<std::uintptr_t>(candidate+0x41d27c);std::memcpy(pitch+4,&one,4);
+        unsigned char scaleEnter[]={0xbb,0,0,0,0};
+        const auto table=reinterpret_cast<std::uintptr_t>(candidate+AxisTableRva);std::memcpy(scaleEnter+1,&table,4);
+        unsigned char scaleExit[]={0xa0,0,0,0,0};
+        const auto exitByte=reinterpret_cast<std::uintptr_t>(candidate+ScaleExitByteRva);std::memcpy(scaleExit+1,&exitByte,4);
         if(active_)return before_.Install(module,BeforeRva,before,sizeof(before),Before) &&
             after_.Install(module,AfterRva,AfterBytes,sizeof(AfterBytes),After) &&
             sim_.Install(module,SimRva,SimBytes,sizeof(SimBytes),Sim) &&
-            pitch_.Install(module,PitchRva,pitch,sizeof(pitch),Pitch);
-        // Check both halves and their data contract before writing either.
+            pitch_.Install(module,PitchRva,pitch,sizeof(pitch),Pitch) &&
+            scaleEnter_.Install(module,ScaleEnterRva,scaleEnter,sizeof(scaleEnter),ScaleEnter) &&
+            scaleExit_.Install(module,ScaleExitRva,scaleExit,sizeof(scaleExit),ScaleExit);
+        // Check all halves and their data contract before writing any site.
         const unsigned char store[]={0xf3,0x0f,0x11,0x44,0x24,0x30};
         if(!messages::Readable(candidate+BeforeRva,5) || std::memcmp(candidate+BeforeRva,before,5) ||
            !messages::Readable(candidate+AfterRva,5) || std::memcmp(candidate+AfterRva,AfterBytes,5) ||
@@ -122,22 +161,30 @@ public:
            std::memcmp(candidate+SimRva,SimBytes,8) || !messages::Readable(candidate+SteerRva,4) ||
            !messages::Readable(candidate+PlayerRva,4) || !messages::Readable(candidate+AxisRva,0x54) ||
            *reinterpret_cast<unsigned char**>(candidate+AxisRva)!=candidate+SteerRva ||
-           !messages::Readable(candidate+PitchRva,8) || std::memcmp(candidate+PitchRva,pitch,8))return false;
+           !messages::Readable(candidate+PitchAxisRva,0x54) ||
+           *reinterpret_cast<unsigned char**>(candidate+PitchAxisRva)!=candidate+PitchOutRva ||
+           !messages::Readable(candidate+PitchRva,8) || std::memcmp(candidate+PitchRva,pitch,8) ||
+           !messages::Readable(candidate+ScaleEnterRva,5) || std::memcmp(candidate+ScaleEnterRva,scaleEnter,5) ||
+           !messages::Readable(candidate+ScaleExitRva,5) || std::memcmp(candidate+ScaleExitRva,scaleExit,5))return false;
         image_=candidate;owner_=this;
         if(!before_.Install(module,BeforeRva,before,sizeof(before),Before) ||
            !after_.Install(module,AfterRva,AfterBytes,sizeof(AfterBytes),After) ||
            !sim_.Install(module,SimRva,SimBytes,sizeof(SimBytes),Sim) ||
-           !pitch_.Install(module,PitchRva,pitch,sizeof(pitch),Pitch)) {Remove();return false;}
+           !pitch_.Install(module,PitchRva,pitch,sizeof(pitch),Pitch) ||
+           !scaleEnter_.Install(module,ScaleEnterRva,scaleEnter,sizeof(scaleEnter),ScaleEnter) ||
+           !scaleExit_.Install(module,ScaleExitRva,scaleExit,sizeof(scaleExit),ScaleExit)) {Remove();return false;}
         active_=true;return true;
     }
     bool Remove() {
         active_=false;
+        RestoreScales();
         if(pending_ && image_)*reinterpret_cast<int*>(image_+SteerRva)=previous_;
         Units(false);
         pending_=false;actor_=0;remainder_[0]=remainder_[1]=0;
-        const bool a=before_.Remove(),b=after_.Remove(),c=sim_.Remove(),d=pitch_.Remove();
-        if(a && b && c && d) {image_=nullptr;if(owner_==this)owner_=nullptr;}
-        return a && b && c && d;
+        const bool a=before_.Remove(),b=after_.Remove(),c=sim_.Remove(),d=pitch_.Remove(),
+            e=scaleEnter_.Remove(),f=scaleExit_.Remove();
+        if(a && b && c && d && e && f) {image_=nullptr;if(owner_==this)owner_=nullptr;}
+        return a && b && c && d && e && f;
     }
 };
 inline Adapter adapter;

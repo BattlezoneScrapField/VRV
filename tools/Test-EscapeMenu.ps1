@@ -145,12 +145,12 @@ try {
 	# 30-unit row rhythm (left 246/276/306/336, right 306/336 here).
 	$window = { param([string]$Name) [regex]::Match($block, '(?s)CreateControl\("' + $Name + '", "WINDOW"\)\s*\{\s*Position\((\d+), (\d+)\);') }
 	$origins = @{}
-	foreach ($name in @('Aces', 'Navigation', 'Landing')) {
+	foreach ($name in @('Aces', 'Navigation', 'Landing', 'Experimental')) {
 		$w = & $window $name
 		Assert $w.Success "Esc menu: window $name is missing."
 		$origins[$name] = @([int]$w.Groups[1].Value, [int]$w.Groups[2].Value, $w.Index)
 	}
-	$order = @('Aces', 'Navigation', 'Landing') | Sort-Object { $origins[$_][2] }
+	$order = @('Aces', 'Navigation', 'Landing', 'Experimental') | Sort-Object { $origins[$_][2] }
 	for ($k = 0; $k -lt $order.Count; $k++) {
 		$name = $order[$k]; $from = $origins[$name][2]
 		$end = $block.IndexOf('CreateControl("VrvEscapeNetwork"')
@@ -164,6 +164,19 @@ try {
 			Assert (($y - 246) % 30 -eq 0 -and $y -ge 246 -and $y -le 336) "Esc menu: $label is off the row lines."
 		}
 	}
+	# T-1018 (SRC-891): Experimental (IA Only) Ragdoll and Tactical Radar toggles exist, default Off,
+	# and appear on both Esc -> Play (VrvEscapeAces) and Main Menu -> Options -> Play (VrvShellPlay).
+	Assert ($varsPage.Contains('CreateInteger("vrv.exp.ragdoll", 0);') -and $varsPage.Contains('CreateInteger("vrv.exp.radar", 0);')) 'Experimental switches exist and default Off.'
+	$expBlock = $block.Substring($origins['Experimental'][2], $block.IndexOf('CreateControl("VrvEscapeNetwork"') - $origins['Experimental'][2])
+	Assert ($expBlock.Contains('UseVar("vrv.exp.ragdoll"); Value(0);') -and $expBlock.Contains('UseVar("vrv.exp.ragdoll"); Value(1);')) 'Esc -> Play carries Experimental Ragdoll Off/On.'
+	Assert ($expBlock.Contains('UseVar("vrv.exp.radar"); Value(0);') -and $expBlock.Contains('UseVar("vrv.exp.radar"); Value(1);')) 'Esc -> Play carries Experimental Tactical Radar Off/On.'
+	$shellOpts = [IO.File]::ReadAllText((Join-Path $work 'Shell/vrv_shell_options.cfg'))
+	Assert ($shellOpts.Contains('UseVar("vrv.exp.ragdoll"); Value(0);') -and $shellOpts.Contains('UseVar("vrv.exp.ragdoll"); Value(1);') -and
+		$shellOpts.Contains('UseVar("vrv.exp.radar"); Value(0);') -and $shellOpts.Contains('UseVar("vrv.exp.radar"); Value(1);')) 'Main Menu -> Options -> Play carries Experimental Ragdoll and Tactical Radar Off/On.'
+	# T-1019 (SRC-892) & T-1020 (SRC-893): Instant Action carries Random Map button and clears ShellMain on entry.
+	$instantCfg = [IO.File]::ReadAllText((Join-Path $work 'Shell/bzshell_instant.cfg'))
+	Assert ($instantCfg.Contains('CreateControl("RandomMap", "BUTTON")') -and $instantCfg.Contains('Text("Random Map");')) 'Instant Action screen carries Random Map button.'
+	Assert ($instantCfg.Contains('Deactivate("|ShellMain");') -and $instantCfg.Contains('Deactivate("|InstantDeBrief");')) 'Instant Action deactivates ShellMain and InstantDeBrief on entry.'
 	Assert ($origins['Navigation'][0] + 5 -eq 555 -and $origins['Navigation'][1] + 6 -eq 306) 'Orders and Heal buttons share the Mouse Acceleration line after its On button.'
 	# The MPI chat page's Betty switch. The native page (bznopause_game.cfg)
 	# ends its chat list at y 141 and starts the player-table headers at y 160;
@@ -314,10 +327,11 @@ try {
 		Assert $list.Success "UnitOrders.cpp: k$($kind.ToUpper())_NAME_STRINGS not found."
 		$strings = @($list.Groups[1].Value -split ',\s*' | ForEach-Object { [int]$_ })
 		Assert ($strings.Count -eq 9) "UnitOrders.cpp: k$($kind.ToUpper())_NAME_STRINGS must list 9 strings."
-		for ($n = 1; $n -le 9; $n++) {
+		$maxSlot = if ($kind -eq 'Factory') { 10 } else { 9 }
+		for ($n = 1; $n -le $maxSlot; $n++) {
 			$choice=[regex]::Match($orders,'(?s)CreateControl\("Build'+$kind+$n+'".*?UseVar\("vrv.orders.build'+$kind.ToLowerInvariant()+'item"\);\s*Value\((\d+)\);')
 			Assert ($choice.Success -and [int]$choice.Groups[1].Value -eq $n) "Independent AutoBuild radio choice missing: $kind $n"
-			$var = "options.instant.string$($strings[$n - 1])"
+			$var = if ($n -le 9) { "options.instant.string$($strings[$n - 1])" } else { 'vrv.orders.buildfactoryname10' }
 			$m = [regex]::Match($orders, "(?s)CreateControl\(`"Build$($kind)Name$n`", `"STATIC`"\).*?Text\(`"%s`"\);\s*UseVar\(`"$([regex]::Escape($var))`"\)")
 			Assert $m.Success "VRV Orders: Build$($kind)Name$n must show $var."
 		}
@@ -401,7 +415,11 @@ try {
 	Assert ($shell.Contains('CreateControl("OpenPrefs", "BUTTON")') -and $shell.Contains('FadeIn("|VrvShellPrefs1");') -and $prefs.Contains('in play: Ctrl+.')) 'Main menu Options opens the settings pages and names their in-game hotkey.'
 	$screen = [IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_screen.cfg'))
 	Assert ($screen.Contains('Cmd("script.vrv.escape.openprefs");')) 'Esc Screen opens the same Ctrl+. panel.'
-	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'CooldownSlider', 'KeyName1', 'KeyName2', 'JetDefaults', 'OpenJet', 'OpenKeys', 'LandHeal', 'Defaults')) {
+	Assert ([regex]::IsMatch($orders,'(?s)CreateControl\("MinScavengersTitle", "STATIC"\).*?%d.*?UseVar\("vrv\.orders\.minscavengers"\)')) 'VRV Orders shows the AutoBuild minimum mobile scavengers value.'
+	Assert ([regex]::IsMatch($orders,'(?s)CreateControl\("MinScavengersSlider", "SLIDER"\).*?UseVar\("vrv\.orders\.minscavengers"\)')) 'VRV Orders exposes the AutoBuild minimum mobile scavengers slider.'
+	Assert (-not $screen.Contains('MinScavengersSlider')) 'VRV Screen no longer carries MinScavengersSlider after moving to VRV Orders.'
+	Assert ($depthVars.Contains('CreateInteger("vrv.orders.minscavengers", 1);') -and $depthVars.Contains('SetIntegerRange("vrv.orders.minscavengers", 0, 10);')) 'AutoBuild minimum scavengers defaults to 1, range 0 to 10.'
+	foreach ($control in @('ScavOn', 'RecyclerSlider', 'HitSlider', 'PodTimeSlider', 'MinScavengersSlider', 'JetOn', 'ThrustSlider', 'BurnSlider', 'CooldownSlider', 'KeyName1', 'KeyName2', 'JetDefaults', 'OpenJet', 'OpenKeys', 'LandHeal', 'Defaults')) {
 		Assert ($shell.Contains("CreateControl(`"$control`"")) "Main menu Options must carry $control."
 	}
 	Assert (-not $shell.Contains('CreateControl("KeyBind')) 'Main menu Options has no jet key Bind (no mission DLL there).'
@@ -459,6 +477,7 @@ try {
 	}
 	$shellDefaults = [regex]::Match($shell, 'OnEvent\("Defaults"\) \{([^}]*)\}').Groups[1].Value
 	Assert ($shellDefaults.Contains('Cmd("vrv.view.hitflash 70");') -and $shellDefaults.Contains('Cmd("vrv.view.hittime 6");') -and $shellDefaults.Contains('Cmd("vrv.view.podtime 1");') -and
+		$shellDefaults.Contains('Cmd("vrv.orders.minscavengers 1");') -and
 		-not $shellDefaults.Contains('inputbind.') -and -not $shellDefaults.Contains('options.instant.bool4 ')) 'Main menu Defaults must restore VRV''s settings only.'
 	Write-Host "PASS: $script:checks checks; escape screen, idempotent rerun, unknown file, block bindings and presets, VRV Orders, Heal All and Hotkeys pages, main menu Options."
 } finally {

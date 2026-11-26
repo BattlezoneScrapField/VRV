@@ -239,14 +239,20 @@ static inline Spot CursorSpot(int w, int h, int texels)
 {
 	Spot spot;
 	spot.texels = texels;
-	spot.units = (std::max)(1, (int)std::floor(texels / MenuScale(w, h) + 0.5));
+	spot.units = (std::min)(kBOX_H - 8, (std::max)(1, (int)std::floor(texels / MenuScale(w, h) + 0.5)));
 	spot.x = 2 * kBOX_W - spot.units - 6;
 	spot.y = kBOX_TOP + kBOX_H - spot.units - 4;
 	return spot;
 }
 
-// The profile's VRV-crosshair.txt: the pack (Crosshair.h Text), its size and
-// the two colours (CrosshairColour.h, T-508; a file without them: plain).
+// The profile's VRV-crosshair.txt: the pack (Crosshair.h Text), its size,
+// optional cursor size (T-996) and the colours (CrosshairColour.h, T-508).
+static inline std::string SettingsText(int pack, int size, int cursorSize, const Tint (&tint)[kTINT_TARGETS])
+{
+	std::string text = Text(pack) + "size " + std::to_string(Percent(size)) + "\ncursorsize " + std::to_string(Percent(cursorSize)) + "\n";
+	for(int t = 0; t < kTINT_TARGETS; ++t) text += TintLine(t, tint[t]);
+	return text;
+}
 static inline std::string SettingsText(int pack, int size, const Tint (&tint)[kTINT_TARGETS])
 {
 	std::string text = Text(pack) + "size " + std::to_string(Percent(size)) + "\n";
@@ -254,10 +260,11 @@ static inline std::string SettingsText(int pack, int size, const Tint (&tint)[kT
 	return text;
 }
 static inline std::string SettingsText(int pack, int size) { Tint plain[kTINT_TARGETS]; return SettingsText(pack, size, plain); }
-static inline bool ParseSettings(const std::string &text, int &pack, int &size, Tint (&tint)[kTINT_TARGETS])
+static inline bool ParseSettings(const std::string &text, int &pack, int &size, int &cursorSize, Tint (&tint)[kTINT_TARGETS])
 {
 	size = kSIZE_OWN;
-	for(Tint &t : tint) t = Tint();
+	cursorSize = kSIZE_OWN;
+	for(int t = 0; t < kTINT_TARGETS; ++t) tint[t] = DefaultTint(t);
 	if(!Parse(text, pack)) return false;
 	const size_t at = text.find("\nsize ");
 	if(at != std::string::npos)
@@ -266,9 +273,21 @@ static inline bool ParseSettings(const std::string &text, int &pack, int &size, 
 		if(sscanf_s(text.c_str() + at, "\nsize %d", &percent) != 1 || percent < 25 || percent > 300 || percent % 25) return false;
 		size = SizeOf(percent);
 	}
+	const size_t cat = text.find("\ncursorsize ");
+	if(cat != std::string::npos)
+	{
+		int percent = 0;
+		if(sscanf_s(text.c_str() + cat, "\ncursorsize %d", &percent) != 1 || percent < 25 || percent > 300 || percent % 25) return false;
+		cursorSize = SizeOf(percent);
+	}
 	for(int t = 0; t < kTINT_TARGETS; ++t)
-		if(!ParseTintLine(text, t, tint[t])) { for(Tint &u : tint) u = Tint(); return false; }
+		if(!ParseTintLine(text, t, tint[t])) { for(int u = 0; u < kTINT_TARGETS; ++u) tint[u] = DefaultTint(u); return false; }
 	return true;
+}
+static inline bool ParseSettings(const std::string &text, int &pack, int &size, Tint (&tint)[kTINT_TARGETS])
+{
+	int cursorSize = kSIZE_OWN;
+	return ParseSettings(text, pack, size, cursorSize, tint);
 }
 static inline bool ParseSettings(const std::string &text, int &pack, int &size) { Tint tint[kTINT_TARGETS]; return ParseSettings(text, pack, size, tint); }
 

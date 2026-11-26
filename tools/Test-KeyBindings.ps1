@@ -32,6 +32,7 @@ try {
 CreateControl("CommandPanel", "WINDOW")
 {
 	OnEvent("PressCommand4") { Cmd("control.command.item4.trigger"); }
+	OnEvent("PressCommand5") { Cmd("control.command.item5.trigger"); }
 	OnEvent("PressCommand6") { Cmd("control.command.item6.trigger"); }
 	OnEvent("PressCommand7") { Cmd("control.command.item7.trigger"); }
 	OnEvent("PressCommand8") { Cmd("control.command.item8.trigger"); }
@@ -68,7 +69,8 @@ CreateControl("CommandPanel", "WINDOW")
 		Assert (([regex]::Matches($prefix, '\{')).Count -eq ([regex]::Matches($prefix, '\}')).Count) "Custom row $key must be a root, outside the engine-owned CommandPanel."
 	}
 	Assert ([regex]::Matches($panel, 'CreateControl\("VrvCommand9On"').Count -eq 1) "Custom row 9 [ON] must occur once."
-	Assert ($panel.Contains('Pos(10, 228);')) 'Custom row 7 matches native slot 7.'
+	Assert ($panel.Contains('Pos(10, 194);') -and $panel.Contains('CreateControl("VrvCommand5Medic", "STATIC")') -and $panel.Contains('Text("Medics");')) 'Medic row 5 (Medics) matches native slot 5.'
+	Assert ($panel.Contains('Pos(10, 228);') -and $panel.Contains('CreateControl("VrvCommand7Medic", "STATIC")') -and $panel.Contains('Text("Base medics");')) 'Custom row 7 matches native slot 7 including Base medics.'
 	Assert ($panel.Contains('Pos(10, 177);') -and $panel.Contains('Text("AutoDeploy");')) 'AutoDeploy is a visible row in native slot 4.'
 	Assert (!$panel.Contains('VrvCommand4Satellite') -and !$panel.Contains('Text("Satellite View");')) 'Satellite belongs on the base bar.'
 	$iconPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'mod\Data\vrv_bzcsat64.dds'
@@ -78,22 +80,24 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'
-	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 12) 'Every root must hide during Escape/menu rendering.'
+	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 18) 'Every root must hide during Escape/menu rendering.'
+	Assert ($panel.Contains('VrvCommand0Pod') -and $panel.Contains('VrvCommand0PodOn') -and ([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.autopod"\);\s*\}')).Count -eq 2) 'Slot 0 AutoPod fallback states must exist with their dedicated autopod click adapter.'
 	Assert ($panel.Contains('VrvCommand0Off') -and $panel.Contains('VrvCommand0On')) 'Both producer AutoBuild toggle states must exist on slot 0.'
-	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 2) 'Both AutoBuild buttons must use their own adapter without the native command hook.'
+	Assert ($panel.Contains('VrvCommandFOff') -and $panel.Contains('VrvCommandFOn') -and $panel.Contains('Pos(10, 296);') -and $panel.Contains('Text("F");')) 'Both Hadean AutoBuild toggle states must exist on slot 11 (F).'
+	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 4) 'All AutoBuild buttons must use their own adapter without the native command hook.'
 	Assert (-not [regex]::IsMatch($panel, 'OnEvent\("Button::Press"\)')) 'A control never handles Button::Press itself: the press is raised to its parent.'
-	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 12) 'Every added row button raises its press to the row container.'
-	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Heal All'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
+	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 18) 'Every added row button raises its press to the row container.'
+	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Defend medics'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
 		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "STATIC")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}
-	foreach($key in @(6,7,8,9)) {
+	foreach($key in @(5,6,7,8,9)) {
 		Assert ($panel.Contains('OnEvent("PressCommand'+$key+'") { Cmd("script.vrv.tactical.key'+$key+'"); }')) 'Native number keys must call the synchronous command adapter.'
 		Assert ($panel.Contains('Cmd("script.vrv.tactical.key'+$key+'");')) 'Custom button and native key must use the same adapter.'
 	}
 	$withoutRows = [regex]::Replace($panel, '(?ms)\r?\n// VRV COMMAND ROOTS BEGIN\r?\n.*?^// VRV COMMAND ROOTS END\r?\n', '')
 	$expectedPanel=$nativePanel
-	foreach($key in @(4,6,7,8,9)) {$expectedPanel=$expectedPanel.Replace('control.command.item'+$key+'.trigger','script.vrv.tactical.key'+$key)}
-	Assert ($withoutRows.Replace("`r`n", "`n") -eq $expectedPanel.Replace("`r`n", "`n")) 'Keep native panel bytes apart from the five routed key events.'
+	foreach($key in @(4,5,6,7,8,9)) {$expectedPanel=$expectedPanel.Replace('control.command.item'+$key+'.trigger','script.vrv.tactical.key'+$key)}
+	Assert ($withoutRows.Replace("`r`n", "`n") -eq $expectedPanel.Replace("`r`n", "`n")) 'Keep native panel bytes apart from the six routed key events.'
 
 	# Its own output first in the search order: still one VRV block.
 	& $generator -Source @($out, $game) -OutDir $out | Out-Null

@@ -4,6 +4,7 @@
 #include "NativeJet.h"
 #include "AiScriptPause.h"
 #include "CameraPodPhysics.h"
+#include "Untouchable.h"
 #include "NativeOrderStream.h"
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +43,7 @@ inline bool Control(Handle,std::uintptr_t,JetBoost::State,const JetBoost::Rules&
 [[maybe_unused]] static bool HasSpecialWeapon(Handle) {return realSpecial;}
 static int fixtureWorld=0;
 static int GetCurWorld() {return fixtureWorld;}
+static float TerrainFindFloor(float,float) {return 0.0f;}
 static void VrvLog(const char*,...) {}
 [[maybe_unused]] static void NativePilotRetreatForImage(Handle,unsigned char*,unsigned char*) {}
 #include "native_input.inc"

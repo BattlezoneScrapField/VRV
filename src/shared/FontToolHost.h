@@ -27,4 +27,13 @@ std::string PanelConfig();
 // The font the Font Tool's own text uses: its readable copy of the stock
 // Tiny face when the engine registered it this mission, else TINY.
 const char *OwnFont();
+// Per-race font profile helpers (T-998, Races page): snapshot VRV-fonts.txt
+// into VRV-race-<r>-fonts.txt, summarize, apply, and render a live 202x40 DDS
+// font preview for the Races page.
+std::string RaceFontSummary(int race, bool on);
+bool CopyCurrentFontsToRace(int race);
+void ApplyRaceFonts(int race, bool on);
+bool RenderRaceFontPreview(int race, bool on, const char *raceName,
+	uint8_t fgR, uint8_t fgG, uint8_t fgB, uint8_t bgR, uint8_t bgG, uint8_t bgB,
+	std::string &outDdsBytes);
 } }

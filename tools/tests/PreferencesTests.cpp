@@ -119,19 +119,27 @@ bool UnitDefense::LoadTail(bool mission, bool) { int marker; return mission || (
 bool UnitDefense::PostLoadTail(bool) { return true; }
 void UnitOrders::RestoreNativeJets() {}
 HealAll::HealAll() { Init(); }
-void HealAll::Init() { memset(this,0,sizeof(*this)); DefaultSettings(m_Settings); }
+void HealAll::Init() { memset(this,0,sizeof(*this)); DefaultSettings(m_Settings); for(int t=0;t<MAX_TRUCKS;++t) m_TruckMode[t]=-1; }
 const char *HealAll::ModeName(int) { return "fixture"; }
+void HealAll::SetTruckMode(Handle, int) {}
 bool HealAll::SaveTail(bool) { return Write(&m_Settings,(int)sizeof(m_Settings)); }
-bool HealAll::LoadTail(bool, bool) { m_Loaded=true; return Read(&m_Settings,(int)sizeof(m_Settings)); }
+bool HealAll::LoadTail(bool, bool) { m_Loaded=true; for(int t=0;t<MAX_TRUCKS;++t) m_TruckMode[t]=-1; return Read(&m_Settings,(int)sizeof(m_Settings)); }
 bool HealAll::PostLoadTail(bool) { return true; }
 bool HealAll::TransferOrderTurns(bool Loading) { return Loading ? Read(m_OrderTurn,MAX_TRUCKS) : Write(m_OrderTurn,MAX_TRUCKS); }
+bool HealAll::TransferTruckModes(bool Loading) {
+	if(!Loading) return Write(m_TruckMode,MAX_TRUCKS);
+	if(!Read(m_TruckMode,MAX_TRUCKS)) return false;
+	for(int t=0;t<MAX_TRUCKS;++t) if(m_TruckMode[t]<-1 || m_TruckMode[t]>=NUM_MODES) return false;
+	return true;
+}
 void UnitOrders::ShowBuildNames() {}
 void UnitOrders::PollTacticalInput(bool) {++tacticalPolls;}
 static bool customKey4=false;static int forwardedKey4=0;
 bool UnitOrders::NativeCommandKey(int key) {if(key==4){++forwardedKey4;return customKey4;}return false;}
 void UnitOrders::PanelKey(int,int) {++panelKeyCalls;}
 void UnitOrders::UpdateCommandPanel(bool UiEvent) {if(UiEvent) ++panelRefreshes;}
-void UnitOrders::FollowAimed(int) {}
+static int followAimedCalls=0;
+void UnitOrders::FollowAimed(int) {++followAimedCalls;}
 static std::vector<std::string> consoleCommands;
 static void IFace_ConsoleCmd(const char *command) { consoleCommands.push_back(command); }
 static int jetKeys[256];
@@ -302,10 +310,34 @@ int main(int argc,char **argv) {
         const size_t prior=consoleCommands.size();
         Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.key0"))&&panelRefreshes==1&&ui.m_ImmediateBuild[1]==1&&
             menu["vrv.orders.immediatefactory"]==1&&consoleCommands.size()==prior+1&&
-            consoleCommands.back()=="control.command.cancel","AutoBuild button reaches its own synchronous adapter");
+            consoleCommands.back()=="control.command.cancel","AutoBuild button reaches its own synchronous adapter and closes menu");
         Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.key0"))&&panelRefreshes==2&&ui.m_ImmediateBuild[1]==0&&
-            menu["vrv.orders.immediatefactory"]==0&&consoleCommands.size()==prior+1,
-            "AutoBuild button toggles Off without issuing a native command");
+            menu["vrv.orders.immediatefactory"]==0&&consoleCommands.size()==prior+2&&
+            consoleCommands.back()=="control.command.cancel",
+            "AutoBuild button toggles Off and closes menu immediately on first toggle");
+        // T-993 / T-995: F toggles AutoBuild on Hadean slot 11 without calling FollowAimed, closing menu on both On and Off.
+        const int priorFollow=followAimedCalls;
+        ui.m_AutoBuildUseKeyF=true;
+        Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.followaimed"))&&panelRefreshes==3&&ui.m_ImmediateBuild[1]==1&&
+            menu["vrv.orders.immediatefactory"]==1&&consoleCommands.size()==prior+3&&
+            consoleCommands.back()=="control.command.cancel"&&followAimedCalls==priorFollow,
+            "Hadean slot 11 F key toggles AutoBuild On and closes menu without triggering FollowAimed");
+        Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.followaimed"))&&panelRefreshes==4&&ui.m_ImmediateBuild[1]==0&&
+            menu["vrv.orders.immediatefactory"]==0&&consoleCommands.size()==prior+4&&
+            consoleCommands.back()=="control.command.cancel"&&followAimedCalls==priorFollow,
+            "Hadean slot 11 F key toggles AutoBuild Off and closes menu immediately");
+        ui.m_AutoBuildUseKeyF=false;
+        Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.followaimed"))&&panelRefreshes==5&&ui.m_ImmediateBuild[1]==0&&
+            followAimedCalls==priorFollow+1,
+            "Non-Hadean F key still triggers FollowAimed without toggling AutoBuild");
+        // T-1000: Hadean Procreator slot 0 AutoPod uses script.vrv.tactical.autopod while key 9 passes through natively.
+        ui.m_PanelMode=4;ui.m_AutoPodUseKey0=true;
+        const size_t beforePod=consoleCommands.size();
+        Check(ui.EscapeCommand(CalcCRC("script.vrv.tactical.autopod")),
+            "AutoPod click command is handled on Hadean Procreator");
+        Check(consoleCommands.size()==beforePod,
+            "AutoPod click does not fire native item9 trigger");
+        ui.m_AutoPodUseKey0=false;
     }
     {
         // Jet keys: the generated Bind buttons; the UI timer takes the next key pressed (a pedal's F15), never the
@@ -721,22 +753,33 @@ int main(int argc,char **argv) {
         source.m_CapFullTurn=321; // the AutoBuild cap wait's turn, HNTR
         source.m_ArmoryScouts.timers={{111,1,45000}};
         source.m_ServicePods.timers={{-222,1,9000}};
+        source.m_ParallelScrap=1;menu["vrv.orders.minscavengers"]=7;
+        source.m_Heal.m_TruckMode[1]=HealAll::MODE_DEFEND;
         bytes.clear(); Check(source.SaveTail(false),"save captures menu changes made while paused");
         const auto save=bytes;
         bytes.clear(); Check(source.TransferPocket(false),"measure appended pocket charges before corrupting a free-bay clock");
         const auto pocketBytes=bytes.size();
+        bytes.clear(); Check(source.TransferMatchState(false),"measure appended HNTX match state before corrupting a free-bay clock");
+        const auto matchBytes=bytes.size();
+        bytes.clear(); Check(source.m_Heal.TransferTruckModes(false),"measure appended HNTY truck modes before corrupting a free-bay clock");
+        const auto truckModeBytes=bytes.size();
         {
-            bytes=save;int invalid=-1;memcpy(bytes.data()+bytes.size()-pocketBytes-sizeof(invalid),&invalid,sizeof(invalid));
+            bytes=save;int invalid=-1;memcpy(bytes.data()+bytes.size()-truckModeBytes-matchBytes-pocketBytes-sizeof(invalid),&invalid,sizeof(invalid));
             cursor=0;UnitOrders badClock;
             Check(!badClock.LoadTail(false),"negative free-bay cooldown in HNTV is rejected");
         }
         bytes=save;
-        int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; VrvPreferences::Store(global);
-        menu.clear(); UnitOrders restored; cursor=0; Check(restored.LoadTail(false),"versioned settings reload"); Prime(restored);
+        int global[VrvPreferences::COUNT]; VrvPreferences::Defaults(global); global[6]=12; global[7]=0; global[8]=20; global[VrvPreferences::MIN_SCAVENGERS]=2; VrvPreferences::Store(global);
+        menu.clear(); menu["vrv.match.concurrentextractor"]=0; vrv::parallelscrap::SetEnabled(0);
+        UnitOrders restored; cursor=0; Check(restored.LoadTail(false),"versioned settings reload"); Prime(restored);
+        Check(restored.m_ParallelScrap==1 && menu["vrv.match.concurrentextractor"]==1 && restored.m_MinScavengers==7 && menu["vrv.orders.minscavengers"]==7,
+            "HNTX restores saved Concurrent Scrap and Min scavengers independently of changed menu/profile values");
         Check(restored.m_ServicePods.timers.size()==1 && restored.m_ServicePods.timers[0].handle==-222 &&
             restored.m_ServicePods.timers[0].next==9000,"HNTV preserves the exact free-bay cooldown and bonus history");
         int bonus=0;
         convertedHandles.clear();Check(restored.PostLoadTail(false),"producer cooldown handles join with the mission tail");
+        Check(vrv::parallelscrap::Enabled()==1,
+            "PostLoadTail restores live Concurrent Scrap state after restart");
         Check(std::find(convertedHandles.begin(),convertedHandles.end(),-222)!=convertedHandles.end() &&
             restored.m_ServicePods.timers[0].handle==-222,"negative native handles are converted rather than erased and re-awarded a bonus");
         restored.m_ServicePods.Step(8999,30,{{-222,1,0,0,0}},[](const vrv::armoryscouts::Site&){return 0;},
@@ -766,7 +809,7 @@ int main(int argc,char **argv) {
         Check(restored.m_ImmediateBuild[0]==1&&restored.m_ImmediateBuild[1]==0,"save/join preserves independent producer AutoBuild switches");
         Check(restored.m_CapFullTurn==321,"HNTR: a joining player continues the AutoBuild cap wait");
         Check(restored.m_Heal.GetSettings().PatientPercent==77 && restored.m_Tail.settings.RepairPercent==24,"save owns Heal All and repair settings");
-        VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20,"merely loading a save does not replace global preferences");
+        VrvPreferences::Load(global); Check(global[6]==12 && global[7]==0 && global[8]==20 && global[VrvPreferences::MIN_SCAVENGERS]==2,"merely loading a save does not replace global preferences");
         {
             UnitOrders nativeSource;
             auto& nativeState=nativeSource.m_Jets[3];
@@ -782,6 +825,26 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==0x59544E48 && restored.m_Heal.m_TruckMode[1]==HealAll::MODE_DEFEND,"HNTY announces and restores per-truck Heal All modes");
+        if(originalTag==0x59544E48) {
+            bytes=save;int badMode=9;memcpy(bytes.data()+bytes.size()-sizeof(badMode),&badMode,sizeof(badMode));
+            cursor=0;UnitOrders invalidHnty;Check(!invalidHnty.LoadTail(false),"out-of-range truck mode in HNTY is rejected");
+            bytes.clear();Check(restored.m_Heal.TransferTruckModes(false),"measure appended HNTY truck modes");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x58544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&restored.m_Heal.m_TruckMode[1]==-1,
+                "HNTX consumes exactly its old bytes without reading HNTY");
+        }
+        Check(originalTag==0x58544E48,"HNTX announces the appended Concurrent Scrap and Min scavengers state");
+        if(originalTag==0x58544E48) {
+            bytes=historical;int badMin=11;memcpy(bytes.data()+bytes.size()-sizeof(badMin),&badMin,sizeof(badMin));
+            cursor=0;UnitOrders invalidHntx;Check(!invalidHntx.LoadTail(false),"out-of-range Min scavengers in HNTX is rejected");
+            bytes.clear();Check(restored.TransferMatchState(false),"measure appended HNTX match state");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=0x57544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&restored.m_ParallelScrap==-1&&!restored.m_MinScavengersLoaded,
+                "HNTW consumes exactly its old bytes without reading HNTX");
+        }
         Check(originalTag==0x57544E48,"HNTW announces the appended pocket service charges");
         if(originalTag==0x57544E48) {
             bytes.clear();Check(restored.TransferPocket(false),"measure appended pocket service charges");
@@ -1189,6 +1252,7 @@ int main(int argc,char **argv) {
         char text[8192]={}; _wfopen_s(&f,values,L"r"); Check(f!=NULL,"Store writes the main menu's values");
         if(f) { fread(text,1,sizeof(text)-1,f); fclose(f); }
         Check(strstr(text,"Cmd(\"vrv.view.hitflash 25\");\n")!=NULL && strstr(text,"Cmd(\"vrv.view.podtime 2\");\n")!=NULL &&
+            strstr(text,"Cmd(\"vrv.orders.minscavengers 1\");\n")!=NULL &&
             strstr(text,"Cmd(\"vrv.escape.landing ")!=NULL && strstr(text,"Cmd(\"options.play.taunts ")!=NULL,
             "the main menu's values are the profile's VRV settings");
         Check(!strstr(text,"inputbind.") && !strstr(text,"options.instant.bool4 ") && !strstr(text,"options.graphics.") && !strstr(text,"vrv.menu.shown"),
@@ -1214,6 +1278,17 @@ int main(int argc,char **argv) {
         Check(strstr(text,"Cmd(\"vrv.view.hitflash 7\");\n")!=NULL,"the main menu shows the taken value next time");
         Check(VrvPreferences::AdoptMenu()==0,"taken once");
         global[VrvPreferences::HIT_FLASH]=7;
+        // T-990: minimum AutoBuild scavengers (0..10, default 1) travels through the main menu too.
+        Check(VrvPreferences::MenuSetting(VrvPreferences::MIN_SCAVENGERS) &&
+            VrvPreferences::Valid(VrvPreferences::MIN_SCAVENGERS,0) &&
+            VrvPreferences::Valid(VrvPreferences::MIN_SCAVENGERS,10) &&
+            !VrvPreferences::Valid(VrvPreferences::MIN_SCAVENGERS,11),"minimum scavengers is a 0..10 menu setting");
+        menu["vrv.orders.minscavengers"]=4; menu[VrvPreferences::kMENU_SHOWN]=1;
+        Check(VrvPreferences::AdoptMenu()==1 && menu[VrvPreferences::kMENU_SHOWN]==0,"main menu minimum scavengers edit is adopted");
+        VrvPreferences::Load(adopted);
+        Check(adopted[VrvPreferences::MIN_SCAVENGERS]==4,"adopted minimum scavengers value persists in profile");
+        menu["vrv.orders.minscavengers"]=1; menu[VrvPreferences::kMENU_SHOWN]=1;
+        Check(VrvPreferences::AdoptMenu()==1,"minimum scavengers restores default");
     }
     // The game's colour limit: VRV's own addon\LocalPrefs.ini, never the player's.
     {
@@ -1293,7 +1368,11 @@ int main(int argc,char **argv) {
         const auto freeBayBytes=bytes.size();
         bytes.clear();Check(nav.TransferPocket(false),"measure the pocket extension before legacy corruption checks");
         const auto pocketTailBytes=bytes.size();
-        const auto laserBytes=3*sizeof(int)+jetBytes+armoryBytes+freeBayBytes+pocketTailBytes; // cap wait, DoubleStats, Armory, free-bay clocks and pocket charges
+        bytes.clear();Check(nav.TransferMatchState(false),"measure the HNTX match-state extension before legacy corruption checks");
+        const auto matchTailBytes=bytes.size();
+        bytes.clear();Check(nav.m_Heal.TransferTruckModes(false),"measure the HNTY truck-mode extension before legacy corruption checks");
+        const auto truckModeTailBytes=bytes.size();
+        const auto laserBytes=3*sizeof(int)+jetBytes+armoryBytes+freeBayBytes+pocketTailBytes+matchTailBytes+truckModeTailBytes; // cap wait, DoubleStats, Armory, free-bay clocks, pocket charges, HNTX match state and HNTY truck modes
         bytes=saved;bytes[bytes.size()-laserBytes-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");

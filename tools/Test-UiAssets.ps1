@@ -5,6 +5,12 @@ $repo=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName System.Drawing
 # Both main screens are the owner's pictures: the VRV one (T-792) and the
 # Blackout one (T-796), converted pixel for pixel.
+# SHA256.HashData is absent on Windows PowerShell 5.1 (the declared suite's
+# runner); Create/ComputeHash works on 5.1 and 7 alike.
+function Hash-Bytes([byte[]]$Bytes) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
+}
 function Test-Wallpaper([string]$Source,[string]$Asset,[string]$Hash,[string]$Label) {
     $source=Join-Path $repo $Source
     if((Get-FileHash -LiteralPath $source).Hash -ine $Hash){throw "Supplied $Label source image changed"}
@@ -21,10 +27,10 @@ function Test-Wallpaper([string]$Source,[string]$Asset,[string]$Hash,[string]$La
         if($tga.Length -ne 18+$expected.Length -or $tga[2] -ne 2 -or $tga[16] -ne 32 -or $tga[17] -ne 40 -or
            [BitConverter]::ToUInt16($tga,12) -ne $bitmap.Width -or [BitConverter]::ToUInt16($tga,14) -ne $bitmap.Height){throw "$Label TGA format or dimensions changed"}
         $pixels=[byte[]]::new($expected.Length);[Array]::Copy($tga,18,$pixels,0,$pixels.Length)
-        $wanted=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($expected))
-        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($pixels)) -ne $wanted){throw "$Label pixels differ from supplied image"}
+        $wanted=Hash-Bytes $expected
+        if((Hash-Bytes $pixels) -ne $wanted){throw "$Label pixels differ from supplied image"}
         $pixels[0]=$pixels[0] -bxor 1
-        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($pixels)) -eq $wanted){throw 'Changed-pixel red control was not detected'}
+        if((Hash-Bytes $pixels) -eq $wanted){throw 'Changed-pixel red control was not detected'}
     } finally {$bitmap.Dispose()}
 }
 Test-Wallpaper 'media/SAIPELION_DUET3.png' 'mod/Data/UI/vrv_ui_main.tga' '6917c03c6b0e8db67e5e07518b38c3f97b091933957a84e3dc241ff7187ee554' 'VRV main-menu'

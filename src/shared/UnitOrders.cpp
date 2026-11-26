@@ -15,6 +15,7 @@
 #include "ClassicWrecks.h"
 #include "TargetHud.h"
 #include "GaugeHud.h"
+#include "Untouchable.h"
 #include "MotionTrace.h"
 #include "EngineCommandInput.h"
 #include "EngineCommandCaption.h"
@@ -259,6 +260,8 @@ static const int kTAIL_TAG29 = 0x54544E48; // HNTT: Double HP & Double Ammo.
 static const int kTAIL_TAG30 = 0x55544E48; // HNTU: per-Armory free-scout timers.
 static const int kTAIL_TAG31 = 0x56544E48; // HNTV: per-bay free-pod clocks and construction bonus.
 static const int kTAIL_TAG32 = 0x57544E48; // HNTW: per-craft pocket service charges (T-914).
+static const int kTAIL_TAG33 = 0x58544E48; // HNTX: Concurrent Scrap toggle and Min scavengers count.
+static const int kTAIL_TAG34 = 0x59544E48; // HNTY: per-truck Heal All mode overrides (T-1002).
 static bool LocalCommandPanelOpen(void);
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
@@ -335,6 +338,7 @@ static const char *kOPT_BUILD_RECYCLER = "vrv.orders.buildrecycleritem";
 static const char *kOPT_BUILD_FACTORY = "vrv.orders.buildfactoryitem";
 static const char *kOPT_BUILD_PRIORITY = "vrv.orders.buildpriority";
 static const char *kOPT_BUILD_DELAY = "vrv.orders.builddelay";
+static const char *kOPT_MIN_SCAVENGERS = "vrv.orders.minscavengers";
 static const int kBUILD_FACTORY_BASE = 10;
 // The names of the recycler's and the factory's build items 1..9 for the
 // menu. No stock page or map uses these; 11..14 only another mod's own
@@ -342,6 +346,7 @@ static const int kBUILD_FACTORY_BASE = 10;
 // left alone (that mod's maps set string10).
 static const int kRECYCLER_NAME_STRINGS[9] = { 29, 30, 31, 4, 9, 11, 12, 13, 14 };
 static const int kFACTORY_NAME_STRINGS[9] = { 20, 21, 22, 23, 24, 25, 26, 27, 28 };
+static const char *kFACTORY_NAME_STRING10 = "vrv.orders.buildfactoryname10";
 // AutoBuild: orders to the producer use this priority (see AutoBuildStep);
 // a build that has not started this long after its CMD_DONE is given up.
 static const int kBUILD_PRIORITY = 1;
@@ -559,7 +564,8 @@ static void NormalizeMenuSliders(void)
 		{ kOPT_HEAL_FACTORY_VAR, 0, 95, 50 },
 		{ kOPT_HEAL_BUILDINGS_VAR, 0, 95, 35 },
 		{ kOPT_HEAL_SHARE_VAR, 10, 100, 50 },
-		{ kOPT_HEAL_PATIENT_VAR, 50, 100, 90 }
+		{ kOPT_HEAL_PATIENT_VAR, 50, 100, 90 },
+		{ "vrv.orders.minscavengers", 0, 10, 1 }
 	};
 	for(size_t i = 0; i < sizeof(sliders) / sizeof(sliders[0]); ++i)
 	{
@@ -584,7 +590,7 @@ static bool CanEnterSatelliteFromField()
 }
 
 UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_HealVars(false), m_FlashShip(0), m_FlashHealth(0), m_FlashAmmo(0),
-	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_JetLogged(0), m_JetControlsLogged(0), m_JetHud(-1), m_JetLit(-1), m_JetWait(-1)
+	m_FlashUntil(-1), m_ScreenLimit(-1), m_StartLimit(-1.0f), m_JetLogged(0), m_JetControlsLogged(0), m_JetHud(-1), m_JetLit(-1)
 {
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	JetBoost::BindStart(m_JetBind, 0);
@@ -594,10 +600,9 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	vrv::editorkey::Reset(m_EditorKey);
 	m_ShieldBack = false;
 	m_GlintsLeft = Shield::kGLINTS_PER_TURN;
-	m_ShieldHud = m_ShieldLit = m_TargetHud = m_TargetFile = -1;
+	m_ShieldHud = m_ShieldLit = m_UntouchableHud = m_UntouchableLit = m_TargetHud = m_TargetFile = -1;
 	m_TargetHpLit = m_TargetAmmoLit = m_TargetLit = -100;
-	m_PocketHud = m_PocketLit = m_PocketReady = m_PocketRing = -1;
-	m_ScrapShown = m_ScrapReady = m_ScrapRing = -1;
+	m_PocketHud = m_PspCharges = m_PspMode = m_PspFill = -1;
 	m_PocketKeyDown = false;
 	m_PocketTailLoaded = false;
 	m_PocketBind.slot = 0;
@@ -614,6 +619,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 			VrvLog("Orders: main menu Options: %d setting(s) taken into the profile", adopted);
 		else if(adopted < 0)
 			VrvLog("Orders: main menu Options: the profile cannot be written");
+		VrvPreferences::ApplyExperimental();
 		NormalizeMenuSliders();
 		// Mission commands survive mission/DLL reloads in the engine VarSys.
 		// A VarSys guard (not a DLL static) prevents duplicate registration.
@@ -663,7 +669,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.tactical.keys.ready") != 1)
 		{
-			const char* commands[]={"script.vrv.tactical.key0","script.vrv.tactical.key4","script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
+			const char* commands[]={"script.vrv.tactical.key0","script.vrv.tactical.key4","script.vrv.tactical.key5","script.vrv.tactical.key6","script.vrv.tactical.key7","script.vrv.tactical.key8","script.vrv.tactical.key9","script.vrv.tactical.followaimed"};
 			for(const auto* command:commands)IFace_CreateCommand(command);
 			IFace_CreateInteger("script.vrv.tactical.keys.ready",1);
 			VrvLog("Tactical commands: registered in this process");
@@ -764,8 +770,25 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		UpdateCommandPanel();
 		return true;
 	}
-	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) { FollowAimed(m_LastTPS>0?m_LastTPS:10); return true; }
+	if(CRC == CalcCRC("script.vrv.tactical.followaimed")) {
+		UpdateCommandPanel();
+		if(m_AutoBuildUseKeyF && ToggleImmediateBuild()) return true;
+		FollowAimed(m_LastTPS>0?m_LastTPS:10);
+		return true;
+	}
 	if(CRC == CalcCRC("script.vrv.tactical.key0")) { UpdateCommandPanel(); VrvLog("Tactical command: key0, panel kind %d", m_AutoBuildPanelKind); ToggleImmediateBuild(); return true; }
+	if(CRC == CalcCRC("script.vrv.tactical.autopod")) {
+		UpdateCommandPanel();
+		VrvLog("Tactical command: autopod, panel mode %d", m_PanelMode);
+		if(m_PanelMode & 4) {
+			if(!IsNetworkOn()) PanelKey(m_AutoPodUseKey0 ? 0 : 9, m_LastTPS>0?m_LastTPS:10);
+			else {
+				const int podBit = m_AutoPodUseKey0 ? vrv::input::KEY0 : vrv::input::KEY9;
+				if(!(vrv::input::QueuedKeys() & podBit)) PodToggleRequest() = true;
+			}
+		}
+		return true;
+	}
 	if(CRC == CalcCRC("script.vrv.tactical.key4")) {
 		UpdateCommandPanel();
 		if (vrv::satrts::IsSatelliteActive()) {
@@ -775,6 +798,16 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		// This event belongs to a command row (including native production,
 		// Hold and squad members). Bare field entry is sampled separately.
 		if(!NativeCommandKey(4)) IFace_ConsoleCmd("control.command.item4.trigger");
+		return true;
+	}
+	if(CRC == CalcCRC("script.vrv.tactical.key5")) {
+		UpdateCommandPanel();
+		VrvLog("Tactical command: key5, panel mode %d", m_PanelMode);
+		if(!NativeCommandKey(5))
+		{
+			if(!IsNetworkOn() && (m_PanelMode & 16)) PanelKey(5, m_LastTPS>0?m_LastTPS:10);
+			else IFace_ConsoleCmd("control.command.item5.trigger");
+		}
 		return true;
 	}
 	for(int key=6;key<=9;++key)
@@ -794,7 +827,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		else
 		{
 			// The row is visible only after the UI timer refreshed this mode.
-			if(m_PanelMode & 4) {
+			if((m_PanelMode & 4) && !m_AutoPodUseKey0) {
 				if(!(vrv::input::QueuedKeys() & vrv::input::KEY9)) PodToggleRequest() = true;
 			}
 			else IFace_ConsoleCmd("control.command.item9.trigger");
@@ -975,7 +1008,7 @@ void UnitOrders::RefreshEscape(void)
 	// The 30 ms UI timer also runs with the command panel closed. Capture
 	// settings here; tactical selection polling must not gate menu edits.
 	if(IsNetworkOn() && CanUseTacticalInput()) {PollNetworkOptions();PollForcedGoto();}
-	else if(!IsNetworkOn() && m_OptionsPrimed) VrvPreferences::SecureNavUi(true);
+	else if(!IsNetworkOn()) {if(m_OptionsPrimed) VrvPreferences::SecureNavUi(true); VrvPreferences::PollExperimental();}
 	const bool open=IFace_GetInteger("options.entered")!=0;
 	watch.escape=open?1:0;
 	const bool wasOpen=IFace_GetInteger("vrv.escape.observedopen")!=0;
@@ -1003,6 +1036,12 @@ void UnitOrders::RefreshEscape(void)
 		IFace_Deactivate("|VrvShieldHud");
 		m_ShieldHud = -1;
 	}
+	if((m_UntouchableHud == 1) && (open || !IFace_IsActive("StatusPanel")))
+	{
+		IFace_Deactivate("|VrvUntouchableHud");
+		m_UntouchableHud = -1;
+		m_UntouchableLit = -1;
+	}
 	if((m_TargetHud == 1) && (open || !IFace_IsActive("StatusPanel")))
 	{
 		IFace_Deactivate((std::string("|") + TargetHudRoot()).c_str());
@@ -1017,8 +1056,7 @@ void UnitOrders::RefreshEscape(void)
 	{
 		IFace_Deactivate("|VrvPocketHud");
 		m_PocketHud = -1;
-		m_PocketLit = m_PocketReady = m_PocketRing = -1;
-		m_ScrapShown = m_ScrapReady = m_ScrapRing = -1;
+		m_PspCharges = m_PspMode = m_PspFill = -1;
 	}
 	JetKeys(open);
 	PocketKey(open);
@@ -1206,8 +1244,8 @@ void UnitOrders::Init(void)
 	m_AutoRecyclerItem = 1;
 	m_AutoFactoryItem = 3;
 	m_AutoBuildNext = AUTOBUILD_FACTORY;
-	m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;m_AutoBuildPanelKind=0;
-	m_CapFullTurn=-1;m_BuildDelay=0;
+	m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;m_AutoBuildPanelKind=0;m_AutoBuildUseKeyF=false;m_AutoPodUseKey0=false;
+	m_CapFullTurn=-1;m_BuildDelay=0;m_MinScavengers=vrv::autobuild::kOPENING_DEFAULT_SCAVENGERS;m_MinScavengersLoaded=false;m_ParallelScrap=-1;
 	for(auto& state:m_NetworkAuto) {state=NetworkAutomation{};state.build.producer=AUTOBUILD_FACTORY;state.build.item=3;}
 	m_AutomationTeam=0;
 	
@@ -1261,6 +1299,7 @@ void UnitOrders::ResetTail(void)
 	m_Tail.settings.NewUnits = NEW_SECURE;
 	m_Tail.settings.StackGroups = 1;
 	m_Tail.settings.Talkative = 0;
+	m_MinScavengers = vrv::autobuild::kOPENING_DEFAULT_SCAVENGERS;
 	for(int s = 0; s < MAX_SCAVS; ++s)
 	{
 		m_Tail.scavIdleSince[s] = -1;
@@ -1702,7 +1741,8 @@ void UnitOrders::UpdateFighter(int f, int TPS)
 	char objClass[64] = "";
 	GetObjInfo(h, Get_GOClass, objClass);
 	const bool heavyClass = !strcmp(objClass, "CLASS_ASSAULTTANK") || !strcmp(objClass, "CLASS_ASSAULTHOVER") ||
-		!strcmp(objClass, "CLASS_WALKER") || !strcmp(objClass, "CLASS_ARTILLERY");
+		!strcmp(objClass, "CLASS_WALKER") || !strcmp(objClass, "CLASS_ARTILLERY") ||
+		!strcmp(objClass, "CLASS_TRACKEDVEHICLE");
 	const bool outOfAmmo = (GetMaxAmmo(h) > 0.0f) && (GetAmmo(h) <= 0.08f) && !m_Heal.FieldMedic(h);
 	if(m_FighterForced[f] || heavyClass || outOfAmmo || (shotMs <= m_FighterShotMs[f]))
 		return;
@@ -1845,8 +1885,8 @@ void UnitOrders::ResumeGoto(int f)
 	VrvLog("Reactive Go To: unit %d drives on to (%.0f, %.0f)", h, x, z);
 }
 
-// Heavy units repositioning via manual Go To, Forced Go To, or legacy Hunt
-// movement legs keep firing at clear-lane targets while driving.
+// Heavy units (Walkers & Treaded) repositioning via Go To, Follow, Formation,
+// Defend, Forced Go To, or legacy Hunt movement legs keep firing at clear-lane targets.
 void UnitOrders::HeavyMoveFire()
 {
 	const float now = GetTime();
@@ -1854,7 +1894,8 @@ void UnitOrders::HeavyMoveFire()
 	{
 		const Handle h = m_Fighter[f];
 		if(!h || (m_HuntRepairSpot[f] != 0) || !IsAround(h) || !IsAlive2(h) || IsPlayer(h)) continue;
-		if(GetCurrentCommand(h) != CMD_GO) continue;
+		const int cmd = GetCurrentCommand(h);
+		if((cmd != CMD_GO) && (cmd != CMD_FOLLOW) && (cmd != CMD_FORMATION) && (cmd != CMD_DEFEND)) continue;
 		if(m_Defense.HasJob(h) || m_Hunt.HasJob(h)) continue;
 		if(m_FighterHeavyHandle[f] != h)
 		{
@@ -2165,6 +2206,7 @@ struct SoloTacticalCommand
 	std::vector<int> sequences;
 	std::uint64_t diagnosticRequest=0; // Local trace correlation only; never saved or used to decide an order.
 	std::uint64_t panelEpoch=0; // Local UI lifetime only; never a simulation decision.
+	int inputBit=-1; // Local key bit override (e.g. KEY0 for Hadean AutoPod); -1 uses KeyBit(key).
 };
 
 static std::vector<SoloTacticalCommand> &SoloTacticalQueue(void)
@@ -2198,7 +2240,7 @@ static SoloTacticalCommand CapturePanelCommand(int Key, int Team, int Mode, int 
 {
 	SoloTacticalCommand command = { Key, Team, Mode, Repair, Share, Role, {} };
 	command.panelEpoch=vrv::input::PanelEpoch();
-	if(Menu && Key >= 6 && Key <= 8)
+	if(Menu && Key >= 6 && Key <= 8 && Role != 16)
 	{
 		const int mode=IFace_GetInteger(Key==8?kOPT_SECURE_MODE_VAR:Key==7?kOPT_DEFEND_DEPTH_VAR:kOPT_HUNT_MODE_VAR);
 		if(Key==7 ? (mode>=10 && mode<=100) : (mode>=0 && mode<=(Key==6?HuntTactics::DESTROY:UnitDefense::SECURE_AGGRESSIVE))) command.mode=mode;
@@ -2367,7 +2409,7 @@ bool UnitOrders::ToggleImmediateBuild(void)
 	const char* var=kind==1?"vrv.orders.immediaterecycler":"vrv.orders.immediatefactory";
 	const int next=IFace_GetInteger(var)==1?0:1;
 	IFace_SetInteger(var,next);
-	if(next) IFace_ConsoleCmd("control.command.cancel");
+	IFace_ConsoleCmd("control.command.cancel");
 	return true;
 }
 
@@ -2375,14 +2417,22 @@ bool UnitOrders::ToggleImmediateBuild(void)
 // selection flags never enter the simulation application path.
 bool UnitOrders::NativeCommandKey(int Key)
 {
-	if((Key!=0 && Key!=4 && (Key<6 || Key>9)) || !m_ReactiveGoto || !CanUseTacticalInput()) return false;
+	if((Key!=0 && Key!=4 && (Key<5 || Key>9)) || !m_ReactiveGoto || !CanUseTacticalInput()) return false;
 	UpdateCommandPanel();
 	if(Key==4) return (m_PanelMode & 128) && vrv::input::QueueKey(4);
+	if(Key==5) return (m_PanelMode & 16) && vrv::input::QueueKey(5);
 	if(Key==0) {
-		return ToggleImmediateBuild();
+		if(m_AutoPodUseKey0 && (m_PanelMode & 4)) {
+			if(vrv::input::QueuedKeys() & vrv::input::KEY0) return true;
+			if(IsNetworkOn()) PodToggleRequest()=true;
+			else ToggleAutoPods();
+			return true;
+		}
+		return !m_AutoBuildUseKeyF && ToggleImmediateBuild();
 	}
+	if(Key==9 && m_AutoPodUseKey0) return false;
 	// Ordinary unit/build/nav menus must reach the original native handler.
-	const int mask=Key==6?121:Key==7?1:Key==8?2:4;
+	const int mask=Key==6?121:Key==7?17:Key==8?2:4;
 	if(!(m_PanelMode & mask)) return false;
 	if(Key==9)
 	{
@@ -2440,8 +2490,9 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 	{
 		static unsigned int held = 0;
 		const struct { int vk, key, mask; const char *row, *flag; } digits[] = {
+			{ 0x35, 5, 16, "|CommandPanel.Command5", nullptr },
 			{ 0x36, 6, 121, "|CommandPanel.Command6", kHUNT_VAR },
-			{ 0x37, 7, 1, "|CommandPanel.Command7", kDEFEND_VAR },
+			{ 0x37, 7, 17, "|CommandPanel.Command7", kDEFEND_VAR },
 			{ 0x38, 8, 2, "|CommandPanel.Command8", kSECURE_VAR },
             { 0x39, 9, 4, "|CommandPanel.Command9", nullptr },
             { 0x30, 0, 0, "|CommandPanel.Command0", nullptr } };
@@ -2459,7 +2510,8 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			// key is not a fresh gameplay press when focus returns. Likewise the
 			// native SELECT UNIT digit was already consumed before this timer.
 			if(!take || (vrv::input::NativeSeenKeys() & nativeBit)) continue;
-			if(IFace_IsVisible(digits[i].row) || (digits[i].key==0 ? !vrv::input::RowListed(0) : ((m_PanelMode & digits[i].mask) == 0))) continue;
+			if(IFace_IsVisible(digits[i].row) || (digits[i].key==0 ? !vrv::input::RowListed(0) : ((m_PanelMode & digits[i].mask) == 0)) ||
+				(digits[i].key==9 && m_AutoPodUseKey0)) continue;
 			if(digits[i].key==6 && !(IFace_IsActive("VrvCommand6") || IFace_IsActive("VrvCommand6Turret") ||
 				IFace_IsActive("VrvCommand6Medic") || IFace_IsActive("VrvCommand6Scavenger") || IFace_IsActive("VrvCommand6Apc"))) continue;
 			VrvLog("Panel digit %d: Windows key, panel mode %d", digits[i].key, m_PanelMode);
@@ -2482,7 +2534,7 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			char row[80]=""; IFace_GetString("control.command.item2.text",row,sizeof(row));
 			if(IFace_IsVisible("|CommandPanel.Command2") && _stricmp(row,"Go To Nav")==0) continue;
 		}
-		const int mask = key == 6 ? 121 : key == 7 ? 1 : 2;
+		const int mask = key == 6 ? 121 : key == 7 ? 17 : 2;
 		if(!CanUseTacticalInput() || !(m_PanelMode & mask))
 		{
 			char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
@@ -2496,9 +2548,13 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			IFace_ConsoleCmd(command);
 			continue;
 		}
+		const bool medicOrder = ((m_PanelMode & 16) != 0) && (key == 6 || key == 7);
+		const int orderMode = medicOrder ? (1 + (key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
+			(key == 8 ? m_SecureMode : key == 7 ? m_DefendDeepness : m_HuntMode);
+		const int orderRole = (key == 6 || medicOrder) ? (m_PanelMode & 120) : 0;
 		SoloTacticalCommand command = CapturePanelCommand(key, GetLocalPlayerTeamNumber(),
-			key == 8 ? m_SecureMode : key == 7 ? m_DefendDeepness : m_HuntMode, m_Tail.settings.RepairPercent,
-			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, m_PanelMode & 120, m_HealVars);
+			orderMode, m_Tail.settings.RepairPercent,
+			key == 6 ? m_TurretDefendShare : m_TurretSecureShare, orderRole, m_HealVars);
 		if(command.sequences.empty() || SoloTacticalQueue().size() >= 64) continue;
 		VrvLog("Tactical input: captured key %d, team %d, %d units, world %d, network %d",key,command.team,(int)command.sequences.size(),GetCurWorld(),IsNetworkOn()?1:0);
 		if(vrv::motion::trace.Enabled()) command.diagnosticRequest=vrv::motion::trace.Request(vrv::motion::RequestStage::Captured,
@@ -2541,13 +2597,14 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 	if(!network) for(int kind=0;kind<2;++kind) if(buildRequest & (1<<kind)) m_ImmediateBuild[kind]=m_ImmediateBuild[kind]?0:1;
 	const bool podRequest=PodToggleRequest();PodToggleRequest()=false;
 	if(podRequest && !network) ToggleAutoPods();
-	const int tactical=vrv::input::KEY0|vrv::input::KEY4|vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8|vrv::input::KEY9;
+	const int tactical=vrv::input::KEY0|vrv::input::KEY4|vrv::input::KEY5|vrv::input::KEY6|vrv::input::KEY7|vrv::input::KEY8|vrv::input::KEY9;
 	const int queued=vrv::input::QueuedKeys() & tactical;
 	vrv::input::QueuedKeys() &= ~tactical;
 	for(const auto &command:PublishedTacticalCommands())
 	{
 		const bool requested=network && ((command.key==0 && (buildRequest & (1<<(command.mode-1)))) || (command.key==9 && podRequest));
-		if((!(queued & vrv::input::KeyBit(command.key)) && !requested) || SoloTacticalQueue().size()>=64) continue;
+		const int bit = command.inputBit >= 0 ? command.inputBit : vrv::input::KeyBit(command.key);
+		if((!(queued & bit) && !requested) || SoloTacticalQueue().size()>=64) continue;
 		SoloTacticalQueue().push_back(command);
 		CloseTacticalMenu(command.panelEpoch);
 	}
@@ -2577,17 +2634,18 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 		std::vector<Handle> units;
 		units.reserve(command.sequences.size());
 		for(int sequence : command.sequences) units.push_back(GetHandle(sequence));
-		const auto action = command.key == 4 ? VrvOrders::AutoDeploy : command.key == 1 ? VrvOrders::Follow : command.key == 6 ? (command.role ? VrvOrders::Role : VrvOrders::Hunt) :
-			command.key == 7 ? VrvOrders::Defend : VrvOrders::Secure;
+		const auto action = command.key == 4 ? VrvOrders::AutoDeploy : command.key == 1 ? VrvOrders::Follow :
+			(command.key == 5 || (command.key == 6 && command.role) || (command.key == 7 && command.role == 16)) ? VrvOrders::Role :
+			command.key == 6 ? VrvOrders::Hunt : command.key == 7 ? VrvOrders::Defend : VrvOrders::Secure;
 		VrvOrders::Command acceptedCommand = { action,command.team,command.mode,command.repair,command.share,command.role,units };
 		vrv::motion::RequestContext diagnosticContext(command.diagnosticRequest);
 		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::ApplyBegin,GetCurWorld(),m_TurnCounter,
 			command.team,command.key,static_cast<int>(command.sequences.size()),command.mode,command.sequences.empty()?0:command.sequences[0]);
-		if(command.key==7)m_DefendSelectionAccepted=false;
+		if(command.key==7 && command.role!=16)m_DefendSelectionAccepted=false;
 		const int accepted = ApplyTacticalOrder(acceptedCommand,TPS);
 		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::Applied,GetCurWorld(),m_TurnCounter,
 			command.team,command.key,accepted,command.mode,command.sequences.empty()?0:command.sequences[0]);
-		if(command.key==7 && accepted==0 && command.team==GetLocalPlayerTeamNumber())
+		if(command.key==7 && command.role!=16 && accepted==0 && command.team==GetLocalPlayerTeamNumber())
 			ShowVrvMessage(m_DefendSelectionAccepted ? "Defend: no reachable base post found; existing orders kept." :
 				"Defend: select combat units or mobile turrets; existing orders kept.");
 		VrvLog("Tactical input: applied key %d, team %d, %d selected, %d accepted, world %d, role %d",command.key,command.team,(int)command.sequences.size(),accepted,GetCurWorld(),command.role);
@@ -2733,7 +2791,7 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 			continue;
 		}
 		if(w[0]!=1 || w.size()<7 || w[6]<1 || w[6]>65536 || w.size()!=size_t(7+w[6])) continue;
-		const int key=w[1];if(key!=0 && key!=1 && key!=4 && (key<6 || key>9)) continue;
+		const int key=w[1];if(key!=0 && key!=1 && key!=4 && (key<5 || key>9)) continue;
 		std::vector<Handle> units;std::set<int> seen;
 		for(size_t i=7;i<w.size();++i) {
 			if(w[i]<=0 || w[i]>0xfffff || !seen.insert(w[i]).second) {units.clear();break;}
@@ -2753,7 +2811,9 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 				ExchangeAutomation(state);m_AutomationTeam=team;ToggleAutoPods();m_AutomationTeam=0;ExchangeAutomation(state);accepted=1;
 			}
 		} else if(key!=0 && key!=9) {
-			const auto action=key==4?VrvOrders::AutoDeploy:key==1?VrvOrders::Follow:key==6?(w[5]?VrvOrders::Role:VrvOrders::Hunt):key==7?VrvOrders::Defend:VrvOrders::Secure;
+			const auto action=key==4?VrvOrders::AutoDeploy:key==1?VrvOrders::Follow:
+				(key==5 || (key==6 && w[5]) || (key==7 && w[5]==16))?VrvOrders::Role:
+				key==6?VrvOrders::Hunt:key==7?VrvOrders::Defend:VrvOrders::Secure;
 			const VrvOrders::Command command={action,team,w[2],w[3],w[4],w[5],units};
 			accepted=ApplyTacticalOrder(command,TPS);
 		}
@@ -2905,6 +2965,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	int selectedCount=0;
 	unsigned roleBits=0;
 	m_AutoBuildPanelKind=0;
+	m_AutoBuildUseKeyF=false;
+	m_AutoPodUseKey0=false;
 	const int localTeam = GetLocalPlayerTeamNumber();
 	// Only local UI events publish this presentation state. Several selected
 	// groups, an ungrouped member or a closed panel retain the stock marker.
@@ -2925,6 +2987,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		int common = 255;
 		bool orderable = false;
 		int producerKind=0;
+		bool producerHadean=false;
 		if(m_ReactiveGoto) roleBits=0;
 		for(Handle h : CaptureLocalSelection(localTeam))
 		{
@@ -2932,6 +2995,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			char cls[64] = "";
 			GetObjInfo(h, Get_GOClass, cls);
 			producerKind=IsClass(cls,"CLASS_RECYCLER")?1:IsClass(cls,"CLASS_FACTORY")?2:0;
+			char cfg[64] = "";
+			producerHadean=producerKind!=0 && GetObjInfo(h, Get_CFG, cfg) && (cfg[0]=='e' || cfg[0]=='E');
 			// Auto Pod builds native commands on the host's own recycler, so a
 			// sole host can use it like a local game. This block already requires
 			// sole-host input authority; joining clients never reach it.
@@ -2946,9 +3011,9 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			orderable = true;
 		}
 		if(orderable) mode = common;
-		if(selectedCount==1) m_AutoBuildPanelKind=producerKind;
+		if(selectedCount==1) { m_AutoBuildPanelKind=producerKind; m_AutoBuildUseKeyF=producerHadean; }
 	}
-	if(IsNetworkOn() && GetCommanderTeam(localTeam)!=localTeam) {mode&=~4;m_AutoBuildPanelKind=0;}
+	if(IsNetworkOn() && GetCommanderTeam(localTeam)!=localTeam) {mode&=~4;m_AutoBuildPanelKind=0;m_AutoBuildUseKeyF=false;m_AutoPodUseKey0=false;}
 	const int offered=mode;
 	// Nav/build submenus keep the same selection. Check an actually visible
 	// main-menu row as well as its caption before exposing tactical orders.
@@ -2965,9 +3030,22 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(!navRow && !deployRow)
 			mode = 0;
 	}
-	// For recycler (bit 4), never cover a real 9th native production item.
+	// For recycler (bit 4), keep AutoPod on slot 9 unless a real 9th native
+	// production item occupies Command9. When slot 0 is free (e.g. Hadean
+	// Procreator whose AutoBuild uses slot 11 / key F), place AutoPod on slot 0.
 	if((mode & 4) && IFace_IsVisible("|CommandPanel.Command9"))
-		mode &= ~4;
+	{
+		if(!IFace_IsVisible("|CommandPanel.Command0") && (m_AutoBuildPanelKind == 0 || m_AutoBuildUseKeyF))
+			m_AutoPodUseKey0 = true;
+		else
+			mode &= ~4;
+	}
+	// Never cover a real 10th native production item (key 0) with AutoBuild.
+	// Hadean producers keep AutoBuild on slot 11 (key F), so key 0 stays native.
+	if(m_AutoBuildPanelKind != 0 && !m_AutoBuildUseKeyF && IFace_IsVisible("|CommandPanel.Command0"))
+		m_AutoBuildPanelKind = 0;
+	if(m_AutoBuildPanelKind == 0)
+		m_AutoBuildUseKeyF = false;
 	m_PanelMode = mode;
 	const bool showDeploy=(mode & 128)!=0;
 	if(IFace_IsActive("VrvCommand4")!=showDeploy) {
@@ -2988,37 +3066,42 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		}
 	}
 	const bool showPod = (mode & 4) != 0;
+	const bool showPod9 = showPod && !m_AutoPodUseKey0;
+	const bool showPod0 = showPod && m_AutoPodUseKey0;
 	const int podTeam=IsNetworkOn() && PublishedPodReady()?PublishedPodTeam():m_Tail.podTeam;
 	const bool podOn = (podTeam < 0) || (podTeam == localTeam);
 	const char *names[] = { "VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand6",
-		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc" };
+		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc",
+		"VrvCommand5Medic", "VrvCommand7Medic", "VrvCommand0Pod", "VrvCommand0PodOn" };
 	char nativeSix[80]="";
 	IFace_GetString("control.command.item6.text",nativeSix,sizeof(nativeSix));
 	const bool nativeSixVisible=IFace_IsVisible("|CommandPanel.Command6");
 	const bool nativeHunt=nativeSixVisible && _stricmp(nativeSix,"Hunt")==0;
 	const bool nativeTurret=nativeSixVisible && _stricmp(nativeSix,"Defend Pools")==0;
-	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Heal All")==0;
+	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Defend medics")==0;
 	const bool nativeScav=nativeSixVisible && _stricmp(nativeSix,"Find Pool")==0;
 	const bool nativeApc=nativeSixVisible && _stricmp(nativeSix,"Air Raid")==0;
 	const bool huntOffered=(mode & 1)!=0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam);
 	const bool roleOffered=(mode & 120)!=0;
-	const bool shows[] = { (mode & 1) != 0, (mode & 2) != 0, showPod && !podOn, showPod && podOn,
+	const bool shows[] = { (mode & 1) != 0, (mode & 2) != 0, showPod9 && !podOn, showPod9 && podOn,
 		huntOffered && !nativeHunt,
 		(mode & 8) != 0 && !nativeTurret, (mode & 16) != 0 && !nativeMedic, (mode & 32) != 0 && !nativeScav,
-		(mode & 64) != 0 && !nativeApc };
+		(mode & 64) != 0 && !nativeApc,
+		(mode & 16) != 0, (mode & 16) != 0, showPod0 && !podOn, showPod0 && podOn };
 	// A mismatched native caption is still visible under the fallback. Hide
 	// only that label while our tactical row owns it; native variables and
 	// command dispatch remain untouched. Restore it for native/submenu rows.
 	const bool customSix=shows[4] || shows[5] || shows[6] || shows[7] || shows[8];
+	const bool customSeven=shows[0] || shows[10];
 	vrv::caption::nativeSix.SetHidden(customSix);
-	vrv::caption::nativeSeven.SetHidden(shows[0]);
+	vrv::caption::nativeSeven.SetHidden(customSeven);
 	vrv::caption::nativeEight.SetHidden(shows[1]);
-	static bool textOwned[3]={};
-	const bool customText[]={customSix,shows[0],shows[1]};
-	for(int row=0;row<3;++row) {
+	static bool textOwned[4]={};
+	const bool customText[]={shows[9],customSix,customSeven,shows[1]};
+	for(int row=0;row<4;++row) {
 		char text[80],button[64];
-		sprintf_s(text,"|CommandPanel.Command%d.Item.Text",row+6);
-		sprintf_s(button,"|CommandPanel.Command%d",row+6);
+		sprintf_s(text,"|CommandPanel.Command%d.Item.Text",row+5);
+		sprintf_s(button,"|CommandPanel.Command%d",row+5);
 		if(customText[row]) {
 			if(IFace_IsActive(text)) {IFace_Deactivate(text);textOwned[row]=true;}
 		} else if(textOwned[row] && IFace_IsVisible(button)) {
@@ -3026,7 +3109,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			textOwned[row]=false;
 		}
 	}
-	for(int i = 0; i < 9; ++i)
+	for(int i = 0; i < 13; ++i)
 	{
 		const bool show = shows[i];
 		// Reconcile real activity even after a panel recreation, not just our
@@ -3039,9 +3122,10 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	// custom caption, but paint its decoration only for a standalone fallback.
 	// Custom roots are activated above; reconcile children afterwards because
 	// root activation recursively enables them, including on panel recreation.
-	for(int i=0;i<9;++i) if((i<2 || i>=4) && shows[i]) {
-		const bool nativeVisible=i==0?IFace_IsVisible("|CommandPanel.Command7"):
-			i==1?IFace_IsVisible("|CommandPanel.Command8"):nativeSixVisible;
+	for(int i=0;i<11;++i) if((i<2 || i>=4) && shows[i]) {
+		const bool nativeVisible=(i==0 || i==10)?IFace_IsVisible("|CommandPanel.Command7"):
+			i==1?IFace_IsVisible("|CommandPanel.Command8"):
+			i==9?IFace_IsVisible("|CommandPanel.Command5"):nativeSixVisible;
 		const bool standalone=!nativeVisible;
 		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"}) {
 			char child[80];sprintf_s(child,"%s%s",names[i],part);
@@ -3051,9 +3135,9 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	}
 	const bool immediateOn=m_HealVars && m_AutoBuildPanelKind && IFace_GetInteger(m_AutoBuildPanelKind==1?
 		"vrv.orders.immediaterecycler":"vrv.orders.immediatefactory")==1;
-	for(int on=0;on<2;++on) {
-		const char* name=on?"VrvCommand0On":"VrvCommand0Off";
-		const bool show=m_HealVars && m_AutoBuildPanelKind!=0 && immediateOn==(on!=0);
+	for(int slot=0;slot<2;++slot) for(int on=0;on<2;++on) {
+		const char* name=slot?(on?"VrvCommandFOn":"VrvCommandFOff"):(on?"VrvCommand0On":"VrvCommand0Off");
+		const bool show=m_HealVars && m_AutoBuildPanelKind!=0 && (m_AutoBuildUseKeyF==(slot!=0)) && immediateOn==(on!=0);
 		if(IFace_IsActive(name)==show) continue;
 		if(show) IFace_Activate(name);else IFace_Deactivate(name);
 	}
@@ -3062,7 +3146,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	// the log names the state the panel took and changes only when it does.
 	int rows = 0;
 	const char *rowNames[] = { "VrvCommand6", "VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc",
-		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On", "VrvCommand4" };
+		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On", "VrvCommand4",
+		"VrvCommandFOff", "VrvCommandFOn", "VrvCommand5Medic", "VrvCommand7Medic", "VrvCommand0Pod", "VrvCommand0PodOn" };
 	for(int i = 0; i < (int)(sizeof(rowNames) / sizeof(rowNames[0])); ++i)
 		if(IFace_IsActive(rowNames[i])) rows |= 1 << i;
 	// The selection and the offered roles count too: a row that should show
@@ -3070,15 +3155,16 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	const int panelVisible=IFace_IsVisible("|CommandPanel")?1:0;
 	const int row2Visible=IFace_IsVisible("|CommandPanel.Command2")?1:0;
 	const int row3Visible=IFace_IsVisible("|CommandPanel.Command3")?1:0;
-	const long long signature=rows|(long long)(offered&255)<<12|(long long)(m_PanelMode&255)<<20|(long long)(selectedCount&255)<<28|
-		(long long)panelVisible<<36|(long long)row2Visible<<37|(long long)row3Visible<<38;
+	const long long signature=(long long)rows|(long long)(offered&255)<<20|(long long)(m_PanelMode&255)<<28|(long long)(selectedCount&255)<<36|
+		(long long)panelVisible<<44|(long long)row2Visible<<45|(long long)row3Visible<<46;
 	static long long lastSignature = -1;
 	if(signature != lastSignature)
 	{
 		lastSignature = signature;
-		VrvLog("Panel rows: 4=%d 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d mode=%d offered=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d row3=%d",
+		VrvLog("Panel rows: 4=%d 6=%d turret=%d medic=%d scav=%d apc=%d 7=%d 8=%d 9=%d 9on=%d 0off=%d 0on=%d foff=%d fon=%d mode=%d offered=%d kind=%d world=%d team=%d selected=%d reactive=%d menu=%d transport=%d panel=%d row2=%d row3=%d",
 			(rows & 2048) != 0, (rows & 1) != 0, (rows & 2) != 0, (rows & 4) != 0, (rows & 8) != 0, (rows & 16) != 0,
 			(rows & 32) != 0, (rows & 64) != 0, (rows & 128) != 0, (rows & 256) != 0, (rows & 512) != 0, (rows & 1024) != 0,
+			(rows & 4096) != 0, (rows & 8192) != 0,
 			m_PanelMode, offered, m_AutoBuildPanelKind,GetCurWorld(),localTeam,selectedCount,m_ReactiveGoto?1:0,m_HealVars?1:0,
 			CanUseTacticalInput()?1:0,panelVisible,row2Visible,row3Visible);
 		VrvLog("Panel roles: bits=%u orderable mode=%d selected=%d", roleBits, mode, selectedCount);
@@ -3114,28 +3200,37 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		mixedSupport=(roleBits&3)!=0 && (roleBits&(4|8|16))!=0;
 		if(mixedSupport) published |= vrv::input::KEY6;
 		if(huntOffered || roleOffered) published |= vrv::input::KEY6;
+		if((mode & 16) != 0) published |= vrv::input::KEY5 | vrv::input::KEY7;
 		if((mode & 1) != 0) published |= vrv::input::KEY7;
 		if((mode & 2) != 0) published |= vrv::input::KEY8;
-		if((mode & 4) != 0) published |= vrv::input::KEY9;
-		if(m_AutoBuildPanelKind != 0) published |= vrv::input::KEY0;
+		if((mode & 4) != 0) published |= m_AutoPodUseKey0 ? vrv::input::KEY0 : vrv::input::KEY9;
+		if(m_AutoBuildPanelKind != 0 && !m_AutoBuildUseKeyF) published |= vrv::input::KEY0;
 		if(showDeploy) published |= vrv::input::KEY4;
 	}
 	vrv::input::PublishRows(published, authority);
 	// QueueKey only sets a bit inside the engine callback. Publish identities
 	// and settings beforehand, and never replace them while that bit is pending.
 	// Re-reading IsSelected after native dispatch lost the full group (T-334).
-	if(!vrv::input::QueuedKeys())
+	if(!vrv::input::QueuedKeys() && !AutoBuildToggleRequest() && !PodToggleRequest())
 	{
 		auto &commands=PublishedTacticalCommands();
 		commands.clear();
-		for(int key:{0,4,6,7,8,9})
+		for(int key:{0,4,5,6,7,8,9})
 		{
-			if(!(published & vrv::input::KeyBit(key))) continue;
+			const bool autoBuildCommand=(key==0 && authority && m_AutoBuildPanelKind!=0);
+			const bool autoPodCommand=(key==9 && authority && (mode & 4)!=0);
+			if(!(published & vrv::input::KeyBit(key)) && !autoBuildCommand && !autoPodCommand) continue;
 			// A refused mixed selection must not queue a Hunt over its support units.
 			if(key==6 && mixedSupport) continue;
+			const bool medicOrder = ((mode & 16) != 0) && (key == 5 || key == 6 || key == 7);
+			const int cmdMode = medicOrder ? (1 + (key == 5 ? HealAll::MODE_MEDICS : key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
+				(key==0?m_AutoBuildPanelKind:key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode);
+			const int cmdRole = (key == 6 || medicOrder) ? (mode & 120) : 0;
 			auto command=CapturePanelCommand(key,localTeam,
-				key==0?m_AutoBuildPanelKind:key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode,m_Tail.settings.RepairPercent,
-				key==6?m_TurretDefendShare:m_TurretSecureShare,mode & 120,m_HealVars);
+				cmdMode,m_Tail.settings.RepairPercent,
+				key==6?m_TurretDefendShare:m_TurretSecureShare,cmdRole,m_HealVars);
+			if(key==0 && m_AutoBuildUseKeyF) command.inputBit=0;
+			else if(key==9 && m_AutoPodUseKey0) command.inputBit=vrv::input::KEY0;
 			if(!command.sequences.empty()) commands.push_back(std::move(command));
 		}
 	}
@@ -3151,11 +3246,26 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 void UnitOrders::PanelKey(int Key, int TPS)
 {
 	UpdateCommandPanel();
-	if((m_PanelMode & 120) && (Key == 6)) RoleOrderSelected(TPS);
+	if((m_PanelMode & 16) && (Key >= 5 && Key <= 7))
+	{
+		if(CanUseTacticalInput())
+		{
+			const int team = GetLocalPlayerTeamNumber();
+			const auto selected = CaptureLocalSelection(team);
+			const int medicMode = 1 + (Key == 5 ? HealAll::MODE_MEDICS : Key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE);
+			VrvOrders::Command command = { VrvOrders::Role, team, medicMode, 0, 0, 16, selected };
+			if(ApplyTacticalOrder(command, TPS))
+			{
+				VrvLog("Medic order: key %d, mode %d, %d selected", Key, medicMode - 1, (int)selected.size());
+				IFace_ConsoleCmd("control.command.cancel");
+			}
+		}
+	}
+	else if((m_PanelMode & 120) && (Key == 6)) RoleOrderSelected(TPS);
 	else if((m_PanelMode & 1) && (Key == 6)) HuntSelected(TPS);
 	else if((m_PanelMode & 1) && (Key == 7)) DefendSelected(TPS);
 	else if((m_PanelMode & 2) && (Key == 8)) SecureSelected(TPS);
-	else if((m_PanelMode & 4) && (Key == 9)) ToggleAutoPods();
+	else if((m_PanelMode & 4) && ((!m_AutoPodUseKey0 && Key == 9) || (m_AutoPodUseKey0 && Key == 0))) ToggleAutoPods();
 	else
 	{
 		char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
@@ -3184,11 +3294,12 @@ void UnitOrders::RoleOrderSelected(int TPS)
 	}
 }
 
-int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare)
+int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare, int MedicMode)
 {
 	if(Team <= 0 || Team >= MAX_TEAMS || Units.empty() || (Role != 8 && Role != 16 && Role != 32 && Role != 64)) return 0;
 	if(Role == 8 && TurretShare == 0) TurretShare = 50; // Native MPI role commands carry no local menu setting.
 	if(Role == 8 && (TurretShare < 10 || TurretShare > 100)) return 0;
+	if(Role == 16 && (MedicMode < 0 || MedicMode > HealAll::NUM_MODES)) return 0;
 	std::set<Handle> seen;
 	for(Handle h : Units)
 	{
@@ -3211,7 +3322,13 @@ int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int R
 		if(vrv::orders::teamRules[Team].ready) vrv::orders::teamRules[Team].values[21]=TurretShare;
 		else m_Defense.SetTurretDefendShare(TurretShare);
 	}
-	for(Handle h : Units) { m_Waypoints.RemoveUnit(h); m_Defense.Cancel(h); SetCommand(h,CMD_HUNT,kPLAYER_PRIORITY); }
+	for(Handle h : Units)
+	{
+		if(Role == 16 && MedicMode > 0) m_Heal.SetTruckMode(h, MedicMode - 1);
+		m_Waypoints.RemoveUnit(h);
+		m_Defense.Cancel(h);
+		SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+	}
 	return (int)Units.size();
 }
 
@@ -3224,7 +3341,7 @@ int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 	case VrvOrders::Hunt: return StartHuntOrder(Command.team,Command.units,Command.mode,TPS,Command.repair);
 	case VrvOrders::Defend: return StartDefendOrder(Command.team,Command.units,Command.mode ? Command.mode : 100);
 	case VrvOrders::Secure: return StartSecureOrder(Command.team,Command.units,Command.mode,Command.share);
-	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share);
+	case VrvOrders::Role: return StartRoleOrder(Command.team,Command.units,Command.role,Command.share,Command.role == 16 ? Command.mode : 0);
 	case VrvOrders::Follow: return StartFollowOrder(Command.team,Command.units);
 	case VrvOrders::AutoDeploy:
 		if(!vrv::recycler::Eligible(Command.team,Command.units) || PendingDeploys().size()>=16) return 0;
@@ -3270,6 +3387,7 @@ void UnitOrders::Execute(int TPS)
 	PlayerJets(TPS);
 	Shields(TPS);
 	PocketServicePods(TPS);
+	UntouchableStep(TPS);
 	if(m_ReactiveGoto && localInputs)
 	{
 		if(IFace_GetInteger(kHUNT_VAR) != 0)
@@ -3306,7 +3424,14 @@ void UnitOrders::Execute(int TPS)
 
 	vrv::motion::trace.Timed(vrv::motion::Phase::OrdersInput,timingWorld,m_TurnCounter,inputTiming);
 	if((++m_TurnCounter % kCHECK_TURNS) != 0)
+	{
+		// T-1003: Walkers and Treaded repositioning must aim/fire every tick, not
+		// every kCHECK_TURNS, so FireAt keeps torso/turret tracking continuously.
+		m_Defense.HeavyMoveFire();
+		m_Hunt.HeavyMoveFire();
+		HeavyMoveFire();
 		return;
+	}
 	if(!localInputs)
 	{
 		// Preserve native queue/command shortcuts in MP. Console triggers
@@ -3341,6 +3466,8 @@ void UnitOrders::Execute(int TPS)
 			Options(TPS);
 			PersistMenuPreferences();
 		}
+		if(GetCurWorld() == 0 && m_ParallelScrap >= 0)
+			vrv::parallelscrap::ApplyLive(GetModuleHandleW(nullptr), m_ParallelScrap != 0);
 		if(m_TurnCounter % TPS < kCHECK_TURNS) UpdateBaseNav();
 		const int localTeam = GetLocalPlayerTeamNumber();
 		for(int team = 1; team < MAX_TEAMS; ++team)
@@ -5249,6 +5376,14 @@ static bool ProductionMenuWait(int Turn, int TPS)
 	return ((Turn % window) != 0);
 }
 
+static bool ProducerIdle(Handle h)
+{
+	if((h == 0) || IsBusy(h))
+		return false;
+	const int cmd = GetCurrentCommand(h);
+	return (cmd == CMD_NONE) || (cmd == CMD_DROPOFF);
+}
+
 void UnitOrders::AutoPods(int TPS)
 {
 	if(ProductionMenuWait(m_TurnCounter, TPS)) return;
@@ -5282,7 +5417,7 @@ void UnitOrders::AutoPods(int TPS)
 	m_Tail.podNext = m_TurnCounter + m_Tail.settings.PodSeconds * TPS;
 	char objClass[64] = "";
 	GetObjInfo(recy, Get_GOClass, objClass);
-	if(!IsClass(objClass, "CLASS_RECYCLER") || IsBusy(recy) || (GetCurrentCommand(recy) != CMD_NONE) ||
+	if(!IsClass(objClass, "CLASS_RECYCLER") || !ProducerIdle(recy) ||
 		(m_Build.state != BUILD_IDLE && m_Build.kind == AUTOBUILD_RECYCLER))
 		return; // the player's own build (or AutoBuild's) first
 	if(m_ImmediateBuild[0] || (m_Build.producer != AUTOBUILD_OFF && GetMaxScrap(team)>0 && GetScrap(team)>=GetMaxScrap(team)))
@@ -5361,7 +5496,7 @@ bool UnitOrders::HasLiveScavenger(int Team) const
 	return false;
 }
 
-// Scavengers of the team on the map, and the extractors they deployed into.
+// Mobile, non-deployed scavengers of the team on the field (excludes deployed extractors).
 int UnitOrders::CountScavengers(int Team) const
 {
 	static std::vector<Handle> handles;
@@ -5376,11 +5511,11 @@ int UnitOrders::CountScavengers(int Team) const
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
-		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != Team) || (GetCurHealth(h) <= 0))
+		if((h == 0) || !IsAround(h) || (GetTeamNum(h) != Team) || (GetCurHealth(h) <= 0) || IsDeployed(h))
 			continue;
 		char objClass[64] = "";
 		GetObjInfo(h, Get_GOClass, objClass);
-		if(IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH") || IsClass(objClass, "CLASS_EXTRACTOR"))
+		if(IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH"))
 			++found;
 	}
 	return found;
@@ -5444,17 +5579,21 @@ void UnitOrders::AutoBuildOptions(bool Initial)
 			m_Build.producer = priority;
 		}
 		if(recycler >= 1 && recycler <= 9) m_AutoRecyclerItem = recycler;
-		if(factory >= 1 && factory <= 9) m_AutoFactoryItem = factory;
+		if(factory >= 1 && factory <= 10) m_AutoFactoryItem = factory;
 	}
 	const int delay = IFace_GetInteger(kOPT_BUILD_DELAY);
 	if((delay >= 0) && (delay <= kBUILD_DELAY_MAX)) m_BuildDelay = delay;
 	IFace_SetInteger(kOPT_BUILD_DELAY, m_BuildDelay);
+	const int minScavengers = IFace_GetInteger(kOPT_MIN_SCAVENGERS);
+	m_MinScavengers = vrv::autobuild::ClampedMinimum(minScavengers);
+	IFace_SetInteger(kOPT_MIN_SCAVENGERS, m_MinScavengers);
 	m_Build.item = m_Build.producer == AUTOBUILD_RECYCLER ? m_AutoRecyclerItem : m_AutoFactoryItem;
 	IFace_SetInteger(kOPT_BUILD_PRIORITY,m_Build.producer);
 	IFace_SetInteger(kOPT_BUILD_RECYCLER,m_AutoRecyclerItem);
 	IFace_SetInteger(kOPT_BUILD_FACTORY,m_AutoFactoryItem);
 	// Keep the historical preference as a migration/compatibility mirror.
-	m_BuildSeen = m_Build.producer == AUTOBUILD_OFF ? 0 : m_Build.item+(m_Build.producer == AUTOBUILD_FACTORY ? 10 : 0);
+	const int mirrorItem = m_Build.item > 9 ? 9 : m_Build.item;
+	m_BuildSeen = m_Build.producer == AUTOBUILD_OFF ? 0 : mirrorItem+(m_Build.producer == AUTOBUILD_FACTORY ? 10 : 0);
 	IFace_SetInteger(kOPT_BUILD_VAR,m_BuildSeen);
 }
 
@@ -5468,30 +5607,37 @@ Handle UnitOrders::BuildProducer(int Team, int Kind) const
 	return (IsClass(objClass, "CLASS_RECYCLER") || IsClass(objClass, "CLASS_FACTORY")) ? h : 0;
 }
 
-// The menu's names of the recycler's and the factory's build items 1..9
-// (empty without the producer), written again when a producer changes.
+// The menu's names of the recycler's (1..9) and the factory's (1..10) build
+// items (empty without the producer), written again when a producer or its ODF changes.
 void UnitOrders::ShowBuildNames(void)
 {
+	static char s_LastCfg[2][64] = { "", "" };
 	const int team = GetLocalPlayerTeamNumber();
 	for(int kind = AUTOBUILD_RECYCLER; kind <= AUTOBUILD_FACTORY; ++kind)
 	{
 		const Handle producer = BuildProducer(team, kind);
 		Handle &shown = (kind == AUTOBUILD_RECYCLER) ? m_BuildNamesRecycler : m_BuildNamesFactory;
-		if(producer == shown)
-			continue;
-		shown = producer;
-		const int *strings = (kind == AUTOBUILD_RECYCLER) ? kRECYCLER_NAME_STRINGS : kFACTORY_NAME_STRINGS;
 		char cfg[64] = "";
 		if(producer != 0)
 			GetObjInfo(producer, Get_CFG, cfg);
+		char *lastCfg = s_LastCfg[kind - 1];
+		if((producer == shown) && (_stricmp(cfg, lastCfg) == 0))
+			continue;
+		shown = producer;
+		strcpy_s(lastCfg, 64, cfg);
+		const int *strings = (kind == AUTOBUILD_RECYCLER) ? kRECYCLER_NAME_STRINGS : kFACTORY_NAME_STRINGS;
+		const int maxSlot = (kind == AUTOBUILD_FACTORY) ? 10 : 9;
 		// The same cached list AutoBuildStep builds from, so a Recycler or
 		// Factory whose ODFs a mod changed shows the names it will build
 		// (FactoryClass and ConstructionRigClass, through inheritance).
 		const CachedODFInfo *info = (cfg[0] != '\0') ? GetCachedODFInfo(cfg) : NULL;
-		for(int n = 1; n <= 9; ++n)
+		for(int n = 1; n <= maxSlot; ++n)
 		{
 			char var[48];
-			sprintf_s(var, "options.instant.string%d", strings[n - 1]);
+			if(n <= 9)
+				sprintf_s(var, "options.instant.string%d", strings[n - 1]);
+			else
+				strcpy_s(var, kFACTORY_NAME_STRING10);
 			const char *odf = ((info != NULL) && info->exists) ? info->buildItems[n] : "";
 			char name[64] = "";
 			if((odf[0] != '\0') && !GetODFStringInherited(odf, "GameObjectClass", "unitName", name, sizeof(name)))
@@ -5544,12 +5690,11 @@ void UnitOrders::AutoBuildStep(int TPS)
 	int kind = m_AutoBuildNext >= AUTOBUILD_RECYCLER && m_AutoBuildNext <= AUTOBUILD_FACTORY ? m_AutoBuildNext : m_Build.producer;
 	if(kind<1 || kind>2) kind=AUTOBUILD_RECYCLER;
 	Handle planned = enabled(kind) ? BuildProducer(team,kind) : 0;
-	if(!planned || IsBusy(planned) || GetCurrentCommand(planned) != CMD_NONE || !IsPowered(planned))
+	if(!planned || !ProducerIdle(planned) || !IsPowered(planned))
 	{
 		kind = kind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
 		planned = enabled(kind)?BuildProducer(team,kind):0;
 	}
-	const int wantedItem = kind == AUTOBUILD_RECYCLER ? m_AutoRecyclerItem : m_AutoFactoryItem;
 	Handle producer = m_Build.state != BUILD_IDLE ? BuildProducer(team,m_Build.kind) : planned;
 	if((m_Build.state != BUILD_IDLE) && (producer == 0))
 	{
@@ -5602,9 +5747,10 @@ void UnitOrders::AutoBuildStep(int TPS)
 
 	if(!HasSquadSpace(team))
 		return;
-	// With AutoBuild at Cap on, scavengers come before any capped unit: two at the
-	// opening (AutoBuildOpening.h), and later one whenever none is left. Otherwise the
-	// capped unit spends full scrap and nothing can bring more (T-660).
+	// With AutoBuild at Cap on, mobile field scavengers come before any capped unit
+	// up to the configured minimum (AutoBuildOpening.h, Esc > Play > VRV Orders;
+	// 0 disables, default 1; deployed extractors are excluded). Otherwise the capped
+	// unit spends full scrap and nothing can bring more (T-660, T-990, T-994).
 	if(m_Build.producer != AUTOBUILD_OFF)
 	{
 		const Handle recy = BuildProducer(team, AUTOBUILD_RECYCLER);
@@ -5636,13 +5782,14 @@ void UnitOrders::AutoBuildStep(int TPS)
 		}
 		const int haveScrap = GetScrap(team);
 		const bool affordable = (scavengerCost <= 0) || (haveScrap >= scavengerCost);
-		const bool recyclerFree = (recy != 0) && (!IsBuilding(recy) || IsPowered(recy)) && !IsBusy(recy) &&
-			(GetCurrentCommand(recy) == CMD_NONE);
+		const bool recyclerFree = (recy != 0) && (!IsBuilding(recy) || IsPowered(recy)) && ProducerIdle(recy);
 		const int scavengers = CountScavengers(team);
+		const int minScavengers = vrv::autobuild::ClampedMinimum(m_MinScavengers);
 		const vrv::autobuild::Opening opening = vrv::autobuild::OpeningStep(static_cast<int>(GetTime()), scavengers,
-			recy != 0, scavenger != NULL, recyclerFree, affordable);
+			minScavengers, recy != 0, scavenger != NULL, recyclerFree, affordable);
+		const bool belowMinimum = (minScavengers > 0) && ((scavengers < minScavengers) || !HasLiveScavenger(team));
 		if((opening == vrv::autobuild::Opening::Build) ||
-			((opening == vrv::autobuild::Opening::None) && !HasLiveScavenger(team) && (scavenger != NULL) && recyclerFree && affordable))
+			((opening == vrv::autobuild::Opening::None) && belowMinimum && (scavenger != NULL) && recyclerFree && affordable))
 		{
 			vrv::satrts::KeepProductionSelection();
 			Build(recy, scavenger, kBUILD_PRIORITY);
@@ -5660,67 +5807,140 @@ void UnitOrders::AutoBuildStep(int TPS)
 			return;
 	}
 
-	if((producer == 0) || (wantedItem < 1))
-		return;
-	if(IsBuilding(producer) && !IsPowered(producer))
-		return;
 	const int maxScrap = GetMaxScrap(team);
 	const int curScrap = GetScrap(team);
-	// A wait set on the page holds only the capped builds: the player's window
-	// to keep the full scrap for an item of their own.
-	if(!m_ImmediateBuild[kind-1] && (delay > 0) && ((m_CapFullTurn < 0) || ((m_TurnCounter - m_CapFullTurn) < (delay * TPS))))
-		return;
-	if(!m_ImmediateBuild[kind-1] && ((maxScrap <= 0) || (curScrap < maxScrap)))
-		return;
-	if(IsBusy(producer) || (GetCurrentCommand(producer) != CMD_NONE))
-		return; // the player's own build first
-	if(kind == AUTOBUILD_RECYCLER && m_PodDoneTurn != 0) return;
-	char cfg[64] = "";
-	GetObjInfo(producer, Get_CFG, cfg);
-	const CachedODFInfo *prodInfo = GetCachedODFInfo(cfg);
-	if((prodInfo == NULL) || !prodInfo->exists)
-		return;
-
+	int chosenKind = 0;
+	Handle chosenProducer = 0;
 	const char *chosenODF = NULL;
 	int chosenItem = 0;
-	for(int item = wantedItem; item >= 1; --item)
+	int chosenWanted = 0;
+	const int firstKind = (m_AutoBuildNext >= AUTOBUILD_RECYCLER && m_AutoBuildNext <= AUTOBUILD_FACTORY)
+		? m_AutoBuildNext : ((m_Build.producer >= AUTOBUILD_RECYCLER && m_Build.producer <= AUTOBUILD_FACTORY) ? m_Build.producer : AUTOBUILD_RECYCLER);
+	const int candidateKinds[2] = { firstKind, (firstKind == AUTOBUILD_RECYCLER) ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER };
+	for(int ci = 0; ci < 2 && chosenODF == NULL; ++ci)
 	{
-		if(m_ImmediateBuild[kind-1] && item!=wantedItem) break; // Wait for the exact configured unit/cost.
-		const char *cand = prodInfo->buildItems[item];
-		if((cand == NULL) || (cand[0] == '\0'))
+		const int candKind = candidateKinds[ci];
+		if(!enabled(candKind))
 			continue;
-		const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
-		if((itemInfo == NULL) || !itemInfo->exists || itemInfo->isBuilding)
+		const int candWanted = (candKind == AUTOBUILD_RECYCLER) ? m_AutoRecyclerItem : m_AutoFactoryItem;
+		const int maxSlot = (candKind == AUTOBUILD_FACTORY) ? 10 : 9;
+		if(candWanted < 1 || candWanted > maxSlot)
 			continue;
-		// When falling back from a higher-rank item whose tech prerequisites are
-		// not met yet, only fall back to combat units (never spam constructors,
-		// tugs, APCs, scavengers, or pods).
-		if((item < wantedItem) && !IsCombatClassLabelName(itemInfo->baseClassLabel))
+		const Handle candProd = BuildProducer(team, candKind);
+		if(candProd == 0)
 			continue;
-		if((itemInfo->scrapCost > 0) && (itemInfo->scrapCost > curScrap))
+		if(IsBuilding(candProd) && !IsPowered(candProd))
 			continue;
-		if(!CanTeamBuildODF(team, cand))
+		// A wait set on the page holds only the capped builds: the player's window
+		// to keep the full scrap for an item of their own.
+		if(!m_ImmediateBuild[candKind-1] && (delay > 0) && ((m_CapFullTurn < 0) || ((m_TurnCounter - m_CapFullTurn) < (delay * TPS))))
 			continue;
-		chosenODF = cand;
-		chosenItem = item;
-		break;
+		if(!m_ImmediateBuild[candKind-1] && ((maxScrap <= 0) || (curScrap < maxScrap)))
+			continue;
+		if(!ProducerIdle(candProd))
+			continue; // the player's own build first
+		if(candKind == AUTOBUILD_RECYCLER && m_PodDoneTurn != 0)
+			continue;
+		char cfg[64] = "";
+		GetObjInfo(candProd, Get_CFG, cfg);
+		const CachedODFInfo *prodInfo = GetCachedODFInfo(cfg);
+		if((prodInfo == NULL) || !prodInfo->exists)
+			continue;
+		const char *wantedCand = prodInfo->buildItems[candWanted];
+		const CachedODFInfo *wantedInfo = ((wantedCand != NULL) && (wantedCand[0] != '\0')) ? GetCachedODFInfo(wantedCand) : NULL;
+		const bool wantedValid = (wantedInfo != NULL) && wantedInfo->exists && !wantedInfo->isBuilding;
+		if(wantedValid && CanTeamBuildODF(team, wantedCand))
+		{
+			if((wantedInfo->scrapCost <= 0) || (wantedInfo->scrapCost <= curScrap))
+			{
+				chosenKind = candKind;
+				chosenProducer = candProd;
+				chosenODF = wantedCand;
+				chosenItem = candWanted;
+				chosenWanted = candWanted;
+				break;
+			}
+			// Immediate AutoBuild waits for the exact configured unit when its tech is unlocked.
+			// When it is this producer's turn (ci == 0) and its cost fits under the team's
+			// scrap cap, hold the turn so a cheaper producer cannot starve it forever.
+			if(m_ImmediateBuild[candKind-1])
+			{
+				if((ci == 0) && ((maxScrap <= 0) || (wantedInfo->scrapCost <= maxScrap)))
+					break;
+				continue;
+			}
+		}
+		if(m_ImmediateBuild[candKind-1] && !wantedValid)
+			continue; // An empty/invalid immediate slot skips to the other producer instead of substituting.
+		// T-1014: when the configured item is tech-locked (or unaffordable at full Cap),
+		// fall back to the highest-cost available combat unit ranked below it
+		// (never spam constructors, tugs, APCs, scavengers, or pods).
+		const int wantedCost = wantedValid ? wantedInfo->scrapCost : 0;
+		int bestItem = 0, bestCost = -1;
+		const char *bestODF = NULL;
+		for(int item = 1; item <= maxSlot; ++item)
+		{
+			if(item == candWanted)
+				continue;
+			if(!wantedValid && (item > candWanted))
+				continue;
+			const char *cand = prodInfo->buildItems[item];
+			if((cand == NULL) || (cand[0] == '\0'))
+				continue;
+			const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
+			if((itemInfo == NULL) || !itemInfo->exists || itemInfo->isBuilding)
+				continue;
+			if(!IsCombatClassLabelName(itemInfo->baseClassLabel))
+				continue;
+			if(!CanTeamBuildODF(team, cand))
+				continue;
+			const int cost = itemInfo->scrapCost;
+			if(wantedValid && (wantedCost > 0) && ((cost > wantedCost) || ((cost == wantedCost) && (item > candWanted))))
+				continue;
+			if(!m_ImmediateBuild[candKind-1] && (cost > 0) && (cost > curScrap))
+				continue;
+			const bool better = (bestODF == NULL) ||
+				(cost > bestCost) ||
+				((cost == bestCost) && (((item < candWanted) != (bestItem < candWanted)) ? (item < candWanted) : (item > bestItem)));
+			if(better)
+			{
+				bestItem = item;
+				bestCost = cost;
+				bestODF = cand;
+			}
+		}
+		if(bestODF != NULL)
+		{
+			if((bestCost <= 0) || (bestCost <= curScrap))
+			{
+				chosenKind = candKind;
+				chosenProducer = candProd;
+				chosenODF = bestODF;
+				chosenItem = bestItem;
+				chosenWanted = candWanted;
+				break;
+			}
+			if(m_ImmediateBuild[candKind-1] && (ci == 0) && ((maxScrap <= 0) || (bestCost <= maxScrap)))
+				break;
+		}
 	}
 	if(chosenODF == NULL)
 		return;
 
 	vrv::satrts::KeepProductionSelection();
-	Build(producer, chosenODF, kBUILD_PRIORITY);
+	Build(chosenProducer, chosenODF, kBUILD_PRIORITY);
 	vrv::satrts::RestoreProductionSelection();
-	if(m_ImmediateBuild[kind-1]) VrvLog("AutoBuild: %s immediate queues %s at scrap %d",kPRODUCER_NAME[kind],chosenODF,curScrap);
-	m_Build.kind = kind;
-	m_AutoBuildNext = kind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
+	if(m_ImmediateBuild[chosenKind-1]) VrvLog("AutoBuild: %s immediate queues %s at scrap %d",kPRODUCER_NAME[chosenKind],chosenODF,curScrap);
+	m_Build.kind = chosenKind;
+	m_AutoBuildNext = chosenKind == AUTOBUILD_RECYCLER ? AUTOBUILD_FACTORY : AUTOBUILD_RECYCLER;
 	m_Build.state = BUILD_QUEUED;
 	m_Build.stateTurn = m_TurnCounter;
 	m_Build.checked = 0;
 	strcpy_s(m_Build.odf, chosenODF);
-	if(chosenItem < wantedItem)
-		VrvLog("AutoBuild: scrap full (%d), %s item %d locked -> fallback item %d (%s)", maxScrap, kPRODUCER_NAME[m_Build.kind],
-			wantedItem, chosenItem, chosenODF);
+	if(chosenItem != chosenWanted)
+		VrvLog("AutoBuild: %s (%d), %s item %d locked -> fallback item %d (%s)",
+			m_ImmediateBuild[chosenKind-1] ? "immediate" : "scrap full", curScrap, kPRODUCER_NAME[m_Build.kind],
+			chosenWanted, chosenItem, chosenODF);
 	else
 		VrvLog("AutoBuild: scrap full (%d), %s queues %s", maxScrap, kPRODUCER_NAME[m_Build.kind], chosenODF);
 }
@@ -5852,6 +6072,8 @@ void UnitOrders::Options(int TPS)
 			VrvPreferences::Apply(profile, VrvPreferences::INPUT_PITCH, VrvPreferences::INPUT_STEER + 1,true);
 			VrvPreferences::Apply(profile, VrvPreferences::SCREEN, VrvPreferences::SCREEN_END,true);
 			VrvPreferences::Apply(profile, VrvPreferences::JET, VrvPreferences::JET_END,true);
+			if(m_TailLoaded && !IsNetworkOn() && !m_MinScavengersLoaded)
+				VrvPreferences::Apply(profile, VrvPreferences::MIN_SCAVENGERS, VrvPreferences::MIN_SCAVENGERS + 1,true);
 		}
 		// A new game takes the menu's values; a loaded one keeps its own.
 		if(!m_TailLoaded && (IFace_GetInteger(kOPT_SET_VAR) == 1))
@@ -5934,6 +6156,12 @@ void UnitOrders::Options(int TPS)
 		IFace_SetInteger(kOPT_NEW_UNITS_VAR, set.NewUnits);
 		IFace_SetInteger(kOPT_STACK_OFF_VAR, set.StackGroups ? 0 : 1);
 		IFace_SetInteger(kOPT_TALK_VAR, set.Talkative);
+		if(!m_TailLoaded && m_ParallelScrap < 0)
+			m_ParallelScrap = vrv::parallelscrap::Enabled() >= 0 ? vrv::parallelscrap::Enabled() : (!IsNetworkOn() && IFace_GetInteger("vrv.match.concurrentextractor") != 0 ? 1 : 0);
+		if(!IsNetworkOn() && m_ParallelScrap >= 0)
+			IFace_SetInteger("vrv.match.concurrentextractor", m_ParallelScrap);
+		if(m_HealVars && m_MinScavengersLoaded)
+			IFace_SetInteger(kOPT_MIN_SCAVENGERS, vrv::autobuild::ClampedMinimum(m_MinScavengers));
 		AutoBuildOptions(true);
 		m_BuildSeen = (m_Build.producer == AUTOBUILD_OFF) ? 0 :
 			(m_Build.item + ((m_Build.producer == AUTOBUILD_FACTORY) ? kBUILD_FACTORY_BASE : 0));
@@ -5943,8 +6171,11 @@ void UnitOrders::Options(int TPS)
 		HealOptions(); // its first look, before m_OptionsPrimed
 		m_OptionsPrimed = true;
 		if(m_HealVars)
+		{
 			static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Orders preference history must fit every setting");
 			VrvPreferences::Capture(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
+			VrvPreferences::Capture(m_PreferencesSeen, VrvPreferences::SECURE_NAV, VrvPreferences::COUNT);
+		}
 		m_OptionsTurn = m_TurnCounter;
 		VrvLog("Orders: scavenger autonomy %s, repair below %d %%, auto pods every %d s, new units %s, new turrets %s, stacked groups %s, "
 			"auto target %s, turret secure %d %%, talkative %s", set.ScavAuto ? "on" : "off", set.RepairPercent, set.PodSeconds, kNEW_UNITS_NAME[set.NewUnits],
@@ -6187,7 +6418,6 @@ static const char *const kJET_VARS[7] = { "vrv.jet.on", "vrv.jet.thrust", "vrv.j
 // while the game shows its own gauge (StatusPanel): not in the editor, the
 // bunker view or a menu.
 static const int kJET_SEGMENTS = 10;
-static const char *kJET_WAIT_VAR = "vrv.jet.wait";
 static const char *kJET_HUD_VAR = "vrv.jet.hud";
 static int MenuValue(const char *Var, int Min, int Max)
 {
@@ -6269,14 +6499,16 @@ static JetBoost::Rules LocalJetRules(void)
 	r.cool = MenuValue(kJET_VARS[4], 0, 300);
 	return r;
 }
-// Jet: the HUD of the state shown, NULL hides it.
+// Jet: the HUD of the state shown, NULL hides it. The band's segments carry
+// the state; T-1013 removed the "JET" word and its seconds counter by the
+// owner's request.
 void UnitOrders::JetHud(const JetBoost::State *Jet)
 {
 	const bool show = (Jet != NULL) && m_HealVars && (IFace_GetInteger(kJET_HUD_VAR) == 1) && IFace_IsActive("StatusPanel");
 	if((show ? 1 : 0) != m_JetHud)
 	{
 		m_JetHud = show ? 1 : 0;
-		m_JetLit = m_JetWait = -1;
+		m_JetLit = -1;
 		if(show) IFace_Activate("|VrvJetHud");
 		else IFace_Deactivate("|VrvJetHud");
 	}
@@ -6299,18 +6531,6 @@ void UnitOrders::JetHud(const JetBoost::State *Jet)
 			else IFace_Deactivate(name);
 		}
 		m_JetLit = lit;
-	}
-	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
-	const int wait = (Jet->coolLeft + TPS - 1) / TPS;
-	if(wait != m_JetWait)
-	{
-		if(wait > 0) IFace_SetInteger(kJET_WAIT_VAR, wait);
-		if((wait > 0) != (m_JetWait > 0) || (m_JetWait < 0))
-		{
-			if(wait > 0) { IFace_Deactivate("|VrvJetHud.Ready"); IFace_Activate("|VrvJetHud.Wait"); }
-			else { IFace_Deactivate("|VrvJetHud.Wait"); IFace_Activate("|VrvJetHud.Ready"); }
-		}
-		m_JetWait = wait;
 	}
 }
 // The jet seen and heard, by the craft's race (the first letter of its ODF:
@@ -6485,11 +6705,34 @@ static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* 
         return;
     }
     const bool player=IsPlayer(ship);
+    bool podGravityApplied=false;
     if(player&&!IsNetworkOn()&&vrv::podphysics::gravity>=0&&!IsDeployed(ship)) {
         char cls[64]={};
         if(GetObjInfo(ship,Get_GOClass,cls)&&vrv::podphysics::PodClass(cls)&&Readable(image+0x465ce8,sizeof(float))) {
+            podGravityApplied=true;
             const float push=vrv::podphysics::GravityImpulse(*reinterpret_cast<const float*>(image+0x465ce8),vrv::podphysics::gravity,*reinterpret_cast<const float*>(time));
             if(push!=0){const float impulse[]={0,push,0};using Impulse=void (__thiscall*)(void*,const float*);reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);}
+        }
+    }
+    // T-1016 (Untouchable): lighter hovercraft glide longer in the air (up to 25% gravity reduction).
+    // Strictly restricted to genuinely airborne HoverCraft so TrackedVehicles (Service Trucks,
+    // Scavengers, Assault Tanks, Recyclers), Walkers, and grounded/pad-parked craft never lift off.
+    if(!podGravityApplied && !IsDeployed(ship) &&
+       vrv::untouchable::KindOf(ship)==vrv::untouchable::UnitKind::Hover &&
+       Readable(image+0x465ce8,sizeof(float)) && Readable(object,0x330)) {
+        const float uBonus=vrv::untouchable::BonusOf(ship);
+        if(uBonus>0.0f) {
+            const float posX=*reinterpret_cast<const float*>(object+0x80);
+            const float posY=*reinterpret_cast<const float*>(object+0x84);
+            const float posZ=*reinterpret_cast<const float*>(object+0x88);
+            const float velY=*reinterpret_cast<const float*>(object+0x324);
+            const float hoverH=Readable(object+0x850,sizeof(float)) ? *reinterpret_cast<const float*>(object+0x850) : 2.0f;
+            if(std::isfinite(posX) && std::isfinite(posZ) &&
+               vrv::untouchable::AirborneGlideEligible(vrv::untouchable::UnitKind::Hover,posY,TerrainFindFloor(posX,posZ),hoverH,velY)) {
+                const float worldG=*reinterpret_cast<const float*>(image+0x465ce8);
+                const float push=vrv::podphysics::GravityImpulse(worldG,worldG*(1.0f-uBonus),*reinterpret_cast<const float*>(time));
+                if(push!=0){const float impulse[]={0,push,0};using Impulse=void (__thiscall*)(void*,const float*);reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);}
+            }
         }
     }
     if(!player && vrv::aiscript::Paused(IsNetworkOn()))return;
@@ -6972,6 +7215,8 @@ Shield::State &UnitOrders::VisualShieldOf(Handle h)
 }
 float UnitOrders::ShieldDamage(int World, Handle Victim, float Damage, bool Script)
 {
+	if((World == 0) && (Damage > 0.0f) && (Victim != 0))
+		vrv::untouchable::NoteDamage(Victim);
 	const Shield::Rules &rules = ShieldRules();
 	if(!rules.on || (Damage <= 0.0f) || Script || (!IsCraftButNotPerson(Victim) && !IsPerson(Victim)))
 		return Damage;
@@ -7094,6 +7339,141 @@ void UnitOrders::ShieldHud(void)
 	}
 }
 
+// T-1016 (SRC-889): Cumulative "Untouchable" mobility buff for every mobile
+// unit (combat and service). Accumulates only during actual movement without
+// damage (0 -> +25% over 5 minutes), scales movement/agility physics and
+// reduces effective craft weight, and resets to 0 for 30 s on any hit.
+void UnitOrders::UntouchableStep(int TPS)
+{
+	const bool worldZero = (GetCurWorld() == 0);
+	if(worldZero)
+	{
+		const double dt = 1.0 / ((TPS > 0) ? TPS : 10);
+		const HMODULE mod = GetModuleHandleW(nullptr);
+		size_t count = 0;
+		GetAllGameObjectHandles(count, nullptr);
+		if((count > 0) && (count <= (1u << 20)))
+		{
+			static std::vector<Handle> handles;
+			handles.resize(count);
+			size_t fetched = handles.size();
+			if(GetAllGameObjectHandles(fetched, handles.data()) && (fetched <= handles.size()))
+			{
+				auto &states = vrv::untouchable::States();
+				for(size_t i = 0; i < fetched; ++i)
+				{
+					const Handle h = handles[i];
+					if((h == 0) || !IsAround(h) || !IsAlive2(h))
+						continue;
+					const bool craft = IsCraftButNotPerson(h);
+					const bool person = !craft && IsPerson(h);
+					if(!craft && !person)
+						continue;
+					char cls[64] = "";
+					GetObjInfo(h, Get_GOClass, cls);
+					const auto kind = vrv::untouchable::Classify(cls, craft, person);
+					if(kind == vrv::untouchable::UnitKind::None)
+						continue;
+					Vector pos(0, 0, 0);
+					GetPosition(h, pos);
+					auto &st = states[h];
+					st.kind = kind;
+					vrv::untouchable::Step(st, pos.x, pos.y, pos.z, dt);
+					if(kind == vrv::untouchable::UnitKind::Hover)
+					{
+						if(float *fields = vrv::physics::HoverParameters(mod, h))
+							vrv::untouchable::ApplyHover(st, fields);
+					}
+					else if(kind == vrv::untouchable::UnitKind::Tracked)
+					{
+						if(float *fields = vrv::physics::TrackedParameters(mod, h))
+							vrv::untouchable::ApplyTracked(st, fields);
+					}
+					else
+					{
+						const float b = vrv::untouchable::Bonus(st);
+						if(b > 0.0f)
+						{
+							Vector vel = GetVelocity(h);
+							const float hspd = std::hypot(vel.x, vel.z);
+							const float baseSpd = CraftSpeed(h);
+							bool changed = false;
+							if((hspd >= vrv::untouchable::kMIN_MOVE_SPEED) && (baseSpd > 0.0f))
+							{
+								const float cap = baseSpd * (1.0f + b);
+								if(hspd < cap)
+								{
+									const float target = (std::min)(cap, hspd * (1.0f + b * 0.4f));
+									const float ratio = target / hspd;
+									vel.x *= ratio;
+									vel.z *= ratio;
+									changed = true;
+								}
+							}
+							if(person && (vel.y < -1.0f))
+							{
+								vel.y += 12.5f * b * static_cast<float>(dt);
+								changed = true;
+							}
+							if(changed)
+								SetVelocity(h, vel);
+						}
+					}
+				}
+				for(auto it = states.begin(); it != states.end();)
+				{
+					if(!IsAround(it->first) || !IsAlive2(it->first))
+						it = states.erase(it);
+					else
+						++it;
+				}
+			}
+		}
+	}
+	if(worldZero || !IsNetworkOn())
+		UntouchableHud();
+}
+
+void UnitOrders::UntouchableHud(void)
+{
+	const Handle me = GetPlayerHandle();
+	const bool craft = (me != 0) && IsCraftButNotPerson(me);
+	const bool person = (me != 0) && !craft && IsPerson(me);
+	char cls[64] = "";
+	if(me != 0)
+		GetObjInfo(me, Get_GOClass, cls);
+	const bool eligible = vrv::untouchable::Classify(cls, craft, person) != vrv::untouchable::UnitKind::None;
+	const bool show = m_HealVars && IFace_IsActive("StatusPanel") && eligible;
+	if((show ? 1 : 0) != m_UntouchableHud)
+	{
+		m_UntouchableHud = show ? 1 : 0;
+		m_UntouchableLit = -1;
+		if(show) IFace_Activate("|VrvUntouchableHud");
+		else IFace_Deactivate("|VrvUntouchableHud");
+	}
+	if(!show)
+		return;
+	vrv::untouchable::State own;
+	vrv::untouchable::ReadState(me, own);
+	int full = 0, charging = 0;
+	vrv::untouchable::HudSegments(own, full, charging);
+	const int key = full * 16 + charging;
+	if(key != m_UntouchableLit)
+	{
+		for(int i = 1; i <= vrv::untouchable::kHUD_SEGMENTS; ++i)
+		{
+			char name[48];
+			sprintf_s(name, "|VrvUntouchableHud.Seg%d", i);
+			if(i <= full) IFace_Activate(name);
+			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvUntouchableHud.Dim%d", i);
+			if(i == charging) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		}
+		m_UntouchableLit = key;
+	}
+}
+
 // A friendly service pod (or bay) within the pocket charge bay range of a
 // craft: the engine classes CpuTactics sends craft to (ServiceTrip::Serves).
 // The whole scene is scanned, so a bay the engine added at load counts too;
@@ -7140,12 +7520,34 @@ static double LastHitOf(Handle h)
 	return (it != hits.end()) ? it->second.at : 0.0;
 }
 
+// One pocket charge gives what a stock service pod gives (PocketService.h
+// kSERVICE_HEAL): the pod's serviceUp on the hull and on the ammo pool,
+// clamped to their maxima — not a whole hull (owner T-1013: "as if a real
+// Service Pod was used"; the 100/100 fill was too generous).
+static void ServicePodRestore(Handle h)
+{
+	const long health = vrv::scrap::HealthOf(h), maxHealth = vrv::scrap::MaxHealthOf(h);
+	long newHealth = health + vrv::pocket::kSERVICE_HEAL;
+	if((maxHealth > 0) && (newHealth > maxHealth))
+		newHealth = maxHealth;
+	if(newHealth > health)
+		SetCurHealth(h, newHealth);
+	const long ammo = vrv::scrap::AmmoOf(h), maxAmmo = vrv::scrap::MaxAmmoOf(h);
+	if(maxAmmo <= 0)
+		return;
+	long newAmmo = ammo + vrv::pocket::kSERVICE_HEAL;
+	if(newAmmo > maxAmmo)
+		newAmmo = maxAmmo;
+	if(newAmmo > ammo)
+		SetCurAmmo(h, newAmmo);
+}
+
 // The pocket service charges (PocketService.h, T-911, owner SRC-794): every
 // craft's cooldown runs once a turn; the player stocks up only at a friendly
 // service bay with hull and ammo already whole, and Q spends a charge, which
-// repairs and reloads the craft as a service pod does. Hidden while a hit is
-// 15 s old at most, and 30 s between two uses. The ground scrap bonus's own
-// 60 s timer runs with them (ScrapRestore.h, T-916).
+// repairs and reloads the craft as a service pod does. Blocked while a hit is
+// 15 s old at most, and 60 s between two uses (T-1013). The ground scrap
+// bonus's own 30 s timer runs with them (ScrapRestore.h, T-916/T-1013).
 void UnitOrders::PocketServicePods(int TPS)
 {
 	if(GetCurWorld() != 0)
@@ -7177,15 +7579,14 @@ void UnitOrders::PocketServicePods(int TPS)
 		const bool down = (JetKeyState(key) & 0x8000) != 0;
 		const bool fresh = down && !m_PocketKeyDown;
 		m_PocketKeyDown = down;
-		if(fresh && GameWindowForeground() && CanUseTacticalInput() && !IFace_IsActive("EditMenu") &&
+		if(fresh && GameWindowForeground() && CanUseTacticalInput() && !vrv::satrts::IsSatelliteActive() && !IFace_IsActive("EditMenu") &&
 			!IFace_IsActive("StatsPanel.GameChatEdit") && !IFace_IsActive("GameChatEdit") && !IFace_IsActive("ChatEdit"))
 		{
 			const double now = GetTime();
 			if(vrv::pocket::Use(state, now, LastHitOf(me)))
 			{
-				SetCurHealth(me, GetMaxHealth(me));
-				if(GetMaxAmmo(me) > 0.0f)
-					SetCurAmmo(me, (long)GetMaxAmmo(me));
+				// T-1013: the pod's own 1500/1500, not a whole hull.
+				ServicePodRestore(me);
 				// T-912: the pod's own green-blue refresh, now from the pocket.
 				vrv::servicefx::Emit(me);
 				// T-914 (SRC-796): the service pod's own recording, as its
@@ -7252,19 +7653,16 @@ static bool ShellPageOpen(void)
 	return false;
 }
 
-// The two charges as HUD discs (vrv_pocket_hud.cfg, GaugeHudFiles): a dark
-// back always, a lit disc while that charge can be spent and a grey one while
-// it cannot (the use cooldown or a hit in the last 15 s); outside the disc
-// the next use spends, a ring fills clockwise as the blocking timer runs out
-// and is gone when it has (T-914, SRC-796; the hit block shows too, T-918;
-// only the next disc carries it, T-920; with the pocket empty no disc does,
-// T-935, so one cooldown is on screen at a time). The ground scrap bonus
-// (ScrapRestore.h, T-916, SRC-798) shares the file: only while the pocket is
-// empty, the green shard stands in the right disc and the same ring wraps
-// that disc as its own 60 s runs out, and the word SCRAP is centred under the
-// two discs (T-925, SRC-806: no third circle, no duplication). The shard and
-// the word go once it is taken, while the bonus cools down or a hit blocks
-// it. Only while the game shows its own gauge and no menu covers it.
+// The Portable Service Pod row (T-1013, owner's mock; vrv_pocket_hud.cfg,
+// GaugeHud.h PspHudFiles): the weapon panel's bottom row, a weapon-style
+// band with the pod icon and the two charges as cells — light blue while
+// carried, grey while spent. With both spent the cells go, the icon turns to
+// the scrap icon and the row reads "use scrap" (the ground scrap bonus,
+// ScrapRestore.h). The row keeps the weapon rows' standard colours while a
+// use is possible and greys out while one is not; the fill runs across the
+// cells like a building row: cyan for the 60 s use cooldown, orange for the
+// 15 s hit block, whitish for the scrap's 30 s cooldown or hit block. Only
+// while the game shows its own gauge and no menu covers it.
 void UnitOrders::PocketHud(void)
 {
 	const Handle me = GetPlayerHandle();
@@ -7274,8 +7672,7 @@ void UnitOrders::PocketHud(void)
 	if((show ? 1 : 0) != m_PocketHud)
 	{
 		m_PocketHud = show ? 1 : 0;
-		m_PocketLit = m_PocketReady = m_PocketRing = -1;
-		m_ScrapShown = m_ScrapReady = m_ScrapRing = -1;
+		m_PspCharges = m_PspMode = m_PspFill = -1;
 		if(show) IFace_Activate("|VrvPocketHud");
 		else IFace_Deactivate("|VrvPocketHud");
 	}
@@ -7283,67 +7680,77 @@ void UnitOrders::PocketHud(void)
 		return;
 	const auto &state = vrv::pocket::Of(me);
 	const double now = GetTime();
-	const bool ready = vrv::pocket::Ready(state, now, LastHitOf(me));
-	const int ring = vrv::pocket::RingArcs(state, now, LastHitOf(me), vrv::hud::kPOCKET_RING_SEGMENTS);
-	// T-920 (SRC-802): the next use spends the highest carried charge, so
-	// the ring sits on that disc alone; both discs still grey while blocked.
-	// T-935 (SRC-816): with both charges spent the pocket carries no ring at
-	// all — the scrap indicator's own ring is the one cooldown left, and the
-	// first-disc ring T-931 added showed it twice at once, as the owner saw.
-	const int nextDisc = vrv::pocket::RingDisc(state.charges);
-	if((state.charges != m_PocketLit) || ((ready ? 1 : 0) != m_PocketReady) || (ring != m_PocketRing))
+	const double lastHit = LastHitOf(me);
+	const int charges = state.charges;
+	// 0 a use is possible, 1 the 60 s use cooldown (cyan), 2 a hit block on
+	// a charge (orange), 3 the scrap bonus is possible, 4 the scrap is
+	// blocked (whitish).
+	int mode = 0, fill = 0;
+	if(charges > 0)
 	{
-		m_PocketLit = state.charges;
-		m_PocketReady = ready ? 1 : 0;
-		m_PocketRing = ring;
-		for(int i = 1; i <= vrv::pocket::kMAX_CHARGES; ++i)
+		const double useLeft = (state.cooldown > 0.0) ? state.cooldown : 0.0;
+		double hitLeft = 0.0;
+		if((lastHit > 0.0) && (now >= lastHit))
+			hitLeft = vrv::pocket::kHIT_BLOCK - (now - lastHit);
+		if(hitLeft > useLeft)
 		{
-			char name[48];
-			const bool carried = i <= state.charges;
-			sprintf_s(name, "|VrvPocketHud.Full%d", i);
-			if(carried && ready) IFace_Activate(name);
-			else IFace_Deactivate(name);
-			sprintf_s(name, "|VrvPocketHud.Dim%d", i);
-			if(carried && !ready) IFace_Activate(name);
-			else IFace_Deactivate(name);
-			for(int k = 0; k < vrv::hud::kPOCKET_RING_SEGMENTS; ++k)
-			{
-				sprintf_s(name, "|VrvPocketHud.Ring%d_%d", i, k + 1);
-				if((i == nextDisc) && (k < ring)) IFace_Activate(name);
-				else IFace_Deactivate(name);
-			}
+			mode = 2;
+			fill = vrv::hud::PspFill(1.0 - hitLeft / vrv::pocket::kHIT_BLOCK);
+		}
+		else if(useLeft > 0.0)
+		{
+			mode = 1;
+			fill = vrv::hud::PspFill(1.0 - useLeft / vrv::pocket::kUSE_COOLDOWN);
 		}
 	}
-	auto &scrap = vrv::scrap::Of(me);
-	const double lastHit = LastHitOf(me);
-	const bool scrapMissing = vrv::scrap::MissingOf(me);
-	const bool scrapReady = vrv::scrap::Ready(scrap, now, lastHit, state.charges, scrapMissing);
-	// T-926 (SRC-807): a hit blocks the bonus for 15 s, and the owner could not
-	// see that cooldown. The scrap ring shows the block as the pocket ring
-	// does, and the block keeps the indicator up while something is missing.
-	const bool scrapHit = vrv::scrap::HitBlocked(now, lastHit);
-	const int scrapRing = vrv::scrap::RingArcs(scrap, now, lastHit, vrv::hud::kPOCKET_RING_SEGMENTS);
-	// T-931 (SRC-812/813): the owner wants the waiting time on screen, but
-	// no digits, so the ring alone carries it and the word stays SCRAP. The
-	// indicator stays up for the whole block, and the ring is always drawn.
-	const bool scrapShown = (state.charges <= 0) && (scrapReady || (scrap.cooldown > 0.0) || (scrapHit && scrapMissing));
-	if(((scrapShown ? 1 : 0) != m_ScrapShown) || ((scrapReady ? 1 : 0) != m_ScrapReady) ||
-		(scrapRing != m_ScrapRing))
+	else
 	{
-		m_ScrapShown = scrapShown ? 1 : 0;
-		m_ScrapReady = scrapReady ? 1 : 0;
-		m_ScrapRing = scrapRing;
-		for(int k = 0; k < vrv::hud::kPOCKET_RING_SEGMENTS; ++k)
+		auto &scrap = vrv::scrap::Of(me);
+		const bool missing = vrv::scrap::MissingOf(me);
+		if(vrv::scrap::Ready(scrap, now, lastHit, charges, missing)) mode = 3;
+		else
+		{
+			mode = 4;
+			fill = vrv::scrap::RingArcs(scrap, now, lastHit, vrv::hud::kPSP_FILL_SEGMENTS);
+		}
+	}
+	if((charges != m_PspCharges) || (mode != m_PspMode) || (fill != m_PspFill))
+	{
+		m_PspCharges = charges;
+		m_PspMode = mode;
+		m_PspFill = fill;
+		const auto toggle = [](const char *name, bool on) {
+			if(on) IFace_Activate(name);
+			else IFace_Deactivate(name);
+		};
+		const bool available = (mode == 0) || (mode == 3);
+		toggle("|VrvPocketHud.Bg", available);
+		toggle("|VrvPocketHud.BgDim", !available);
+		toggle("|VrvPocketHud.IconPod", charges > 0);
+		toggle("|VrvPocketHud.IconScrap", charges <= 0);
+		const int spent = vrv::pocket::kMAX_CHARGES - charges;
+		for(int i = 1; i <= vrv::pocket::kMAX_CHARGES; ++i)
+		{
+			const bool carried = (charges > 0) && (i > spent);
+			char name[48];
+			sprintf_s(name, "|VrvPocketHud.Full%d", i);
+			toggle(name, available && carried);
+			sprintf_s(name, "|VrvPocketHud.Wait%d", i);
+			toggle(name, !available && carried);
+			sprintf_s(name, "|VrvPocketHud.Dim%d", i);
+			toggle(name, (charges > 0) && !carried);
+		}
+		toggle("|VrvPocketHud.UseScrap", charges <= 0);
+		for(int k = 1; k <= vrv::hud::kPSP_FILL_SEGMENTS; ++k)
 		{
 			char name[48];
-			sprintf_s(name, "|VrvPocketHud.ScrapRing%d", k + 1);
-			if(scrapShown && (k < scrapRing)) IFace_Activate(name);
-			else IFace_Deactivate(name);
+			sprintf_s(name, "|VrvPocketHud.FillCyan%d", k);
+			toggle(name, (mode == 1) && (k <= fill));
+			sprintf_s(name, "|VrvPocketHud.FillOrange%d", k);
+			toggle(name, (mode == 2) && (k <= fill));
+			sprintf_s(name, "|VrvPocketHud.FillWhite%d", k);
+			toggle(name, (mode == 4) && (k <= fill));
 		}
-		if(scrapShown && scrapReady) IFace_Activate("|VrvPocketHud.ScrapShard");
-		else IFace_Deactivate("|VrvPocketHud.ScrapShard");
-		if(scrapShown) IFace_Activate("|VrvPocketHud.ScrapLabel");
-		else IFace_Deactivate("|VrvPocketHud.ScrapLabel");
 	}
 }
 
@@ -7523,6 +7930,7 @@ void UnitOrders::PersistMenuPreferences(void)
 	{
 		VrvPreferences::Changed(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
 		VrvPreferences::Changed(m_PreferencesSeen,VrvPreferences::SECURE_NAV,VrvPreferences::COUNT);
+		VrvPreferences::PollExperimental();
 	}
 }
 
@@ -8003,7 +8411,9 @@ bool UnitOrders::SaveTail(bool missionSave)
 	if(missionSave)
 		return true;
 	FlushOptions();
-	int tag = kTAIL_TAG32;
+	if(m_ParallelScrap < 0)
+		m_ParallelScrap = vrv::parallelscrap::Enabled() >= 0 ? vrv::parallelscrap::Enabled() : (!IsNetworkOn() && IFace_GetInteger("vrv.match.concurrentextractor") != 0 ? 1 : 0);
+	int tag = kTAIL_TAG34;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -8045,6 +8455,8 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && TransferArmoryScouts(false);
 	ret = ret && m_ServicePods.TransferState(false,[](int* data,int count){return Write(data,count);});
 	ret = ret && TransferPocket(false);
+	ret = ret && TransferMatchState(false);
+	ret = ret && m_Heal.TransferTruckModes(false);
 	return ret;
 }
 
@@ -8196,7 +8608,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_TurretDefendShare = kTURRET_DEFEND_SHARE_DEFAULT;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY; m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;
-	m_CapFullTurn=-1; m_BuildDelay=0;
+	m_CapFullTurn=-1; m_BuildDelay=0; m_MinScavengers=vrv::autobuild::kOPENING_DEFAULT_SCAVENGERS; m_MinScavengersLoaded=false; m_ParallelScrap=-1;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	m_Shields.clear();
@@ -8225,11 +8637,17 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	// HNTY is HNTX with per-truck Heal All mode overrides last (T-1002).
+	const bool hasTruckModes=tag==kTAIL_TAG34;
+	if(hasTruckModes)tag=kTAIL_TAG33;
+	// HNTX is HNTW with Concurrent Scrap toggle and Min scavengers count last.
+	const bool hasMatchState=tag==kTAIL_TAG33;
+	if(hasMatchState)tag=kTAIL_TAG32;
 	// HNTW is HNTV with each craft's pocket service charges last.
 	const bool hasPocket=tag==kTAIL_TAG32;
 	if(hasPocket)tag=kTAIL_TAG31;
@@ -8334,7 +8752,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if((tag == kTAIL_TAG10 || tag == kTAIL_TAG11))
 	{
 		if(!Read(&m_AutoRecyclerItem,1) || !Read(&m_AutoFactoryItem,1) || !Read(&m_AutoBuildNext,1)) return false;
-		if(m_AutoRecyclerItem<1 || m_AutoRecyclerItem>9 || m_AutoFactoryItem<1 || m_AutoFactoryItem>9 ||
+		if(m_AutoRecyclerItem<1 || m_AutoRecyclerItem>9 || m_AutoFactoryItem<1 || m_AutoFactoryItem>10 ||
 			m_AutoBuildNext<AUTOBUILD_OFF || m_AutoBuildNext>AUTOBUILD_FACTORY) return false;
 	}
 	if(tag == kTAIL_TAG11)
@@ -8382,6 +8800,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(hasArmoryScouts && !TransferArmoryScouts(true))return false;
 	if(hasServicePods && !m_ServicePods.TransferState(true,[](int* data,int count){return Read(data,count);}))return false;
 	if(hasPocket && !TransferPocket(true))return false;
+	if(hasMatchState && !TransferMatchState(true))return false;
+	if(hasTruckModes && !m_Heal.TransferTruckModes(true))return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -8405,6 +8825,10 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	ConvertHandles(m_HuntTarget, MAX_FIGHTERS);
 	m_Hunt.PostLoad();
 	vrv::doublestats::NotePostLoad(m_HpPercent, m_AmmoPercent);
+	if(m_ParallelScrap >= 0) {
+		vrv::parallelscrap::SetEnabled(m_ParallelScrap);
+		if(GetCurWorld() == 0) vrv::parallelscrap::ApplyLive(GetModuleHandleW(nullptr), m_ParallelScrap != 0);
+	}
 	if(!m_TailLoaded)
 		return true;
 	ConvertHandles(m_Tail.scavRepairSpot, MAX_SCAVS);
@@ -8446,6 +8870,24 @@ bool UnitOrders::TransferDoubleStats(bool Loading)
 	{
 		m_HpPercent = stats[0];
 		m_AmmoPercent = stats[1];
+	}
+	return true;
+}
+
+bool UnitOrders::TransferMatchState(bool Loading)
+{
+	if(!Loading && m_ParallelScrap < 0 && vrv::parallelscrap::Enabled() >= 0)
+		m_ParallelScrap = vrv::parallelscrap::Enabled();
+	int state[2] = { m_ParallelScrap == 1 ? 1 : 0, vrv::autobuild::ClampedMinimum(m_MinScavengers) };
+	if(!TransferOrderState(Loading, state, 2))
+		return false;
+	if(Loading)
+	{
+		if(state[0] < 0 || state[0] > 1 || state[1] != vrv::autobuild::ClampedMinimum(state[1]))
+			return false;
+		m_ParallelScrap = state[0];
+		m_MinScavengers = state[1];
+		m_MinScavengersLoaded = true;
 	}
 	return true;
 }

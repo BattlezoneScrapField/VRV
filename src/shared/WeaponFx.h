@@ -470,6 +470,12 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
             mark(file.first, kMUZZLE_ROLE);
             const auto ord = OdfName(doc.Get("weaponclass", "ordname"));
             if(!ord.empty()) ordnance.push_back(ord);
+            if(doc.Has("chargegunclass")) {
+                for(int stage = 1; stage <= 10; ++stage) {
+                    const auto chargeOrd = OdfName(doc.Get("chargegunclass", "ordname" + std::to_string(stage)));
+                    if(!chargeOrd.empty()) ordnance.push_back(chargeOrd);
+                }
+            }
         }
         if(doc.Has("ordnanceclass")) ordnance.push_back(file.first);
     }
@@ -532,17 +538,17 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
         return most;
     };
     for(const auto &name : ordnance) {
-        const Doc doc(Lines(text(name)));
+        const Doc &doc = docOf(name);
         if(!doc.Has("ordnanceclass")) continue;
         mark(name, kTRAIL_ROLE);
-        for(const char *key : { "xplground", "xplexpire" }) mark(OdfName(doc.Get("ordnanceclass", key)), kIMPACT_ROLE);
-        for(const char *key : { "xplvehicle", "xplbuilding" }) mark(OdfName(doc.Get("ordnanceclass", key)), kHIT_ROLE);
+        for(const char *key : { "xplground", "xplexpire" }) mark(OdfName(inherited(name, "ordnanceclass", key)), kIMPACT_ROLE);
+        for(const char *key : { "xplvehicle", "xplperson", "xplbuilding" }) mark(OdfName(inherited(name, "ordnanceclass", key)), kHIT_ROLE);
         if(blasts) {
             const auto kind = engineClass(name);
             const bool mortar = kind == "grenade" || kind == "bouncebomb";
             const float hit = damage(name, "ordnanceclass");
-            for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplbuilding" }) {
-                const auto blast = OdfName(doc.Get("ordnanceclass", key));
+            for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplperson", "xplbuilding" }) {
+                const auto blast = OdfName(inherited(name, "ordnanceclass", key));
                 if(blast.empty()) continue;
                 auto &info = (*blasts)[blast.substr(0, blast.size() - 4)];
                 info.damage = (std::max)({ info.damage, hit, damage(blast, "explosionclass") });
@@ -553,8 +559,8 @@ inline std::map<std::string, Role> Roles(const std::map<std::string, std::string
             }
         }
         if(minigun && MinigunStem(Lower(name)))
-            for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplbuilding" }) {
-                const auto blast = OdfName(doc.Get("ordnanceclass", key));
+            for(const char *key : { "xplground", "xplexpire", "xplvehicle", "xplperson", "xplbuilding" }) {
+                const auto blast = OdfName(inherited(name, "ordnanceclass", key));
                 if(!blast.empty()) minigun->insert(blast);
             }
     }
@@ -681,12 +687,21 @@ inline int ProjectDecalSources(const std::map<std::string, std::string> &origina
         const Doc &doc = docOf(file.first);
         if(doc.Has("ordnanceclass")) ordnance.insert(file.first);
         if(!doc.Has("weaponclass")) continue;
-        const auto name = OdfName(inherited(file.first, "weaponclass", "ordname"));
-        if(name.empty() || text(name).empty() || !docOf(name).Has("ordnanceclass")) continue;
-        fired[name].insert(vrv::decals::Category(inherited(file.first, "weaponclass", "wpncategory")));
-        ordnance.insert(name);
+        const int category = vrv::decals::Category(inherited(file.first, "weaponclass", "wpncategory"));
+        const auto addOrd = [&](const std::string &name) {
+            if(name.empty() || text(name).empty() || !docOf(name).Has("ordnanceclass")) return;
+            fired[name].insert(category);
+            ordnance.insert(name);
+        };
+        addOrd(OdfName(inherited(file.first, "weaponclass", "ordname")));
+        if(doc.Has("chargegunclass")) {
+            for(int stage = 1; stage <= 10; ++stage)
+                addOrd(OdfName(doc.Get("chargegunclass", "ordname" + std::to_string(stage))));
+        }
     }
-    static const char *const kKeys[] = { "xplground", "xplexpire", "xplvehicle", "xplbuilding" };
+    // xplPerson defaults to xplVehicle when absent; when set it is a blast of
+    // its own. A person hit must not give its hole a different weapon category.
+    static const char *const kKeys[] = { "xplground", "xplexpire", "xplvehicle", "xplperson", "xplbuilding" };
     // Each explosion: its ordnance by category, and where each names it.
     std::map<std::string, std::map<int, std::vector<std::pair<std::string, const char *>>>> users;
     for(const auto &name : ordnance) {

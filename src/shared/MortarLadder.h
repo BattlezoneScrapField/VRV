@@ -28,14 +28,10 @@
 namespace vrv { namespace mortarladder {
 
 inline constexpr float kFarAim = 300.0f;
-inline constexpr float kMarkWidthPx = 8.0f;
-inline constexpr float kMarkHeightPx = 4.0f;
 // SRC-835 shows about 225 px between the pip centres over 1347 px of height.
 // Measure against height so the rails stay near the reticle on wide screens.
 inline constexpr float kRailOffsetPerHeight = 1.0f / 12.0f;
-inline constexpr char kCfg[] = "vrv_mortar_ladder.cfg";
 inline constexpr char kMountCfg[] = "vrv_mortar_mount.cfg";
-inline constexpr char kMarkImage[] = "vrv_mortar_mark.tga";
 
 // The HUD scale the interface renderer consumes, without the runtime session
 // (the mission DLLs that carry this ladder are not all prepared hosts).
@@ -44,47 +40,6 @@ inline float HudScale() {
     if(effective > 0.0f) return effective;
     const int step = IFace_GetInteger("options.graphics.gameuiscale");
     return step >= 0 && step <= 8 ? 1.0f + 0.5f * step : 2.0f;
-}
-
-// The engine's OpenIL loader picks its reader by the extension, so a DDS
-// named .tga is refused ("A file's header was incorrect"). Write the small
-// rung as an uncompressed 32-bit TGA: one green bar with darker ends.
-inline std::string MarkTga() {
-    constexpr int width = 16, height = 4;
-    std::string bytes(18 + static_cast<size_t>(width) * height * 4u, '\0');
-    bytes[2] = 2;   // uncompressed true-colour
-    bytes[12] = static_cast<char>(width & 0xff);
-    bytes[13] = static_cast<char>((width >> 8) & 0xff);
-    bytes[14] = static_cast<char>(height & 0xff);
-    bytes[15] = static_cast<char>((height >> 8) & 0xff);
-    bytes[16] = 32; // bits per pixel
-    bytes[17] = 0x20; // top-left origin
-    auto* pixels = reinterpret_cast<unsigned char*>(&bytes[18]);
-    for(int y = 0; y < height; ++y) for(int x = 0; x < width; ++x) {
-        auto* pixel = pixels + (static_cast<size_t>(y) * width + x) * 4;
-        const bool edge = x == 0 || x == width - 1;
-        pixel[0] = 0;  // blue
-        pixel[1] = static_cast<unsigned char>(edge ? 130 : 255); // green
-        pixel[2] = 0;  // red
-        pixel[3] = 255;
-    }
-    return bytes;
-}
-
-inline std::string MarkCfg(float scale) {
-    const float safe = scale > 0.0f ? scale : 1.0f;
-    const int width = (std::max)(1, static_cast<int>(std::lround(kMarkWidthPx / safe)));
-    const int height = (std::max)(1, static_cast<int>(std::lround(kMarkHeightPx / safe)));
-    std::string text = "// VRV mortar ladder (T-955): camera-local range rungs.\r\n";
-    for(int i = 0; i < kRows; ++i) for(const char side : {'L', 'R'}) {
-        const std::string name = "VrvMortarLadderMark" + std::to_string(i) + side;
-        text += "CreateControl(\"" + name +
-            "\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size(" +
-            std::to_string(i == kHorizonRow ? width * 2 : width) + "," + std::to_string(height) +
-            "); Image(\"" + kMarkImage + "\"); ColorGroup(\"WHITE\"); Style(\"INERT\"); }\r\n";
-        text += "Cmd(\"iface.deactivate |" + name + "\");\r\n";
-    }
-    return text;
 }
 
 inline bool WriteText(const std::filesystem::path& path, const std::string& bytes) {
@@ -96,26 +51,27 @@ inline bool WriteText(const std::filesystem::path& path, const std::string& byte
     return out.good();
 }
 
-// The profile's addon folder is in the base stream from startup (VRV.cfg
-// adds it), but files written after that are not indexed. The packaged
-// vrv_mortar_mount.cfg re-indexes the folder and is already on the stream,
-// so the ladder needs no runtime session and links in every mission DLL.
+// WorkshopBootstrap projects vrv_mortar_ladder.cfg and vrv_mortar_mark.tga into
+// the active runtime stream at mission start, so Deploy executes them directly
+// without re-indexing addon. Standalone mission DLLs fall back to addon + mount.
 inline bool Deploy(float scale, bool& ready) {
     if(ready) return true;
-    const auto folder = std::filesystem::path(profile::Folder()) / L"addon";
-    if(folder.empty() || !WriteText(folder / kCfg, MarkCfg(scale)) ||
-       !WriteText(folder / kMarkImage, MarkTga())) {
-        VrvLog("Mortar ladder: the runtime files could not be written");
-        return false;
-    }
-    if(!DoesFileExist(kMountCfg)) {
-        VrvLog("Mortar ladder: the mount file is missing from the package");
-        return false;
-    }
-    IFace_Exec(kMountCfg);
     if(!DoesFileExist(kCfg)) {
-        VrvLog("Mortar ladder: the runtime files were not indexed");
-        return false;
+        const auto folder = std::filesystem::path(profile::Folder()) / L"addon";
+        if(folder.empty() || !WriteText(folder / kCfg, MarkCfg(scale)) ||
+           !WriteText(folder / kMarkImage, MarkTga())) {
+            VrvLog("Mortar ladder: the runtime files could not be written");
+            return false;
+        }
+        if(!DoesFileExist(kMountCfg)) {
+            VrvLog("Mortar ladder: the mount file is missing from the package");
+            return false;
+        }
+        IFace_Exec(kMountCfg);
+        if(!DoesFileExist(kCfg)) {
+            VrvLog("Mortar ladder: the runtime files were not indexed");
+            return false;
+        }
     }
     IFace_ExecScaled(kCfg, false);
     ready = true;
@@ -162,7 +118,12 @@ inline std::vector<std::pair<std::string, bool>>& MortarCache() {
     return known;
 }
 
-inline bool MortarWeapon(const std::string& weapon) {
+inline bool MortarWeapon(const std::string& raw) {
+    char clean[64] = "";
+    strcpy_s(clean, raw.c_str());
+    CleanODFName(clean);
+    if(!clean[0]) return false;
+    const std::string weapon(clean);
     auto& known = MortarCache();
     for(const auto& entry : known) if(entry.first == weapon) return entry.second;
     char category[32] = "";
@@ -170,25 +131,34 @@ inline bool MortarWeapon(const std::string& weapon) {
         _stricmp(category, "MORT") == 0;
     if(!mortar) {
         char kind[32] = "";
-        mortar = GetODFStringInherited(weapon.c_str(), "WeaponClass", "classLabel", kind, sizeof(kind)) &&
+        mortar = GetODFStringInherited(weapon.c_str(), "WeaponClass", "classLabel", kind, sizeof(kind), "WeaponClass") &&
             _stricmp(kind, "mortar") == 0;
+    }
+    if(!mortar) {
+        char ladder[64] = "";
+        mortar = GetODFStringInherited(weapon.c_str(), "WeaponClass", "wpnLadder", ladder, sizeof(ladder), "WeaponClass") &&
+            ladder[0] != '\0';
     }
     if(known.size() < 32) known.emplace_back(weapon, mortar);
     return mortar;
 }
 
-inline bool HasSelectedMortar(Handle h) {
-    // Every selected slot is tested, not just the first set bit: a craft can
-    // carry the mortar behind a gun bit, and the owner's sessions logged the
-    // ladder as never deployed while he held one.
-    const unsigned mask = static_cast<unsigned>(GetWeaponMask(h));
+inline bool HasSelectedMortar(Handle h, std::string* matchedWeapon = nullptr, unsigned* matchedMask = nullptr) {
+    // T-1017: use the player's live HUD-selected weapon bitmask (WeaponHolder+0x9c),
+    // not GetWeaponMask (craft+0x820) which stays on the ODF/AI mask when a human
+    // switches slots (e.g. ivtank_vsr selecting slot 3 Mortar).
+    const unsigned mask = static_cast<unsigned>(Vrv185GetSelectedWeaponMask(h));
+    if(matchedMask) *matchedMask = mask;
     bool gun = false;
     char weapon[64] = "";
     for(int i = 0; i < 5; ++i) {
         if(!(mask & (1u << i))) continue;
         weapon[0] = '\0';
         if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0Config + i), weapon) || !weapon[0]) continue;
-        if(MortarWeapon(weapon)) return true;
+        if(MortarWeapon(weapon)) {
+            if(matchedWeapon) *matchedWeapon = weapon;
+            return true;
+        }
         gun = true;
     }
     if(gun) return false;
@@ -197,7 +167,10 @@ inline bool HasSelectedMortar(Handle h) {
     for(int i = 0; i < 5; ++i) {
         weapon[0] = '\0';
         if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0Config + i), weapon) || !weapon[0]) continue;
-        if(MortarWeapon(weapon)) return true;
+        if(MortarWeapon(weapon)) {
+            if(matchedWeapon) *matchedWeapon = weapon;
+            return true;
+        }
     }
     return false;
 }
@@ -253,7 +226,9 @@ inline void Begin() {
 
 inline void Turn() {
     const Handle h = GetPlayerHandle();
-    if(!h || GetCurWorld() != 0 || !HasSelectedMortar(h)) {
+    std::string mortarName;
+    unsigned liveMask = 0;
+    if(!h || GetCurWorld() != 0 || !HasSelectedMortar(h, &mortarName, &liveMask)) {
         Once(1, "no mortar in the selected weapon slot");
 #ifdef VRV_TEST_HOOKS
         static double lastWhy = 0.0;
@@ -269,9 +244,9 @@ inline void Turn() {
                 if(room < 32) break;
                 used += static_cast<size_t>(snprintf(slots + used, room, " %d:%s", i, weapon));
             }
-            VrvLog("Mortar ladder: hidden player %d world %d person %d mask %ld slots:%s",
+            VrvLog("Mortar ladder: hidden player %d world %d person %d mask %u (ai %ld) slots:%s",
                 static_cast<int>(h), GetCurWorld(), h && IsPerson(h) ? 1 : 0,
-                h ? static_cast<long>(GetWeaponMask(h)) : -1L, slots);
+                liveMask, h ? static_cast<long>(GetWeaponMask(h)) : -1L, slots);
         }
 #endif
         if(active) Hide();
@@ -285,6 +260,10 @@ inline void Turn() {
             Once(2, "the runtime controls were not deployed");
             return;
         }
+    }
+    if(!(notes & (1u << 11))) {
+        notes |= (1u << 11);
+        VrvLog("Mortar ladder: active on %s (selected mask 0x%x)", mortarName.c_str(), liveMask);
     }
     active = true;
 #ifdef VRV_TEST_HOOKS

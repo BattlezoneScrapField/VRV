@@ -25,6 +25,9 @@
 #include "PlayNowMenu.h"
 #include "InstantMemory.h"
 #include "GamePrefs.h"
+#include "GaugeHud.h"
+#include "CursorAsset.h"
+#include "Extras.h"
 #include "ClassicAudioHost.h"
 #include "MapCreator.h"
 #include "MapCreatorHost.h"
@@ -191,7 +194,8 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     // of the startup's mounts (the second rewrites the first's copy).
     static const auto start=vrv::autostart::Parse(GetCommandLineW());
     const bool fast=!trip && start!=vrv::autostart::Mode::None;
-    projected.emplace(vrv::autostart::kENTRY,fast?vrv::autostart::Entry(vrv::autostart::Page::Start,start):vrv::autostart::Entry(vrv::autostart::Page::Main));
+    projected.emplace(vrv::autostart::kENTRY,fast?vrv::autostart::Entry(vrv::autostart::Page::Start,start):
+        vrv::autostart::Entry(trip?vrv::autostart::Page::MapReturn:vrv::autostart::Page::Main));
     if(fast && fallback && !projected.count("vrv_playnow_roll.cfg")) {
         VrvLog("Map preparation: %s requested on the command line",start==vrv::autostart::Mode::MpiNow?"/mpi-fast":"/fast");
         // The start uses the presets as the menu has them now.
@@ -240,11 +244,66 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
         const auto roles=vrv::fonts::Resolvable(applied,[&](const std::string& name){return fontFiles.count(name)!=0;});
         for(const auto& file:fontFiles) projected[file.first]=file.second;
         if(roles.Any()) VrvLog("Map preparation: the player's fonts for %d roles",static_cast<int>(std::count(std::begin(roles.on),std::end(roles.on),true)));
-        for(const auto& file:vrv::gameprefs::ProjectColours(sources,vrv::gameprefs::LookOf(prefs),roles)) {
+        auto colourFiles=vrv::gameprefs::ProjectColours(sources,vrv::gameprefs::LookOf(prefs),roles);
+        // T-996: project VRV's default arrow cursor (white outline, HUD-theme
+        // or custom interior fill, player's chosen size) before the shell opens
+        // unless Basic Cursor is enabled in VRV Extras.
+        {
+            int extrasChoice[vrv::extras::kSWITCH_COUNT]={};
+            std::ifstream extrasIn(std::filesystem::path(folder)/L"VRV-extras.txt",std::ios::binary);
+            if(extrasIn) vrv::extras::Parse(std::string(std::istreambuf_iterator<char>(extrasIn),{}),extrasChoice);
+            const int cursorSw=vrv::extras::SwitchOf("cursor");
+            if(cursorSw<0 || extrasChoice[cursorSw]==0) {
+                int xhPack=0, xhSize=vrv::crosshair::kSIZE_OWN, cursorSize=vrv::crosshair::kSIZE_OWN;
+                vrv::crosshair::Tint xhTint[vrv::crosshair::kTINT_TARGETS];
+                for(int t=0;t<vrv::crosshair::kTINT_TARGETS;++t) xhTint[t]=vrv::crosshair::DefaultTint(t);
+                std::ifstream xhIn(std::filesystem::path(folder)/L"VRV-crosshair.txt",std::ios::binary);
+                if(xhIn) vrv::crosshair::ParseSettings(std::string(std::istreambuf_iterator<char>(xhIn),{}),xhPack,xhSize,cursorSize,xhTint);
+                const int cursorPx=vrv::crosshair::CursorPixels(cursorSize);
+                if(DoesFileExist(vrv::crosshair::kDEFAULT_CURSOR_CUR)) {
+                    vrv::crosshair::Picture curPic;
+                    if(vrv::crosshair::DecodeCur(Resource(vrv::crosshair::kDEFAULT_CURSOR_CUR),cursorPx,curPic)) {
+                        const auto look=vrv::gameprefs::PlayLook(prefs);
+                        uint8_t tr=0,tg=112,tb=224,fr=200,fg=200,fb=200;
+                        vrv::crosshair::ThemeCursorRgb(look.mode,look.hue,look.saturation,look.brightness,look.red,look.green,look.blue,tr,tg,tb);
+                        vrv::crosshair::MaskFillRgb(xhTint[vrv::crosshair::kTINT_CURSOR],tr,tg,tb,fr,fg,fb);
+                        vrv::crosshair::TintCursorMask(curPic,fr,fg,fb);
+                        const std::string curName=vrv::crosshair::CursorDdsName(cursorPx);
+                        const std::string curDds=vrv::crosshair::PictureDds(curPic);
+                        colourFiles[curName]=curDds;
+                        vrv::crosshair::PatchCursorConfig(colourFiles,cursorPx);
+                        const auto xhDir=std::filesystem::path(folder)/L"addon"/vrv::crosshair::kFOLDER;
+                        std::error_code curErr;
+                        std::filesystem::create_directories(xhDir,curErr);
+                        if(!curErr) {
+                            std::filesystem::remove(xhDir/L"vrv_cursor.dds",curErr);
+                            for(int z=1;z<=vrv::crosshair::kSIZE_COUNT;++z) {
+                                const auto oldW=vrv::crosshair::CursorDdsNameW(vrv::crosshair::CursorPixels(z));
+                                if(oldW!=vrv::crosshair::CursorDdsNameW(cursorPx)) std::filesystem::remove(xhDir/oldW,curErr);
+                            }
+                            vrv::playnow::ReplaceFile(xhDir/vrv::crosshair::CursorDdsNameW(cursorPx),curDds);
+                        }
+                    }
+                }
+            }
+        }
+        for(const auto& file:colourFiles) {
             // Options selects vrv_colours while the shell is built. Its
             // already indexed files must match the startup overlay too.
             vrv::playnow::ReplaceFile(colours/file.first,file.second);
             projected[file.first]=file.second;
+        }
+        // T-1013: the engine executes bzgame_weapon.cfg before BuildMission,
+        // so grow WeaponPanel (and lift StatusIcon) in the startup/trip
+        // overlay and Runtime\Colours as well as at mission start.
+        if(DoesFileExist("bzgame_weapon.cfg")) {
+            const std::string weapon=Resource("bzgame_weapon.cfg");
+            const std::string grown=vrv::hud::GrowWeaponPanel(weapon);
+            if(!grown.empty()) {
+                const std::string styled=vrv::uistyle::Project(grown);
+                vrv::playnow::ReplaceFile(colours/L"bzgame_weapon.cfg",styled);
+                projected["bzgame_weapon.cfg"]=styled;
+            }
         }
     }
     std::ifstream extrasSettings(std::filesystem::path(vrv::profile::Folder())/L"VRV-extras.txt",std::ios::binary);
@@ -326,10 +385,24 @@ std::string CreateMap(std::map<std::string,std::string>& projected) {
 // as an editing session (vrv.maps.edit, WorkshopBootstrap.cpp
 // NoteMapCreatorStart). Returns the map's launch name.
 std::string OpenMyMap(std::map<std::string,std::string>& projected,const std::string& table) {
-    const int row=IFace_GetInteger("vrv.maps.open");
+    // The shell list's integer variable holds the selected row's 0-based
+    // index (MyMaps.h RowFromSelection); every row below is 1-based.
+    const int row=vrv::mymaps::RowFromSelection(IFace_GetInteger("vrv.maps.open"));
     const auto folder=vrv::profile::Folder();
     if(folder.empty()) throw std::runtime_error("profile path unavailable");
-    const auto bzn=vrv::mymaps::Pick((std::filesystem::path(folder)/L"addon").wstring(),table,row);
+    // T-1010: the menu's list can be an older publish than the table this trip
+    // reads, and then the row number alone opens another map. The list label
+    // carries the map's stem, so the row is matched by stem when it can be.
+    int pick=row;
+    try {
+        std::ifstream listIn(vrv::playnow::MenuFolder()/vrv::mymaps::kLIST,std::ios::binary);
+        const std::string list((std::istreambuf_iterator<char>(listIn)),std::istreambuf_iterator<char>());
+        const auto stem=vrv::mymaps::RowStem(list,row);
+        const int byStem=vrv::mymaps::TableRowByStem(table,stem);
+        if(byStem>0) pick=byStem;
+    } catch(...) {}
+    auto bzn=vrv::mymaps::Pick((std::filesystem::path(folder)/L"addon").wstring(),table,pick);
+    if(bzn.empty() && pick!=row) bzn=vrv::mymaps::Pick((std::filesystem::path(folder)/L"addon").wstring(),table,row);
     if(bzn.empty()) throw std::runtime_error("row "+std::to_string(row)+" of My maps is no saved map now");
     const auto launch=vrv::mymaps::Launch(bzn);
     if(launch.empty()) throw std::runtime_error(std::filesystem::path(bzn).filename().u8string()+": the menu launches only names of letters, digits and _");
@@ -345,9 +418,14 @@ std::string OpenMyMap(std::map<std::string,std::string>& projected,const std::st
         projected[file.first]=std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
         ++carried;
     }
-    IFace_SetInteger("vrv.maps.edit",1);
-    VrvLog("Map Creator: My maps row %d, %s (%s)",row,std::filesystem::path(bzn).u8string().c_str(),
-        known?"in the game's file list":(std::to_string(carried)+" files carried into the trip's overlay").c_str());
+    // Map Creator's My maps switch (T-1009): editing (the default) loads the map
+    // with no strategy, like /noscript; playing loads it as a game. MapPreparation
+    // and AutoStart both carry the answer to the launched mission.
+    const int edit=IFace_GetInteger("vrv.maps.editload")!=0?1:0;
+    IFace_SetInteger("vrv.maps.edit",edit);
+    VrvLog("Map Creator: My maps row %d, %s (%s, %s)",row,std::filesystem::path(bzn).u8string().c_str(),
+        known?"in the game's file list":(std::to_string(carried)+" files carried into the trip's overlay").c_str(),
+        edit?"editing, no strategy":"playing as a game");
     return launch;
 }
 void Trip() {
@@ -413,7 +491,8 @@ void Trip() {
             std::string map;
             try {map=OpenMyMap(projected,myMaps);} catch(const std::exception& error) {VrvLog("Map Creator: My maps FAILED: %s",error.what());}
             projected.emplace(vrv::autostart::kENTRY,map.empty()?vrv::autostart::Entry(vrv::autostart::Page::MapCreator):
-                vrv::autostart::Entry(vrv::autostart::Page::OpenMap,vrv::autostart::Mode::None,map));
+                vrv::autostart::Entry(vrv::autostart::Page::OpenMap,vrv::autostart::Mode::None,map,
+                    IFace_GetInteger("vrv.maps.editload")!=0));
             pendingMap=!map.empty();
         }
         else if(mode>=5 && mode<=10) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool,vrv::autostart::Mode::None,selected));
@@ -564,7 +643,8 @@ void DLLAPI Setup() {
      // T-800: the load bar, from the first load after this one on.
      VrvLog("Load bar: %s",vrv::loadbar::Install(GetModuleHandleW(nullptr),&LoadBarColour));
      VrvLog("Parallel scrap green limit: %s",vrv::parallelscrap::InstallLimit(GetModuleHandleW(nullptr)));
-     VrvLog("Build preview facing: %s",vrv::buildfacing::Install(GetModuleHandleW(nullptr)));}
+     VrvLog("Build preview facing: %s",vrv::buildfacing::Install(GetModuleHandleW(nullptr)));
+     VrvLog("Green build zones: %s",vrv::buildfacing::InstallGreenBuildZones(GetModuleHandleW(nullptr)));}
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}

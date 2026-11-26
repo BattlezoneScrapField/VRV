@@ -6,18 +6,11 @@
 namespace vrv { namespace parallelscrap {
 namespace {
 constexpr unsigned kSITE=0x1b2f55,kSKIP=0x1b2fd6;
-constexpr unsigned kWORLD=0x45d730,kTEAMS=0x48d940,kSEGMENTS=0x4b0ed0,kCOUNTS=0x4b9ed0;
 constexpr unsigned char kENTRY[]={0x8b,0x0e,0x39,0x4c,0x24,0x24};
 // The six displaced bytes end just before JE (not its relative operand).
 static_assert(sizeof(kENTRY)==6,"complete native instructions");
 unsigned char* image=nullptr;
 void* resume=nullptr;void* skip=nullptr;
-
-struct Segment {
-    float rate;int capacity;int sequence;unsigned char* object;
-    unsigned char active,parallel;unsigned short padding;int kind;
-};
-static_assert(sizeof(Segment)==24,"native scrap segment layout");
 
 bool BelowGreen(const Segment* segments,int count,int scrap)
 {

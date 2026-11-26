@@ -1,7 +1,7 @@
 // VRV writes this file: the presets of this profile (tools/New-MainMenu.ps1 pages).
 Cmd("vrv.play.default 1");
-Cmd("vrv.play.lastmap 'whiteassnow.bzn'");
-Cmd("vrv.play.lastseed '00SF-7XVG'");
+Cmd("vrv.play.lastmap 'vsrrapemas.bzn'");
+Cmd("vrv.play.lastseed '03SH-2H0N'");
 Cmd("vrv.play.1.name 'Random'");
 Cmd("vrv.play.1.seed ''");
 Cmd("vrv.play.1.map 0");

@@ -44,6 +44,7 @@ inline void Vrv185NativeDamageF(Handle h,float amount) {::DamageF(h,amount);}
 inline void Vrv185NativeSelfDamage(Handle h,float amount) {::SelfDamage(h,amount);}
 
 VrvVehicleControls Vrv185GetControls(Handle);
+int Vrv185GetSelectedWeaponMask(Handle);
 long Vrv185GetLockstepTurn();
 float Vrv185GetTerrainMinX();
 float Vrv185GetTerrainMaxX();
@@ -89,10 +90,8 @@ void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback);
 // Native185 skips mission ObjectKilled for craft without a pilot.
 using VrvUnpilotedDeathCallback=void (*)(Handle,Handle);
 void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback);
-#ifdef VRV_TEST_HOOKS
 using VrvRagdollDeathCallback=void (*)(Handle,Handle,const unsigned char*);
 void Vrv185SetRagdollDeathCallback(VrvRagdollDeathCallback);
-#endif
 bool Vrv185GetEntityOdf(Handle,char*,size_t);
 // Local presentation: physical pixels from the native main-reticle draw.
 using VrvReticleDrawCallback=void (__cdecl*)();

@@ -583,6 +583,108 @@ const char *OwnFont()
 	return "TINY";
 }
 
+namespace {
+fs::path RaceFontPath(int race)
+{
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty() || race < 0 || race >= gameprefs::kRACE_COUNT) return {};
+	return fs::path(profile) / (L"VRV-race-" + std::to_wstring(race) + L"-fonts.txt");
+}
+bool LoadRaceSettings(int race, bool on, Settings &out)
+{
+	out = Settings();
+	const std::wstring profile = vrv::profile::Folder();
+	if(profile.empty()) return false;
+	if(on)
+	{
+		const fs::path rp = RaceFontPath(race);
+		if(!rp.empty() && ParseSettings(ReadAll(rp), out)) return true;
+	}
+	if(ParseSettings(ReadAll(fs::path(profile) / L"VRV-fonts.txt"), out)) return true;
+	out = S().applied.made;
+	return false;
+}
+}
+
+std::string RaceFontSummary(int race, bool on)
+{
+	Settings settings;
+	const bool hasFile = LoadRaceSettings(race, on, settings);
+	const std::string tinyFam = settings.roles[kTINY].family;
+	const std::string smallFam = settings.roles[kSMALL].family;
+	const std::string active = !tinyFam.empty() ? tinyFam : smallFam;
+	std::string label = active.empty() ? "Stock" : active;
+	if(!active.empty())
+	{
+		State &s = S();
+		LoadLibrary();
+		const int idx = s.library.Find(active);
+		if(idx >= 0) label = s.library.families[idx].label;
+	}
+	if(on && hasFile) return label + " (race)";
+	return label + " (base)";
+}
+
+bool CopyCurrentFontsToRace(int race)
+{
+	const fs::path dst = RaceFontPath(race);
+	if(dst.empty()) return false;
+	Settings current;
+	const std::wstring profile = vrv::profile::Folder();
+	if(!profile.empty() && !ParseSettings(ReadAll(fs::path(profile) / L"VRV-fonts.txt"), current))
+		current = S().applied.made;
+	return WriteAtomic(dst, SettingsText(current));
+}
+
+void ApplyRaceFonts(int race, bool on)
+{
+	State &s = S();
+	if(!s.started) return;
+	Settings target;
+	LoadRaceSettings(race, on, target);
+	if(target == s.applied.made) return;
+	LoadLibrary();
+	const Settings savedDraft = s.draft;
+	s.draft = target;
+	Apply(true);
+	s.draft = savedDraft;
+}
+
+bool RenderRaceFontPreview(int race, bool on, const char *raceName,
+	uint8_t fgR, uint8_t fgG, uint8_t fgB, uint8_t bgR, uint8_t bgG, uint8_t bgB,
+	std::string &outDdsBytes)
+{
+	outDdsBytes.clear();
+	State &s = S();
+	LoadLibrary();
+	Settings settings;
+	LoadRaceSettings(race, on, settings);
+	const int kW = 202, kH = 40;
+	Canvas c;
+	c.w = kW; c.h = kH;
+	c.rgba.assign(static_cast<size_t>(kW) * kH * 4, 0);
+	for(int y = 0; y < kH; ++y)
+		for(int x = 0; x < kW; ++x)
+		{
+			const bool border = x == 0 || y == 0 || x == kW - 1 || y == kH - 1;
+			unsigned char *p = &c.rgba[(static_cast<size_t>(y) * kW + x) * 4];
+			p[0] = border ? fgR : bgR; p[1] = border ? fgG : bgG; p[2] = border ? fgB : bgB; p[3] = 255;
+		}
+	const unsigned char fg[3] = { fgR, fgG, fgB };
+	const unsigned char dim[3] = { static_cast<unsigned char>((fgR * 3 + bgR) / 4), static_cast<unsigned char>((fgG * 3 + bgG) / 4), static_cast<unsigned char>((fgB * 3 + bgB) / 4) };
+	const int scale = ScaleIndex(RuntimeHudScale());
+	auto smallFace = Made(settings.roles[kSMALL], kSMALL, scale);
+	auto tinyFace = Made(settings.roles[kTINY], kTINY, scale);
+	if(!smallFace) smallFace = s.game[kSMALL] ? s.game[kSMALL] : s.label;
+	if(!tinyFace) tinyFace = s.game[kTINY] ? s.game[kTINY] : s.label;
+	const std::string line1 = std::string(raceName ? raceName : "Race") + "  100%  F1 Tanks";
+	const std::string line2 = RaceFontSummary(race, on);
+	if(smallFace) DrawText(c, *smallFace, line1, 6, 4, fg);
+	if(tinyFace) DrawText(c, *tinyFace, line2, 6, 22, dim);
+	outDdsBytes = hitmarker::Dds(c.w, c.h, c.rgba);
+	return !outDdsBytes.empty();
+}
+
 std::string PanelConfig()
 {
 	using namespace gameprefs;

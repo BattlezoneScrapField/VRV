@@ -41,6 +41,7 @@ const int kOFF_X = 0x14c;
 const int kOFF_Y = 0x150;
 const int kOFF_PARENT = 0x154;
 const int kOFF_CHILDREN = 0x17c;  // byte set, +4 head, +8 tail, +0xc count
+const int kVT_DEACTIVATE = 0x38;
 const int kVT_HANDLE_EVENT = 0x3c;
 const int kVT_SET_VALUE = 0x44;
 // ICListBox.

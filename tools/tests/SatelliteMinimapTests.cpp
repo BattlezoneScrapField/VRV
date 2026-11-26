@@ -349,6 +349,25 @@ int main() {
         "sub esp, 0x80 uses imm32");
     VirtualFree(page, 0, MEM_RELEASE);
 
+    // ---- minimap cursor-stick guard (T-997) --------------------------------
+    {
+        MapDragState drag;
+        Check(!UpdateMapDrag(drag, true, false, true, true, true), "released physical LMB cancels stuck ICButton state");
+        Check(!UpdateMapDrag(drag, true, true, false, true, true), "unfocused window cancels minimap drag");
+        // Press starting in empty corner outside rotated diamond must not latch when cursor moves into diamond.
+        Check(!UpdateMapDrag(drag, true, true, true, true, false), "press starting in empty corner does not drag");
+        Check(!UpdateMapDrag(drag, true, true, true, true, true), "moving from empty corner into diamond while still held does not latch");
+        Check(!UpdateMapDrag(drag, false, true, true, true, true), "button release resets drag state");
+        // Valid press inside rotated diamond drags while held, drops if cursor leaves or LMB releases.
+        Check(UpdateMapDrag(drag, true, true, true, true, true), "valid press inside diamond drags");
+        Check(!UpdateMapDrag(drag, true, true, true, true, false), "leaving diamond pauses drag");
+        Check(UpdateMapDrag(drag, true, true, true, true, true), "re-entering diamond while still held resumes drag");
+        Check(!UpdateMapDrag(drag, true, false, true, true, true), "releasing physical LMB immediately ends drag even if ICButton still reports pressed");
+        // Unturned map still requires physical LMB + foreground.
+        Check(UpdateMapDrag(drag, true, true, true, false, false), "unturned map drags when LMB held in foreground");
+        Check(!UpdateMapDrag(drag, true, false, true, false, false), "unturned map stops dragging when LMB released");
+    }
+
     std::printf("PASS: %d Satellite minimap turn and hook code checks\n", checks);
     return 0;
 }

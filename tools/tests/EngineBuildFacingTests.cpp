@@ -80,6 +80,12 @@ static const Window kProfile185[]={
     {0x13abe5,5,{0xe8,0x59,0x3c,0x0e,0x00}},
     {0xba7f5,14,{0x8d,0x4c,0x24,0x60,0xe8,0xa9,0x3f,0x16,0x00,0x0f,0x28,0x44,0x24,0x60}},
     {0x13ab89,14,{0x8d,0x4c,0x24,0x60,0xe8,0x15,0x3c,0x0e,0x00,0x0f,0x28,0x44,0x24,0x60}},
+    // T-1015: CheckFlat (0x27191c) prologue and its four preview callers.
+    {0x27191c,16,{0x55,0x8b,0xec,0x83,0xec,0x0c,0xa1,0x34,0xc0,0x23,0x01,0x33,0xc5,0x89,0x45,0xfc}},
+    {0xb9d5d,12,{0xe8,0xba,0x7b,0x1b,0x00,0x33,0xc9,0x83,0xc4,0x0c,0x84,0xc0}},
+    {0xbe4c9,12,{0xe8,0x4e,0x34,0x1b,0x00,0x33,0xc9,0x83,0xc4,0x0c,0x84,0xc0}},
+    {0x1398d9,12,{0xe8,0x3e,0x80,0x13,0x00,0x33,0xc9,0x83,0xc4,0x0c,0x84,0xc0}},
+    {0x148842,12,{0xe8,0xd5,0x90,0x12,0x00,0x33,0xc9,0x83,0xc4,0x0c,0x84,0xc0}},
 };
 static bool LoadCapture(const char* path,unsigned char* fake)
 {
@@ -101,7 +107,7 @@ static void LoadEmbedded(unsigned char* fake)
     auto* dos=reinterpret_cast<IMAGE_DOS_HEADER*>(fake);dos->e_magic=IMAGE_DOS_SIGNATURE;dos->e_lfanew=0x100;
     auto* nt=reinterpret_cast<IMAGE_NT_HEADERS32*>(fake+0x100);nt->Signature=IMAGE_NT_SIGNATURE;
     nt->FileHeader.Machine=IMAGE_FILE_MACHINE_I386;nt->FileHeader.TimeDateStamp=vrv::messages::EngineTimestamp;
-    nt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;nt->OptionalHeader.SizeOfImage=vrv::messages::EngineImageSize;
+    nt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;nt->OptionalHeader.ImageBase=0x00de0000;nt->OptionalHeader.SizeOfImage=vrv::messages::EngineImageSize;
     for(const auto& window:kProfile185)memcpy(fake+window.rva,window.bytes,window.size);
 }
 int main(int argc,char**argv)
@@ -161,6 +167,12 @@ int main(int argc,char**argv)
     }
     *reinterpret_cast<unsigned char**>(fake+kPLAYER)=nullptr;
     CHECK(Call(&BuildMatrix,place,original));CHECK(gotFront[2]==1 && gotFront[0]==0);
+    // T-1015: green build-zone CheckFlat adapter verifies signature, patches to mov al, 1; ret, and is idempotent.
+    fake[0x27191c]^=1;CHECK(strstr(InstallGreenBuildZones(reinterpret_cast<HMODULE>(fake)),"unavailable")!=nullptr);
+    fake[0x27191c]^=1;
+    CHECK(!strcmp(InstallGreenBuildZones(reinterpret_cast<HMODULE>(fake)),"active"));
+    CHECK(fake[0x27191c]==0xb0 && fake[0x27191d]==0x01 && fake[0x27191e]==0xc3);
+    CHECK(!strcmp(InstallGreenBuildZones(reinterpret_cast<HMODULE>(fake)),"active"));
     image=nullptr;VirtualFree(fake,0,MEM_RELEASE);
     printf("%s: %d native building-facing checks (%s).\n",failed?"FAIL":"PASS",checks,embedded?"embedded public185 profile":"public185 capture");return failed?1:0;
 }

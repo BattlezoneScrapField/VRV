@@ -178,6 +178,64 @@ inline std::string Table(const std::vector<Row> &rows)
 	return text;
 }
 
+// The row the list selected (1..N): a LISTBOX bound to an integer variable
+// stores the selected row's 0-based index (engine 2.0.185, ICListBox's select
+// at image+0xF8847: the integer setter gets the selection, the string one the
+// item's AddTextItem value), while the list and the table number rows 1..N.
+// With the 0 read as a row, the first row failed and every other one opened
+// its neighbour (T-1011: "row 0 of My maps is no saved map now" after an
+// editor save).
+inline int RowFromSelection(int selection)
+{
+	return selection + 1;
+}
+
+// The stem the menu's list shows for a row: the label's first word, before the
+// date column ("imposter    2026-11-26 ..."). Empty when the row is not there.
+// T-1010: the list and the table are written together, but the menu can show a
+// list from an earlier publish than the table a trip reads, and then the row
+// number alone opens the wrong map.
+inline std::string RowStem(const std::string &list, int row)
+{
+	if(row < 1) return std::string();
+	const std::string key = "AddTextItem(\"" + std::to_string(row) + "\", \"";
+	const size_t at = list.find(key);
+	if(at == std::string::npos) return std::string();
+	size_t end = at + key.size();
+	const size_t start = end;
+	while(end < list.size() && list[end] != ' ' && list[end] != '"') ++end;
+	std::string stem = list.substr(start, end - start);
+	for(char &c : stem) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	return stem;
+}
+
+// The table's row (1..N) whose .bzn stem is this one; 0 when none.
+inline int TableRowByStem(const std::string &table, const std::string &stem)
+{
+	if(stem.empty()) return 0;
+	size_t at = table.find('\n');
+	if(at == std::string::npos) return 0;
+	int n = 0;
+	while(at != std::string::npos)
+	{
+		++n;
+		const size_t next = table.find('\n', at + 1);
+		std::string rel = table.substr(at + 1, next == std::string::npos ? std::string::npos : next - at - 1);
+		if(!rel.empty() && rel.back() == '\r') rel.pop_back();
+		if(!rel.empty())
+		{
+			const size_t slash = rel.find_last_of('/');
+			std::string file = slash == std::string::npos ? rel : rel.substr(slash + 1);
+			const size_t dot = file.find_last_of('.');
+			if(dot != std::string::npos) file.erase(dot);
+			for(char &c : file) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+			if(file == stem) return n;
+		}
+		at = next;
+	}
+	return 0;
+}
+
 // The .bzn of row Row (1..N) from a table, under Addon and still there;
 // empty otherwise.
 inline std::wstring Pick(const std::wstring &addon, const std::string &table, int row)

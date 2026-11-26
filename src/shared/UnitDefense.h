@@ -158,8 +158,10 @@ public:
 		const std::vector<Vector> &Occupied, Vector &Out);
 	// Shared facing for perimeter positions and automatic recycler deployment.
 	Vector EnemySide(int Team, const Vector &Pool) const;
-	// Pick the clearest in-reach enemy for a heavy craft executing a CMD_GO move.
+	// Pick the clearest in-reach enemy for a heavy craft executing a reposition move (CMD_GO/FOLLOW/FORMATION/DEFEND).
 	Handle ClearMoveTarget(Handle Unit, Handle Preferred = 0) const;
+	// Fire at clear in-reach enemies while heavy units reposition; safe to call every tick.
+	void HeavyMoveFire();
 
 	bool SaveTail(bool missionSave);
 	// TurretsBefore311: the turrets are saved as VRV 0.3.10 and before saved
@@ -341,7 +343,6 @@ private:
 	bool ClearFireLane(Handle Unit, Handle Target) const;
 	void GateTurretFire(Handle Unit) const;
 	void StationFire(int t, int TPS);
-	void HeavyMoveFire();
 	void GiveDefend(int u, Handle Who);
 	void Patrol(int u, const TeamView &V, int TPS);
 	Vector PicketPlace(const TeamView &V, int Slot) const;

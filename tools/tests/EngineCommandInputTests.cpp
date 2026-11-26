@@ -27,6 +27,7 @@ int main() {
     for(size_t i=0;i<sizeof(commandCRC)/sizeof(commandCRC[0]);++i) commandCRC[i]=100+static_cast<unsigned long>(i);
     for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
     commandContextCRC[4]=commandCRC[5];
+    commandContextCRC[5]=commandCRC[6];
     PublishRows(KEY4,true);TakeQueuedKeys();
     const auto epoch=PanelEpoch();
     Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==KEY4,"AutoDeploy queues slot4 and keeps native dispatch");
@@ -35,6 +36,12 @@ int main() {
     Check(PanelEpoch()==epoch && RowListed(4),"captured AutoDeploy keeps its panel epoch for the mission's close");
     PublishRows(0,true);TakeQueuedKeys();
     Check(!NativeCommandInput(commandCRC[5]) && TakeQueuedKeys()==0,"unlisted slot4 remains native Hold/member selection");
+    PublishRows(KEY5,true);TakeQueuedKeys();
+    const auto epoch5=PanelEpoch();
+    Check(!NativeCommandInput(commandCRC[6]) && TakeQueuedKeys()==KEY5,"Medics queues slot5 and keeps native dispatch");
+    Check(PanelEpoch()==epoch5 && RowListed(5),"captured Medics keeps its panel epoch for the mission's close");
+    PublishRows(0,true);TakeQueuedKeys();
+    Check(!NativeCommandInput(commandCRC[6]) && TakeQueuedKeys()==0,"unlisted slot5 remains native production/member selection");
     Check(std::strcmp(commandContextNames[0],"control.command.item~.trigger")==0,"tilde observer matches the native SELECT UNIT command");
     for(int key:{6,7,8}) {
         PublishRows(KEY6|KEY7|KEY8,true);PublishSelection(9);TakeQueuedKeys();

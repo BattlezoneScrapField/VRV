@@ -575,10 +575,13 @@ static bool HuntClearShot(const Vector &From,const Vector &To)
 }
 void HuntTactics::HeavyMoveFire()
 {
+	const auto isReposition=[](int cmd) {
+		return cmd==CMD_GO || cmd==CMD_FOLLOW || cmd==CMD_FORMATION || cmd==CMD_DEFEND;
+	};
 	bool any=false;
 	for(const Member& m:m_Members) {
 		if(m.heavy && !m.repairSpot && !m.repairDepot && m.h && IsAround(m.h) && IsAlive2(m.h) && !IsPlayer(m.h) &&
-			GetCurrentCommand(m.h)==CMD_GO && (GetMaxAmmo(m.h)<=0.0f || GetAmmo(m.h)>0.08f)) { any=true; break; }
+			isReposition(GetCurrentCommand(m.h)) && (GetMaxAmmo(m.h)<=0.0f || GetAmmo(m.h)>0.08f)) { any=true; break; }
 	}
 	if(!any) return;
 	std::vector<Target> targets;
@@ -586,12 +589,12 @@ void HuntTactics::HeavyMoveFire()
 	if(targets.empty()) return;
 	for(const Member& m:m_Members) {
 		if(!m.heavy || m.repairSpot || m.repairDepot || !m.h || !IsAround(m.h) || !IsAlive2(m.h) || IsPlayer(m.h)) continue;
-		if(GetCurrentCommand(m.h)!=CMD_GO || (GetMaxAmmo(m.h)>0.0f && GetAmmo(m.h)<=0.08f)) continue;
+		if(!isReposition(GetCurrentCommand(m.h)) || (GetMaxAmmo(m.h)>0.0f && GetAmmo(m.h)<=0.08f)) continue;
 		int team=0;
 		for(const Group& g:m_Groups) if(g.id==m.group) { team=g.team; break; }
 		if(team<=0) continue;
 		const Vector pos=HuntPosition(m.h);
-		const float range=185.0f;
+		const float range=200.0f;
 		Handle chosen=0;
 		if(m.target && HuntEnemy(team,m.target)) {
 			const Vector tp=HuntPosition(m.target);
@@ -768,7 +771,7 @@ void HuntTactics::Execute(int Turn,int TPS,UnitDefense &Defense,bool Force,const
 			if(target)
 			{
 				m.target=target;
-				const Vector at=HuntPosition(target); const float range=m.heavy?160.0f:190.0f;
+				const Vector at=HuntPosition(target); const float range=m.heavy?195.0f:190.0f;
 				// A native Attack may drive to a ridge even inside the nominal
 				// weapon radius. Approach along the floor before handing it over.
 				if(!HuntLeg(pos,at)) {Move(m,at,Turn,true);continue;}

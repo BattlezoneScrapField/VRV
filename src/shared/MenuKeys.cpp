@@ -45,6 +45,7 @@ const unsigned kREPEAT_MS = 1500;  // a held key's repeats come closer than this
 typedef bool (__fastcall *PopFn)(Event *);
 typedef void *(__thiscall *HitFn)(void *, int, int, int);
 typedef bool (__thiscall *HandleFn)(void *, Event *);
+typedef void (__thiscall *DeactivateFn)(void *, int);
 typedef int (__thiscall *VarReadFn)(void *);
 typedef void (__thiscall *VarSetFn)(void *, int);
 typedef void (__thiscall *SetValueFn)(void *, float);
@@ -81,6 +82,8 @@ Node g_Nodes[kMAX_NODES];
 int g_Count = 0;
 bool g_Skipped = false;
 void (*g_PreviewPaint)() = nullptr;
+unsigned g_RandomState = 0;
+DWORD g_OverlapSince = 0;
 
 void Log(const char *format, ...)
 {
@@ -300,7 +303,7 @@ void Page(const Node &top)
 
 struct Action
 {
-	enum { kNONE, kCLICK, kKEY, kSCROLL, kSET_VALUE } kind;
+	enum { kNONE, kCLICK, kKEY, kSCROLL, kSET_VALUE, kRANDOM_MAP } kind;
 	void *control;
 	int key, x, y;
 	float value;
@@ -323,6 +326,64 @@ Event Made(unsigned short sub, short code, int x, int y)
 	return event;
 }
 
+unsigned NextRandom()
+{
+	if(!g_RandomState) g_RandomState = static_cast<unsigned>(GetTickCount()) ^ (static_cast<unsigned>(GetCurrentProcessId()) * 2654435761u) ^ 0x9e3779b9u;
+	if(!g_RandomState) g_RandomState = 0x2468ace1u;
+	unsigned x = g_RandomState;
+	x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+	g_RandomState = x;
+	return x;
+}
+
+bool IsRandomMapButton(const void *control)
+{
+	if(!control || _stricmp(NameOf(control), "RandomMap") != 0) return false;
+	const void *parent = Parent(control);
+	return parent && _stricmp(NameOf(parent), "Instant") == 0;
+}
+
+void *FindSiblingList(void *button)
+{
+	void *parent = Parent(button);
+	if(!parent) return nullptr;
+	for(ChildNode *child = FirstChild(parent); child && child->control; child = child->next)
+		if(On(child->control) && KindOf(child->control) == kLIST && _stricmp(NameOf(child->control), "List") == 0)
+			return child->control;
+	return nullptr;
+}
+
+void PickRandomMap(void *list)
+{
+	if(!list) return;
+	const int count = ChildCount(list);
+	if(count <= 0) return;
+	const int cur = VarAt(list, kLIST_SELECTED);
+	int pick = static_cast<int>(NextRandom() % static_cast<unsigned>(count));
+	if(count > 1 && pick == cur) pick = (pick + 1 + static_cast<int>(NextRandom() % static_cast<unsigned>(count - 1))) % count;
+	const Box box = Absolute(list, kOFF_RECT);
+	const int cx = (box.l + box.r) / 2, cy = (box.t + box.b) / 2;
+	if(count == 1)
+	{
+		Event home = Made(kKEY_DOWN, kDIK_HOME, cx, cy);
+		Send(list, home);
+		return;
+	}
+	if(pick == 0)
+	{
+		g_VarSet(Member(list, kLIST_SELECTED), 1);
+		Event up = Made(kKEY_DOWN, kDIK_UP, cx, cy);
+		Send(list, up);
+	}
+	else
+	{
+		g_VarSet(Member(list, kLIST_SELECTED), pick - 1);
+		Event down = Made(kKEY_DOWN, kDIK_DOWN, cx, cy);
+		Send(list, down);
+	}
+	Log("Menu keys: random map selected index %d of %d", pick, count);
+}
+
 void Act()
 {
 	const Action action = g_Action;
@@ -342,6 +403,9 @@ void Act()
 		}
 		break;
 	}
+	case Action::kRANDOM_MAP:
+		PickRandomMap(action.control);
+		break;
 	case Action::kKEY:
 	{
 		Event event = Made(kKEY_DOWN, (short)action.key, action.x, action.y);
@@ -474,6 +538,15 @@ void Enter(int at)
 	case kSLIDER:
 		return;
 	default:
+		if(IsRandomMapButton(control))
+		{
+			if(void *list = FindSiblingList(control))
+			{
+				g_Action.kind = Action::kRANDOM_MAP;
+				g_Action.control = list;
+				return;
+			}
+		}
 		Plan(Action::kCLICK, node, 0);
 		return;
 	}
@@ -601,7 +674,30 @@ bool Swallow(const Event &event)
 		g_MouseY = event.y;
 		g_Shown = false;
 		return false;
-	case kMOUSE_DOWN: case kMOUSE_UP: case kMOUSE_DOUBLE_DOWN: case kMOUSE_DOUBLE_UP: case kWHEEL:
+	case kMOUSE_DOWN:
+		g_Shown = false;
+		if(event.code == Field<int>(g_Image, kRVA_LEFT_BUTTON))
+		{
+			void *root = Field<void *>(g_Image, kRVA_ROOT);
+			if(root && !ControlAt(kRVA_MODAL))
+			{
+				void *hit = g_Hit(root, event.x, event.y, 0);
+				for(void *up = hit; up; up = Parent(up))
+				{
+					if(IsRandomMapButton(up))
+					{
+						if(void *list = FindSiblingList(up))
+						{
+							g_Action.kind = Action::kRANDOM_MAP;
+							g_Action.control = list;
+						}
+						break;
+					}
+				}
+			}
+		}
+		return false;
+	case kMOUSE_UP: case kMOUSE_DOUBLE_DOWN: case kMOUSE_DOUBLE_UP: case kWHEEL:
 		g_Shown = false;
 		return false;
 	default:
@@ -679,9 +775,52 @@ bool __fastcall Pump(Event *event)
 	}
 }
 
+bool IsFullShellSibling(const char *name)
+{
+	if(!name || !*name) return false;
+	static const char *const kSiblings[] = {
+		"ShellInstant", "InstantDeBrief", "InstantDeBrief2", "SingleDeBrief", "SingleDeBrief2",
+		"ShellMultiEnd", "ShellSingle", "ShellMulti", "ShellLoad", "OptionPanel", "ShellPreMods",
+		"ShellVrvPlay", "ShellVrvMpi", "ShellVrvMaps"
+	};
+	for(const char *sibling : kSiblings)
+		if(_stricmp(name, sibling) == 0) return true;
+	return false;
+}
+
+// T-1020: prevent ShellMain from staying overlaid beneath/over a post-game
+// debrief screen or full-screen shell page after a match ends.
+void GuardShellOverlap()
+{
+	void *root = Field<void *>(g_Image, kRVA_ROOT);
+	if(!root) { g_OverlapSince = 0; return; }
+	void *shellMain = nullptr;
+	const char *other = nullptr;
+	for(ChildNode *child = FirstChild(root); child && child->control; child = child->next)
+	{
+		if(!On(child->control)) continue;
+		const char *name = NameOf(child->control);
+		if(_stricmp(name, "ShellMain") == 0) shellMain = child->control;
+		else if(IsFullShellSibling(name)) other = name;
+	}
+	if(!shellMain || !other) { g_OverlapSince = 0; return; }
+	const DWORD now = GetTickCount();
+	if(!g_OverlapSince) { g_OverlapSince = now ? now : 1; return; }
+	if(now - g_OverlapSince < 150) return;
+	g_OverlapSince = 0;
+	void **vtable = Field<void **>(shellMain, 0);
+	if(vtable && vtable[kVT_DEACTIVATE / 4])
+	{
+		reinterpret_cast<DeactivateFn>(vtable[kVT_DEACTIVATE / 4])(shellMain, 1);
+		Log("Menu keys: deactivated overlapping ShellMain while %s is active", other);
+	}
+}
+
 void __cdecl GuardedDraw()
 {
 	if(g_Off) return;
+	__try { GuardShellOverlap(); }
+	__except(EXCEPTION_EXECUTE_HANDLER) { g_OverlapSince = 0; }
 	__try { if(g_PreviewPaint) g_PreviewPaint(); }
 	__except(EXCEPTION_EXECUTE_HANDLER) { g_PreviewPaint=nullptr; Log("Menu colour preview: disabled after invalid control read"); }
 	__try { Draw(); }

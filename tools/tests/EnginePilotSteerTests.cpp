@@ -62,9 +62,27 @@ __declspec(naked) static int PitchValue(int,void*) {
         ret
     }
 }
+__declspec(naked) static void* InvokePreservingEbx(void*) {
+    __asm {
+        push ebx
+        call dword ptr [esp+8]
+        mov eax,ebx
+        pop ebx
+        ret
+    }
+}
+__declspec(naked) static unsigned InvokeByteRead(void*) {
+    __asm {
+        xor eax,eax
+        call dword ptr [esp+4]
+        and eax,0xff
+        ret
+    }
+}
 
 int main(int argc,char** argv) {
     const bool red=argc>2 && !strcmp(argv[2],"red");
+    const bool redScale=argc>2 && !strcmp(argv[2],"red-scale");
     if(argc>1 && strcmp(argv[1],"embedded")) {
         std::ifstream file(argv[1],std::ios::binary);
         std::vector<char> bytes((std::istreambuf_iterator<char>(file)),{});
@@ -86,6 +104,12 @@ int main(int argc,char** argv) {
         };
         Check(matches(BeforeRva,PilotInput185,sizeof(PilotInput185)),"embedded input oracle equals supplied live capture");
         Check(matches(SimRva,SimBytes,sizeof(SimBytes)),"simulation boundary equals supplied live capture");
+        unsigned char liveEnter[5]={0xbb};
+        const DWORD liveTable=0xde0000+AxisTableRva;memcpy(liveEnter+1,&liveTable,4);
+        unsigned char liveExit[5]={0xa0};
+        const DWORD liveExitByte=0xde0000+ScaleExitByteRva;memcpy(liveExit+1,&liveExitByte,4);
+        Check(matches(ScaleEnterRva,liveEnter,sizeof(liveEnter)),"analog loop entry equals supplied live capture");
+        Check(matches(ScaleExitRva,liveExit,sizeof(liveExit)),"analog loop exit equals supplied live capture");
     }
     auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,vrv::messages::EngineImageSize,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
     Check(image!=nullptr,"relocated native fixture allocated");
@@ -99,6 +123,9 @@ int main(int argc,char** argv) {
     memcpy(image+SimRva,SimBytes,sizeof(SimBytes));
     const unsigned char pitch[]={0xf3,0x0f,0x10,0x05};memcpy(image+PitchRva,pitch,4);
     *reinterpret_cast<unsigned char**>(image+PitchRva+4)=image+0x41d27c;image[PitchRva+8]=0xc3;
+    image[ScaleEnterRva]=0xbb;*reinterpret_cast<unsigned char**>(image+ScaleEnterRva+1)=image+AxisTableRva;image[ScaleEnterRva+5]=0xc3;
+    image[ScaleExitRva]=0xa0;*reinterpret_cast<unsigned char**>(image+ScaleExitRva+1)=image+ScaleExitByteRva;image[ScaleExitRva+5]=0xc3;
+    image[ScaleExitByteRva]=0x5a;
     const unsigned char store[]={0xf3,0x0f,0x11,0x44,0x24,0x30};memcpy(image+SimRva-6,store,6);
     *reinterpret_cast<float*>(image+0x41d520)=5.f;*reinterpret_cast<float*>(image+0x41d27c)=1.f;
     *reinterpret_cast<double*>(image+0x466530)=0.4999999997671658;
@@ -109,6 +136,10 @@ int main(int argc,char** argv) {
     *reinterpret_cast<unsigned char**>(image+PlayerRva)=person;
     *reinterpret_cast<unsigned char**>(image+0x4c2ec0)=options;
     *reinterpret_cast<unsigned char**>(image+AxisRva)=image+SteerRva;
+    *reinterpret_cast<unsigned char**>(image+PitchAxisRva)=image+PitchOutRva;
+    auto* steerScale=reinterpret_cast<int*>(image+AxisRva+4);
+    auto* pitchScale=reinterpret_cast<int*>(image+PitchAxisRva+4);
+    *steerScale=40;*pitchScale=70;
     *reinterpret_cast<int*>(image+AxisRva+0x2c)=2;
     *reinterpret_cast<void**>(image+0x3539c0)=reinterpret_cast<void*>(&Absolute);
     auto* output=reinterpret_cast<int*>(image+SteerRva);*output=0;
@@ -125,11 +156,18 @@ int main(int argc,char** argv) {
     auto* yawCode=static_cast<unsigned char*>(VirtualAlloc(nullptr,64,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE));
     Check(yawCode!=nullptr,"native yaw lane allocated");memcpy(yawCode,yaw,sizeof(yaw));yawCode[sizeof(yaw)]=0xc3;
     auto module=reinterpret_cast<HMODULE>(image);
-    const bool measure=!red && argc>2 && !strcmp(argv[2],"measure");
+    const bool measure=!red && !redScale && argc>2 && !strcmp(argv[2],"measure");
     constexpr double kPi=3.14159265358979323846;
+    if(redScale) {
+        *steerScale=40;*pitchScale=70;
+        Check(InvokePreservingEbx(image+ScaleEnterRva)==image+AxisTableRva,"native loop entry loads axis table");
+        Check(*steerScale==40 && *pitchScale==40,"pilot uniform FPS look sensitivity equalizes 40/70 to 40/40");
+        return 0;
+    }
     if(!red) {
         image[SimRva]^=1;Check(!adapter.Install(module),"mismatched simulation half refuses paired install");image[SimRva]^=1;
-        Check(image[BeforeRva]==0xa1,"failed validation leaves input original");
+        image[ScaleExitRva]^=1;Check(!adapter.Install(module),"mismatched scale-exit half refuses paired install");image[ScaleExitRva]^=1;
+        Check(image[BeforeRva]==0xa1 && image[ScaleEnterRva]==0xbb,"failed validation leaves input original");
         Check(adapter.Install(module),"install all production bridges against relocated capture");
         Check(adapter.Install(module),"repeated installation is idempotent");
     }
@@ -177,9 +215,46 @@ int main(int argc,char** argv) {
     Check(Input(image+AxisRva+0x54,1234,ebp,image+BeforeRva)==1234,"other analog axes retain native input");
     Check(PitchValue(123,image+PitchRva)==123*Range,"relative pitch receives yaw in native units");
     Check(PitchValue(32767,image+PitchRva)==32767,"relative pitch attenuation retains its native limit");
-    Check(adapter.Remove(),"remove all bridges");Check(*output==6400,"removal restores native input units");Check(adapter.Remove(),"repeated removal");
-    Check(image[BeforeRva]==0xa1 && !memcmp(image+AfterRva,AfterBytes,5) && !memcmp(image+SimRva,SimBytes,8),"original engine instructions restored");
+    // T-1001: Pilot uniform FPS look sensitivity uses min(Steer, Pitch) equally
+    // for both yaw and pitch during the analog pass, then restores the player's
+    // Input -> Movement slider values immediately at loop exit.
+    const auto analogScaled=[&](int raw,const int* scalePtr){return (raw*(*scalePtr))/10;};
+    *reinterpret_cast<unsigned char**>(image+PlayerRva)=person;
+    *steerScale=40;*pitchScale=70;
+    Check(InvokePreservingEbx(image+ScaleEnterRva)==image+AxisTableRva,"ScaleEnter preserves native axis table load");
+    Check(*steerScale==40 && *pitchScale==40,"pilot uniform FPS look sensitivity equalizes 40/70 to 40/40");
+    Check(analogScaled(100,steerScale)==400 && analogScaled(100,pitchScale)==400,"40/70 produces identical yaw and pitch scaled input");
+    Check(InvokeByteRead(image+ScaleExitRva)==0x5a,"ScaleExit preserves native byte load");
+    Check(*steerScale==40 && *pitchScale==70,"ScaleExit restores player 40/70 slider values");
+    *steerScale=70;*pitchScale=40;
+    Check(InvokePreservingEbx(image+ScaleEnterRva)==image+AxisTableRva,"ScaleEnter executes for 70/40");
+    Check(*steerScale==40 && *pitchScale==40,"pilot uniform FPS look sensitivity equalizes 70/40 to 40/40");
+    Check(analogScaled(100,steerScale)==400 && analogScaled(100,pitchScale)==400,"70/40 produces identical yaw and pitch scaled input");
+    Check(InvokeByteRead(image+ScaleExitRva)==0x5a,"ScaleExit executes for 70/40");
+    Check(*steerScale==70 && *pitchScale==40,"ScaleExit restores player 70/40 slider values");
+    *steerScale=50;*pitchScale=50;
+    InvokePreservingEbx(image+ScaleEnterRva);
+    Check(*steerScale==50 && *pitchScale==50,"equal 50/50 stays 50/50");
+    InvokeByteRead(image+ScaleExitRva);
+    Check(*steerScale==50 && *pitchScale==50,"equal 50/50 remains 50/50 after exit");
+    *reinterpret_cast<unsigned char**>(image+PlayerRva)=other;
+    *steerScale=40;*pitchScale=70;
+    InvokePreservingEbx(image+ScaleEnterRva);
+    Check(*steerScale==40 && *pitchScale==70,"craft/non-pilot keeps independent 40/70 steer and pitch scales");
+    InvokeByteRead(image+ScaleExitRva);
+    Check(*steerScale==40 && *pitchScale==70,"craft/non-pilot scales stay 40/70 after exit");
+    *reinterpret_cast<unsigned char**>(image+PlayerRva)=person;
+    *steerScale=40;*pitchScale=70;
+    InvokePreservingEbx(image+ScaleEnterRva);
+    Check(*steerScale==40 && *pitchScale==40,"mid-loop equalization active before Remove");
+    Check(adapter.Remove(),"remove all bridges");
+    Check(*steerScale==40 && *pitchScale==70,"removal mid-loop restores player 40/70 scales");
+    Check(*output==6400,"removal restores native input units");Check(adapter.Remove(),"repeated removal");
+    Check(image[BeforeRva]==0xa1 && !memcmp(image+AfterRva,AfterBytes,5) && !memcmp(image+SimRva,SimBytes,8) &&
+        image[ScaleEnterRva]==0xbb && image[ScaleExitRva]==0xa0,"original engine instructions restored");
     Check(Input(image+AxisRva,32767*8,ebp,image+BeforeRva)==32767,"removed adapter restores native cap");
+    InvokePreservingEbx(image+ScaleEnterRva);
+    Check(*steerScale==40 && *pitchScale==70,"removed adapter restores native unequal scales");
     Check(adapter.Install(module) && adapter.Remove(),"reinstall after mission transition");
     if(measure) {
         // Wave F (T-541): measured response table from the executed production
@@ -191,13 +266,16 @@ int main(int argc,char** argv) {
         for(size_t i=0;i<baseline.size();++i) if(baseline[i]!=image[i]) {
             ++changed;
             const bool site=(i>=BeforeRva&&i<BeforeRva+5)||(i>=AfterRva&&i<AfterRva+5)||
-                (i>=SimRva&&i<SimRva+8)||(i>=PitchRva&&i<PitchRva+8);
+                (i>=SimRva&&i<SimRva+8)||(i>=PitchRva&&i<PitchRva+8)||
+                (i>=ScaleEnterRva&&i<ScaleEnterRva+5)||(i>=ScaleExitRva&&i<ScaleExitRva+5);
             if(!site)++unexpected;
         }
         if(image[BeforeRva]!=baseline[BeforeRva])++touched;
         if(image[AfterRva]!=baseline[AfterRva])++touched;
         if(image[SimRva]!=baseline[SimRva])++touched;
         if(image[PitchRva]!=baseline[PitchRva])++touched;
+        if(image[ScaleEnterRva]!=baseline[ScaleEnterRva])++touched;
+        if(image[ScaleExitRva]!=baseline[ScaleExitRva])++touched;
         parameters[6]=parameters[7]=3;
         const double unit=step(64,0,person);
         double lattice=0;

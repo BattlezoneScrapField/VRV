@@ -85,6 +85,7 @@ static void PrepareDyndataGuard() {}
 static void PreparePilotFallingPhysics() {}
 static bool PreparePilotSteering() {return true;}
 static void PrepareLaserRocket() {}
+static void PrepareCrosshairSharp() {}
 static void PrepareNativeCommands() {}
 static void PrepareNativeCommandMarker() {}
 static void PrepareNativeOrderStream() {}

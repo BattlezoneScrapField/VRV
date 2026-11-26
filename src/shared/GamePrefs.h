@@ -43,7 +43,9 @@
 #include "RadarDensity.h"
 #include "NativeUiText.h"
 #include "SatelliteViewSettings.h"
+#include "Crosshair.h"
 #include "CrosshairColour.h"
+#include "Extras.h"
 #include "FontTool.h"
 #include "PictureGroup.h"
 #include "UiStyle.h"
@@ -68,7 +70,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -110,6 +112,10 @@ static const Set kSETS[SET_COUNT] = {
 	{ 3, { "Race", "Custom", "Team" }, { 2, 0, 1 } },
 	{ 4, { "Impact", "Back", "Reflect", "Thru" }, { 0, 1, 2, 3 } },
 	{ 3, { "Off", "Cockpit", "Ring" }, { 0, 1, 2 } },
+	{ 4, { "Off", "Hue", "Color", "Theme" }, { 0, 1, 2, 3 } },
+	{ 4, { "Base", "Stock", "BZ1", "Mirr" }, { -1, 0, 1, 2 } },
+	{ 5, { "Base", "Std", "Grey", "Old", "OldG" }, { -1, 0, 1, 2, 3 } },
+	{ 3, { "Base", "Off", "On" }, { -1, 0, 1 } },
 };
 
 // ---- Per-race HUD colours (the Races page) ---------------------------------
@@ -129,6 +135,12 @@ static inline int RaceOfLetter(int letter) {
 // The palette of one race a field at a time (LookOf reads them through them).
 static const char *const kRACE_FIELDS[7] = { "mode", "hue", "saturation", "brightness", "red", "green", "blue" };
 static const char *const kCOLOUR_FIELD_KEYS[7] = { "colour.mode", "colour.hue", "colour.saturation", "colour.brightness", "colour.red", "colour.green", "colour.blue" };
+static const char *const kRACE_PART_FIELDS[5] = { "command", "groups", "gauges", "chat", "menus" };
+static const char *const kRACE_RADAR_KEYS[14] = {
+	"radar.lines.style", "radar.lines.mode", "radar.lines.hue", "radar.lines.sat", "radar.lines.light",
+	"radar.sprite.style", "radar.sprite.mode", "radar.sprite.hue", "radar.sprite.sat", "radar.sprite.light",
+	"radar.grid.density", "radar.air.line", "radar.map.stick", "radar.map.reach"
+};
 
 // A line: its name, its key (VRV-prefs.txt, and the game's name for kLIVE
 // and kSTART), page, column (0 left, 1 right) and row there, its buttons,
@@ -381,19 +393,34 @@ static const Line kLINES[] = {
 	{ "Healing red", "numbers.hr", kNUMBER, kLIVE, 11, 1, 6, SET_HUE, 0, 255, 51 },
 	{ "Healing green", "numbers.hg", kNUMBER, kLIVE, 11, 1, 7, SET_HUE, 0, 255, 255 },
 	{ "Healing blue", "numbers.hb", kNUMBER, kLIVE, 11, 1, 8, SET_HUE, 0, 255, 89 },
-	// The Races page: a palette for each race, and the reticle's colour for it.
-	// The colour rows of the HUD page edit the race picked here (ValueOf and
-	// Put map the colour keys to it), so this page holds the switches only.
+	// The Races page (T-998): full per-race visual/HUD profiles with live
+	// previews (HUD palette & parts, radar rim/colours/grid, crosshair pack/
+	// size/tint, cursor size/colour, visual Extras and Fonts). While Race HUD
+	// is On, HUD colours (Page 1) and Radar (Page 8) edit the picked race.
 	{ "Race HUD", "race.hud", kSWITCH, kLOOK, 12, 0, 0, SET_SWITCH, 0, 1, 0 },
 	{ "Race", "race.edit", kCHOICE, kLOOK, 12, 0, 1, SET_RACE, 0, 3, 0 },
 	{ "Reticle", "race.ret.on", kSWITCH, kLOOK, 12, 0, 2, SET_SWITCH, 0, 1, 0 },
-	{ "Reticle hue", "race.ret.hue", kNUMBER, kLOOK, 12, 0, 3, SET_HUE, 0, 359, 0 },
-	{ "Reticle sat %", "race.ret.sat", kNUMBER, kLOOK, 12, 0, 4, SET_PERCENT, 0, 100, 100 },
-	{ "Reticle light %", "race.ret.light", kNUMBER, kLOOK, 12, 0, 5, SET_PERCENT, 0, 100, 100 },
+	{ "Reticle mode", "race.ret.mode", kCHOICE, kLOOK, 12, 0, 3, SET_TINT_MODE, 0, 3, 2 },
+	{ "Reticle hue", "race.ret.hue", kNUMBER, kLOOK, 12, 0, 4, SET_HUE, 0, 359, 0 },
+	{ "Reticle sat %", "race.ret.sat", kNUMBER, kLOOK, 12, 0, 5, SET_PERCENT, 0, 100, 100 },
+	{ "Reticle light %", "race.ret.light", kNUMBER, kLOOK, 12, 0, 6, SET_PERCENT, 0, 100, 100 },
+	{ "Crosshair", "race.xh.pack", kNUMBER, kLOOK, 12, 0, 7, SET_DECAL_STEP, -1, crosshair::kPACK_COUNT - 1, -1 },
+	{ "Crosshair %", "race.xh.size", kNUMBER, kLOOK, 12, 0, 8, SET_DECAL_STEP, 0, 12, 0 },
+	{ "Cursor colour", "race.cur.on", kSWITCH, kLOOK, 12, 0, 9, SET_SWITCH, 0, 1, 0 },
+	{ "Cursor mode", "race.cur.mode", kCHOICE, kLOOK, 12, 0, 10, SET_TINT_MODE, 0, 3, 3 },
+	{ "Cursor hue", "race.cur.hue", kNUMBER, kLOOK, 12, 0, 11, SET_HUE, 0, 359, 0 },
+	{ "Cursor %", "race.cur.size", kNUMBER, kLOOK, 12, 0, 12, SET_DECAL_STEP, 0, 12, 0 },
+	{ "Radar profile", "race.radar.on", kSWITCH, kLOOK, 12, 0, 13, SET_SWITCH, 0, 1, 0 },
+	{ "UI layout", "race.ex.bzui", kCHOICE, kLOOK, 12, 0, 14, SET_RACE_BZUI, -1, 2, -1 },
 	{ "ISDF", "race.0.on", kSWITCH, kLOOK, 12, 1, 0, SET_SWITCH, 0, 1, 0 },
 	{ "Scion", "race.1.on", kSWITCH, kLOOK, 12, 1, 1, SET_SWITCH, 0, 1, 0 },
 	{ "Hadean", "race.2.on", kSWITCH, kLOOK, 12, 1, 2, SET_SWITCH, 0, 1, 0 },
 	{ "Cerberi", "race.3.on", kSWITCH, kLOOK, 12, 1, 3, SET_SWITCH, 0, 1, 0 },
+	{ "Group icons", "race.ex.icons", kCHOICE, kLOOK, 12, 1, 4, SET_RACE_ICONS, -1, 3, -1 },
+	{ "Horiz gauge", "race.ex.gauge", kCHOICE, kLOOK, 12, 1, 5, SET_RACE_TRISTATE, -1, 1, -1 },
+	{ "Basic cursor", "race.ex.cursor", kCHOICE, kLOOK, 12, 1, 6, SET_RACE_TRISTATE, -1, 1, -1 },
+	{ "Blackout bg", "race.ex.blackout", kCHOICE, kLOOK, 12, 1, 7, SET_RACE_TRISTATE, -1, 1, -1 },
+	{ "Race fonts", "race.font.on", kSWITCH, kLOOK, 12, 1, 8, SET_SWITCH, 0, 1, 0 },
 	// T-946: the Blood page (13): hit-blood colour, HP-damage scaling, cooldown, lifetime and rules.
 	{ "Blood red", "holes.bloodr", kNUMBER, kLIVE, 13, 0, 0, SET_PERCENT, 0, 255, 80 },
 	{ "Blood green", "holes.bloodg", kNUMBER, kLIVE, 13, 0, 1, SET_PERCENT, 0, 255, 10 },
@@ -526,7 +553,7 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = 28, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 38;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
+static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 // Page 9 mixes step rows (16 units) with three slider rows (34): range, hue
@@ -591,7 +618,9 @@ static inline std::vector<Box> Buttons(int page)
 	if(page == 5) out.push_back({ 0, 280, 240, kBUTTON_H, 52001 });
 	if(page == 6) out.push_back({ 0, 264, 300, kBUTTON_H, 52006 });
 	if(page == 1) out.push_back({ 0, 226, 240, kBUTTON_H, 52004 });
-	if(page == 12) out.push_back({ 0, 200, 300, kBUTTON_H, 52007 });
+	if(page == 12) out.push_back({ 0, 252, 198, kBUTTON_H, 52007 });
+	if(page == 12) out.push_back({ 202, 252, 100, kBUTTON_H, 52008 });
+	if(page == 12) out.push_back({ 306, 252, 98, kBUTTON_H, 52009 });
 	if(page == 1) out.push_back({ 280, 226, 240, kBUTTON_H, 52005 });
 	if(page==1)for(int i=0;i<kPALETTE_SLOTS;++i) {
 		out.push_back({150+i*132,kPALETTE_Y,60,kBUTTON_H,kPALETTE_SAVE+i});
@@ -654,6 +683,22 @@ static inline std::string Shown(const Line &l, float value)
 		if(!strcmp(l.key, decals::kEDIT_SOURCE) && v >= 0 && v < decals::Sources) return decals::SourceLabels[v];
 		if(!strcmp(l.key, decals::kEDIT_KIND) && v >= 0 && v < decals::Kinds) return decals::KindLabels[v];
 		if(!strcmp(l.key, decals::EditKeys[decals::Blend]) && v >= -1 && v <= 4) return decals::BlendLabels[v + 1];
+		if(!strcmp(l.key, "race.xh.pack"))
+		{
+			if(v < 0) return "Base";
+			if(v == 0) return "Stock";
+			if(v < crosshair::kPACK_COUNT)
+			{
+				std::string label = crosshair::kPACKS[v].label;
+				if(label.size() > 11) label.resize(11);
+				return label;
+			}
+		}
+		if(!strcmp(l.key, "race.xh.size") || !strcmp(l.key, "race.cur.size"))
+		{
+			if(v <= 0) return "Base";
+			return std::to_string(v * 25) + "%";
+		}
 	}
 	if(l.set == SET_MULT) snprintf(text, sizeof(text), "%.2f", value);
 	else if(l.set == SET_DECIMAL) snprintf(text, sizeof(text), "%.1f", value);
@@ -743,6 +788,8 @@ static inline std::string Said(const char *format, ...)
 static inline const char *LookName(const Look &l) { return Plain(l) ? "the game's own" : PresetOf(l) >= 0 ? kPRESETS[PresetOf(l)].name : "your own"; }
 static inline std::string LookSaid(const char *look, const Line &l, const std::string &was, const std::string &now)
 {
+	if(l.page == 12)
+		return Said("Race profile %s (%s %s -> %s): preview updated & saved in VRV-prefs.txt.", look, l.label, was.c_str(), now.c_str());
 	return Said("HUD colours %s (%s %s -> %s): on the HUD from the next mission or restart; After shows them.", look, l.label, was.c_str(), now.c_str());
 }
 static inline std::string TeamsSaid(const std::string &now, int value)
@@ -1226,16 +1273,14 @@ static inline bool PartOf(const char *group, int part)
 		if(name && !strcmp(name, group)) return true;
 	return false;
 }
-// The swatches' groups: now (the look this mission started with) and after
-// (the panel's); drawn opaque, so the panel's own colours under them do not
-// change them.
-static inline std::string SwatchGroups(const Groups &groups, const Look &now, const Look &after)
+// The swatches' groups: now (the look this mission started with), after
+// (the panel's), and the picked race's preview (VRVRACE0..4 on Page 12); drawn
+// opaque, so the panel's own colours under them do not change them.
+static inline std::string SwatchGroups(const Groups &groups, const Look &now, const Look &after, const Look *raceLook = nullptr)
 {
 	std::string out = "ConfigureInterface()\r\n{\r\n";
 	char text[256];
-	for(int which = 0; which < 2; ++which)
-	{
-		const Look &l = which ? after : now;
+	auto emit = [&](const char *prefix, const Look &l) {
 		const bool plain = Plain(l);
 		for(int p = 0; p < kPARTS; ++p)
 		{
@@ -1249,11 +1294,14 @@ static inline std::string SwatchGroups(const Groups &groups, const Look &now, co
 			// A gauge/icon colour is a fill on the HUD, not a font colour.
 			// Keep the sample fill exact while making its explanatory label readable.
 			fore=ReadableInk(fore,back);
-			snprintf(text, sizeof(text), "\tDefineColorGroup(\"%s%c%d\") { Foreground(0, %d, %d, %d, 255); Background(0, %d, %d, %d, 255); Gradient(0, %d, %d, %d, 255); }\r\n",
-				kSWATCH_GROUP, which ? 'A' : 'N', p, fore.r, fore.g, fore.b, back.r, back.g, back.b, back.r, back.g, back.b);
+			snprintf(text, sizeof(text), "\tDefineColorGroup(\"%s%d\") { Foreground(0, %d, %d, %d, 255); Background(0, %d, %d, %d, 255); Gradient(0, %d, %d, %d, 255); }\r\n",
+				prefix, p, fore.r, fore.g, fore.b, back.r, back.g, back.b, back.r, back.g, back.b);
 			out += text;
 		}
-	}
+	};
+	emit("VRVPREFSN", now);
+	emit("VRVPREFSA", after);
+	emit("VRVRACE", raceLook ? *raceLook : after);
 	return out + "}\r\n";
 }
 
@@ -1291,20 +1339,41 @@ static inline int PlayRace(const Values &v)
 	if(race < 0 || race >= kRACE_COUNT) return -1;
 	return Stored(v, "race." + std::to_string(race) + ".on", 0.0f) != 0.0f ? race : -1;
 }
-// "colour.hue" of race 2 -> "race.2.hue"; anything else unchanged.
+// "colour.hue" of race 2 -> "race.2.hue"; "colour.command" -> "race.2.command";
+// "radar.lines.hue" -> "race.2.radar.lines.hue"; anything else unchanged.
+static inline bool IsRaceRadarKeyName(const char *key)
+{
+	for(const char *rk : kRACE_RADAR_KEYS) if(!strcmp(key, rk)) return true;
+	return false;
+}
 static inline std::string RacePaletteKey(int race, const char *key)
 {
 	for(int f = 0; f < 7; ++f)
 		if(!strcmp(key, kCOLOUR_FIELD_KEYS[f])) return std::string("race.") + std::to_string(race) + "." + kRACE_FIELDS[f];
+	for(int p = 0; p < kPARTS; ++p)
+		if(!strcmp(key, kPART_KEYS[p])) return std::string("race.") + std::to_string(race) + "." + kRACE_PART_FIELDS[p];
 	return key;
 }
-// A line's key as the panel reads and writes it: the picked race's palette
-// while the Races page is on; the reticle's rows follow the picked race always.
+static inline std::string RaceRadarKey(int race, const char *key)
+{
+	return race >= 0 && IsRaceRadarKeyName(key) ? std::string("race.") + std::to_string(race) + "." + key : std::string(key);
+}
+static inline bool IsPickedRaceScopedKey(const char *key)
+{
+	return !strncmp(key, "race.ret.", 9) || !strncmp(key, "race.xh.", 8) ||
+		!strncmp(key, "race.cur.", 9) || !strncmp(key, "race.radar.", 11) ||
+		!strncmp(key, "race.ex.", 8) || !strncmp(key, "race.font.", 10);
+}
+// A line's key as the panel reads and writes it: the picked race's palette,
+// HUD parts and radar while Race HUD is on; per-race rows on Page 12 follow
+// the picked race always.
 static inline std::string ValueKey(const Values &v, const char *key)
 {
-	if(!strncmp(key, "race.ret.", 9)) return std::string("race.") + std::to_string(RacePicked(v)) + (key + 4);
+	if(IsPickedRaceScopedKey(key)) return std::string("race.") + std::to_string(RacePicked(v)) + (key + 4);
 	const int race = RaceEdited(v);
-	return race < 0 ? std::string(key) : RacePaletteKey(race, key);
+	if(race < 0) return std::string(key);
+	if(IsRaceRadarKeyName(key)) return RaceRadarKey(race, key);
+	return RacePaletteKey(race, key);
 }
 // The reticle's colour for the race the player played last, when that race's
 // Reticle switch is on (the Races page; CrosshairHost takes it as the reticle's
@@ -1318,10 +1387,66 @@ static inline int RaceOfReticle(const Values &v)
 static inline crosshair::Tint RaceReticle(const Values &v, int race)
 {
 	const std::string prefix = "race." + std::to_string(race) + ".ret.";
-	return crosshair::MakeTint(crosshair::kTINT_COLORIZE,
+	return crosshair::MakeTintFor(crosshair::kTINT_RETICLES,
+		static_cast<int>(std::floor(Stored(v, prefix + "mode", static_cast<float>(crosshair::kTINT_COLORIZE)) + 0.5f)),
 		static_cast<int>(std::floor(Stored(v, prefix + "hue", 0.0f) + 0.5f)),
 		static_cast<int>(std::floor(Stored(v, prefix + "sat", 100.0f) + 0.5f)),
 		static_cast<int>(std::floor(Stored(v, prefix + "light", 100.0f) + 0.5f)));
+}
+static inline crosshair::Tint RaceCursorTint(const Values &v, int race)
+{
+	const std::string prefix = "race." + std::to_string(race) + ".cur.";
+	return crosshair::MakeTintFor(crosshair::kTINT_CURSOR,
+		static_cast<int>(std::floor(Stored(v, prefix + "mode", static_cast<float>(crosshair::kTINT_THEME)) + 0.5f)),
+		static_cast<int>(std::floor(Stored(v, prefix + "hue", 0.0f) + 0.5f)),
+		static_cast<int>(std::floor(Stored(v, prefix + "sat", 100.0f) + 0.5f)),
+		static_cast<int>(std::floor(Stored(v, prefix + "light", 100.0f) + 0.5f)));
+}
+static inline crosshair::RaceProfile RaceCrosshair(const Values &v, int race)
+{
+	crosshair::RaceProfile p;
+	if(race < 0 || race >= kRACE_COUNT) return p;
+	const std::string base = "race." + std::to_string(race) + ".";
+	p.pack = static_cast<int>(std::floor(Stored(v, base + "xh.pack", -1.0f) + 0.5f));
+	p.size = static_cast<int>(std::floor(Stored(v, base + "xh.size", 0.0f) + 0.5f));
+	p.retOn = Stored(v, base + "ret.on", 0.0f) != 0.0f;
+	p.retTint = RaceReticle(v, race);
+	p.curSize = static_cast<int>(std::floor(Stored(v, base + "cur.size", 0.0f) + 0.5f));
+	p.curOn = Stored(v, base + "cur.on", 0.0f) != 0.0f;
+	p.curTint = RaceCursorTint(v, race);
+	p.active = p.pack >= 0 || p.size > 0 || p.retOn || p.curSize > 0 || p.curOn;
+	return p;
+}
+static inline extras::RaceOverrides RaceExtras(const Values &v, int race)
+{
+	extras::RaceOverrides o;
+	if(race < 0 || race >= kRACE_COUNT) return o;
+	const std::string base = "race." + std::to_string(race) + ".ex.";
+	o.bzui = static_cast<int>(std::floor(Stored(v, base + "bzui", -1.0f) + 0.5f));
+	o.icons = static_cast<int>(std::floor(Stored(v, base + "icons", -1.0f) + 0.5f));
+	o.gauge = static_cast<int>(std::floor(Stored(v, base + "gauge", -1.0f) + 0.5f));
+	o.cursor = static_cast<int>(std::floor(Stored(v, base + "cursor", -1.0f) + 0.5f));
+	o.blackout = static_cast<int>(std::floor(Stored(v, base + "blackout", -1.0f) + 0.5f));
+	o.active = o.bzui >= 0 || o.icons >= 0 || o.gauge >= 0 || o.cursor >= 0 || o.blackout >= 0;
+	return o;
+}
+static inline bool RaceFontsOn(const Values &v, int race)
+{
+	return race >= 0 && race < kRACE_COUNT && Stored(v, "race." + std::to_string(race) + ".font.on", 0.0f) != 0.0f;
+}
+static inline bool RaceHasRadar(const Values &v, int race)
+{
+	if(race < 0 || race >= kRACE_COUNT) return false;
+	const std::string base = "race." + std::to_string(race) + ".";
+	if(Stored(v, base + "radar.on", 0.0f) != 0.0f) return true;
+	const std::string prefix = base + "radar.";
+	for(const auto &e : v) if(e.first.compare(0, prefix.size(), prefix) == 0 && e.first != base + "radar.on") return true;
+	return false;
+}
+static inline int PlayRadarRace(const Values &v)
+{
+	const int race = PlayRace(v);
+	return race >= 0 && RaceHasRadar(v, race) ? race : -1;
 }
 static inline bool IsRaceStoredKey(const std::string &key)
 {
@@ -1329,45 +1454,95 @@ static inline bool IsRaceStoredKey(const std::string &key)
 	if(key.compare(0, 5, "race.") != 0 || key.size() < 8) return false;
 	if(key[5] < '0' || key[5] > '0' + kRACE_COUNT - 1 || key[6] != '.') return false;
 	const std::string rest = key.substr(7);
-	if(rest == "on") return true;
+	if(rest == "on" || rest == "radar.on" || rest == "font.on") return true;
 	for(int f = 0; f < 7; ++f) if(rest == kRACE_FIELDS[f]) return true;
-	return rest == "ret.on" || rest == "ret.hue" || rest == "ret.sat" || rest == "ret.light";
+	for(int p = 0; p < kPARTS; ++p) if(rest == kRACE_PART_FIELDS[p]) return true;
+	if(IsRaceRadarKeyName(rest.c_str())) return true;
+	return rest == "ret.on" || rest == "ret.mode" || rest == "ret.hue" || rest == "ret.sat" || rest == "ret.light" ||
+		rest == "xh.pack" || rest == "xh.size" ||
+		rest == "cur.on" || rest == "cur.mode" || rest == "cur.hue" || rest == "cur.sat" || rest == "cur.light" || rest == "cur.size" ||
+		rest == "ex.bzui" || rest == "ex.icons" || rest == "ex.gauge" || rest == "ex.cursor" || rest == "ex.blackout";
 }
 static inline bool IsRaceStoredInRange(const std::string &key, float value)
 {
 	const std::string rest = key.size() > 7 ? key.substr(7) : std::string();
-	if(rest == "on" || rest == "ret.on" || rest == "mode") return value >= 0.0f && value <= 1.0f;
+	if(rest == "on" || rest == "ret.on" || rest == "cur.on" || rest == "radar.on" || rest == "font.on" || rest == "mode") return value >= 0.0f && value <= 1.0f;
+	for(int p = 0; p < kPARTS; ++p) if(rest == kRACE_PART_FIELDS[p]) return value >= 0.0f && value <= 1.0f;
+	if(IsRaceRadarKeyName(rest.c_str())) { const int l = LineOf(rest.c_str()); return l >= 0 && value >= kLINES[l].low && value <= kLINES[l].high; }
 	if(rest == "hue") return value >= -180.0f && value <= 179.0f;
-	if(rest == "ret.hue") return value >= 0.0f && value <= 359.0f;
+	if(rest == "ret.mode" || rest == "cur.mode") return value >= 0.0f && value <= 3.0f;
+	if(rest == "ret.hue" || rest == "cur.hue") return value >= 0.0f && value <= 359.0f;
+	if(rest == "ret.sat" || rest == "ret.light" || rest == "cur.sat" || rest == "cur.light") return value >= 0.0f && value <= 100.0f;
+	if(rest == "xh.pack") return value >= -1.0f && value <= static_cast<float>(crosshair::kPACK_COUNT - 1);
+	if(rest == "xh.size" || rest == "cur.size") return value >= 0.0f && value <= 12.0f;
+	if(rest == "ex.bzui") return value >= -1.0f && value <= 2.0f;
+	if(rest == "ex.icons") return value >= -1.0f && value <= 3.0f;
+	if(rest == "ex.gauge" || rest == "ex.cursor" || rest == "ex.blackout") return value >= -1.0f && value <= 1.0f;
 	return value >= 0.0f && value <= 200.0f;
 }
 static inline float ValueOf(const Values &v, int line)
 {
-	const auto found = v.find(ValueKey(v, kLINES[line].key));
-	return found != v.end() ? found->second : kLINES[line].game;
+	const std::string key = ValueKey(v, kLINES[line].key);
+	const auto found = v.find(key);
+	if(found != v.end()) return found->second;
+	if(key != kLINES[line].key && !IsPickedRaceScopedKey(kLINES[line].key))
+	{
+		const auto base = v.find(kLINES[line].key);
+		if(base != v.end()) return base->second;
+	}
+	return kLINES[line].game;
 }
 // Radar layers share the original style catalogue, but keep independent HSV
 // settings. Explicit defaults retain ownership after resetting a layer.
+// race == -2 uses RaceEdited(v); -1 uses global; 0..3 uses that race with global fallback.
 static inline std::string RadarKey(bool sprite, const char *field) {
 	return std::string(sprite ? "radar.sprite." : "radar.lines.") + field;
 }
-static inline crosshair::Tint RadarTint(const Values &v, bool sprite) {
-	const auto value = [&](const char *field) { return static_cast<int>(ValueOf(v, LineOf(RadarKey(sprite,field).c_str()))); };
+static inline int ResolveRadarRace(const Values &v, int race) { return race == -2 ? RaceEdited(v) : race; }
+static inline float RadarValue(const Values &v, int race, const char *key) {
+	const int r = ResolveRadarRace(v, race);
+	if(r >= 0) {
+		const auto rf = v.find(RaceRadarKey(r, key));
+		if(rf != v.end()) return rf->second;
+	}
+	const auto gf = v.find(key);
+	if(gf != v.end()) return gf->second;
+	const int l = LineOf(key);
+	return l >= 0 ? kLINES[l].game : 0.0f;
+}
+static inline crosshair::Tint RadarTint(const Values &v, bool sprite, int race = -2) {
+	const auto value = [&](const char *field) { return static_cast<int>(std::floor(RadarValue(v, race, RadarKey(sprite, field).c_str()) + 0.5f)); };
 	return crosshair::MakeTint(value("mode"), value("hue"), value("sat"), value("light"));
 }
-static inline int RadarStyle(const Values &v, bool sprite) {
-	const int style = static_cast<int>(ValueOf(v, LineOf(RadarKey(sprite,"style").c_str())));
+static inline int RadarStyle(const Values &v, bool sprite, int race = -2) {
+	const int style = static_cast<int>(std::floor(RadarValue(v, race, RadarKey(sprite, "style").c_str()) + 0.5f));
 	return style >= 0 && style < hudtune::kSTYLE_COUNT ? style : 0;
 }
-static inline bool OwnsRadar(const Values &v, bool sprite) {
+static inline bool OwnsRadar(const Values &v, bool sprite, int race = -2) {
+	const int r = ResolveRadarRace(v, race);
+	if(r >= 0) {
+		const std::string rp = "race." + std::to_string(r) + "." + RadarKey(sprite, "");
+		for(const auto &entry : v) if(entry.first.compare(0, rp.size(), rp) == 0) return true;
+	}
 	const std::string prefix = RadarKey(sprite, "");
-	for(const auto &entry : v) if(entry.first.compare(0,prefix.size(),prefix)==0) return true;
+	for(const auto &entry : v) if(entry.first.compare(0, prefix.size(), prefix) == 0) return true;
 	return false;
 }
-static inline void RadarLineColour(const Values &v, uint8_t &r, uint8_t &g, uint8_t &b) {
-	const auto &style = hudtune::kSTYLES[RadarStyle(v,false)];
-	r=static_cast<uint8_t>(style.r); g=static_cast<uint8_t>(style.g); b=static_cast<uint8_t>(style.b);
-	crosshair::TintedColour(RadarTint(v,false),r,g,b);
+static inline void RadarLineColour(const Values &v, uint8_t &r, uint8_t &g, uint8_t &b, int race = -2) {
+	const auto &style = hudtune::kSTYLES[RadarStyle(v, false, race)];
+	r = static_cast<uint8_t>(style.r); g = static_cast<uint8_t>(style.g); b = static_cast<uint8_t>(style.b);
+	crosshair::TintedColour(RadarTint(v, false, race), r, g, b);
+}
+static inline void CopyGlobalRadarToRace(Values &v, int race) {
+	if(race < 0 || race >= kRACE_COUNT) return;
+	bool any = false;
+	for(const char *rk : kRACE_RADAR_KEYS) {
+		const auto found = v.find(rk);
+		const std::string dst = RaceRadarKey(race, rk);
+		if(found != v.end()) { v[dst] = found->second; any = true; }
+		else v.erase(dst);
+	}
+	if(any) v["race." + std::to_string(race) + ".radar.on"] = 1.0f;
 }
 static inline satrts::ViewSettings ViewOf(const Values &v) {
 	satrts::ViewSettings view;
@@ -1418,9 +1593,19 @@ static inline Look LookOf(const Values &v, int race)
 	l.red = static_cast<int>(std::floor(ColourValue(v, race, "colour.red") + 0.5f));
 	l.green = static_cast<int>(std::floor(ColourValue(v, race, "colour.green") + 0.5f));
 	l.blue = static_cast<int>(std::floor(ColourValue(v, race, "colour.blue") + 0.5f));
-	// The HUD parts are the player's, not a race's: the same on every race.
-	for(int p = 0; p < kPARTS; ++p) l.parts[p] = ValueOf(v, LineOf(kPART_KEYS[p])) != 0.0f;
+	// Per-race HUD parts fall back to the player's global part switches when unset.
+	for(int p = 0; p < kPARTS; ++p) l.parts[p] = ColourValue(v, race, kPART_KEYS[p]) != 0.0f;
 	return l;
+}
+static inline void PutLookPartsAt(Values &v, const Look &l, int race)
+{
+	for(int p = 0; p < kPARTS; ++p)
+	{
+		const std::string key = race < 0 ? std::string(kPART_KEYS[p]) : RacePaletteKey(race, kPART_KEYS[p]);
+		const float val = l.parts[p] ? 1.0f : 0.0f;
+		if(val == kLINES[LineOf(kPART_KEYS[p])].game) v.erase(key);
+		else v[key] = val;
+	}
 }
 // The look the panel shows and edits: the picked race's while the Races page is on.
 static inline Look LookOf(const Values &v) { return LookOf(v, RaceEdited(v)); }
@@ -1868,16 +2053,30 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"numbers.hr", "Healing number red component, 0 to 255."},
 	{"numbers.hg", "Healing number green component, 0 to 255."},
 	{"numbers.hb", "Healing number blue component, 0 to 255."},
-	{"race.hud", "A palette for each race: the HUD page then edits the picked race's palette, and a mission's HUD is made with the palette of the race you play."},
-	{"race.edit", "The race whose palette the HUD page edits, and whose reticle colour the rows below set."},
-	{"race.ret.on", "Colour this race's reticle with its Hue (Colorize); applies from the next game start, as the reticle colours' page does."},
-	{"race.ret.hue", "This race's reticle colour, 0 to 359 degrees."},
-	{"race.ret.sat", "This race's reticle saturation; 100 % keeps the reticle's own."},
-	{"race.ret.light", "This race's reticle brightness; 100 % leaves it as it is."},
-	{"race.0.on", "Play ISDF with ISDF's palette; Off keeps your own palette for that race."},
-	{"race.1.on", "Play Scion with Scion's palette; Off keeps your own palette for that race."},
-	{"race.2.on", "Play Hadean with Hadean's palette; Off keeps your own palette for that race."},
-	{"race.3.on", "Play Cerberi with Cerberi's palette; Off keeps your own palette for that race."},
+	{"race.hud", "Enable per-race profiles: HUD colours and Radar pages edit the picked race, and each mission uses the active race's look."},
+	{"race.edit", "Select which race profile (ISDF, Scion, Hadean, Cerberi) to edit and preview here, on HUD colours, and on Radar."},
+	{"race.ret.on", "Override the crosshair reticle colour for this race; applies from the next game start, like VRV Crosshair."},
+	{"race.ret.mode", "Reticle colour mode for this race: Off, Hue shift, Colorize, or Theme (follows this race's HUD theme colour)."},
+	{"race.ret.hue", "This race's reticle hue angle, 0 to 359 degrees."},
+	{"race.ret.sat", "This race's reticle saturation; 100 % keeps full saturation."},
+	{"race.ret.light", "This race's reticle brightness; 100 % keeps normal brightness."},
+	{"race.xh.pack", "Per-race crosshair pack: Base keeps your global pack; Stock or any pack overrides it for this race."},
+	{"race.xh.size", "Per-race crosshair reticle scale (25% to 300%): Base keeps your global VRV Crosshair size."},
+	{"race.cur.on", "Override the mouse cursor colour for this race; Theme fills the cursor with this race's HUD theme colour."},
+	{"race.cur.mode", "Cursor colour mode for this race: Off (grey), Hue shift, Colorize, or Theme (this race's HUD theme colour)."},
+	{"race.cur.hue", "This race's cursor hue angle, 0 to 359 degrees."},
+	{"race.cur.size", "Per-race mouse cursor size (25% to 300%): Base keeps your global cursor size."},
+	{"race.radar.on", "Enable per-race radar rim, line colours and grid settings; edit them on the Radar page while Race HUD is On."},
+	{"race.ex.bzui", "Per-race UI layout extra: Base follows VRV Extras; Stock, BZ1 or Mirrored overrides it for this race."},
+	{"race.0.on", "Use ISDF's full visual profile when playing ISDF; Off keeps your global profile for ISDF."},
+	{"race.1.on", "Use Scion's full visual profile when playing Scion; Off keeps your global profile for Scion."},
+	{"race.2.on", "Use Hadean's full visual profile when playing Hadean; Off keeps your global profile for Hadean."},
+	{"race.3.on", "Use Cerberi's full visual profile when playing Cerberi; Off keeps your global profile for Cerberi."},
+	{"race.ex.icons", "Per-race F1-F10 group icon set: Base follows VRV Extras; Std, Grey, Old or OldG overrides it for this race."},
+	{"race.ex.gauge", "Per-race Horizontal Gauge override: Base follows VRV Extras; Off or On overrides it for this race."},
+	{"race.ex.cursor", "Per-race Basic Cursor override: Base follows VRV Extras; Off uses VRV arrow, On uses Basic Cursor."},
+	{"race.ex.blackout", "Per-race Blackout Background override: Base follows VRV Extras; Off or On overrides it for this race."},
+	{"race.font.on", "Use this race's saved Font Tool snapshot (copied via Copy current into race); Off keeps your global fonts."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -1991,13 +2190,25 @@ static inline double EditorStepValue(double value,int delta,double low,double hi
 	const double next=value+delta;return next<low?low:next>high?high:next;
 }
 
+// Live DDS preview textures for the Races page (Page 12, T-998): radar lines,
+// radar rim/sprite, crosshair reticle, cursor, and rendered bitmap font sample.
+struct RacePreviewFiles
+{
+	std::string radarLines, radarSprite, reticle, cursor, font;
+};
+static const char *const kRACE_PREVIEW_VARS[5] = {
+	"vrv.prefs.race.summary", "vrv.prefs.race.radar", "vrv.prefs.race.extras0",
+	"vrv.prefs.race.extras1", "vrv.prefs.race.font"
+};
+
 // The window: a child window a page (Page1..3, the DLL shows one), the
 // status line and the bottom line (the page's Reset, the tabs, Close).
-static inline std::string PanelCfg(const std::string &radarLines = {}, const std::string &radarSprite = {}, const char *fontButton = "TINY")
+static inline std::string PanelCfg(const std::string &radarLines = {}, const std::string &radarSprite = {}, const char *fontButton = "TINY", const RacePreviewFiles &racePreview = {})
 {
 	std::string out = "// VRV: the settings pages of Ctrl+. (T-494), made by the mission DLL from src\\shared\\GamePrefs.h.\r\nConfigureVarSys()\r\n{\r\n";
 	out += std::string("\tCreateInteger(\"") + kPRESS_VAR + "\", 0);\r\n\tCreateInteger(\"" + kCELL_VAR + "\", 0);\r\n\tCreateInteger(\"" + hudtune::kPAGE_VAR + "\", 0);\r\n";
 	out += std::string("\tCreateString(\"") + kSTATUS_VAR + "\", \"\");\r\n";
+	for(const char *rv : kRACE_PREVIEW_VARS) out += std::string("\tCreateString(\"") + rv + "\", \"\");\r\n";
 	out += HelpVars("vrv.prefs");
 	for(int i = 0; i < kLINE_COUNT; ++i) {
 		out += std::string("\tCreateString(\"") + kVALUE_VAR + std::to_string(i) + "\", \"\");\r\n";
@@ -2069,7 +2280,30 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		if(page == 5) out += ButtonCfg("Killfeed", 560, 280, 240, "Killfeed >>", PressCmd(52002));
 		if(page == 5) out += ButtonCfg("HitEditor", 0, 280, 240, "Hitmarker studio >>", PressCmd(52001));
 		if(page == 1) out += ButtonCfg("RadarColours", 0, 226, 240, "Radar colours >>", PressCmd(52004));
-		if(page == 12) out += ButtonCfg("RaceCopy", 0, 200, 300, "Copy my palette into this race", PressCmd(52007));
+		if(page == 12)
+		{
+			out += ButtonCfg("RaceCopy", 0, 252, 198, "Copy current into race", PressCmd(52007));
+			out += ButtonCfg("RaceGoHud", 202, 252, 100, "HUD colours >>", PressCmd(52008));
+			out += ButtonCfg("RaceGoRadar", 306, 252, 98, "Radar >>", PressCmd(52009));
+			out += StaticCfg("RaceHint", 0, 270, 404, 12, "%s", kRACE_PREVIEW_VARS[3], "LEFT");
+			out += StaticCfg("RaceHint2", 0, 284, 404, 12, "HUD & Radar pages edit the picked race while Race HUD is On.", nullptr, "LEFT");
+			out += StaticCfg("RacePrevHead", 414, 156, 406, 12, "%s", kRACE_PREVIEW_VARS[0], "LEFT");
+			for(int p = 0; p < kPARTS; ++p)
+			{
+				const std::string group = "ColorGroup(\"VRVRACE" + std::to_string(p) + "\");";
+				out += StaticCfg("RaceSwatch" + std::to_string(p), 414, 170 + 16 * p, 130, 14, kSWATCHES[p].text, nullptr, "CENTER", group.c_str());
+			}
+			out += StaticCfg("RaceRadarTitle", 550, 170, 142, 12, "Radar lines / rim", nullptr, "LEFT");
+			if(!racePreview.radarLines.empty()) out += StaticCfg("RaceRadarLines", 550, 184, 68, 64, "", nullptr, "CENTER", ("ColorGroup(\"" + std::string(ui::kPICTURE_GROUP) + "\"); Image(\"" + racePreview.radarLines + "\",0,0,96,80);").c_str());
+			if(!racePreview.radarSprite.empty()) out += StaticCfg("RaceRadarSprite", 622, 184, 68, 64, "", nullptr, "CENTER", ("ColorGroup(\"" + std::string(ui::kPICTURE_GROUP) + "\"); Image(\"" + racePreview.radarSprite + "\",0,0,512,512);").c_str());
+			out += StaticCfg("RaceRetTitle", 698, 170, 122, 12, "Crosshair / Cur", nullptr, "LEFT");
+			if(!racePreview.reticle.empty()) out += StaticCfg("RaceReticleImg", 698, 184, 58, 58, "", nullptr, "CENTER", ("ColorGroup(\"" + std::string(ui::kPICTURE_GROUP) + "\"); Image(\"" + racePreview.reticle + "\",0,0,64,64);").c_str());
+			if(!racePreview.cursor.empty()) out += StaticCfg("RaceCursorImg", 760, 184, 58, 58, "", nullptr, "CENTER", ("ColorGroup(\"" + std::string(ui::kPICTURE_GROUP) + "\"); Image(\"" + racePreview.cursor + "\",0,0,64,64);").c_str());
+			out += StaticCfg("RaceRadarInfo", 414, 252, 200, 12, "%s", kRACE_PREVIEW_VARS[1], "LEFT");
+			out += StaticCfg("RaceExtrasInfo", 414, 266, 200, 12, "%s", kRACE_PREVIEW_VARS[2], "LEFT");
+			out += StaticCfg("RaceFontInfo", 414, 280, 200, 12, "%s", kRACE_PREVIEW_VARS[4], "LEFT");
+			if(!racePreview.font.empty()) out += StaticCfg("RaceFontImg", 618, 252, 202, 40, "", nullptr, "CENTER", ("ColorGroup(\"" + std::string(ui::kPICTURE_GROUP) + "\"); Image(\"" + racePreview.font + "\",0,0,202,40);").c_str());
+		}
 		// The Font Tool (FontToolHost.h), in its own readable font when there is one.
 		if(page == 1) out += ButtonCfg("FontTool", 280, 226, 240, "Fonts >>", PressCmd(52005), 0, nullptr, fontButton);
 		if(page==1) {
@@ -2160,7 +2394,7 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
 static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
@@ -2173,8 +2407,8 @@ static const int kMENU_BACK_X = 0, kMENU_TAB_X = 52, kMENU_RESET_X = 682, kMENU_
 // shared colour) down to row 14, and the Combat page's missile/CMS controls
 // end on row 14 too. Their notes and footer stand 32 units lower so no row and
 // no note share a pixel; every other page keeps the stock rows.
-static inline int MenuNoteY(int page) { return page == 7 || page == 5 || page == 10 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
+static inline int MenuNoteY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
 	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",

@@ -53,6 +53,7 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferDoubleStats('
     $impl+=Method $orders 'bool UnitOrders::TransferArmoryScouts('
     $impl+=Method $orders 'bool UnitOrders::TransferPocket('
+    $impl+=Method $orders 'bool UnitOrders::TransferMatchState('
     $impl+=Method $orders 'void UnitOrders::ConvertPocket('
     $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')

@@ -2,6 +2,246 @@
 
 ## Unreleased
 
+- **Fix flying Service Trucks & tracked vehicles under Untouchable** (2026-11-26, T-1016
+  regression fix). Fixed three bugs in `Untouchable.h` and `UnitOrders.cpp` that lifted
+  tracked Service Trucks (`ivserv`/`fvserv`/`evserv`/`cvserv`) into the air: (1) corrected
+  exact BZCC `Get_GOClass` names (`CLASS_SERVICE`, `CLASS_SERVICEH`, `CLASS_HOVER`,
+  `CLASS_TURRETTANK`), (2) restricted Untouchable's reduced-gravity impulse in
+  `NativeJetPhysicsForImage` strictly to genuinely airborne `HoverCraft` above their hover
+  cushion (`AirborneGlideEligible`, never `TrackedVehicle`, Walkers, or pad-parked craft),
+  and (3) removed upward `vel.y` lift on non-Person `UnitKind::Other` craft in
+  `UntouchableStep`. Covered in `UntouchableTests.cpp` (`Test-Automation.ps1`).
+
+- **End-of-game & Main Menu overlap fix** (2026-11-26, T-1020, SRC-893). Restored
+  `AutoStart::Entry(Page::Main)` to pure stock `bzgame_init.cfg` + `FadeIn ShellMain`
+  (moving the menu-trip return cleanup to `Page::MapReturn`), added mutual `Deactivate`
+  cleanup on `ShellMain` (`New-MainMenu.ps1`) and `ShellInstant` (`New-InstantPages.ps1`)
+  across all debrief and sibling shell screens (`InstantDeBrief`, `SingleDeBrief`,
+  `ShellMultiEnd`, etc.), and added a native `GuardShellOverlap()` watchdog in
+  `MenuKeys.cpp` that automatically deactivates `ShellMain` (`kVT_DEACTIVATE = 0x38`) if it
+  stays co-active with any full-screen debrief or sibling shell page for >= 150 ms. Covered
+  in `PlayRollTests.cpp` and `MenuKeysTests.cpp`.
+
+- **Instant Action `Random Map` button** (2026-11-26, T-1019, SRC-892). Added a `Random Map`
+  button directly beneath the minimap preview on `ShellInstant` (`bzshell_instant.cfg` via
+  `New-InstantPages.ps1`), handled natively in `MenuKeys.cpp` (`Action::kRANDOM_MAP`,
+  mouse click and keyboard Enter) to pick a random map different from the current selection
+  and drive `ICListBox`'s native selection handler so `shell.instant.name`, row highlight,
+  scroll position, minimap preview, and `MapSpecs` update immediately. Covered in
+  `Test-EscapeMenu.ps1` and `MenuKeysTests.cpp`.
+
+- **Experimental (IA Only) Ragdoll and VRV Tactical Radar switches & playable completion**
+  (2026-11-26, T-1018, SRC-891). Added `Experimental (IA Only): Ragdoll` and
+  `Experimental (IA Only): Tactical Radar` Off/On switches (default Off, IA-only via
+  `!IsNetworkOn()`, persisted in `VRV-experimental.txt` via `ExperimentalPrefs.h` with zero
+  save-file shape changes) to both `Esc -> Play` (`VrvEscapeAces`) and
+  `Main Menu -> Options -> Play` (`VrvShellPlay`). Ungated death ragdoll production bindings
+  (`CombatVisualsHost.h`, `CombatVisuals.h`, `DllBase.cpp`, `EngineApi.h/.cpp`,
+  `SceneSaveAssets.h`, `WorkshopBootstrap.cpp`) behind `vrv.exp.ragdoll`. Completed VRV
+  Tactical Radar (`Avionics.h`, `AvionicsHost.cpp`, `GamePrefsHost.h/.cpp`) to playable
+  in-game state when `vrv.exp.radar` is On: one-click activation with APD/RWR/MWS/IFF/TAD/CMS,
+  `Ctrl+Alt+R` RLD mode switching (`DEM` / `TSM` / `THR`) driving live cockpit radar grid
+  density overrides and threat-priority sorting, and live 3D world-to-screen target reticle
+  brackets (`VrvAvionicsBox`) projected via `thirdperson::ViewCamera()` + `ProjectWith()`.
+  Covered in `AvionicsTests.cpp`, `Test-EscapeMenu.ps1`, and `Test-ClassicWrecks.ps1`.
+
+- **Mortar elevation ladder live weapon-selection fix & runtime projection** (2026-11-26,
+  T-1017, SRC-890). Fixed `MortarLadder::HasSelectedMortar` by adding
+  `Vrv185GetSelectedWeaponMask(Handle)` (`EngineApi.h/.cpp`), which reads the human player's
+  live selected weapon bitmask from `*(uint32_t*)(*(void**)(object + 0x4b8) + 0x9c)`
+  (BZCC 2.0.185 `WeaponPanel` RVA `0x1b85ff` / `WeaponHolder::SetWeaponMask` `0x13470b`)
+  instead of the static AI/ODF `GetWeaponMask` (`craft + 0x820`). Also fixed ODF classLabel /
+  `wpnLadder` detection and projected `vrv_mortar_ladder.cfg` and `vrv_mortar_mark.tga`
+  directly in `WorkshopBootstrap.cpp` via `MortarBallistics.h` so rungs are ready on frame 1.
+  Covered in `MortarBallisticsTests.cpp`.
+
+- **Untouchable cumulative mobility buff and `#3932FF` inner ammo HUD bar** (2026-11-26,
+  T-1016, SRC-889). Every mobile unit (combat and service: hover craft, tracked vehicles,
+  walkers and pilots, excluding buildings and Video Editor Camera Pods) now accumulates the
+  `Untouchable` bonus (`Untouchable.h`) while actively moving (`>= 1.25 m/s`, ignoring
+  stationary hover jitter) without taking damage. Linear progression over 5 minutes (300 s)
+  of movement grants up to **+25%** mobility and agility — multiplying per-instance
+  `HoverParameters` (12 speed/thrust/brake/turn/steer/jump/damping fields) and
+  `TrackedParameters` (6 spin/turn/steer/speed/thrust fields at `object+0x854..0x868` in
+  `EnginePhysics.h`), assisting walkers/pilots bounded to `1.25x` base speed, and applying
+  up to **25% weight/gravity reduction** via the native physics substep impulse so craft
+  glide longer in the air. Any damage at all — including 100% shield-absorbed hits —
+  resets the bonus immediately to 0, restores exact baseline physics, and enforces a 30 s
+  lockout. Displayed as a 10-segment `#3932FF` band (`VrvUntouchableHud`,
+  `vrv_untouchable_hud.cfg` in `GaugeHud.h`) hugging the inner edge of the ammo arc (and
+  matching BZ1 UI / lying-bar HUDs). Covered by `UntouchableTests.cpp`
+  (`Test-Automation.ps1`), `TargetHudTests.cpp` (`Test-TargetHud.ps1`), and
+  `VideoEditingHost.cpp`.
+
+- **Green build-zone placement: allow construction on every green tile** (2026-11-26,
+  T-1015, SRC-888). Public BZCC 2.0.185 preview commands (`ConstructionRig`,
+  `ConstructionRigT`, `DeployBuilding`, `DeployBuildingH`) validate cell occupancy, slope,
+  team ownership and `buildSupport` via `CheckBuildCells` (`RVA 0x271ac0`), then also ran
+  `CheckFlat` (`RVA 0x27191c`), which rejected any green build-zone tile bordering two
+  existing flattened buildings whose ground pads differed by more than `0.02 m` (2 cm) —
+  even though build execution (`0xb7895` / `0xbd065`) never calls `CheckFlat`.
+  `vrv::buildfacing::InstallGreenBuildZones` (`EngineBuildFacing.cpp`, called from
+  `MapPreparation.cpp`) verifies the exact 2.0.185 prologue and all 4 call sites and
+  relaxes `CheckFlat` to return `true`, preserving every red-zone/slope/water/occupied
+  rejection from `CheckBuildCells` while eliminating false `CAN'T DEPLOY` on green build
+  zones. Covered in `EngineBuildFacingTests.cpp` (`Test-EngineBuildFacing.ps1`).
+
+- **AutoBuild immediate mode: tech-locked fallback, `CMD_DROPOFF` idle & dual-producer
+  fairness** (2026-11-26, T-1014, SRC-887). With immediate AutoBuild (`[ON]` on a Recycler
+  or Factory) set to a unit whose tech prerequisites are not yet met (e.g. Hadean Mega
+  Xenomator slot 3 `Xares FS` before `Believers Vat`), `UnitOrders::AutoBuildStep` now
+  falls back to the highest-cost available combat unit ranked below the locked unit (e.g.
+  slot 2 `Xares SGS`), waits for that fallback unit's scrap cost when short, resumes the
+  configured unit once unlocked, and never falls back to non-combat units. Also fixed two
+  live Mega Xenomator stalls: producers with a `Drop Off` rally point (`CMD_DROPOFF`) and
+  `!IsBusy` are now treated as idle (`ProducerIdle`), and when both Recycler and Factory
+  have immediate AutoBuild enabled, the active turn producer (`ci == 0`) holds scrap until
+  its affordable-under-Cap cost is reached instead of letting a cheaper producer (e.g.
+  50-scrap Recycler) starve a pricier Factory (60+ scrap) indefinitely. Covered in
+  `AutomationTests.cpp` (`Test-Automation.ps1`).
+
+- **Portable Service Pod: the weapon panel's own last row, a stock pod's healing and the new
+  cooldowns** (2026-11-26, T-1013, SRC-886). The HUD's pocket discs, the SCRAP shard and the
+  JET word and counter are gone. Before mission start (startup/trip overlay in
+  `MapPreparation.cpp`, `Runtime\Colours` in `GamePrefsHost.cpp`, and idempotently in
+  `WorkshopBootstrap.cpp`) VRV projects the active `bzgame_weapon.cfg` one row taller (18
+  units, the weapon rows' own grid), so the four weapon rows rise and the Portable Service
+  Pod row takes the free strip at the panel's bottom; the craft wireframe above the panel
+  (`StatusIcon`) rises with it. The row keeps a weapon row's looks — the game's `colorize`
+  band, a 16-unit icon and the two charges as cells (light blue when ready, grey while
+  blocked by cooldown/hit, darker grey when spent; the left cell spends first); with both
+  spent the cells go, the icon becomes the scrap icon and the row reads `use scrap`. The
+  row is in the weapon rows' colours while a use is possible and grey while it is not, and
+  its fill runs across the cells from right to left like a building row: cyan for the 60 s
+  use cooldown (was 30 s), orange for the 15 s hit block, whitish for the scrap's 30 s cooldown and its
+  30 s hit block (was 60/15). A charge now gives the stock service pod's `serviceUp` — 1500
+  hull and 1500 ammo, clamped to the pools — instead of a whole hull and ammo bar, for the
+  player and for the AI's own pocket use. The icons are the owner's `hp_service_pod.png` /
+  `hp_use_scrap.png` as `Data/UI/vrv_psp_pod.dds` / `vrv_psp_scrap.dds`; the row's other
+  textures are made at mission start (`GaugeHud.h`). `Test-TargetHud.ps1`,
+  `Test-Automation.ps1` (pocket and scrap rules), `Test-EscapeMenu.ps1`,
+  `Test-PackageData.ps1` and `build.cmd native` cover the change. Live check by the owner is
+  still needed.
+
+- **An editing session no longer spawns the map's computer base on every load**
+  (2026-11-26, T-1012, SRC-885). `Strategy02` skipped the human team's recycler and
+  starting units for a My maps editing open (T-1009), but the MPI tick (`ExecuteMpi`)
+  still built the computers' bases and starting forces at every load — the log's
+  `Skirmish (MPI rules): 1 computer(s) requested, 1 placed` and `Computer #1: 4 starting
+  unit(s)` — and the editor's Save kept them, so the enemies came back after a reload and
+  deleting them in the editor did not stick. The tick now returns at once while
+  `EditingSession()`: the map on screen and in the file holds only what the player
+  placed.
+
+- **Map Creator's My maps: the list's selection is a row index, not a row number**
+  (2026-11-26, T-1011, SRC-884). The shell binds `vrv.maps.open` to the My maps `LISTBOX`
+  as an integer variable, and the engine stores a `LISTBOX` selection in an integer
+  variable as the row's **0-based index** (a string variable takes the item's
+  `AddTextItem` value). `MapPreparation::OpenMyMap` read it as a 1-based table row, so the
+  first row failed with `row 0 of My maps is no saved map now` and every other row opened
+  its neighbour. After saving a map in the editor the first row is the freshly saved map,
+  which is what the owner picked, and the trip came back to Map Creator instead of
+  opening it. New `vrv::mymaps::RowFromSelection` adds the one; `ShowMine` picks index 0
+  and `vrv.maps.open` defaults to 0. `Test-MyMaps.ps1` checks the conversion and the
+  generated defaults. The packaged build was checked live in the owner's profile: the
+  trip logged `Map Creator: My maps row 1, ...Illuminate.bzn (7 files carried into the
+  trip's overlay, editing, no strategy)` and the game log `Loaded from file
+  illuminate.bzn` — the first row opened, where the old build logged `row 0 ... is no
+  saved map now`.
+
+- **Map Creator's My maps: an `Open as` switch, edit (no script) or play** (2026-11-26,
+  T-1009). A My maps row set `vrv.maps.edit`, but only `InstantMission` read
+  `MapEditing()`; `Strategy02` ignored it, so a strategy map opened from My maps ran its
+  whole game — objective, recycler, enemy units — under the editor. `Strategy02` now sets
+  no objective, builds no recycler or starting vehicles in `AddPlayer`, and skips the whole
+  strategy tick while the mission is an editing session, so a My maps open is empty the way
+  `/noscript` leaves it. The My maps section gained `Open as:` radios bound to
+  `vrv.maps.editload` (1 = edit, no script, the default; 0 = play a test game);
+  `MapPreparation::OpenMyMap` and `AutoStart::Entry` carry the choice to the launched map.
+  Owner verification in the running game is still needed.
+
+- **Move `Min scavengers` to VRV Orders and count only mobile field scavengers** (2026-11-25,
+  T-994, SRC-871). Moved `MinScavengersTitle`/`Slider`/`Note` (`vrv.orders.minscavengers`,
+  0..10) from VRV Screen to the bottom row of VRV Orders (and `VrvShellOrders` in
+  Main Menu Options). Fixed `UnitOrders::CountScavengers()` to count only live,
+  non-deployed mobile scavengers (`CLASS_SCAVENGER`/`CLASS_SCAVENGERH`, `!IsDeployed`)
+  and exclude deployed extractors (`CLASS_EXTRACTOR`), so setting 2-3 builds and
+  maintains that many controllable mobile field scavengers instead of stopping at 1.
+  Live gameplay verification by the owner is still needed.
+
+- **Hadean slot 11 (`F`) AutoBuild and save/load persistence for Concurrent Scrap & Min scavengers** (2026-11-25,
+  T-993, SRC-870). Added `VrvCommandFOff` and `VrvCommandFOn` at slot 11
+  (`Pos(10, 296)`, key `F`, with `FixedRows`/`RightRows` layout support)
+  exclusively for Hadean producers (`cfg[0] == 'e'/'E'`) so 10-item factories
+  keep key `0` native (`0 Krahanos`) while `F` and click toggle AutoBuild in IA
+  and MPI (preserving `PublishedTacticalCommands()` across `control.command.cancel`
+  while `AutoBuildToggleRequest()`/`PodToggleRequest()` is pending). Appended
+  save-tail `HNTX` (`kTAIL_TAG33`) to persist Concurrent Scrap (`m_ParallelScrap`)
+  and `Min scavengers` (`m_MinScavengers`) independently of menu/profile
+  changes, with `EngineParallelScrap::ApplyLive` synchronizing live and newly
+  built generator `Segment::parallel` flags across save/restart/load. Live
+  gameplay verification by the owner is still needed.
+
+- **AutoBuild minimum scavengers, Hadean bulletholes, VSR factory key-0 HUD overlap, weapon audio and deploy-zone projection** (2026-11-25,
+  T-990/T-988/T-987/T-986, SRC-867/SRC-865/SRC-864/SRC-863). Added the 0-10
+  `Min scavengers` slider (default 1) to VRV Screen (`vrv.orders.minscavengers`)
+  so AutoBuild maintains the configured scavenger floor (or 0 to disable) while
+  keeping MPI lockstep safe. Fixed a live self-deadlock in
+  `CombatVisualsHost::Begin()` (`BindImpactClasses` under non-recursive
+  `stateMutex`) and updated `WeaponFx::Roles()` / `ProjectDecalSources()` to
+  resolve inherited `xpl*` explosions and `[ChargeGunClass]` `ordName1..10`
+  for Hadean bulletholes. Extended `ProjectHadeanFactories()` to resolve
+  inherited VSR Hadean factories (`ebfact*_vsr`) and `_vsr` upgrades while
+  guarding visible native `Command0` in `UnitOrders::UpdateCommandPanel()` so
+  `AutoBuild [OFF]` never overlaps a 10th build item, and guarded
+  `HudTunerHost::Restore()` partial-layout backfill with `!s.mine.empty()`.
+  Fixed `ProjectWeaponAudio()` (safe `AudioValue()` skip on `fireSound = NULL`,
+  binary-safe `ReadRadioResource` for `.wav`, case-insensitive parent lookup,
+  no double-prefixing or clobbering prior projections) and `ProjectDeployZone()`
+  (case-insensitive `Set()`, `DoExtraBuildzoneCheck = false` for inherited
+  `DeployBuildingClass`, `DeployBuildingHClass`, and `ConstructionRigClass`
+  ODFs). Live gameplay verification by the owner is still needed.
+
+- **Latest-build HUD overlap and Hadean weapons repaired** (2026-11-24,
+  T-989, SRC-864/SRC-866). An old saved HUD layout could omit the target
+  view's X/Y multiplier rows; filling missing rows from the game's values
+  keeps that view clear of the build menu. Impact names discovered after a
+  mission's start are now merged, not substituted, so a late Hadean pack
+  still leaves bullet holes. Installed weapon `fireSound` files are copied
+  into the runtime projection under VRV-owned names, so a dependency's
+  `hadchain.wav` is no longer shadowed. Factory ODF names are matched
+  case-insensitively. The full declared suite (129 scripts) and the release
+  build pass. Live verification by the owner is still needed.
+
+- **Test harness fix** (2026-11-24, T-989). `Test-UiAssets.ps1` used the
+  .NET 7-only `SHA256.HashData` and `Convert.ToHexString`; it now uses
+  `SHA256.Create().ComputeHash` and `BitConverter`, so the declared suite
+  runs on Windows PowerShell 5.1 as well as PowerShell 7.
+
+- **Hadean factory build submenus and a free AutoBuild key** (2026-11-24,
+  T-985, SRC-862). The installed FE:R Hadean factory ODFs are projected at
+  mission start with `[BuildGroup1..9]`: slots 6 and 7 are Hedoux submenus
+  with the normal unit as 1 and the upgraded unit as 2, the old slot 9
+  (Atlas MS) moves into the slot 7 group, and the old slot 10 unit (the
+  engine's key 0) becomes slot 9. Top-level `buildItem10` is cleared so
+  key 0 stays free for AutoBuild. `.vrvpatch` recipes may now append whole
+  `[BuildGroup.*]` sections and any `set.<section>` target. The projection
+  is deterministic from installed ODFs, so every network peer sees the
+  same menu. Native runtime fixture 5618 PASS. Live menu/AutoBuild check
+  by the owner is still needed.
+
+- **Bullet holes from late-loaded guns and person hits** (2026-11-24,
+  T-984, SRC-861). `CombatVisualsHost::Begin` used to bind each native
+  `ExplosionClass` pointer once; a workshop pack whose class registers later
+  (the Hadean Particle Gun's `xhcg*` blasts) was never observed, so its shots
+  left no holes. Unresolved names are now retried from `Turn` and keep being
+  retried until they resolve. `WeaponFx` also projects `xplPerson`, the
+  explosion a round uses when it hits a pilot; it now gets the same weapon
+  category, strength and decal profile as the round's other explosions
+  instead of being invisible to the impact observer. Native runtime fixture
+  5612 PASS, combat visuals 578955 PASS, `build.cmd release Strategy02`
+  PASS with the ABI guards. Live gameplay still needs the owner's own test.
+
 - **Upgraded extractors are a restoration aura** (2026-11-23, T-980, SRC-858).
   An upgraded extractor (an ODF that provides
   `virtual_class_extractor_upgraded`, the same identity the killfeed uses for

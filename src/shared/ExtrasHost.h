@@ -13,6 +13,10 @@ void Update();
 // A switch's choice as the profile has it (VRV-extras.txt), for what a
 // mission start projects (Bz2ClassicHost.cpp); 0 the game's own.
 int Chosen(const char *name);
+// Current global VRV-extras.txt choices (without per-race overrides).
+void CurrentChoices(int out[kSWITCH_COUNT]);
+// Re-project addon\VRV Extras when per-race overrides change (T-998).
+void SyncRaceOverrides();
 #ifdef VRV_TEST_HOOKS
 // Test builds: the extras scenario's step (ExtrasHost.cpp).
 void TestTick();

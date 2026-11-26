@@ -12,15 +12,14 @@
 #include "MeshSurface.h"
 #include "MeshSkinSurface.h"
 #include "EngineMeshPose.h"
-#ifdef VRV_TEST_HOOKS
 #include "DeathRagdollHost.h"
-#endif
 #include "MapUtils.h"
 #include "MortarLadder.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -28,6 +27,11 @@ namespace vrv { namespace combatvisuals {
 inline unsigned char* image=nullptr;
 inline engine185::EventHook explosionHook;
 inline std::map<const void*,Blast> impactClasses;
+// Some packs register their ExplosionClass after the mission's Begin: a name
+// the finder cannot resolve then is retried in Turn, so a weapon from such a
+// pack leaves the same holes as one already loaded at the start.
+inline std::set<std::string> pendingImpactNames;
+inline unsigned impactBindTurn=0;
 inline bool started=false;
 inline bool liveSkin=false;
 inline bool directTerrain=false;
@@ -422,7 +426,6 @@ inline std::shared_ptr<const meshsurface::Shape> LoadShape(const std::string& ki
     if(!shape->skin && shape->unfolds && !shape->deployed)why=mesh+" unfolds (deploy animation) and its deployed pose is not known (a bone or no key on the last frame): holes only while folded";
     return shape;
 }
-#ifdef VRV_TEST_HOOKS
 inline bool LoadRagdollSkin(const std::string& kind, meshskin::Model& skin) {
     char geometry[128] = "";
     if(!GetODFStringInherited(kind.c_str(), "GameObjectClass", "geometryName", geometry, sizeof(geometry))) return false;
@@ -461,7 +464,6 @@ inline bool LoadRagdollSkin(const std::string& kind, meshskin::Model& skin) {
     skin.triangles.clear();
     return true;
 }
-#endif
 // T-843: the surface the object shows now. A model that unfolds is drawn at
 // its deploy animation's last frame once deployed, and a building always is
 // (a built extractor stands unfolded); null when that pose is not known, or
@@ -654,15 +656,38 @@ inline bool MetalHolder(Handle h) {
     char goClass[64]="",cfg[64]="";GetObjInfo(h,Get_GOClass,goClass);GetObjInfo(h,Get_CFG,cfg);
     return MetalObject(IsCraftButNotPerson(h),IsBuilding(h),GetTeamNum(h),goClass,cfg);
 }
+// Bind every installed name the engine has registered so far. Whatever the
+// finder did not resolve stays pending and is retried while the mission runs.
+inline unsigned BindImpactClasses(bool all) {
+    if(!image)return 0;
+    const auto finder=reinterpret_cast<void*(__fastcall*)(const char*)>(image+0x238a36);
+    std::lock_guard<std::mutex> lock(stateMutex);
+    std::vector<std::string> names;
+    if(all) names=state.impactNames;
+    else for(const auto& name:pendingImpactNames) names.push_back(name);
+    unsigned added=0;
+    for(const auto& name:names) {
+        const auto* kind=finder(name.c_str());
+        if(!kind) { if(!all)continue; pendingImpactNames.insert(name); continue; }
+        const auto at=state.blasts.find(name);
+        impactClasses[kind]=at==state.blasts.end()?Blast{}:at->second;
+        pendingImpactNames.erase(name);
+        ++added;
+    }
+    return added;
+}
 inline void Turn() {
     if(!started || GetCurWorld()!=0)return;
-#ifdef VRV_TEST_HOOKS
-    ragdoll::Turn({state.settings.pilotRagdoll,state.settings.walkerRagdoll,state.settings.pilotKick,state.settings.walkerKick}, LoadRagdollSkin);
-#endif
+    const bool expRagdoll=!IsNetworkOn() && DoesFileExist("vrv_heal_vars.cfg") && IFace_GetInteger("vrv.exp.ragdoll")==1;
+    ragdoll::Turn({state.settings.pilotRagdoll || expRagdoll,state.settings.walkerRagdoll || expRagdoll,state.settings.pilotKick,state.settings.walkerKick}, LoadRagdollSkin);
     if(state.settings.holes){LoadAtlas();if(state.settings.metal)LoadMetal();if(state.settings.scorch || state.settings.blood || state.settings.bloodDrops)LoadDecals();}
     ListBodies();ReadShapes();
     mortarladder::Turn();
-    std::lock_guard<std::mutex> lock(stateMutex);const double now=GetTime();
+    // Once a second while any class is unresolved: a pack loaded mid-mission
+    // then gets its impacts captured (Hadean Particle Gun and the like).
+    if(!pendingImpactNames.empty() && ++impactBindTurn>=5) { impactBindTurn=0; BindImpactClasses(false); }
+    std::lock_guard<std::mutex> lock(stateMutex);
+    const double now=GetTime();
     state.numbers.Turn(now,state.settings,[](int h,long& hp){if(!IsAround(h))return false;hp=GetCurHealth(h);return true;});
     state.alliedBlood.Resolve(now,true,[](int h,long& hp,bool& alive){if(!IsAround(h)){alive=false;return false;}hp=GetCurHealth(h);alive=IsAlive(h);return true;},[](const Mark& m){FinalizeHitBlood(m);},state.settings.bloodCooldown);
     ScanMedics(now);
@@ -670,9 +695,7 @@ inline void Turn() {
     DropHealed();
 }
 inline void End() {
-#ifdef VRV_TEST_HOOKS
     ragdoll::Reset();
-#endif
     if(started) mortarladder::End();
     std::lock_guard<std::mutex> lock(stateMutex);
     if(started)VrvLog("Combat visuals: capture budget: %llu accepted, %llu dense repeats and %llu excess burst events skipped before tracing",captureBudget.accepted,captureBudget.repeated,captureBudget.limited);
@@ -720,19 +743,17 @@ inline void End() {
     metalState=0;metalFrames=metalCaptured=metalShown=0;skinHoles=skinUnposed=0;
     {std::lock_guard<std::mutex> skinLock(skinLogMutex);skinLoggedShapes.clear();}
     decalState=0;scorchMarks=stompMarks=bloodMarks=decalShown=decalFrames=clippedDecals=0;bloodSeen.clear();
-    started=false;state.marks.Clear();state.numbers.Clear();state.alliedBlood.Clear();impactClasses.clear();medics.clear();mendable.clear();medicsAt=-1;
+    started=false;state.marks.Clear();state.numbers.Clear();state.alliedBlood.Clear();impactClasses.clear();pendingImpactNames.clear();impactBindTurn=0;medics.clear();mendable.clear();medicsAt=-1;
     groundGeometry.Clear();
 }
 inline void Begin() {
     if(GetCurWorld()!=0)return;
     End();ReadProfile();
     mortarladder::Begin();
-    std::lock_guard<std::mutex> lock(stateMutex);
-    if(image)for(const auto& name:state.impactNames) {
-        const auto* kind=reinterpret_cast<void*(__fastcall*)(const char*)>(image+0x238a36)(name.c_str());
-        if(kind){const auto at=state.blasts.find(name);impactClasses[kind]=at==state.blasts.end()?Blast{}:at->second;}
-    }
-    {unsigned strong=0,mortars=0;for(const auto& kind:impactClasses){strong+=kind.second.damage>0;mortars+=kind.second.mortar;}
+    pendingImpactNames.clear();impactBindTurn=0;
+    BindImpactClasses(true);
+    {std::lock_guard<std::mutex> lock(stateMutex);
+    unsigned strong=0,mortars=0;for(const auto& kind:impactClasses){strong+=kind.second.damage>0;mortars+=kind.second.mortar;}
     VrvLog("Combat visuals: %u impact classes with a strength from the ODFs, %u of mortars; scorch %s, blood %s",strong,mortars,
         state.settings.scorch?"on":"off",state.settings.blood?"on":"off");}
     captured=drawn=drawnNumbers=failedBatches=impactSequence=measured=0;started=true;
@@ -1001,21 +1022,15 @@ inline void __cdecl Impact(const engine185::Registers* registers) {
     const auto kindAt=impactClasses.find(reinterpret_cast<const void*>(registers->ecx));if(kindAt==impactClasses.end())return;
     const Blast blast=kindAt->second;
     const Settings settings=Current();
-#ifdef VRV_TEST_HOOKS
     if(!settings.holes && !ragdoll::Enabled())return;
-#else
-    if(!settings.holes)return;
-#endif
     // After the prologue: [ebp+4] return, [ebp+8] pose, [ebp+0xc] owner.
     const auto* args=reinterpret_cast<const unsigned*>(registers->ebp+4);
     if(!messages::Readable(args,16))return;
     const auto* pose=reinterpret_cast<const float*>(args[1]);
     if(!messages::Readable(pose,64) || !thirdperson::FinitePose(pose))return;
     const Point center{pose[12],pose[13],pose[14]};if(!Finite(center))return;
-#ifdef VRV_TEST_HOOKS
     ragdoll::OnBlast(Vector(center.x,center.y,center.z),blast.radius,blast.damage);
     if(!settings.holes)return;
-#endif
     if(!captureBudget.Accept(center,blast.source,GetTime()))return;
     const auto* owner=reinterpret_cast<const unsigned char*>(args[2]);
     Point axes[7]={{0,1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0},{0,1,0}};
@@ -1426,11 +1441,7 @@ inline bool Install(HMODULE module) {
     reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f032)(&DrawFrame);return true;
 }
 inline bool Remove() {
-#ifdef VRV_TEST_HOOKS
     const bool ragdollRemoved=ragdoll::Remove();
-#else
-    constexpr bool ragdollRemoved=true;
-#endif
     if(!image)return ragdollRemoved;
     End();combat::healthObservers={};combat::DamageOutcomeHook()=nullptr;
     reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f047)(&DrawFrame);

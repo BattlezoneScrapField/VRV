@@ -37,10 +37,8 @@ inline Point AboveBounds(Point origin,Point right,Point up,Point front,const flo
 }
 struct Settings {
     bool holes=true,numbers=false,stack=false,damage=true,healing=true,outline=true,chips=true,metal=true,scorch=true,blood=true,bloodDrops=true,bloodStack=false;
-#ifdef VRV_TEST_HOOKS
     bool pilotRagdoll=false,walkerRagdoll=false;
     float pilotKick=1,walkerKick=1;
-#endif
     int holeLimit=262144,holeDraw=4096,numberLimit=64,scope=0,motion=0,palette=0,metalBlend=0;
     int bloodColorMode=2,pilotColorMode=2,bloodOn=0,bloodTarget=0,bloodWhen=0,bloodDir=0;
     float holeLife=600,holeFade=600,holeRange=600,holeSize=1,holeAlpha=.8f,holeAdapt=1,scorchSize=1;
@@ -66,10 +64,8 @@ inline Settings FromValues(const std::map<std::string,float>& values) {
         return std::isfinite(v)?(std::clamp)(v,low,high):fallback;
     };
     s.holes=value("holes.on",1,0,1)!=0;s.holeLife=value("holes.life",600,1,3600);
-#ifdef VRV_TEST_HOOKS
     s.pilotRagdoll=value("ragdoll.pilot",0,0,1)!=0;s.walkerRagdoll=value("ragdoll.walker",0,0,1)!=0;
     s.pilotKick=value("ragdoll.pilotkick",100,0,250)*.01f;s.walkerKick=value("ragdoll.walkerkick",100,0,250)*.01f;
-#endif
     s.holeFade=value("holes.fade",600,0,3600);s.holeRange=value("holes.range",600,50,2000);
     s.holeLimit=static_cast<int>(value("holes.limit",262144,1024,1048576));
     s.holeDraw=static_cast<int>(value("holes.draw",4096,64,65536));

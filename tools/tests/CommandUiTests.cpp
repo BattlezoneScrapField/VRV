@@ -23,7 +23,7 @@
 #include "EngineOrderStream.h"
 bool GetOutputPath(size_t& size,wchar_t*) {size=0;return false;}
 
-struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; bool empty=false; };
+struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; bool empty=false; const char *cfg = ""; };
 static std::vector<Object> objects;
 static std::map<std::string, int> values;
 static std::map<std::string, bool> active;
@@ -152,7 +152,11 @@ static int GetCurrentCommand(Handle h) {return ObjectFor(h).command;}
 static bool IsSquadCraft(Handle) {return false;}
 static bool IsDeployed(Handle) {return false;}
 static bool HasPilot(Handle h) {return !ObjectFor(h).empty;}
-static bool GetObjInfo(Handle h, int, char *Out) { strcpy_s(Out, 64, ObjectFor(h).cls); return true; }
+static bool GetObjInfo(Handle h, int info, char *Out) {
+	const auto &obj = ObjectFor(h);
+	strcpy_s(Out, 64, (info == Get_CFG && obj.cfg && obj.cfg[0]) ? obj.cfg : obj.cls);
+	return true;
+}
 #include "RecyclerDeploy.h"
 static void CleanODFName(char*) {}
 static bool GetODFStringInherited(const char*,const char *section,const char *key,char *out,size_t size) {
@@ -177,7 +181,9 @@ static void AddToMessagesBox(const char *) {}
 static void ShowVrvMessage(const char *) {}
 static std::vector<std::string> audioMessages;
 static int AudioMessage(const char *msg, bool = false) { audioMessages.push_back(msg); return 1; }
-HealAll::HealAll() { memset(this, 0, sizeof(*this)); }
+static std::map<Handle, int> medicModes;
+HealAll::HealAll() { memset(this, 0, sizeof(*this)); for(int t=0;t<MAX_TRUCKS;++t) m_TruckMode[t]=-1; }
+void HealAll::SetTruckMode(Handle h, int Mode) { medicModes[h] = Mode; }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_TurretSecureShare = 50; }
 bool UnitDefense::StartDefend(Handle) { ++defended; return true; }
 static bool turretPlacementAvailable=true;
@@ -262,6 +268,7 @@ static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 		active["VrvCommand8"] == ((Mask & 2) != 0) && active["VrvCommand9"] == expected9Off &&
 		active["VrvCommand9On"] == expected9On && active["VrvCommand6"] == ((Mask & 1) != 0 && !(Mask & 8) && !IncompatibleHuntSelection(1)) &&
 		active["VrvCommand6Turret"] == ((Mask & 8) != 0) && active["VrvCommand6Medic"] == ((Mask & 16) != 0) &&
+		active["VrvCommand5Medic"] == ((Mask & 16) != 0) && active["VrvCommand7Medic"] == ((Mask & 16) != 0) &&
 		active["VrvCommand6Scavenger"] == ((Mask & 32) != 0) && active["VrvCommand6Apc"] == ((Mask & 64) != 0), What);
 }
 
@@ -988,6 +995,110 @@ int main()
 	Check(active["VrvCommand0Off"]&&!active["VrvCommand0On"],"producer toggle starts with an explicit Off caption");
 	ui.UpdateCommandPanel();
 	Check(active["VrvCommand0On"]&&!active["VrvCommand0Off"],"producer On caption follows the immediate switch");
+	visible["|CommandPanel.Command0"]=true;
+	ui.UpdateCommandPanel();
+	Check(!active["VrvCommand0Off"]&&!active["VrvCommand0On"]&&!active["VrvCommandFOff"]&&!active["VrvCommandFOn"],
+		"non-Hadean AutoBuild row hides when a native 10th production item owns Command0");
+	Check(!ui.NativeCommandKey(0),"key 0 stays native when Command0 is occupied by a production item");
+	// T-993: Hadean producers keep AutoBuild on slot 11 (key F), leaving key 0 native for Krahanos.
+	ui.ClearTacticalInput();
+	objects={{1,"CLASS_FACTORY",true}};objects[0].cfg="ebfact2_vsr";
+	values["vrv.orders.immediatefactory"]=0;
+	ui.UpdateCommandPanel();
+	Check(active["VrvCommandFOff"]&&!active["VrvCommandFOn"]&&!active["VrvCommand0Off"]&&!active["VrvCommand0On"],
+		"Hadean factory shows AutoBuild [OFF] on slot 11 (F) even when Command0 is occupied");
+	Check(!vrv::input::RowListed(0)&&!ui.NativeCommandKey(0),
+		"Hadean key 0 stays native for the 10th production item instead of toggling AutoBuild");
+	Check(ui.m_AutoBuildUseKeyF&&ui.ToggleImmediateBuild()&&AutoBuildToggleRequest()==2&&values["vrv.orders.immediatefactory"]==1,
+		"Hadean slot 11 (F) toggles factory AutoBuild in MPI");
+	ui.UpdateCommandPanel();
+	Check(active["VrvCommandFOn"]&&!active["VrvCommandFOff"]&&!active["VrvCommand0Off"]&&!active["VrvCommand0On"],
+		"Hadean slot 11 (F) reflects AutoBuild [ON] while slot 0 remains inactive");
+	// Verify MPI multi-world handoff for Hadean slot 11 (F) across control.command.cancel.
+	{
+		network=true;server=true;players=1;world=1;distinctWorldHandles=true;
+		UnitOrders visual,simulation;visual.m_HealVars=simulation.m_HealVars=true;visual.ClearTacticalInput();
+		objects={{1,"CLASS_FACTORY",true}};objects[0].cfg="ebfact2_vsr";
+		visible["|CommandPanel"]=visible["|CommandPanel.Command0"]=true;
+		values["vrv.orders.immediatefactory"]=0;
+		visual.UpdateCommandPanel();
+		Check(visual.m_AutoBuildUseKeyF&&!vrv::input::RowListed(0)&&!PublishedTacticalCommands().empty(),
+			"Hadean MPI factory publishes its pre-cancel command without capturing key 0");
+		Check(visual.ToggleImmediateBuild()&&AutoBuildToggleRequest()==2,
+			"Hadean F/click toggle queues MPI factory AutoBuild request");
+		objects[0].selected=false;visible["|CommandPanel"]=false;
+		visual.UpdateCommandPanel(); // Panel closed before World 0 drains AutoBuildToggleRequest.
+		Check(!PublishedTacticalCommands().empty(),
+			"Pending MPI AutoBuild request preserves captured producer identity across panel close");
+		world=0;simulation.ApplyTacticalInput(10);
+		Check(simulation.m_ImmediateBuild[1]==1&&AutoBuildToggleRequest()==0,
+			"World 0 applies the Hadean slot 11 AutoBuild request once");
+		world=1;objects[0].selected=true;visible["|CommandPanel"]=true;visual.UpdateCommandPanel();
+		Check(active["VrvCommandFOn"]&&!active["VrvCommandFOff"],
+			"Hadean visual panel shows AutoBuild [ON] on slot 11 after World 0 apply");
+		visual.ClearTacticalInput();
+		distinctWorldHandles=false;
+	}
+	// T-1000: Hadean Procreator has 9 native build items (1..9 incl. XYPOS SX)
+	// and keeps AutoBuild on slot 11 (key F), leaving slot 0 free for AutoPod.
+	{
+		network=false;server=true;players=1;world=0;distinctWorldHandles=false;
+		UnitOrders solo;solo.m_HealVars=true;solo.m_ReactiveGoto=1;solo.m_Tail.podTeam=-1;solo.ClearTacticalInput();
+		objects={{1,"CLASS_RECYCLER",true}};objects[0].cfg="ebrecy_vsr";
+		visible["|CommandPanel"]=true;visible["|CommandPanel.Command9"]=true;visible["|CommandPanel.Command0"]=false;
+		values["vrv.orders.immediaterecycler"]=0;
+		solo.UpdateCommandPanel();
+		Check((solo.m_PanelMode & 4)!=0 && solo.m_AutoPodUseKey0 && solo.m_AutoBuildUseKeyF,
+			"Hadean Procreator places AutoPod on slot 0 and AutoBuild on slot 11 when Command9 is occupied");
+		Check(active["VrvCommand0PodOn"]&&!active["VrvCommand0Pod"]&&!active["VrvCommand9"]&&!active["VrvCommand9On"],
+			"Hadean Procreator shows AutoPod [ON] on slot 0 without covering native Command9");
+		Check(active["VrvCommandFOff"]&&!active["VrvCommandFOn"]&&!active["VrvCommand0Off"]&&!active["VrvCommand0On"],
+			"Hadean Procreator keeps AutoBuild [OFF] on slot 11 (F) alongside slot 0 AutoPod");
+		Check(vrv::input::RowListed(0)&&!vrv::input::RowListed(9),
+			"Hadean Procreator publishes key 0 for AutoPod and leaves key 9 native for XYPOS SX");
+		Check(!solo.NativeCommandKey(9),"key 9 stays native on Hadean Procreator");
+		Check(solo.NativeCommandKey(0)&&solo.m_Tail.podTeam==0,"key 0 toggles AutoPod Off on Hadean Procreator");
+		solo.UpdateCommandPanel();
+		Check(active["VrvCommand0Pod"]&&!active["VrvCommand0PodOn"],"slot 0 AutoPod caption reflects Off state");
+		Check(solo.ToggleImmediateBuild()&&solo.m_ImmediateBuild[0]==1,"AutoBuild on F remains independent of slot 0 AutoPod");
+		// If Command0 is also occupied (10 native items), never clobber native slot 0.
+		visible["|CommandPanel.Command0"]=true;
+		solo.UpdateCommandPanel();
+		Check((solo.m_PanelMode & 4)==0 && !solo.m_AutoPodUseKey0 && !active["VrvCommand0Pod"] && !active["VrvCommand0PodOn"],
+			"AutoPod hides rather than clobbering when both Command9 and Command0 are native items");
+		visible["|CommandPanel.Command0"]=false;
+		solo.ClearTacticalInput();
+	}
+	// T-1000 MPI multi-world handoff for Hadean Procreator slot 0 AutoPod (keyboard 0 + click).
+	{
+		network=true;server=true;players=1;world=1;distinctWorldHandles=true;
+		UnitOrders visual,simulation;visual.m_HealVars=simulation.m_HealVars=true;
+		visual.m_Tail.podTeam=simulation.m_Tail.podTeam=-1;visual.ClearTacticalInput();
+		objects={{1,"CLASS_RECYCLER",true}};objects[0].cfg="ebrecy_vsr";
+		visible["|CommandPanel"]=true;visible["|CommandPanel.Command9"]=true;visible["|CommandPanel.Command0"]=false;
+		values["vrv.orders.immediaterecycler"]=0;
+		visual.UpdateCommandPanel();
+		Check(visual.m_AutoPodUseKey0 && vrv::input::RowListed(0) && !vrv::input::RowListed(9),
+			"MPI Hadean Procreator publishes key 0 for AutoPod and leaves key 9 native");
+		Check(vrv::input::QueueKey(0),"physical key 0 enters the native command queue for Hadean AutoPod");
+		objects[0].selected=false;visible["|CommandPanel"]=false;vrv::input::NativeContextChanged();
+		visual.UpdateCommandPanel();world=0;
+		simulation.ApplyTacticalInput(10);
+		Check(simulation.m_Tail.podTeam==0 && simulation.m_ImmediateBuild[0]==0,
+			"World 0 routes Hadean Procreator key 0 to AutoPod (key 9 action) without toggling AutoBuild");
+		world=1;objects[0].selected=true;visible["|CommandPanel"]=true;visual.UpdateCommandPanel();
+		Check(active["VrvCommand0Pod"]&&!active["VrvCommand0PodOn"]&&active["VrvCommandFOff"],
+			"MPI visual panel reflects Hadean slot 0 AutoPod Off and slot 11 AutoBuild Off");
+		Check(visual.NativeCommandKey(0)&&PodToggleRequest(),"Hadean Procreator slot 0 AutoPod click requests On in MPI");
+		objects[0].selected=false;world=0;simulation.ApplyTacticalInput(10);
+		Check(simulation.m_Tail.podTeam==1,"World 0 applies Hadean Procreator AutoPod On request");
+		world=1;objects[0].selected=true;visual.UpdateCommandPanel();
+		Check(active["VrvCommand0PodOn"]&&!active["VrvCommand0Pod"],"MPI visual panel reflects Hadean slot 0 AutoPod On");
+		visual.ClearTacticalInput();
+		distinctWorldHandles=false;
+		visible["|CommandPanel.Command9"]=false;
+	}
+	visible["|CommandPanel.Command0"]=false;
 	ui.ClearTacticalInput();ui.m_HealVars=false;
 	// Real native producer input crosses UI/simulation worlds after native
 	// dispatch has already cleared selection. Direct NativeCommandKey tests
@@ -1543,6 +1654,56 @@ int main()
 		deliver(deployUi,historyA,{1,4,0,0,0,0,1,1},nativeTurn++);deployUi.m_TurnCounter+=2;deployUi.IssueAutoDeploys();
 		Check(deployOrders.size()==prior+1,"remote AutoDeploy cannot command a foreign recycler");
 		deployUi.ClearTacticalInput();vrv::orders::stream.Clear();network=false;
+	}
+	// T-1002: service trucks expose 5 (Medics), 6 (Defend medics), 7 (Base medics)
+	// in IA and MPI without clobbering native orders.
+	{
+		auto medicOwner=std::make_unique<UnitOrders>();auto& medicUi=*medicOwner;medicUi.m_HealVars=true;
+		network=false;world=0;row2="Go To Nav";visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
+		visible["|CommandPanel.Command5"]=false;visible["|CommandPanel.Command6"]=true;visible["|CommandPanel.Command7"]=false;
+		row6="Heal All";
+		objects={{1,"CLASS_SERVICE",true},{1,"CLASS_SERVICEH",true}};
+		medicModes.clear();
+		medicUi.UpdateCommandPanel();
+		Check(active["VrvCommand5Medic"] && active["VrvCommand6Medic"] && active["VrvCommand7Medic"] && !active["VrvCommand7"],
+			"service trucks expose 5 Medics, 6 Defend medics and 7 Base medics without Defend row");
+		Check(vrv::input::RowListed(5) && vrv::input::RowListed(6) && vrv::input::RowListed(7),
+			"medic panel publishes keys 5, 6 and 7");
+		// Key 5 (keyboard via NativeCommandInput) -> MODE_MEDICS (0).
+		commandContextCRC[5]=commandCRC[6];
+		Check(!NativeCommandInput(commandCRC[6]),"keyboard 5 on medic retains native dispatch");
+		medicUi.ApplyTacticalInput(10);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_MEDICS && medicModes[HandleFor(2)]==HealAll::MODE_MEDICS,
+			"key 5 assigns MODE_MEDICS to selected service trucks");
+		// Key 6 (GUI click via kHUNT_VAR) -> MODE_DEFEND (1).
+		medicModes.clear();
+		values["vrv.orders.hunttrigger"]=1;
+		medicUi.PollTacticalInput(true);
+		medicUi.ApplyTacticalInput(10);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_DEFEND && medicModes[HandleFor(2)]==HealAll::MODE_DEFEND,
+			"key 6 assigns MODE_DEFEND to selected service trucks");
+		// Key 7 (GUI click via kDEFEND_VAR) -> MODE_BASE (2).
+		medicModes.clear();
+		values["options.instant.bool30"]=1;
+		medicUi.PollTacticalInput(true);
+		medicUi.ApplyTacticalInput(10);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE && medicModes[HandleFor(2)]==HealAll::MODE_BASE,
+			"key 7 assigns MODE_BASE to selected service trucks");
+		// MPI lockstep transport for remote team medics on keys 5, 6, 7.
+		network=true;world=0;objects={{2,"CLASS_SERVICE",false}};
+		medicModes.clear();
+		deliver(medicUi,historyA,{1,5,1+HealAll::MODE_MEDICS,0,0,16,1,1},nativeTurn++);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_MEDICS,"MPI key 5 applies MODE_MEDICS");
+		deliver(medicUi,historyA,{1,6,1+HealAll::MODE_DEFEND,0,0,16,1,1},nativeTurn++);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_DEFEND,"MPI key 6 applies MODE_DEFEND");
+		deliver(medicUi,historyA,{1,7,1+HealAll::MODE_BASE,0,0,16,1,1},nativeTurn++);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE,"MPI key 7 applies MODE_BASE");
+		// Non-medic selection never lists key 5.
+		network=false;objects={{1,"CLASS_WINGMAN",true}};
+		medicUi.UpdateCommandPanel();
+		Check(!active["VrvCommand5Medic"] && !active["VrvCommand7Medic"] && !vrv::input::RowListed(5),
+			"combat craft never show medic rows or claim key 5");
+		medicUi.ClearTacticalInput();vrv::orders::stream.Clear();
 	}
 	printf("PASS: %d executed slider-boundary, native MPI and command-panel transition checks.\n", checks);
 }

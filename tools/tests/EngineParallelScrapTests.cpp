@@ -87,6 +87,15 @@ int main(int argc,char** argv)
         CHECK(state[0]==60); // many generators in one tick never overshoot
         state[0]=58;CHECK(Allow(1)); // spending resumes production
         segments[1].capacity=0;CHECK(!Allow(1)); // destroyed extractor shrinks green
+        // ApplyLive toggles Segment::parallel on generator kinds (0,3,4,5,6) and skips storage silos (1,2).
+        segments[0].kind=0;segments[0].parallel=0;
+        segments[1].kind=1;segments[1].parallel=0;
+        segments[2].kind=2;segments[2].parallel=0;
+        segments[3].kind=5;segments[3].parallel=0;
+        CHECK(ApplyLive(reinterpret_cast<HMODULE>(fake),true)>=2);
+        CHECK(segments[0].parallel==1&&segments[1].parallel==0&&segments[2].parallel==0&&segments[3].parallel==1);
+        CHECK(ApplyLive(reinterpret_cast<HMODULE>(fake),false)>=2);
+        CHECK(segments[0].parallel==0&&segments[1].parallel==0&&segments[2].parallel==0&&segments[3].parallel==0);
     }
     image=nullptr;VirtualFree(fake,0,MEM_RELEASE);
     printf("%s: %d native parallel scrap checks.\n",failures?"FAIL":"PASS",checks);return failures?1:0;

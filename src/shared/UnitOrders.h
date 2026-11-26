@@ -6,6 +6,8 @@
 #include "TacticalOrder.h"
 #include "MotionTrace.h"
 #include "ArmoryScouts.h"
+#include "AutoBuildOpening.h"
+#include "EngineParallelScrap.h"
 
 #include "HealAll.h"
 #include "JetBoost.h"
@@ -197,7 +199,7 @@ public:
 	int StartHuntOrder(int Team, const std::vector<Handle> &Units, int Mode, int TPS, int RepairPercent);
 	int StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness = 100);
 	int StartSecureOrder(int Team, const std::vector<Handle> &Units, int Mode, int TurretShare);
-	int StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare = 50);
+	int StartRoleOrder(int Team, const std::vector<Handle> &Units, int Role, int TurretShare = 50, int MedicMode = 0);
 	int ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS);
 	// Local UI input capture and lockstep application are separate. The
 	// local bridge is enabled only for a sole host; multi-client transport must
@@ -442,7 +444,7 @@ private:
 	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
 	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[82]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[83]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -502,7 +504,7 @@ private:
 	int m_JetCraft[MAX_TEAMS];
 	JetBoost::State m_Jets[MAX_TEAMS];
 	int m_JetLogged, m_JetControlsLogged;
-	int m_JetHud, m_JetLit, m_JetWait;
+	int m_JetHud, m_JetLit;
 	void JetHud(const JetBoost::State *Jet);
 	// The jet seen and heard (JetTrail, the lockstep world): the turns each
 	// team's jet has burned on end (0: not burning), so a burn's start plays
@@ -530,12 +532,14 @@ private:
 	// yet). The map itself is last.
 	bool m_ShieldBack;
 	int m_GlintsLeft; // of this turn's Shield::kGLINTS_PER_TURN
-	int m_ShieldHud, m_ShieldLit, m_TargetHud, m_TargetHpLit, m_TargetAmmoLit, m_TargetLit, m_TargetFile;
+	int m_ShieldHud, m_ShieldLit, m_UntouchableHud, m_UntouchableLit, m_TargetHud, m_TargetHpLit, m_TargetAmmoLit, m_TargetLit, m_TargetFile;
 	Shield::State &ShieldOf(Handle h);
 	Shield::State &VisualShieldOf(Handle h);
 	void Shields(int TPS);
 	void ShieldShimmer(Handle h, int Points);
 	void ShieldHud(void);
+	void UntouchableStep(int TPS);
+	void UntouchableHud(void);
 	void TargetHud(bool Hud);
 	bool TransferShields(bool Loading);
 	// Pocket service charges (PocketService.h, T-911, SRC-794; T-914,
@@ -547,23 +551,20 @@ private:
 	// vrv::pocket::Pending() between LoadTail and PostLoadTail, where the
 	// handles convert: outside this object, because the session clears the
 	// live pool in between.
-	int m_PocketHud, m_PocketLit, m_PocketReady, m_PocketRing;
+	int m_PocketHud, m_PspCharges, m_PspMode, m_PspFill;
 	bool m_PocketKeyDown;
 	bool m_PocketTailLoaded;
 	void PocketServicePods(int TPS);
 	void PocketHud(void);
 	bool TransferPocket(bool Loading);
+	bool TransferMatchState(bool Loading);
 	void ConvertPocket(void);
-	// The ground scrap bonus (ScrapRestore.h, T-916, SRC-798): while the
-	// pocket is empty, a ground scrap the player takes restores a tenth of
-	// what its hull and ammo are missing, once a minute and never within
-	// 15 s of a hit; Q absorbs it on the spot (T-923, SRC-805). The HUD (the
-	// same vrv_pocket_hud.cfg) shows the 60 s as the pocket's cooldown ring
-	// below the discs, the shard and the word SCRAP while the bonus is
-	// available (T-922, SRC-804); while it is blocked the word and its ring
-	// stay, the ring filling as the wait runs out (T-931, SRC-812/813).
-	// What is on screen now (-1: not set yet).
-	int m_ScrapShown, m_ScrapReady, m_ScrapRing;
+	// The ground scrap bonus (ScrapRestore.h, T-916, SRC-798; T-1013): while
+	// the pocket is empty, a ground scrap the player takes restores a tenth
+	// of what its hull and ammo are missing, once every 30 s and never
+	// within 30 s of a hit; Q absorbs it on the spot (T-923, SRC-805). It
+	// shows in the Portable Service Pod row (vrv_pocket_hud.cfg): the row
+	// reads "use scrap" and its fill runs white while it is blocked.
 	// Ctrl+, down at the last look, and the once-per-mission restore of the
 	// test cheats a map load switched off (TestCheats, local games).
 	bool m_CheatKeyDown;
@@ -609,7 +610,12 @@ private:
 	int m_ImmediateBuild[2]; // HNTL: Recycler/Factory cost-based AutoBuild switches.
 	int m_CapFullTurn = -1; // HNTR: turn the scrap was first seen full, -1 not full.
 	int m_BuildDelay = 0; // seconds the cap waits before spending (Esc > VRV Orders).
+	int m_MinScavengers = vrv::autobuild::kOPENING_DEFAULT_SCAVENGERS; // minimum opening scavengers, 0..10.
+	bool m_MinScavengersLoaded = false; // local load flag: true when HNTX supplied m_MinScavengers.
+	int m_ParallelScrap = -1; // HNTX: -1 legacy/unset, 0 sequential, 1 concurrent scrap.
 	int m_AutoBuildPanelKind; // local selected producer, never serialized.
+	bool m_AutoBuildUseKeyF = false; // local Hadean slot 11 (F), never serialized.
+	bool m_AutoPodUseKey0 = false; // local AutoPod slot 0 when Command9 is native and slot 0 is free, never serialized.
 	int m_TurretDefendShare; // HNTB: independent Defend Pools dispatch share.
 	int m_AutoBaseNav; // HNTC: initial base anchors and generated nav handles.
 	int m_SecureNav[4]{}; // HNTO: separate turret/unit Nav switches and priorities.

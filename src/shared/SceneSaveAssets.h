@@ -24,9 +24,7 @@ inline std::map<std::string,std::string> ProjectSceneSaveAssets(
         }return name;
     });
     ProjectArmoryScouts(originals,projected);ProjectEditorCameraPods(originals,projected);
-#ifdef VRV_TEST_HOOKS
     ProjectDeathBodies(originals,projected,present,mixed);
-#endif
     ProjectWreckFire(projected,mixed);ProjectDarkWrecks(projected,mixed);
     const auto crash=read("xvchxpl.odf");
     for(int tier=1;tier<=2;++tier)projected.emplace(WreckExplosionName(tier)+".odf",ProjectWreckExplosion(crash,tier));

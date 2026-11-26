@@ -14,7 +14,7 @@
 #include "HealAll.h"
 #undef private
 #include "ControllerFixtureInit.h"
-enum { CMD_NONE, CMD_HUNT, CMD_GO, CMD_ATTACK, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_STOP, CMD_DONE };
+enum { CMD_NONE, CMD_HUNT, CMD_GO, CMD_ATTACK, CMD_FOLLOW, CMD_FORMATION, CMD_DEFEND, CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_STOP, CMD_DONE };
 enum { Get_GOClass, DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
 struct Object {
     int team=1,cmd=CMD_HUNT; Handle who=0; bool alive=true,player=false;
@@ -671,6 +671,16 @@ int main() {
         MemberOf(hunt,heavyTank).target=ridgeFoe;world[foe].alive=false;moveFireTarget[heavyTank]=0;
         hunt.Execute(6,10,defense,false);
         Check(moveFireTarget[heavyTank]==0,"a heavy Hunt unit does not shoot through a mountain ridge on CMD_GO");
+        // T-1003: Walkers and Treaded also fire during CMD_FOLLOW/CMD_FORMATION/CMD_DEFEND up to 200 m.
+        Reset();hunt.Init();
+        const Handle walker=Add(1,"CLASS_WALKER",0,0);
+        const Handle nearFoe=Add(2,"CLASS_ASSAULTTANK",190,0);
+        hunt.Start(1,{walker},HuntTactics::GROUP,0,10,defense,10);
+        for(int cmd : {CMD_FOLLOW, CMD_FORMATION, CMD_DEFEND}) {
+            world[walker].cmd=cmd;moveFireTarget[walker]=0;
+            hunt.HeavyMoveFire();
+            Check(moveFireTarget[walker]==nearFoe,"a Hunt Walker fires during CMD_FOLLOW/FORMATION/DEFEND within 200 m");
+        }
     }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;

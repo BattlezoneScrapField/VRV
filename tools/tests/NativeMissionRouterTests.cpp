@@ -37,6 +37,7 @@ using Router=vrv::NativeMissionRouter<FakeInstant,FakeStrategy>;
 static bool botKillMessages=false;
 static int preparedOrderStreams=0;
 static int preparedLaserRockets=0;
+static int preparedCrosshairSharp=0;
 static int preparedMarkers=0;
 static bool pilotAdapterReady=true;
 static int preparedPilotSteering=0;
@@ -60,6 +61,7 @@ static void PrepareDyndataGuard() {}
 static void PreparePilotFallingPhysics() {}
 static bool PreparePilotSteering() {++preparedPilotSteering;return pilotAdapterReady;}
 static void PrepareLaserRocket() {++preparedLaserRockets;}
+static void PrepareCrosshairSharp() {++preparedCrosshairSharp;}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }
@@ -120,12 +122,14 @@ int main() {
             Reset();Mission=new Router(instant);botKillMessages=false;wreckDead=0;
             const int priorStreams=preparedOrderStreams;
             const int priorLaserRockets=preparedLaserRockets;
+            const int priorCrosshairSharp=preparedCrosshairSharp;
             const int priorMarkers=preparedMarkers;
             const int priorPilotSteering=preparedPilotSteering;
             Check(::Load(true)&&botKillMessages,"new mission did not subscribe to AI death callbacks");
             Check(preparedMarkers==priorMarkers+1,"Load without InitialSetup did not prepare the local command marker");
             Check(preparedOrderStreams==priorStreams+1,"Load without InitialSetup did not prepare native MPI command history");
             Check(preparedLaserRockets==priorLaserRockets+1,"Load without InitialSetup did not prepare the laser rocket adapter");
+            Check(preparedCrosshairSharp==priorCrosshairSharp+1,"Load without InitialSetup did not prepare the crosshair sharp sampler");
             Check(preparedPilotSteering==priorPilotSteering+1,"Load without InitialSetup did not require the pilot steering adapter");
             Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"new map did not subscribe to extended callbacks");
             static int shotSnapshots=0;const int previousShots=shotSnapshots;

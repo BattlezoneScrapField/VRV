@@ -94,7 +94,7 @@ if ($nativePanel) {
 	foreach ($row in @(@{ Key = 7; Var = 'bool30' }, @{ Key = 8; Var = 'bool29' }, @{ Key = 9; Var = 'bool23' })) {
 		$panel = [regex]::Replace($panel, "(?m)^([ \t]*OnEvent\(`"PressCommand$($row.Key)`"\)\s*\{\s*)Cmd\(`"options\.instant\.$($row.Var) 1`"\);", "`$1Cmd(`"control.command.item$($row.Key).trigger`");")
 	}
-	foreach($key in @(4,6,7,8,9)) {
+	foreach($key in @(4,5,6,7,8,9)) {
 		$panel=[regex]::Replace($panel,'(OnEvent\("PressCommand'+$key+'"\)\s*\{\s*)Cmd\("(?:control\.command\.item'+$key+'\.trigger|script\.vrv\.tactical\.key'+$key+')"\);',('$1Cmd("script.vrv.tactical.key'+$key+'");'))
 	}
 	$anchor = [regex]::new('(?ms)(^[ \t]*OnEvent\("PressCommand0"\)\s*\{\s*Cmd\("control.command.item0.trigger"\);\s*\}\r?\n\s*^\}\r?\n?)')
@@ -104,20 +104,23 @@ if ($nativePanel) {
 	# old tactical rows to cover unrelated commands.
 	# Shell resolution is 854x480. CommandPanel is at (10, 86).
 	# Native slots within CommandPanel are:
+	#   Slot 5: Y = 86 + 108 = 194
 	#   Slot 7: Y = 86 + 142 = 228
 	#   Slot 8: Y = 86 + 159 = 245
 	#   Slot 9: Y = 86 + 176 = 262
 	# Direct Pos(10, Y) matches the native geometry without relying on Align.
 	$rows = "`r`n// VRV COMMAND ROOTS BEGIN`r`n"
 	foreach ($row in @(@{ Key = 4; PosY = 177; Text = 'AutoDeploy'; Suffix = '' },
+		@{ Key = 5; PosY = 194; Text = 'Medics'; Suffix = 'Medic' },
 		@{ Key = 6; PosY = 211; Text = 'Hunt'; Var = 'hunttrigger'; Suffix = '' },
 		@{ Key = 6; PosY = 211; Text = 'Defend Pools'; Var = 'hunttrigger'; Suffix = 'Turret' },
-		@{ Key = 6; PosY = 211; Text = 'Heal All'; Var = 'hunttrigger'; Suffix = 'Medic' },
+		@{ Key = 6; PosY = 211; Text = 'Defend medics'; Var = 'hunttrigger'; Suffix = 'Medic' },
 		@{ Key = 6; PosY = 211; Text = 'Find Pool'; Var = 'hunttrigger'; Suffix = 'Scavenger' },
 		@{ Key = 6; PosY = 211; Text = 'Air Raid'; Var = 'hunttrigger'; Suffix = 'Apc' },
-		@{ Key = 7; PosY = 228; Text = 'Defend'; Var = 'bool30' },
-		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29' },
-		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23' })) {
+		@{ Key = 7; PosY = 228; Text = 'Defend'; Var = 'bool30'; Suffix = '' },
+		@{ Key = 7; PosY = 228; Text = 'Base medics'; Var = 'bool30'; Suffix = 'Medic' },
+		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29'; Suffix = '' },
+		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23'; Suffix = '' })) {
 		$trigger = "script.vrv.tactical.key$($row.Key)"
 		# A button never handles Button::Press itself: every control in this
 		# game raises that event upward with NotifyParent and the parent's
@@ -188,6 +191,64 @@ CreateControl("VrvCommand9On", "STATIC")
 	OnEvent("Press") { Cmd("script.vrv.tactical.key9"); }
 }
 
+CreateControl("VrvCommand0Pod", "STATIC")
+{
+	Pos(10, 279); Size(230, 16);
+	Style("TRANSPARENT", "NORENDERMENU");
+	CreateControl("Row", "CommandPanelButton")
+	{
+		NotifyParent("Button::Press", "Press");
+		CreateControl("Key", "CommandPanelKey")
+		{
+			Text("0");
+		}
+		CreateControl("Item", "CommandPanelItem")
+		{
+			CreateControl("BG1", "CommandPanelItemBG1") {}
+			CreateControl("BG2", "CommandPanelItemBG2") {}
+			CreateControl("Text", "CommandPanelItemText")
+			{
+				Text("Auto Pod");
+			}
+		}
+	}
+	OnEvent("Press") { Cmd("script.vrv.tactical.autopod"); }
+}
+
+CreateControl("VrvCommand0PodOn", "STATIC")
+{
+	Pos(10, 279); Size(230, 16);
+	Style("TRANSPARENT", "NORENDERMENU");
+	CreateControl("Row", "CommandPanelButton")
+	{
+		ColorGroup("MAGENTA");
+		NotifyParent("Button::Press", "Press");
+		CreateControl("Key", "CommandPanelKey")
+		{
+			ColorGroup("MAGENTA");
+			Text("0");
+		}
+		CreateControl("Item", "CommandPanelItem")
+		{
+			ColorGroup("MAGENTA");
+			CreateControl("BG1", "CommandPanelItemBG1")
+			{
+				ColorGroup("MAGENTA");
+			}
+			CreateControl("BG2", "CommandPanelItemBG2")
+			{
+				ColorGroup("MAGENTA");
+			}
+			CreateControl("Text", "CommandPanelItemText")
+			{
+				ColorGroup("MAGENTA");
+				Text("Auto Pod [ON]");
+			}
+		}
+	}
+	OnEvent("Press") { Cmd("script.vrv.tactical.autopod"); }
+}
+
 // VRV COMMAND ROOTS END`r`n
 "@
 	foreach($state in @(@{Name='Off';Text='AutoBuild [OFF]'},@{Name='On';Text='AutoBuild [ON]'})) {
@@ -199,6 +260,21 @@ CreateControl("VrvCommand0$($state.Name)", "STATIC")
 	{
 		NotifyParent("Button::Press", "Press");
 		CreateControl("Key", "CommandPanelKey") {Text("0");}
+		CreateControl("Item", "CommandPanelItem") {
+			CreateControl("BG1", "CommandPanelItemBG1") {}
+			CreateControl("BG2", "CommandPanelItemBG2") {}
+			CreateControl("Text", "CommandPanelItemText") {Text("$($state.Text)");}
+		}
+	}
+	OnEvent("Press") { Cmd("script.vrv.tactical.key0"); }
+}
+CreateControl("VrvCommandF$($state.Name)", "STATIC")
+{
+	Pos(10, 296); Size(230, 16); Style("TRANSPARENT", "NORENDERMENU");
+	CreateControl("Row", "CommandPanelButton")
+	{
+		NotifyParent("Button::Press", "Press");
+		CreateControl("Key", "CommandPanelKey") {Text("F");}
 		CreateControl("Item", "CommandPanelItem") {
 			CreateControl("BG1", "CommandPanelItemBG1") {}
 			CreateControl("BG2", "CommandPanelItemBG2") {}

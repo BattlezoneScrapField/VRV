@@ -2,6 +2,8 @@
 #include "AvionicsHost.h"
 #include "Avionics.h"
 #include "EngineMessages.h"
+#include "EngineThirdPerson.h"
+#include "ExperimentalPrefs.h"
 #include "GamePrefsHost.h"
 #include "IFaceText.h"
 #include "SatelliteRtsHost.h"
@@ -32,17 +34,17 @@ struct State {
     Contacts contacts;
     Missiles missiles;
     AudioGate gate,missileGate;
-    bool started=false,ready=false,failed=false,announced=false,apdShown=false,warnShown=false,tadShown=false;
-    bool nextDown=false,clearDown=false,cmsDown=false;
-    int generation=0,ship=0,viewportWidth=0,viewportHeight=0,warn=NoWarning,arrow=0;
+    bool started=false,ready=false,failed=false,announced=false,apdShown=false,warnShown=false,tadShown=false,boxShown=false;
+    bool nextDown=false,clearDown=false,cmsDown=false,modeDown=false;
+    int generation=0,ship=0,viewportWidth=0,viewportHeight=0,warn=NoWarning,arrow=0,boxKind=-1,radarMode=RadarDem;
     int confirmations=0,clears=0,tones=0,samples=0,arrows=0,designations=0;
     int missileEvents=0,cmsFires=0,cmsConfirmed=0,cmsFailed=0,cmsRefusals=0;
     int cmsCharges=0,restarted=0,injected=-1,lastTestFail=0;
     int designation=0;
-    double lostAt=-1,cmsLast=-1,injectedAt=-1;
+    double lostAt=-1,cmsLast=-1,injectedAt=-1,modeBannerUntil=-1;
     float scale=0;
     double last=-1,lastRead=-1,lastSample=-1;
-    std::string apdRoot,warnRoot,tadRoot,tone,missileTone,warnText;
+    std::string apdRoot,warnRoot,tadRoot,boxRoot,tone,missileTone,warnText;
     std::array<std::string,kTAD_ROWS> tadText;
     std::array<int,SubsystemCount> cell{{-1,-1,-1,-1,-1}},logged{{-1,-1,-1,-1,-1}};
 };
@@ -61,7 +63,11 @@ void HideTad() {
     auto& s=S();if(!s.ready||!s.tadShown)return;
     IFace_Deactivate(s.tadRoot.c_str());s.tadShown=false;
 }
-void Hide() {HideApd();HideWarn();HideTad();}
+void HideBox() {
+    auto& s=S();if(!s.ready||!s.boxShown||s.boxRoot.empty())return;
+    IFace_Deactivate(s.boxRoot.c_str());s.boxKind=-1;s.boxShown=false;
+}
+void Hide() {HideApd();HideWarn();HideTad();HideBox();}
 // Activating a window activates every control in it (probe 13.11.2026: all
 // five colours of a cell and both banner lines drew on top of each other).
 // Hide them all after it, as the incoming-damage indicators do, then show
@@ -84,6 +90,19 @@ void ShowTad() {
     auto& s=S();if(s.tadShown&&IFace_IsActive(s.tadRoot.c_str()))return;
     IFace_Activate(s.tadRoot.c_str());s.tadShown=true;
 }
+void ShowBox(int kind) {
+    auto& s=S();if(s.boxRoot.empty()||kind<0||kind>=BracketKindCount)return;
+    if(!s.boxShown||!IFace_IsActive(s.boxRoot.c_str())) {
+        IFace_Activate(s.boxRoot.c_str());
+        for(int k=0;k<BracketKindCount;++k)IFace_Deactivate(BracketName(s.boxRoot,k).c_str());
+        s.boxKind=-1;s.boxShown=true;
+    }
+    if(s.boxKind!=kind) {
+        if(s.boxKind>=0)IFace_Deactivate(BracketName(s.boxRoot,s.boxKind).c_str());
+        IFace_Activate(BracketName(s.boxRoot,kind).c_str());
+        s.boxKind=kind;
+    }
+}
 // The arrow box and the hour's arrow, only while an Arrow-style track has a bearing.
 void ShowArrow(int hour) {
     auto& s=S();if(s.arrow==hour)return;
@@ -99,21 +118,28 @@ void ShowArrow(int hour) {
 Settings Read() {
     Settings s;
     for(const auto& f:Fields)s.*(f.member)=static_cast<int>(std::lround(gameprefs::LiveValue(f.key)));
+    // T-1018 (SRC-891): Experimental (IA Only) Play settings toggle activates the full
+    // VRV Tactical Radar suite (APD, RWR, MWS, IFF, TAD, RLD modes, 3D reticle, CMS).
+    if(!IsNetworkOn()&&DoesFileExist("vrv_heal_vars.cfg")&&IFace_GetInteger(experimental::kRADAR_VAR)==1) {
+        s.on=1;
+        s.cms=1;
+    }
     return Clamped(s);
 }
 bool Rebuild(float scale,int width,int height) {
     auto& s=S();
     const auto id=std::to_string(s.generation+1);
-    const std::string apd="VrvAvionicsApd"+id,warn="VrvAvionicsWarn"+id,tad="VrvAvionicsTad"+id,cfg="vrv_avionics"+id+".cfg",
-        tone="vrv_avionics_track"+id+".wav";
-    if(!MountAvionicsFiles(PresentationFiles(s.settings,apd,warn,tad,cfg,tone,scale),cfg,s.generation+1))return false;
+    const std::string apd="VrvAvionicsApd"+id,warn="VrvAvionicsWarn"+id,tad="VrvAvionicsTad"+id,box="VrvAvionicsBox"+id,
+        cfg="vrv_avionics"+id+".cfg",tone="vrv_avionics_track"+id+".wav";
+    if(!MountAvionicsFiles(PresentationFiles(s.settings,apd,warn,tad,cfg,tone,scale,box),cfg,s.generation+1))return false;
     // Indexed CFG bytes do not prove the native controls exist: name the root
     // that is missing, so a name the adapter forgets is not a silent blackout.
     const bool apdOk=Vrv185IFaceSetPosition(("|"+apd).c_str(),0,0),warnOk=Vrv185IFaceSetPosition(("|"+warn).c_str(),0,0),
-        tadOk=Vrv185IFaceSetPosition(("|"+tad).c_str(),0,0);
-    if(!apdOk||!warnOk||!tadOk){VrvLog("Avionics: overlay root not found (APD %d, warn %d, TAD %d)",apdOk,warnOk,tadOk);return false;}
+        tadOk=Vrv185IFaceSetPosition(("|"+tad).c_str(),0,0),boxOk=Vrv185IFaceSetPosition(("|"+box).c_str(),0,0);
+    if(!apdOk||!warnOk||!tadOk){VrvLog("Avionics: overlay root not found (APD %d, warn %d, TAD %d, box %d)",apdOk,warnOk,tadOk,boxOk);return false;}
     Hide();
-    s.apdRoot="|"+apd;s.warnRoot="|"+warn;s.tadRoot="|"+tad;s.tone=tone;s.missileTone=MissileToneName(tone);s.ready=true;++s.generation;
+    s.apdRoot="|"+apd;s.warnRoot="|"+warn;s.tadRoot="|"+tad;s.boxRoot=boxOk?("|"+box):std::string();
+    s.tone=tone;s.missileTone=MissileToneName(tone);s.ready=true;++s.generation;
     s.scale=scale;s.viewportWidth=width;s.viewportHeight=height;s.rendered=s.settings;
     // A freshly mounted CFG may declare its string vars again: forget the sent
     // texts so the next frame pushes them into the new vars.
@@ -303,7 +329,7 @@ void InjectFailure(int subsystem,double now) {
 }
 }
 
-void Release() {Hide();S()=State();}
+void Release() {Hide();gameprefs::SetAvionicsGridOverride(0);S()=State();}
 void Begin() {
     if(GetCurWorld()!=0)return;
     Release();S().started=true;
@@ -313,12 +339,15 @@ void Update() {
     const double now=GetTime();
     if(s.last>=0&&now<s.last){
         s.tracker.Reset();s.contacts.Reset();s.missiles.Reset();s.gate.Reset();s.missileGate.Reset();
-        s.designation=0;s.lostAt=-1;s.cmsLast=-1;s.injected=-1;s.restarted=0;s.lastTestFail=0;
-        s.nextDown=s.clearDown=s.cmsDown=false;s.lastRead=s.lastSample=-1;
+        s.designation=0;s.lostAt=-1;s.cmsLast=-1;s.injected=-1;s.restarted=0;s.lastTestFail=0;s.modeBannerUntil=-1;
+        s.nextDown=s.clearDown=s.cmsDown=s.modeDown=false;s.lastRead=s.lastSample=-1;
     }
     s.last=now;
     if(s.lastRead<0||now-s.lastRead>=kSAMPLE){s.settings=Read();s.lastRead=now;}
-    if(!s.settings.on){Hide();s.tracker.Reset();s.contacts.Reset();s.missiles.Reset();s.designation=0;s.lostAt=-1;return;}
+    if(!s.settings.on){
+        Hide();gameprefs::SetAvionicsGridOverride(0);s.radarMode=RadarDem;s.modeBannerUntil=-1;
+        s.tracker.Reset();s.contacts.Reset();s.missiles.Reset();s.designation=0;s.lostAt=-1;return;
+    }
     if(!s.announced){s.announced=true;VrvLog("Avionics: on (APD %d, RWR %d, MWS %d, IFF %d, banner %d, tone %d, CMS %d)",
         s.settings.apd,s.settings.rwr,s.settings.mws,s.settings.iff,s.settings.banner,s.settings.audio,s.settings.cms);}
     // The diagnostic failure control: a changed value injects once, and the
@@ -438,15 +467,21 @@ void Update() {
             s.missiles.Move(t.handle,Offset(ship,static_cast<Handle>(t.handle)),
                 {missile.x-player.x,missile.y-player.y,missile.z-player.z});
         }
-    // TAD keys and the CMS key: edge-triggered, read-only, from the cached
-    // picture. Stock controls still get the keys.
+    // TAD keys, RLD mode cycle (Ctrl+Alt+R), and CMS key (Ctrl+Alt+C):
+    // edge-triggered, read-only, from the cached picture. Stock controls still get them.
     if(TadKeys()) {
-        const bool next=KeyDown('T'),clear=KeyDown('X'),shift=KeyDown(VK_SHIFT),cms=KeyDown('C');
+        const bool next=KeyDown('T'),clear=KeyDown('X'),shift=KeyDown(VK_SHIFT),cms=KeyDown('C'),mode=KeyDown('R');
         if(next&&!s.nextDown)Cycle(shift?-1:1);
         if(clear&&!s.clearDown)Clear();
         if(cms&&!s.cmsDown)DeployCms(ship);
-        s.nextDown=next;s.clearDown=clear;s.cmsDown=cms;
-    } else s.nextDown=s.clearDown=s.cmsDown=false;
+        if(mode&&!s.modeDown) {
+            s.radarMode=(s.radarMode+1)%RadarModeCount;
+            s.modeBannerUntil=now+2.0;
+            gameprefs::SetAvionicsGridOverride(RadarModeGridDensity(s.radarMode));
+            VrvLog("Avionics: RLD mode -> %s (grid density override %d)",RadarModeName(s.radarMode),RadarModeGridDensity(s.radarMode));
+        }
+        s.nextDown=next;s.clearDown=clear;s.cmsDown=cms;s.modeDown=mode;
+    } else s.nextDown=s.clearDown=s.cmsDown=s.modeDown=false;
     facts.contacts=s.contacts.Visible();
     facts.designation=s.designation;
     facts.designationLost=s.lostAt>=0&&now-s.lostAt<kCLEARED_SHOW;
@@ -471,12 +506,17 @@ void Update() {
             }
         }
     } else HideApd();
-    // The TAD contact list: text rows above the APD row, in cycle order. The
-    // APD switch owns this furniture; the banner selection stays independent.
+    // The TAD contact list: text rows above the APD row, in mode order.
+    // Always show the compact RLD status line when Tactical Radar is active
+    // even with zero visible contacts so the player knows it is live.
     if(s.settings.apd) {
         std::vector<std::string> rows;
         if(s.contacts.Visible()>0||s.designation)
-            rows=TargetRows(s.contacts,panel,s.designation,camRight,camUp,camFront);
+            rows=TargetRowsForMode(s.contacts,panel,s.designation,camRight,camUp,camFront,s.radarMode);
+        if(rows.empty())
+            rows.push_back(std::string("RLD ")+RadarModeName(s.radarMode)+"  NO CONTACTS  (Ctrl+Alt+R mode, T target, C ECM)");
+        else if(s.radarMode!=RadarDem)
+            rows[0]=std::string("[")+RadarModeName(s.radarMode)+"] "+rows[0];
         const Rect tat=rows.empty()?Rect():TadPlacement(s.settings,scale,left,top,right,bottom);
         if(!tat.w||!Vrv185IFaceSetPosition(s.tadRoot.c_str(),tat.x,tat.y))HideTad();
         else {
@@ -488,6 +528,55 @@ void Update() {
             ShowTad();
         }
     } else HideTad();
+    // 3D world-to-screen target bracket (T-1018): project confirmed missile,
+    // live TAD designation, priority RWR threat, player's engine target, or
+    // nearest hostile in TSM/THR mode using the verified view camera transform.
+    {
+        Handle boxTarget=0;
+        int boxKind=BracketTad;
+        const MissileTrack* missilePri=s.settings.mws?s.missiles.Priority():nullptr;
+        const Track* trackPri=s.settings.rwr?s.tracker.Priority():nullptr;
+        const ContactEntry* desigEntry=s.designation?s.contacts.Find(s.designation):nullptr;
+        if(missilePri&&IsAround(static_cast<Handle>(missilePri->handle))) {
+            boxTarget=static_cast<Handle>(missilePri->handle);boxKind=BracketThreat;
+        } else if(desigEntry&&desigEntry->state!=LastKnown&&IsAround(static_cast<Handle>(desigEntry->handle))) {
+            boxTarget=static_cast<Handle>(desigEntry->handle);
+            boxKind=(panel.status[IFF]==Nominal&&desigEntry->identity==Friendly)?BracketFriendly:BracketTad;
+        } else if(trackPri&&IsAround(static_cast<Handle>(trackPri->handle))) {
+            boxTarget=static_cast<Handle>(trackPri->handle);boxKind=BracketThreat;
+        } else {
+            const Handle engineTarget=GetTarget(ship);
+            if(engineTarget&&engineTarget!=ship&&IsAround(engineTarget)&&IsCraftButNotPerson(engineTarget)&&IsVisibleTo(engineTarget,team)) {
+                boxTarget=engineTarget;
+                const Identity id=panel.status[IFF]==Nominal?IdentityOf(ship,engineTarget):Unknown;
+                boxKind=id==Hostile?BracketThreat:id==Friendly?BracketFriendly:BracketTad;
+            } else if(s.radarMode!=RadarDem) {
+                float bestDist=1e30f;
+                for(const auto& e:s.contacts.Entries()) {
+                    if(e.state==LastKnown||e.identity!=Hostile||!IsAround(static_cast<Handle>(e.handle)))continue;
+                    const float d=Dot(e.offset,e.offset);
+                    if(d<bestDist){bestDist=d;boxTarget=static_cast<Handle>(e.handle);boxKind=BracketThreat;}
+                }
+            }
+        }
+        bool projected=false;
+        if(boxTarget&&!s.boxRoot.empty()) {
+            if(unsigned char* cam=thirdperson::ViewCamera()) {
+                const Vector pos=GetPosition(boxTarget);
+                marker::Point px{};
+                if(thirdperson::ProjectWith(cam,{pos.x,pos.y+1.5f,pos.z},px)) {
+                    const int side=Pixels(kBOX_SIZE,scale);
+                    const int bx=static_cast<int>(std::lround(px.x))-side/2;
+                    const int by=static_cast<int>(std::lround(px.y))-side/2;
+                    if(bx>=left&&by>=top&&bx+side<=right&&by+side<=bottom&&Vrv185IFaceSetPosition(s.boxRoot.c_str(),bx,by)) {
+                        ShowBox(boxKind);
+                        projected=true;
+                    }
+                }
+            }
+        }
+        if(!projected)HideBox();
+    }
     // The banner: the most imminent confirmed missile, else the priority
     // track, else a transient clear or the TAD selection. Bearings follow the
     // current view; the arrow is the same directional indicator.
@@ -500,7 +589,12 @@ void Update() {
     if(const auto* e=s.contacts.Find(s.designation))
         designation={e->handle,e->state,e->identity,e->offset,s.lostAt};
     const int designationClock=designation.handle&&facts.camera?Clock(designation.offset,camRight,camUp,camFront):0;
-    const Banner banner=Compose(s.tracker,s.settings,panel,now,clock,designation,designationClock,&s.missiles,missileClock);
+    Banner banner=Compose(s.tracker,s.settings,panel,now,clock,designation,designationClock,&s.missiles,missileClock);
+    if(banner.warning==NoWarning&&s.modeBannerUntil>=0&&now<=s.modeBannerUntil) {
+        banner.warning=Designation;
+        banner.text=std::string("RLD MODE  ")+RadarModeName(s.radarMode)+
+            (s.radarMode==RadarDem?"  TERRAIN DEM":s.radarMode==RadarTsm?"  TACTICAL SITUATION":"  THREAT PRIORITY");
+    }
     if(banner.warning==NoWarning){HideWarn();return;}
     const Rect at=WarnPlacement(s.settings,scale,left,top,right,bottom);
     if(!at.w||!Vrv185IFaceSetPosition(s.warnRoot.c_str(),at.x,at.y)){HideWarn();return;}

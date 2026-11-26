@@ -451,6 +451,65 @@ int main()
 	h.Plan(1,10,defense);
 	Check(h.m_Truck[0].role==HealAll::ROLE_MEDIC&&h.m_Truck[0].patient==450,
 		"Medics mode preserves the field heavy's only truck before answering base calls");
+	// T-1002: per-truck mode overrides (5 Medics, 6 Defend medics, 7 Base medics)
+	// allow mixed medic roles on one team simultaneously.
+	{
+		Reset(h);
+		h.m_Settings.Mode=HealAll::MODE_BASE;
+		objects[1].pos=Vector(100,0,0);
+		objects[10].team=1;objects[10].craft=true;objects[10].cls="CLASS_SERVICE";objects[10].cfg="service";objects[10].pos=Vector(110,0,0);
+		objects[11].team=1;objects[11].craft=true;objects[11].cls="CLASS_SERVICE";objects[11].cfg="service";objects[11].pos=Vector(120,0,0);
+		objects[20].team=1;objects[20].craft=true;objects[20].cls="CLASS_WINGMAN";objects[20].pos=Vector(500,0,0); // field non-defending
+		objects[21].team=1;objects[21].craft=true;objects[21].cls="CLASS_WINGMAN";objects[21].pos=Vector(520,0,0); defending[21]=true; // defending
+		h.SetTruckMode(1,HealAll::MODE_MEDICS);
+		h.SetTruckMode(10,HealAll::MODE_DEFEND);
+		h.SetTruckMode(11,HealAll::MODE_BASE);
+		Check(h.TruckMode(1)==HealAll::MODE_MEDICS && h.TruckMode(10)==HealAll::MODE_DEFEND && h.TruckMode(11)==HealAll::MODE_BASE,
+			"SetTruckMode stores independent per-truck Heal All modes");
+		h.Plan(1,10,defense);
+		int t1=-1,t10=-1,t11=-1;
+		for(int i=0;i<h.m_NumTrucks;++i) {
+			if(h.m_Truck[i].h==1) t1=i;
+			if(h.m_Truck[i].h==10) t10=i;
+			if(h.m_Truck[i].h==11) t11=i;
+		}
+		Check(t1>=0 && t10>=0 && t11>=0 &&
+			h.m_Truck[t1].role==HealAll::ROLE_MEDIC && (h.m_Truck[t1].patient==20 || h.m_Truck[t1].patient==21) &&
+			h.m_Truck[t10].role==HealAll::ROLE_MEDIC && h.m_Truck[t10].patient==21 &&
+			h.m_Truck[t11].role==HealAll::ROLE_NONE && h.m_Truck[t11].patient==0,
+			"mixed-mode trucks run Medics, Defend medics and Base medics simultaneously");
+		// Base call prefers MODE_BASE truck before pulling field medics.
+		objects[2].health=0.2f;
+		h.Plan(1,10,defense);
+		Check(h.m_Truck[t11].role==HealAll::ROLE_BASE && h.m_Truck[t11].call==2,
+			"Base medics truck answers base calls first");
+		// Switching truck 1 to Base medics immediately drops its field patient.
+		objects[2].health=1.0f;
+		h.SetTruckMode(1,HealAll::MODE_BASE);
+		Check(h.m_PlanTurn[1]==0,"changing a truck mode triggers immediate replanning");
+		h.Plan(1,10,defense);
+		Check(h.m_Truck[t1].role==HealAll::ROLE_NONE && h.m_Truck[t1].patient==0,
+			"switching a medic to Base medics releases its combat patient");
+		// Save/load TransferTruckModes round-trip and invalid value rejection.
+		saved.clear(); cursor=0;
+		Check(h.TransferTruckModes(false),"TransferTruckModes writes per-truck modes");
+		HealAll loaded;
+		Check(loaded.TransferTruckModes(true) && loaded.m_TruckMode[t1]==HealAll::MODE_BASE &&
+			loaded.m_TruckMode[t10]==HealAll::MODE_DEFEND && loaded.m_TruckMode[t11]==HealAll::MODE_BASE,
+			"TransferTruckModes restores exact per-truck modes");
+		int bad=99; memcpy(saved.data(),&bad,sizeof(bad)); cursor=0;
+		Check(!loaded.TransferTruckModes(true),"out-of-range truck mode is rejected on load");
+		// Manual player order clears per-truck mode override.
+		objects[10].cmd=CMD_GO; objects[10].where=Vector(900,0,0);
+		h.Execute(200,10,defense);
+		Check(h.TruckMode(10)==-1,"manual order clears per-truck Heal All mode");
+		// Stale pre-order command during the handoff window must not cancel SetTruckMode (T-1002).
+		objects[10].cmd=CMD_GO; objects[10].where=Vector(900,0,0);
+		h.SetTruckMode(10,HealAll::MODE_DEFEND);
+		h.Execute(201,10,defense);
+		Check(h.TruckMode(10)==HealAll::MODE_DEFEND && h.m_Truck[t10].job==1,
+			"SetTruckMode survives stale pre-order command during handoff window");
+	}
 	printf("%s: %d Heal All checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

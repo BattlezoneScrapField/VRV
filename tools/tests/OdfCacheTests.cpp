@@ -96,6 +96,15 @@ int main()
 	Check(held && !strcmp(held->name, "vrvunit500") && (held->scrapCost == 40), "an entry held while 99 more ODFs are looked up stays its own");
 	Check(!strcmp(GetCachedODFInfo("fvconscpu_vsr")->buildItems[1], "fbkiln_vsr"), "an early entry is read again after the clear");
 	Check(GetCachedODFInfo("FVCONSCPU_VSR") != NULL, "names are matched without case");
+	// T-995: Hadean Mega Xenomator carries 10 build items (1..9, 0 = buildItem10).
+	Odf("evwalk_vsr", { { "GameObjectClass.classLabel", "walker" }, { "GameObjectClass.scrapCost", "100" } });
+	Odf("evartl2_vsr", { { "GameObjectClass.classLabel", "artillery" }, { "GameObjectClass.scrapCost", "80" } });
+	Odf("ebfact2_vsr", { { "GameObjectClass.classLabel", "factory" },
+		{ "FactoryClass.buildItem1", "ivscav" }, { "FactoryClass.buildItem9", "evartl2_vsr" },
+		{ "FactoryClass.buildItem10", "evwalk_vsr" } });
+	const CachedODFInfo *mega = GetCachedODFInfo("ebfact2_vsr");
+	Check(mega && mega->exists && !strcmp(mega->buildItems[9], "evartl2_vsr") && !strcmp(mega->buildItems[10], "evwalk_vsr"),
+		"factory ODF cache reads all 10 build items including buildItem10");
 	printf("ODF cache: %d checks passed\n", checks);
 	return 0;
 }

@@ -22,9 +22,7 @@ BulletAimCallback bulletAim=nullptr;
 PostPickupPowerupCallback postPickup=nullptr;
 ChatMessageSentCallback chatSent=nullptr;
 VrvUnpilotedDeathCallback unpilotedDeath=nullptr;
-#ifdef VRV_TEST_HOOKS
 VrvRagdollDeathCallback ragdollDeath=nullptr;
-#endif
 vrv::engine185::EventHook damageEvent,bulletEvent,pickupEvent,chatSendEvent,chatReceiveEvent,reticleEvent;
 vrv::engine185::EventHook unpilotedDeathEvent;
 vrv::engine185::EventHook reticleDrawEvent;
@@ -88,11 +86,7 @@ void __cdecl DamageEvent(const vrv::engine185::Registers* registers) {
 }
 void __cdecl UnpilotedDeathEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
-#ifdef VRV_TEST_HOOKS
     if(!unpilotedDeath && !ragdollDeath) return;
-#else
-    if(!unpilotedDeath) return;
-#endif
     if(!registers || GetCurWorld()!=0) return;
     const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
     const auto* craft=reinterpret_cast<const unsigned char*>(registers->ecx);
@@ -110,9 +104,7 @@ void __cdecl UnpilotedDeathEvent(const vrv::engine185::Registers* registers) {
     // calls this same reviewed method directly on its still-valid ECX.
     using WhoShot=Handle (__thiscall*)(const void*);
     const Handle killer=reinterpret_cast<WhoShot>(image+0x156ad3)(craft);
-#ifdef VRV_TEST_HOOKS
     if(ragdollDeath) ragdollDeath(victim,killer,craft);
-#endif
     if(unpilotedDeath) unpilotedDeath(victim,killer);
 }
 // The round's own velocity and pose, written when its init is through: the next
@@ -420,7 +412,7 @@ bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
     const bool owned=name && (!std::strncmp(name,"|VrvHitmark",11) ||
         (!std::strncmp(name,"|VrvKillfeed",12) && (name[12]=='\0'||name[12]=='.')) ||
         !std::strncmp(name,"|VrvAvionicsApd",15) || !std::strncmp(name,"|VrvAvionicsWarn",16) ||
-        !std::strncmp(name,"|VrvAvionicsTad",15) ||
+        !std::strncmp(name,"|VrvAvionicsTad",15) || !std::strncmp(name,"|VrvAvionicsBox",15) ||
         damageEdge || ladderMark);
     if(!image || !owned || x<-32768 || y<-32768 || x>32768 || y>32768) return false;
     using Find=void* (__stdcall*)(const char*,void*);
@@ -477,9 +469,7 @@ bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom) {
 }
 void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback callback) {chatSent=callback;}
 void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback callback) {unpilotedDeath=callback;}
-#ifdef VRV_TEST_HOOKS
 void Vrv185SetRagdollDeathCallback(VrvRagdollDeathCallback callback) {ragdollDeath=callback;}
-#endif
 bool Vrv185GetEntityOdf(Handle h,char* out,size_t capacity) {
     using vrv::messages::Readable;
     if(!out || !capacity)return false;out[0]=0;
@@ -521,6 +511,23 @@ VrvVehicleControls Vrv185GetControls(Handle h) {
     value.fire=object[0x726];value.next=object[0x724];
     value.prev=object[0x725];value.special=object[0x727];
     return value;
+}
+// Live player-selected weapon bitmask (WeaponHolder+0x9c, read by the HUD
+// WeaponPanel at RVA 0x1b85ff). GetWeaponMask reads craft+0x820, which stays
+// on the ODF/AI mask when a human switches slots (T-1017).
+int Vrv185GetSelectedWeaponMask(Handle h) {
+    using vrv::messages::Readable;
+    auto* object=Object(h);
+    if(object && Readable(object,0x4bc)) {
+        const auto table=*reinterpret_cast<const void* const* const*>(object);
+        using Test=bool (__thiscall*)(const void*);
+        if(Readable(table,0xd8) && (Craft(object) || reinterpret_cast<Test>(table[0xd4/4])(object))) {
+            const auto* weapons=*reinterpret_cast<const unsigned char* const*>(object+0x4b8);
+            if(Readable(weapons,0xa0) && *reinterpret_cast<const unsigned*>(weapons+0x98)!=0)
+                return static_cast<int>(*reinterpret_cast<const unsigned*>(weapons+0x9c));
+        }
+    }
+    return static_cast<int>(GetWeaponMask(h));
 }
 long Vrv185GetLockstepTurn() {
     auto* image=Image();

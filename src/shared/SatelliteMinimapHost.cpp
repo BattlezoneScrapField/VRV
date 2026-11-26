@@ -43,6 +43,7 @@ constexpr DWORD kRvaCursorYFn    = 0x314806;
 constexpr DWORD kRvaMapScaleY    = 0x828104; // the first global WorldToMap reads
 constexpr DWORD kRvaMapRect      = 0x4aa0d8; // int left, top, right, bottom
 constexpr DWORD kRvaMapButton    = 0x4aa0e8; // ICButton* that receives clicks on the panel
+constexpr DWORD kRvaUiMouseCapture = 0xa89214; // generation-checked IControl mouse-capture weak ref
 constexpr DWORD kRvaYawSmooth    = 0xa87b954; // Satellite camera yaw, radians
 constexpr DWORD kRvaViewportRect = 0x5fc270; // int left, top, right, bottom: the game's view
 constexpr int   kQuadStride      = 0x20;
@@ -69,6 +70,7 @@ struct State {
     unsigned char *code  = nullptr;
     Site           sites[7];
     Turn           turn;
+    MapDragState   drag;
     bool           frame = false;
     float          margin = 0.f; // the backdrop's border past the panel, pixels
     bool           logged = false;
@@ -174,9 +176,39 @@ void FitButton() {
     std::memcpy(button + 0xe0, frame, sizeof(frame));
 }
 
+bool GameForeground() {
+    HWND fg = GetForegroundWindow();
+    if (!fg) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+// T-997: if the minimap ICButton retained UI mouse capture after LMB was
+// released (Alt+Tab, cursor leaving window, or empty-corner press), release
+// that stuck capture so the cursor never glues to the minimap.
+void ReleaseStuckMapCapture() {
+    if (!g.image) return;
+    const bool anyBtn = ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
+    if (anyBtn && GameForeground()) return;
+    g.drag.Reset();
+    auto *slot = reinterpret_cast<const void *const *>(g.image + kRvaMapButton);
+    if (!vrv::messages::Readable(slot, sizeof(*slot))) return;
+    const void *mapBtn = *slot;
+    if (!mapBtn) return;
+    unsigned char *ref = g.image + kRvaUiMouseCapture;
+    if (!vrv::messages::Readable(ref, 12)) return;
+    const auto *genPtr = *reinterpret_cast<const unsigned *const *>(ref + 4);
+    const void *captured = *reinterpret_cast<const void *const *>(ref + 8);
+    if (!genPtr || !vrv::messages::Readable(genPtr, sizeof(*genPtr)) ||
+        *genPtr != *reinterpret_cast<const unsigned *>(ref) || captured != mapBtn) return;
+    std::memset(ref, 0, 12);
+}
+
 // The drawn map decides the turn: its backdrop and its terrain quad come in
 // that order each frame; the points and the click use the last decision.
 void DecideTurn() {
+    ReleaseStuckMapCapture();
     const int *rect = reinterpret_cast<const int *>(g.image + kRvaMapRect);
     const float yaw = *reinterpret_cast<const float *>(g.image + kRvaYawSmooth);
     bool frame = false;
@@ -265,13 +297,24 @@ void CursorOnMap(int &x, int &y) {
 int __cdecl ClickX() { int x = 0, y = 0; CursorOnMap(x, y); return x; }
 int __cdecl ClickY() { int x = 0, y = 0; CursorOnMap(x, y); return y; }
 
-// The map button's own pressed-state test, but only inside the drawn diamond.
+// The map button's own pressed-state test, guarded against stuck capture (T-997)
+// and empty-corner clicks outside the rotated diamond.
 bool __fastcall MapPressed(void *self) {
     const unsigned char pressed = reinterpret_cast<PressedFn>(g.image + kRvaPressedFn)(self);
-    if (!pressed || !g.turn.on) return pressed != 0;
+    const bool lmbDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    const bool fg = GameForeground();
+    if (!lmbDown || !fg) {
+        ReleaseStuckMapCapture();
+        g.drag.Reset();
+        return false;
+    }
     int x = 0, y = 0;
-    RawCursor(x, y);
-    return Contains(g.turn, static_cast<float>(x), static_cast<float>(y));
+    bool inDiamond = true;
+    if (g.turn.on) {
+        RawCursor(x, y);
+        inDiamond = Contains(g.turn, static_cast<float>(x), static_cast<float>(y));
+    }
+    return UpdateMapDrag(g.drag, pressed != 0, lmbDown, fg, g.turn.on, inDiamond);
 }
 
 void Release() {

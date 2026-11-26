@@ -5,7 +5,49 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
-## VRV 0.4.5 — extractor restoration aura, articulated ragdolls & cockpit camera
+## VRV 0.4.5 — Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes
+
+- **Untouchable cumulative mobility buff & `#3932FF` HUD bar** (T-1016, SRC-889). Every
+  mobile unit (combat and service) accumulates up to +25% speed and agility over 5 min
+  of active movement without taking damage, plus up to 25% lighter gravity strictly for
+  airborne hovercraft (tracked vehicles such as Service Trucks, Scavengers and Assault
+  Tanks stay grounded). Any damage — including shield-absorbed hits — resets to 0 with a
+  30 s lockout. Displayed as a 10-segment `#3932FF` band along the inner ammo arc.
+
+- **Portable Service Pod integrated into the weapon panel** (T-1013, SRC-886). Replaces
+  the old pocket discs, SCRAP shard and JET word/counter with a clean bottom weapon-panel
+  row (raising the craft wireframe above it). Two charges restore 1500 hull + 1500 ammo
+  each (left cell spends first, right-to-left cooldown fill: 60 s use / 15 s hit block)
+  before switching to `use scrap` (30 s / 30 s).
+
+- **Experimental (IA Only) Play settings: Ragdoll & VRV Tactical Radar** (T-1018,
+  SRC-891). Added default-Off IA-only toggles in both `Esc > Play` and
+  `Main Menu > Options > Play` (persisted in `VRV-experimental.txt`, zero save-file
+  impact). Enables articulated pilot/walker death ragdolls directly in IA and completes
+  VRV Tactical Radar to playable in-game state (one-click APD/RWR/MWS/IFF/TAD/CMS,
+  `Ctrl+Alt+R` RLD mode switching `DEM`/`TSM`/`THR` with live cockpit radar grid
+  overrides, and 3D world-to-screen target reticle brackets).
+
+- **Mortar elevation ladder live fix** (T-1017, SRC-890): reads the player's live
+  selected weapon bitmask (`WeaponHolder+0x9c`) and projects ladder assets directly at
+  mission start.
+
+- **Green build-zone placement fix** (T-1015, SRC-888): relaxes `CheckFlat` (`0x27191c`)
+  so green build-zone tiles bordering differently flattened buildings no longer trigger
+  false `CAN'T DEPLOY`, while preserving every red-zone, slope and occupancy check in
+  `CheckBuildCells`.
+
+- **AutoBuild & Hadean updates** (T-984..T-994, T-1014): tech-locked combat unit
+  fallback, dual-producer scrap fairness & `CMD_DROPOFF` idle fix, `Min scavengers` in
+  VRV Orders (counting mobile scavengers only, persisted in save tail `HNTX` alongside
+  Concurrent Scrap), Hadean slot 11 (`F`) AutoBuild keeping key `0` native, plus Hadean
+  bulletholes and weapon audio projection fixes.
+
+- **Instant Action `Random Map` button, menu overlap & Map Creator fixes**
+  (T-1009..T-1012, T-1019, T-1020): `Random Map` button beneath the minimap preview
+  (click + Enter), end-of-game Main Menu / debrief overlap fix (`AutoStart`, mutual
+  `Deactivate`, `GuardShellOverlap`), Map Creator `My maps` row-index fix and
+  `Open as: Edit (no script) / Play` mode without enemy base respawns.
 
 - **Upgraded Extractors are a restoration aura** (T-980, SRC-858). An
   upgraded extractor (an ODF that provides

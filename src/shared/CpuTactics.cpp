@@ -1957,9 +1957,23 @@ bool CpuTactics::AiPocketService(int Team, Handle h)
 	auto &state = vrv::pocket::Of(h);
 	if(!vrv::pocket::Use(state, GetTime(), lastHit))
 		return false;
-	SetCurHealth(h, GetMaxHealth(h));
-	if(GetMaxAmmo(h) > 0.0f)
-		SetCurAmmo(h, (long)GetMaxAmmo(h));
+	// T-1013: the same stock service pod's 1500/1500 the player's charge
+	// gives, clamped to the pools, not a whole hull.
+	const long maxHealth = GetMaxHealth(h);
+	long newHealth = GetCurHealth(h) + vrv::pocket::kSERVICE_HEAL;
+	if((maxHealth > 0) && (newHealth > maxHealth))
+		newHealth = maxHealth;
+	if(newHealth > GetCurHealth(h))
+		SetCurHealth(h, newHealth);
+	const long maxAmmo = (long)GetMaxAmmo(h);
+	if(maxAmmo > 0)
+	{
+		long newAmmo = GetCurAmmo(h) + vrv::pocket::kSERVICE_HEAL;
+		if(newAmmo > maxAmmo)
+			newAmmo = maxAmmo;
+		if(newAmmo > GetCurAmmo(h))
+			SetCurAmmo(h, newAmmo);
+	}
 	VrvLog("Tactics: team %d unit %d spends a pocket service charge in the field (%d left)", Team, h, state.charges);
 	return true;
 }

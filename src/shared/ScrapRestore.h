@@ -1,14 +1,14 @@
 #pragma once
 
-// VRV: the ground scrap bonus (T-916, owner request SRC-798). While the
-// pocket service charges are all spent (PocketService.h), the next ground
+// VRV: the ground scrap bonus (T-916, owner request SRC-798; T-1013). While
+// the pocket service charges are all spent (PocketService.h), the next ground
 // scrap the player's craft takes gives back a tenth of what its hull and its
 // ammo are missing: the fuller the craft, the smaller the gain, and a whole
-// craft gets nothing and spends nothing. One bonus a minute, and a hit in the
-// last 15 s blocks it, the same block the pocket's own use follows. The HUD
-// shows it with the pocket HUD (GaugeHud.h, UnitOrders::PocketHud): a shard
-// and the word SCRAP while it is there, and the cooldown as the same
-// twelve-segment ring the pocket's charges use.
+// craft gets nothing and spends nothing. One bonus every 30 s (T-1013), and a
+// hit in the last 30 s blocks it, as does having taken the bonus. The HUD
+// shows it as the Portable Service Pod row (GaugeHud.h PspHudFiles,
+// UnitOrders::PocketHud): the row turns into "use scrap", and the fill bar
+// runs white while it is blocked.
 //
 // Pure rules: no engine calls, so tools/tests/ScrapRestoreTests.cpp runs this
 // same header that the mission DLL compiles. The engine side (a scrap pickup
@@ -23,7 +23,8 @@ namespace vrv
 	namespace scrap
 	{
 		static const float kRESTORE = 0.10f;  // of what is missing
-		static const double kCOOLDOWN = 60.0; // seconds between two bonuses
+		static const double kCOOLDOWN = 30.0; // seconds between two bonuses (T-1013)
+		static const double kHIT_BLOCK = 30.0; // seconds after a hit (T-1013)
 		// The engine names the craft that took the scrap in ObjectKilled. When
 		// it names none, the player's craft must stand this close to the scrap
 		// at the pickup instant: the magnet brings it in, so it is a few
@@ -52,12 +53,12 @@ namespace vrv
 				S.cooldown = 0.0;
 		}
 
-		// The same block the pocket's own use has (PocketService.h): a hit
-		// within the last kHIT_BLOCK seconds forbids the bonus. LastHit 0:
+		// A hit within the last kHIT_BLOCK seconds forbids the bonus (T-1013:
+		// 30 s, its own block, longer than the charge's 15 s). LastHit 0:
 		// never hit.
 		inline bool HitBlocked(double Now, double LastHit)
 		{
-			return pocket::HitBlocked(Now, LastHit);
+			return (LastHit > 0.0) && (Now >= LastHit) && ((Now - LastHit) < kHIT_BLOCK);
 		}
 
 		// One pool's new value: a tenth of what is missing comes back, rounded
@@ -94,25 +95,24 @@ namespace vrv
 			return true;
 		}
 
-		// Seconds the bonus is still blocked (T-931, SRC-812/813): the 60 s
-		// cooldown or the 15 s hit block, whichever lasts longer. 0: free.
-		// The value feeds the ring only; the HUD shows no digits.
+		// Seconds the bonus is still blocked (T-931, SRC-812/813): the 30 s
+		// cooldown or the 30 s hit block, whichever lasts longer. 0: free.
+		// The value feeds the fill only; the HUD shows no digits.
 		inline double BlockLeft(const State &S, double Now, double LastHit)
 		{
 			double left = (S.cooldown > 0.0) ? S.cooldown : 0.0;
 			if((LastHit > 0.0) && (Now >= LastHit))
 			{
-				const double hit = pocket::kHIT_BLOCK - (Now - LastHit);
+				const double hit = kHIT_BLOCK - (Now - LastHit);
 				if(hit > left)
 					left = hit;
 			}
 			return (left > 0.0) ? left : 0.0;
 		}
 
-		// The scrap ring's lit arcs (T-926, SRC-807): the 60 s cooldown or the
-		// 15 s hit block, whichever lasts longer, each against its own length,
-		// so a hit after an attack shows its countdown as the pocket ring
-		// does. 0: nothing blocks.
+		// The scrap fill's lit segments (T-926, SRC-807; T-1013): the 30 s
+		// cooldown or the 30 s hit block, whichever lasts longer, each against
+		// its own length. 0: nothing blocks.
 		inline int RingArcs(const State &S, double Now, double LastHit, int Segments)
 		{
 			if(Segments <= 0)
@@ -123,9 +123,9 @@ namespace vrv
 			double span = kCOOLDOWN;
 			if((LastHit > 0.0) && (Now >= LastHit))
 			{
-				const double hit = pocket::kHIT_BLOCK - (Now - LastHit);
+				const double hit = kHIT_BLOCK - (Now - LastHit);
 				if((hit > 0.0) && (hit >= left))
-					span = pocket::kHIT_BLOCK;
+					span = kHIT_BLOCK;
 			}
 			if(left >= span)
 				return 0;

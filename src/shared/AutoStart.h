@@ -82,7 +82,9 @@ inline bool Armed(const std::string &text) { return text.find("Timer::TimeOut") 
 static const char kENTRY[] = "bzshell_init.cfg";
 // OpenMap: Map Creator's Create (MapPreparation.cpp CreateMap), under the
 // same cover, opens the new map (Selected) in the editor's host.
-enum class Page { Main, MapCreator, MapPool, Start, OpenMap };
+// MapReturn: a shell.single.launch trip or Map Creator map returning to the
+// main screen, where PostPreMovie leaves the campaign page open underneath.
+enum class Page { Main, MapReturn, MapCreator, MapPool, Start, OpenMap };
 // The start's cover waits this long for the shell to be built before it runs
 // the roll (a start while the menu was still being built ended the game),
 // and shows the main screen if no game came after kSTART_FALLBACK_MS.
@@ -96,7 +98,7 @@ static const int kSTART_DELAY_MS = 1000, kSTART_FALLBACK_MS = 20000;
 // activation it stayed behind the panel. The pool editor's map list takes the
 // Instant Action list's place, and the map the trip changed (Selected, a
 // file the shell can take) is selected again. Start runs the roll of Mode.
-inline std::string Entry(Page page, Mode start = Mode::None, const std::string &selected = std::string())
+inline std::string Entry(Page page, Mode start = Mode::None, const std::string &selected = std::string(), bool edit = true)
 {
 	// A map name for the shell: letters, digits, _ and one .bzn, nothing to quote.
 	const bool openable = selected.size() > 4 && selected.size() <= 40 && selected.compare(selected.size() - 4, 4, ".bzn") == 0 &&
@@ -111,24 +113,31 @@ inline std::string Entry(Page page, Mode start = Mode::None, const std::string &
 			start == Mode::MpiNow ? "MPI NOW: hosting the game..." : "PLAY NOW: starting the game...") + "\");\n\t}\n";
 		text += "\tCreateControl(\"Go\", \"TIMER\")\n\t{\n\t\tPollInterval(" + std::to_string(kSTART_DELAY_MS) + ");\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n";
 		text += "\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(" + std::to_string(kSTART_FALLBACK_MS) + ");\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Menu\");\n\t}\n";
-		if(page == Page::OpenMap) text += "\tOnEvent(\"Go\")\n\t{\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\n\t\tCmd(\"vrv.maps.edit 1\");\n\t\tCmd(\"shell.single.launch " + selected + "\");\n\t}\n";
+		if(page == Page::OpenMap) text += std::string("\tOnEvent(\"Go\")\n\t{\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\n\t\tCmd(\"vrv.maps.edit ") + (edit ? "1" : "0") + "\");\n\t\tCmd(\"shell.single.launch " + selected + "\");\n\t}\n";
 		else text += std::string("\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|") + roll + "\");\n\t\tActivate(\"|" + roll + "\");\n\t}\n";
 		text += "\tOnEvent(\"Menu\")\n\t{\n\t\tDeactivate(\"|VrvStarting\");\n\t\tCmd(\"iface.fadein ShellMain\");\n\t}\n}\nCmd(\"iface.activate VrvStarting\");\n";
 		return text;
 	}
 	std::string text = "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n";
-	if(page == Page::Main || page == Page::Start || page == Page::OpenMap) return text;
-	// A map Map Creator opened went through shell.single.launch: back in the
-	// shell, the game shows the campaign's page (bzshell.cfg PostPreMovie:
-	// ShellSingle, its briefing and its movie), and VRV's page and later the
-	// main screen showed on top of it (T-450). The return closes it first.
+	// Normal IA, campaign and multiplayer matches return straight through the
+	// stock entry so a delayed timer never overlays ShellMain onto InstantDeBrief,
+	// SingleDeBrief, ShellMultiEnd or ShellInstant (T-1020).
+	if(page == Page::Main || page == Page::Start) return text;
+	// Menu trips and Map Creator maps launched via shell.single.launch come back
+	// through the engine's PostPreMovie, which shows ShellSingle underneath
+	// (T-450). Close every campaign, debrief and sibling page before showing the
+	// requested screen.
 	text += "CreateControl(\"VrvReturn\", \"WINDOW\")\n{\n\tGeometry(\"LEFT\", \"TOP\");\n\tSize(1, 1);\n\tStyle(\"TRANSPARENT\", \"INERT\");\n"
 		"\tCreateControl(\"Wait\", \"TIMER\")\n\t{\n\t\tPollInterval(600);\n\t\tOneShot();\n\t\tNotifyParent(\"Timer::TimeOut\", \"Go\");\n\t}\n"
 		"\tOnEvent(\"Go\")\n\t{\n\t\tDeactivate(\"|VrvReturn\");\n";
-	for(const char *campaign : { "ShellSingle", "Data", "Technology", "SingleBriefing", "SingleArchive" })
-		text += std::string("\t\tDeactivate(\"|") + campaign + "\");\n";
+	for(const char *sibling : { "ShellSingle", "Data", "Technology", "SingleBriefing", "SingleArchive",
+		"SingleDeBrief", "SingleDeBrief2", "InstantDeBrief", "InstantDeBrief2", "ShellInstant",
+		"ShellMulti", "ShellMultiEnd", "ShellLoad", "OptionPanel", "ShellPreMods",
+		"ShellVrvPlay", "ShellVrvMpi", "ShellVrvMaps" })
+		text += std::string("\t\tDeactivate(\"|") + sibling + "\");\n";
 	text += "\t\tFadeOut(\"|ShellMain\");\n";
 	if(page == Page::MapCreator) text += "\t\tFadeIn(\"|ShellVrvMaps\");\n";
+	else if(page == Page::OpenMap || page == Page::MapReturn) text += "\t\tFadeIn(\"|ShellMain\");\n";
 	else
 	{
 		text += "\t\tFadeIn(\"|ShellInstant\");\n\t\tActivate(\"|VrvPoolPanel\");\n\t\tDeactivate(\"|VrvPoolList\");\n\t\tActivate(\"|VrvPoolList\");\n"

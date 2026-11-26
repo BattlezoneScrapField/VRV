@@ -265,6 +265,120 @@ int main(int argc,char** argv) {
         Check(projected.find("// preserved")!=projected.npos);
         Check(Get(lines,"gameobjectclass","ainame")=="\"AttachWingman\"");
         Check(Get(Lines(ProjectOdf("[Other]\nkeep=7\n",recipe)),"craftclass","canhunt")=="1");
+        // T-985: a BuildGroup recipe appends a whole factory/armory submenu.
+        const auto grouped=ProjectOdf(source,recipe+"[BuildGroup.Hedoux]\nbuildLabel=\"Hedoux\"\nbuildItem1=evatank\nbuildItem2=evatanku\n");
+        Check(Get(Lines(grouped),"hedoux","buildlabel")=="\"Hedoux\"");
+        Check(Get(Lines(grouped),"hedoux","builditem1")=="evatank" && Get(Lines(grouped),"hedoux","builditem2")=="evatanku");
+        Check(Get(Lines(grouped),"craftclass","canhunt")=="1");
+        // A Hadean factory gets groups 1..9; the old slot 10 (key 0) moves to 9.
+        const std::map<std::string,std::string> factory{{"ebfact2.odf",
+            "[GameObjectClass]\nclassLabel = \"factory\"\n[FactoryClass]\nbuildItem1 = evmort\nbuildItem5 = evmislw\n"
+            "buildItem6 = evatanku\nbuildItem7 = evatanks\nbuildItem8 = evkami\nbuildItem9 = evartl2\nbuildItem10 = evwalk\n"}};
+        // T-986: deployables (DeployBuildingClass / DeployBuildingHClass) and
+        // constructors disable the extra build-zone check without duplicating
+        // existing sections, and weapon audio projection skips NULL fireSound,
+        // preserves binary WAV bytes and prior projections, and avoids double-prefixing.
+        const std::map<std::string,std::string> rigs{
+            {"evcons.odf","[GameObjectClass]\nclassLabel = \"constructionrig\"\n[ConstructionRigClass]\nbuildItem1 = ebpgen\n"},
+            {"evcons_vsr.odf","[GameObjectClass]\nclassLabel = \"evcons\"\n"},
+            {"evrecy_vsr.odf","[GameObjectClass]\nclassLabel = \"evrecy\"\n[DeployBuildingClass]\ndeployName = \"ebrecym_vsr\"\nDoExtraBuildzoneCheck = true\n"},
+            {"fvrecy_h.odf","[GameObjectClass]\nclassLabel = \"recyclervehicleh\"\n[DeployBuildingHClass]\ndeployName = \"fbrecy\"\n"},
+            {"evscav.odf","[GameObjectClass]\nclassLabel = \"scavenger\"\n"},
+            {"evscav_vsr.odf","[GameObjectClass]\nclassLabel = \"evscav\"\n"},
+            {"ivtank.odf","[GameObjectClass]\nclassLabel = \"wingman\"\n"}};
+        std::map<std::string,std::string> zones;
+        Check(ProjectDeployZone(rigs,zones)==6 && zones.count("evcons.odf") && zones.count("evcons_vsr.odf") &&
+            zones.count("evrecy_vsr.odf") && zones.count("fvrecy_h.odf") && zones.count("evscav.odf") &&
+            zones.count("evscav_vsr.odf") && !zones.count("ivtank.odf"));
+        Check(Get(Lines(zones.at("evcons.odf")),"deploybuildingclass","doextrabuildzonecheck")=="false");
+        Check(Get(Lines(zones.at("evcons_vsr.odf")),"deploybuildingclass","doextrabuildzonecheck")=="false");
+        Check(Get(Lines(zones.at("evrecy_vsr.odf")),"deploybuildingclass","doextrabuildzonecheck")=="false");
+        Check(zones.at("evrecy_vsr.odf").find("[DeployBuildingClass]")==zones.at("evrecy_vsr.odf").rfind("[DeployBuildingClass]"));
+        Check(Get(Lines(zones.at("fvrecy_h.odf")),"deploybuildinghclass","doextrabuildzonecheck")=="false");
+        Check(Get(Lines(zones.at("evscav_vsr.odf")),"deploybuildingclass","doextrabuildzonecheck")=="false");
+        {
+            const std::map<std::string,std::string> audioOriginals{
+                {"GCPHCG_A.ODF","[WeaponClass]\nclassLabel = \"machinegun\"\nfireSound = \"hadchaina.wav\"\n"},
+                {"gcphcg_c.odf","[WeaponClass]\nclassLabel = \"machinegun\"\nfireSound = \"hadchain.wav\"\n"},
+                {"child.odf","[WeaponClass]\nclassLabel = \"gcphcg_c\"\n"},
+                {"zchild.odf","[WeaponClass]\nclassLabel = \"gcphcg_c\"\n"},
+                {"zchild_a.odf","[WeaponClass]\nclassLabel = \"gcphcg_a\"\n"},
+                {"gblinkcampod.odf","[WeaponClass]\nclassLabel = \"cannon\"\nfireSound = \"NULL\"\n"}};
+            const std::string wave("RIFF\x10\x00\x00\x00WAVEdata\x01\x00",18);
+            const std::string waveA("RIFF\x0c\x00\x00\x00WAVE\x00\x00\x00\x00",16);
+            std::map<std::string,std::string> audio{{"gcphcg_c.odf","[WeaponClass]\nclassLabel = \"machinegun\"\nfireSound = \"hadchain.wav\"\nshotDelay = 0.2\n"}};
+            const auto reader=[&](const std::string& name){
+                if(name=="hadchain.wav")return wave;
+                if(name=="hadchaina.wav")return waveA;
+                return std::string();
+            };
+            Check(ProjectWeaponAudio(audioOriginals,audio,reader)==7);
+            Check(audio.count("vrv_audio_hadchain.wav") && audio.at("vrv_audio_hadchain.wav")==wave);
+            Check(audio.count("vrv_audio_hadchaina.wav") && audio.at("vrv_audio_hadchaina.wav")==waveA);
+            Check(Get(Lines(audio.at("gcphcg_c.odf")),"weaponclass","firesound")=="\"vrv_audio_hadchain.wav\"");
+            Check(Get(Lines(audio.at("gcphcg_c.odf")),"weaponclass","shotdelay")=="0.2");
+            Check(Get(Lines(audio.at("child.odf")),"weaponclass","firesound")=="\"vrv_audio_hadchain.wav\"");
+            Check(Get(Lines(audio.at("zchild.odf")),"weaponclass","firesound")=="\"vrv_audio_hadchain.wav\"");
+            Check(Get(Lines(audio.at("zchild_a.odf")),"weaponclass","firesound")=="\"vrv_audio_hadchaina.wav\"");
+            Check(!audio.count("gblinkcampod.odf") && !audio.count("vrv_audio_null"));
+            const auto once=audio;
+            Check(ProjectWeaponAudio(audioOriginals,audio,reader)==5 && audio==once);
+            std::map<std::string,std::string> invalidAudio;
+            Check(ProjectWeaponAudio(audioOriginals,invalidAudio,[](const std::string&){return std::string();})==0 && invalidAudio.empty());
+            std::map<std::string,std::string> aliasTaken{{"vrv_audio_hadchain.wav","[Other]\nkeep=1\n"}};
+            Check(ProjectWeaponAudio(audioOriginals,aliasTaken,reader)==6);
+            Check(aliasTaken.at("vrv_audio_hadchain.wav")=="[Other]\nkeep=1\n");
+            Check(Get(Lines(aliasTaken.at("child.odf")),"weaponclass","firesound")=="\"vrv_audio_hadchain.wav\"");
+        }
+        std::map<std::string,std::string> factories;
+        Check(ProjectHadeanFactories(factory,factories)==1 && factories.count("ebfact2.odf"));
+        const auto flines=Lines(factories.at("ebfact2.odf"));
+        Check(Get(flines,"buildgroup6","builditem1")=="evatanku" && Get(flines,"buildgroup7","builditem1")=="evatanks" &&
+            Get(flines,"buildgroup7","builditem3")=="evartl2");
+        Check(Get(flines,"buildgroup9","builditem1")=="evwalk" && Get(flines,"factoryclass","builditem6")=="\"\"" &&
+            Get(flines,"factoryclass","builditem7")=="\"\"" && Get(flines,"factoryclass","builditem8")=="\"\"" &&
+            Get(flines,"factoryclass","builditem9")=="\"\"" && Get(flines,"factoryclass","builditem10")=="\"\"");
+        const std::map<std::string,std::string> upperFactory{{"EBFACT2.ODF",
+            "[GameObjectClass]\nclassLabel = \"factory\"\n[FactoryClass]\nbuildItem6 = evatank\n"}};
+        std::map<std::string,std::string> upperFactories;
+        Check(ProjectHadeanFactories(upperFactory,upperFactories)==1 && upperFactories.count("EBFACT2.ODF"));
+        Check(Get(Lines(upperFactories.at("EBFACT2.ODF")),"buildgroup6","builditem1")=="evatank");
+        Check(Get(Lines(upperFactories.at("EBFACT2.ODF")),"buildgroup6","builditem2").empty());
+        {
+            const std::map<std::string,std::string> normalFactory{{"ebfact.odf",
+                "[GameObjectClass]\nclassLabel=\"factory\"\n[FactoryClass]\nbuildItem6=evatankl\nbuildItem7=evartl\n[BuildGroup1]\nbuildLabel=\"Old\"\nbuildItem1=evmort\n[Lod1]\ngeometryName=\"old_lod.xsi\"\n"},
+                {"evatanku.odf","[GameObjectClass]\nclassLabel=\"evatank\"\n"}};
+            std::map<std::string,std::string> normalProjected;
+            Check(ProjectHadeanFactories(normalFactory,normalProjected)==1);
+            const auto firstPass=normalProjected.at("ebfact.odf");
+            ProjectHadeanFactories(normalFactory,normalProjected);
+            Check(normalProjected.at("ebfact.odf")==firstPass);
+            const auto normal=Lines(normalProjected.at("ebfact.odf"));
+            Check(Get(normal,"buildgroup6","builditem1")=="evatankl" && Get(normal,"buildgroup6","builditem2")=="evatanku");
+            Check(Get(normal,"buildgroup7","builditem1")=="evartl");
+            Check(Get(normal,"buildgroup7","builditem2").empty());
+            Check(Get(normal,"buildgroup1","builditem1").empty());
+            Check(Get(normal,"buildgroup1","buildlabel").empty());
+            Check(Get(normal,"lod1","geometryname")=="\"old_lod.xsi\"");
+            Check(normalProjected.at("ebfact.odf").find("[BuildGroup1]")==std::string::npos);
+            Check(normalProjected.at("ebfact.odf").find("[Lod1]")!=std::string::npos);
+        }
+        // T-987: VSR Hadean factories inherit classLabel from ebfact/ebfact2
+        // (not literal "factory") and use _vsr unit suffixes; key 0 must still
+        // be freed so AutoBuild never overlaps Krahanos (buildItem10).
+        {
+            const std::map<std::string,std::string> vsrFactory{
+                {"ebfact2.odf","[GameObjectClass]\nclassLabel=\"factory\"\n[FactoryClass]\nbuildItem6=evatanku\nbuildItem7=evatanks\nbuildItem8=evkami\nbuildItem9=evartl2\nbuildItem10=evwalk\n"},
+                {"ebfact2_vsr.odf","[GameObjectClass]\nclassLabel=\"ebfact2\"\n[FactoryClass]\nbuildItem1=evmort_vsr\nbuildItem6=evatanku_vsr\nbuildItem7=evatanks_vsr\nbuildItem8=evkami_vsr\nbuildItem9=evartl2_vsr\nbuildItem10=evwalk_vsr\n"},
+                {"ebfact2cpuinsane_vsr.odf","[GameObjectClass]\nclassLabel=\"ebfact2_vsr\"\n[FactoryClass]\nbuildItem6=evatankucpuinsane_vsr\nbuildItem10=evwalkcpuinsane_vsr\n"},
+                {"evatanks_vsr.odf","[GameObjectClass]\nclassLabel=\"evatank\"\n"}};
+            std::map<std::string,std::string> vsrOut;
+            Check(ProjectHadeanFactories(vsrFactory,vsrOut)==2 && vsrOut.count("ebfact2_vsr.odf") && !vsrOut.count("ebfact2cpuinsane_vsr.odf"));
+            const auto vlines=Lines(vsrOut.at("ebfact2_vsr.odf"));
+            Check(Get(vlines,"buildgroup6","builditem1")=="evatanku_vsr" && Get(vlines,"buildgroup6","builditem2")=="evatanks_vsr");
+            Check(Get(vlines,"buildgroup7","builditem1")=="evatanks_vsr" && Get(vlines,"buildgroup7","builditem3")=="evartl2_vsr");
+            Check(Get(vlines,"buildgroup9","builditem1")=="evwalk_vsr" && Get(vlines,"factoryclass","builditem10")=="\"\"");
+        }
         Reject([&]{ProjectOdf(source,recipe+"[Unknown]\nx=1\n");});
         Reject([&]{ProjectOdf(source,"[VRVRecipe]\nsource=../a.odf\n");});
         Reject([&]{ProjectOdf(source,recipe+"[Set.CraftClass]\ncanHunt=2\n");});
@@ -279,8 +393,8 @@ int main(int argc,char** argv) {
         Check(videoKeys.find("view.interface")==videoKeys.npos && videoKeys.find("view.set.freeeye")!=videoKeys.npos);
         const std::string panel="CreateControl(\"CommandPanel\",\"WINDOW\")\n{\nOnEvent(\"PressCommand0\") { Cmd(\"control.command.item0.trigger\"); }\n}\n";
         Check(ProjectCommand(panel,"OWN_ROWS").find("OWN_ROWS")!=std::string::npos);
-        const auto routed=ProjectCommand(panel+"OnEvent(\"PressCommand7\") {Cmd(\"control.command.item7.trigger\");}\n","OWN_ROWS");
-        Check(routed.find("script.vrv.tactical.key7")!=std::string::npos&&routed.find("control.command.item0.trigger")!=std::string::npos);
+        const auto routed=ProjectCommand(panel+"OnEvent(\"PressCommand5\") {Cmd(\"control.command.item5.trigger\");}\nOnEvent(\"PressCommand7\") {Cmd(\"control.command.item7.trigger\");}\n","OWN_ROWS");
+        Check(routed.find("script.vrv.tactical.key5")!=std::string::npos&&routed.find("script.vrv.tactical.key7")!=std::string::npos&&routed.find("control.command.item0.trigger")!=std::string::npos);
         Reject([&]{ProjectCommand(panel+panel,"ROWS");});
         Reject([&]{ProjectCommand("unknown","ROWS");});
         Reject([&]{ProjectCommand(panel+"// VRV COMMAND ROOTS BEGIN","ROWS");});
@@ -296,10 +410,13 @@ int main(int argc,char** argv) {
         fixed="DefineControlType(\"CommandPanelKey4\", \"STATIC\") {}\n"+fixed;
         const std::string own="CreateControl(\"VrvCommand4\", \"STATIC\")\n{\n\tPos(10, 177); Size(230, 16);\n\tCreateControl(\"Key\", \"CommandPanelKey\") { Text(\"4\"); }\n"
             "\tCreateControl(\"BG2\", \"CommandPanelItemBG2\") {}\n}\n"
+            "CreateControl(\"VrvCommand0PodOn\", \"STATIC\")\n{\n\tPos(10, 279); Size(230, 16); Style(\"TRANSPARENT\");\n\tCreateControl(\"Key\", \"CommandPanelKey\") {Text(\"0\");}\n}\n"
             "CreateControl(\"VrvCommand0On\", \"STATIC\")\n{\n\tPos(10, 279); Size(230, 16); Style(\"TRANSPARENT\");\n\tCreateControl(\"Key\", \"CommandPanelKey\") {Text(\"0\");}\n}\n"
+            "CreateControl(\"VrvCommandFOn\", \"STATIC\")\n{\n\tPos(10, 296); Size(230, 16); Style(\"TRANSPARENT\");\n\tCreateControl(\"Key\", \"CommandPanelKey\") {Text(\"F\");}\n}\n"
             "CreateControl(\"VrvTacticalRefresh\", \"STATIC\") { Size(1,1); }\n";
         const auto onRows=ProjectCommand(fixed,own);
-        Check(onRows.find("Pos(2, 114); Size(170, 16);")!=onRows.npos && onRows.find("Pos(2, 186); Size(170, 16); Style(\"TRANSPARENT\");")!=onRows.npos);
+        Check(onRows.find("Pos(2, 114); Size(170, 16);")!=onRows.npos && onRows.find("Pos(2, 186); Size(170, 16); Style(\"TRANSPARENT\");")!=onRows.npos &&
+              onRows.find("Pos(2, 198); Size(170, 16); Style(\"TRANSPARENT\");")!=onRows.npos && onRows.find("{Text(\"F\");}")!=onRows.npos);
         Check(onRows.find("Pos(10,")==onRows.npos && onRows.find("\"CommandPanelItemBG_RightCap\") {}\n}")!=onRows.npos && onRows.find("CommandPanelItemBG2")==onRows.npos);
         Check(onRows.find("PersistentBasePanel")<onRows.find("VrvCommand4") && onRows.find("VrvTacticalRefresh")<onRows.find("RequirePopup"));
         // The panel's own key 4; 0 has none, its text stays.
@@ -1067,6 +1184,73 @@ int main(int argc,char** argv) {
                 std::vector<std::string> layeredImpacts;std::map<std::string,BlastInfo> layeredBlasts;
                 ProjectDecalSources(sourceOriginals,layered,none,layeredImpacts,layeredBlasts);
                 Check(layered.at("loose.odf").find("lifeSpan = 3")!=std::string::npos && layered.at("loose.odf").find("vrvd_other_xbulgnd")!=std::string::npos); // renaming keeps the projected round's text
+            }
+            // T-984: a person hit names its own explosion (xplPerson), not the
+            // vehicle's. It must register as a hit and carry the gun's profile
+            // so a Hadean Particle Gun leaves the same hole as on a craft.
+            {
+                using vrv::hitmarker::Gun;
+                const std::map<std::string,std::string> personOriginals{
+                    {"ggcph.odf","[WeaponClass]\nordName = \"cphcg\"\nwpnCategory = \"GUN\"\n"},
+                    {"ghand.odf","[WeaponClass]\nordName = \"hand_x\"\nwpnCategory = \"HAND\"\n"},
+                    {"cphcg.odf","[OrdnanceClass]\nclassLabel = \"bullet\"\nxplGround = \"xhcggnd\"\nxplVehicle = \"xhcgcar\"\nxplPerson = \"xhcgper\"\n"},
+                    {"hand_x.odf","[OrdnanceClass]\nclassLabel = \"bullet\"\nxplVehicle = \"xhcgcar\"\n"},
+                    {"xhcggnd.odf","[ExplosionClass]\ndamageRadius = 0\n"},
+                    {"xhcgcar.odf","[ExplosionClass]\ndamageRadius = 0\n"},
+                    {"xhcgper.odf","[ExplosionClass]\ndamageRadius = 0\n"}};
+                const auto none=[](const std::string&){return std::string();};
+                std::map<std::string,std::string> personFx;std::vector<std::string> personImpacts;std::map<std::string,BlastInfo> personBlasts;
+                ProjectWeaponFx(personOriginals,personFx,none,&personImpacts,Chips(),&personBlasts);
+                ProjectDecalSources(personOriginals,personFx,none,personImpacts,personBlasts);
+                Check(std::find(personImpacts.begin(),personImpacts.end(),"xhcgper")!=personImpacts.end());
+                Check(personBlasts.count("xhcgper") && personBlasts.at("xhcgper").source==Gun);
+                Check(personFx.count("vrvd_hand_xhcgcar.odf") && !personFx.count("vrvd_hand_xhcgper.odf"));
+                const Doc handPerson(Lines(personFx.at("hand_x.odf")));
+                Check(handPerson.Get("ordnanceclass","xplperson").empty());
+                std::map<std::string,std::string> personFxAgain;std::vector<std::string> personImpactsAgain{"xhcgcar","xhcggnd"};std::map<std::string,BlastInfo> personBlastsAgain;
+                ProjectWeaponFx(personOriginals,personFxAgain,none,&personImpactsAgain,Chips(),&personBlastsAgain);
+                ProjectDecalSources(personOriginals,personFxAgain,none,personImpactsAgain,personBlastsAgain);
+                Check(personFxAgain==personFx && personImpactsAgain==personImpacts && personBlastsAgain.size()==personBlasts.size());
+                for(const auto& b : personBlasts) {
+                    const auto at=personBlastsAgain.find(b.first);
+                    Check(at!=personBlastsAgain.end() && at->second.damage==b.second.damage && at->second.radius==b.second.radius &&
+                        at->second.mortar==b.second.mortar && at->second.source==b.second.source);
+                }
+                // The T-984 person-hit projection alone did not repair a live pack.
+                // An impact registered after PrepareWorkshopRuntimeData must be folded
+                // into the observer's names, not replace the stock list.
+                std::vector<std::string> mergedImpacts{"xbulgnd","xhcgcar"};
+                std::map<std::string,BlastInfo> mergedBlasts;
+                std::map<std::string,std::string> mergedFx;
+                ProjectWeaponFx(personOriginals,mergedFx,none,&mergedImpacts,Chips(),&mergedBlasts);
+                Check(std::find(mergedImpacts.begin(),mergedImpacts.end(),"xhcgper")!=mergedImpacts.end());
+                Check(!mergedBlasts.empty());
+                ProjectDecalSources(personOriginals,mergedFx,none,mergedImpacts,mergedBlasts);
+                Check(!mergedBlasts.empty() && mergedBlasts.count("xhcgcar"));
+                // T-988: Hadean child ordnance inheriting xpl* from an external parent
+                // and ChargeGun weapons (ordName = NULL, [ChargeGunClass] ordName2..N)
+                // must register their explosions and weapon category for bulletholes.
+                const std::map<std::string,std::string> hadeanOriginals{
+                    {"gcphlaser_gt.odf","[WeaponClass]\nclassLabel = \"gcphlaser\"\nordName = \"heavylaser_gt\"\n"},
+                    {"heavylaser_gt.odf","[OrdnanceClass]\nclassLabel = \"heavylaser\"\n"},
+                    {"eglase_a.odf","[WeaponClass]\nclassLabel = \"chargegun\"\nordName = NULL\nwpnCategory = \"HAND\"\n[ChargeGunClass]\nordName1 = NULL\nordName2 = \"elase_a\"\n"},
+                    {"elase_a.odf","[OrdnanceClass]\nclassLabel = \"beam\"\nxplGround = \"xelasegnd\"\nxplVehicle = \"xelasecar\"\nxplBuilding = \"xelasebld\"\n"},
+                    {"xelasegnd.odf","[ExplosionClass]\ndamageRadius = 0\n"},
+                    {"xelasecar.odf","[ExplosionClass]\ndamageRadius = 0\n"},
+                    {"xelasebld.odf","[ExplosionClass]\ndamageRadius = 0\n"}};
+                const auto externalHadean=[](const std::string& name) -> std::string {
+                    if(name=="gcphlaser.odf") return "[WeaponClass]\nclassLabel = \"cannon\"\nwpnCategory = \"CANN\"\n";
+                    if(name=="heavylaser.odf") return "[OrdnanceClass]\nclassLabel = \"bullet\"\nxplGround = \"xcplasgnda\"\nxplVehicle = \"xcplascargt\"\nxplBuilding = \"xcplasblda\"\ndamageValue(N) = 25\n";
+                    if(name=="xcplasgnda.odf" || name=="xcplascargt.odf" || name=="xcplasblda.odf") return "[ExplosionClass]\ndamageRadius = 0\n";
+                    return std::string();
+                };
+                std::map<std::string,std::string> hadFx;std::vector<std::string> hadImpacts;std::map<std::string,BlastInfo> hadBlasts;
+                ProjectWeaponFx(hadeanOriginals,hadFx,externalHadean,&hadImpacts,Chips(),&hadBlasts);
+                ProjectDecalSources(hadeanOriginals,hadFx,externalHadean,hadImpacts,hadBlasts);
+                for(const char* hadeanHit : {"xcplasgnda","xcplascargt","xcplasblda","xelasegnd","xelasecar","xelasebld"})
+                    Check(std::find(hadImpacts.begin(),hadImpacts.end(),hadeanHit)!=hadImpacts.end());
+                Check(hadBlasts.count("xcplascargt") && hadBlasts.at("xcplascargt").source==vrv::hitmarker::Cannon && hadBlasts.at("xcplascargt").damage>=25.f);
+                Check(hadBlasts.count("xelasecar") && hadBlasts.at("xelasecar").source==vrv::hitmarker::Hand);
             }
             // All or nothing: a file it cannot read leaves Projected as it was.
             std::map<std::string,std::string> untouched{{"xhitgnd.odf","kept"}};

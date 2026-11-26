@@ -1,7 +1,7 @@
-// T-916 / SRC-798: the ground scrap bonus rules the mission DLL compiles
-// (src/shared/ScrapRestore.h). The header is engine-free, so this fixture
-// runs it directly: the empty pocket, the tenth of what is missing, the 60 s
-// cooldown, the 15 s block after a hit, and the per-craft timers.
+// T-916 / SRC-798, T-1013: the ground scrap bonus rules the mission DLL
+// compiles (src/shared/ScrapRestore.h). The header is engine-free, so this
+// fixture runs it directly: the empty pocket, the tenth of what is missing,
+// the 30 s cooldown, the 30 s block after a hit, and the per-craft timers.
 #include "ScrapRestore.h"
 #include <cstdio>
 #include <cstdlib>
@@ -21,7 +21,8 @@ int main()
 {
 	using namespace vrv::scrap;
 	Check(kRESTORE == 0.10f, "a tenth of what is missing comes back");
-	Check(kCOOLDOWN == 60.0, "one bonus a minute");
+	Check(kCOOLDOWN == 30.0, "one bonus every 30 s (T-1013)");
+	Check(kHIT_BLOCK == 30.0, "a hit blocks the bonus for 30 s (T-1013)");
 	Check(kPICKUP_RANGE > 0.0f, "a pickup without a named taker has a reach");
 	Check(kABSORB_RANGE == 15.0f, "a Q absorb reaches exactly the owner's 15 m (T-933)");
 
@@ -48,22 +49,22 @@ int main()
 		Check(Ready(s, 100.0, 0.0, 0, true), "an empty pocket with something missing can take it");
 		Check(!Ready(s, 100.0, 0.0, 0, false), "a whole craft has nothing to gain");
 		Check(!Take(s, 100.0, 0.0, 2, true) && s.cooldown == 0.0, "a refused take starts no cooldown");
-		Check(Take(s, 100.0, 0.0, 0, true) && s.cooldown == 60.0, "taking it starts the 60 s cooldown");
+		Check(Take(s, 100.0, 0.0, 0, true) && s.cooldown == 30.0, "taking it starts the 30 s cooldown");
 		Check(!Take(s, 100.0, 0.0, 0, true), "a second scrap inside the cooldown gives nothing");
-		Tick(s, 59.9);
-		Check(!Ready(s, 159.9, 0.0, 0, true), "59.9 s is not enough");
+		Tick(s, 29.9);
+		Check(!Ready(s, 129.9, 0.0, 0, true), "29.9 s is not enough");
 		Tick(s, 0.1);
-		Check(Ready(s, 160.0, 0.0, 0, true), "60 s later the bonus is ready again");
+		Check(Ready(s, 130.0, 0.0, 0, true), "30 s later the bonus is ready again");
 	}
 
 	{
 		State s;
 		Check(!HitBlocked(50.0, 0.0), "never hit: no block");
-		Check(HitBlocked(50.0, 40.0) && HitBlocked(50.0, 35.001), "a hit 10 s or 14.999 s ago blocks the bonus");
-		Check(!HitBlocked(50.0, 35.0), "exactly 15 s after a hit the block is over");
+		Check(HitBlocked(50.0, 40.0) && HitBlocked(50.0, 20.001), "a hit 10 s or 29.999 s ago blocks the bonus");
+		Check(!HitBlocked(50.0, 20.0), "exactly 30 s after a hit the block is over");
 		Check(!HitBlocked(50.0, 55.0), "a hit timestamp in the future never blocks");
 		Check(!Take(s, 50.0, 48.0, 0, true) && s.cooldown == 0.0, "a hit 2 s ago refuses the bonus without spending it");
-		Check(Take(s, 50.0, 34.0, 0, true) && s.cooldown == 60.0, "a hit 16 s ago leaves the bonus usable");
+		Check(Take(s, 50.0, 19.0, 0, true) && s.cooldown == 30.0, "a hit 31 s ago leaves the bonus usable");
 	}
 
 	{
@@ -71,15 +72,16 @@ int main()
 		State s;
 		Check(RingArcs(s, 50.0, 0.0, 12) == 0, "nothing blocks: no arcs");
 		Check(RingArcs(s, 50.0, 50.0, 12) == 0, "the hit instant starts the ring empty");
-		Check(RingArcs(s, 50.0, 48.0, 12) == 1, "a hit 2 s ago lights the first arc");
-		Check(RingArcs(s, 50.0, 35.1, 12) == 11, "a hit 14.9 s ago nearly fills the ring");
-		Check(RingArcs(s, 50.0, 35.0, 12) == 0, "15 s after the hit the block is over");
-		s.cooldown = 30.0;
-		Check(RingArcs(s, 100.0, 0.0, 12) == 6, "half the 60 s cooldown lights half the ring");
+		Check(RingArcs(s, 50.0, 48.0, 12) == 0, "a hit 2 s ago has just started the 30 s fill (0 of 12)");
+		Check(RingArcs(s, 50.0, 44.0, 12) == 2, "a hit 6 s ago has run a fifth of the 30 s fill (2 of 12)");
+		Check(RingArcs(s, 50.0, 35.1, 12) == 5, "a hit 14.9 s ago has half filled the 30 s ring (5 of 12)");
+		Check(RingArcs(s, 50.0, 20.0, 12) == 0, "30 s after the hit the block is over");
+		s.cooldown = 15.0;
+		Check(RingArcs(s, 100.0, 0.0, 12) == 6, "half the 30 s cooldown lights half the ring");
 		s.cooldown = 10.0;
 		Check(RingArcs(s, 100.0, 99.0, 12) == 0, "the longer hit block covers a short cooldown");
-		s.cooldown = 48.0;
-		Check(RingArcs(s, 100.0, 99.0, 12) == 2, "a long cooldown shows its own arcs past the hit block");
+		s.cooldown = 20.0;
+		Check(RingArcs(s, 100.0, 80.0, 12) == 4, "a longer cooldown shows its own arcs past the hit block");
 		Check(RingArcs(s, 100.0, 0.0, 0) == 0, "no segments: no arcs");
 	}
 
@@ -88,13 +90,13 @@ int main()
 		// wants no digits on screen, so the arcs are the whole timer.
 		State s;
 		Check(BlockLeft(s, 100.0, 0.0) == 0.0, "nothing blocks: no time left");
-		s.cooldown = 60.0;
-		Check(BlockLeft(s, 100.0, 0.0) == 60.0, "the full 60 s cooldown counts down");
+		s.cooldown = 30.0;
+		Check(BlockLeft(s, 100.0, 0.0) == 30.0, "the full 30 s cooldown counts down");
 		s.cooldown = 0.0;
-		Check(BlockLeft(s, 50.0, 48.0) == 13.0, "a hit 2 s ago leaves 13 s");
-		Check(BlockLeft(s, 50.0, 35.0) == 0.0, "15 s after the hit nothing is left");
+		Check(BlockLeft(s, 50.0, 48.0) == 28.0, "a hit 2 s ago leaves 28 s");
+		Check(BlockLeft(s, 50.0, 20.0) == 0.0, "30 s after the hit nothing is left");
 		s.cooldown = 10.0;
-		Check(BlockLeft(s, 50.0, 48.0) == 13.0, "the longer hit block wins");
+		Check(BlockLeft(s, 50.0, 48.0) == 28.0, "the longer hit block wins");
 		s.cooldown = 30.0;
 		Check(BlockLeft(s, 50.0, 48.0) == 30.0, "the longer cooldown wins");
 		Check(BlockLeft(s, 50.0, 60.0) == 30.0, "a future hit timestamp leaves the cooldown");
@@ -121,5 +123,5 @@ int main()
 		Check(States().count(7) == 0 && States().count(8) == 1, "a removed craft is forgotten alone");
 		Check(Of(7).cooldown == 0.0, "a reused handle starts ready again");
 	}
-	std::printf("PASS: %d ground scrap bonus checks (tenth of the missing, 60 s cooldown, 15 s hit block, cooldown ring, visible wait, per-craft timers)\n", checks);
+	std::printf("PASS: %d ground scrap bonus checks (tenth of the missing, 30 s cooldown, 30 s hit block, cooldown ring, visible wait, per-craft timers)\n", checks);
 }

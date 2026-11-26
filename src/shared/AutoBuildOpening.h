@@ -9,7 +9,7 @@
 
 namespace vrv { namespace autobuild {
 
-constexpr int kOPENING_SCAVENGERS = 2;
+constexpr int kOPENING_DEFAULT_SCAVENGERS = 1;
 // After this the game is under way: a lost scavenger no longer stops the capped builds.
 constexpr int kOPENING_SECONDS = 600;
 
@@ -19,11 +19,16 @@ enum class Opening {
 	Build,  // start a scavenger now
 };
 
-// `scavengers` counts extractors too: a scavenger that has deployed on a pool is one.
-inline Opening OpeningStep(int gameSeconds, int scavengers, bool hasRecycler, bool hasScavengerItem, bool recyclerFree, bool affordable) {
-	if(gameSeconds > kOPENING_SECONDS || scavengers >= kOPENING_SCAVENGERS || !hasRecycler || !hasScavengerItem)
-		return Opening::None;
-	return (recyclerFree && affordable) ? Opening::Build : Opening::Hold;
+inline int ClampedMinimum(int minimum) {
+    if(minimum < 0) return 0;
+    if(minimum > 10) return 10;
+    return minimum;
+}
+// `scavengers` counts only mobile, non-deployed scavengers on the field (excludes deployed extractors).
+inline Opening OpeningStep(int gameSeconds, int scavengers, int minimum, bool hasRecycler, bool hasScavengerItem, bool recyclerFree, bool affordable) {
+    if(gameSeconds > kOPENING_SECONDS || scavengers >= ClampedMinimum(minimum) || !hasRecycler || !hasScavengerItem)
+        return Opening::None;
+    return (recyclerFree && affordable) ? Opening::Build : Opening::Hold;
 }
 
 } }

@@ -226,6 +226,7 @@ inline bool IsHeavyCraft(const char *ObjClass, float Speed)
 {
 	return (_stricmp(ObjClass, "CLASS_ASSAULTTANK") == 0) || (_stricmp(ObjClass, "CLASS_ASSAULTHOVER") == 0) ||
 		(_stricmp(ObjClass, "CLASS_WALKER") == 0) || (_stricmp(ObjClass, "CLASS_ARTILLERY") == 0) ||
+		(_stricmp(ObjClass, "CLASS_TRACKEDVEHICLE") == 0) ||
 		((Speed > 0.0f) && (Speed < kHEAVY_SPEED));
 }
 
@@ -270,7 +271,7 @@ struct CachedODFInfo
 	char reqs[12][48];
 	int numProvides;
 	char provides[16][48];
-	char buildItems[10][48];
+	char buildItems[11][48];
 	bool exists;
 	bool isBuilding;
 	bool isScout;
@@ -419,14 +420,18 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 
 	// Recyclers and factories list their builds in [FactoryClass],
 	// constructors (stock ivcons, fvcons and the VSR variants) in
-	// [ConstructionRigClass].
-	for(int n = 1; n <= 9; ++n)
+	// [ConstructionRigClass]. Support up to 10 items (keys 1..9, 0), with
+	// [BuildGroupN] buildItem1 as fallback if a mod uses build groups.
+	for(int n = 1; n <= 10; ++n)
 	{
 		char key[16];
+		char group[24];
 		char item[64] = "";
 		sprintf_s(key, "buildItem%d", n);
+		sprintf_s(group, "BuildGroup%d", n);
 		if(GetODFStringInherited(clean, "FactoryClass", key, item, sizeof(item)) ||
-			GetODFStringInherited(clean, "ConstructionRigClass", key, item, sizeof(item)))
+			GetODFStringInherited(clean, "ConstructionRigClass", key, item, sizeof(item)) ||
+			GetODFStringInherited(clean, group, "buildItem1", item, sizeof(item)))
 		{
 			CleanODFName(item);
 			if((item[0] != '\0') && (strlen(item) < 48) && DoesODFExist(item))
@@ -704,7 +709,7 @@ inline bool FindBuildItem(const char *ProducerODF, const char *Label, char *Out,
 	const CachedODFInfo *info = GetCachedODFInfo(ProducerODF);
 	if((info != NULL) && info->exists)
 	{
-		for(int n = 1; n <= 9; ++n)
+		for(int n = 1; n <= 10; ++n)
 		{
 			if((info->buildItems[n][0] != '\0') && ODFHasClassLabel(info->buildItems[n], Label))
 			{

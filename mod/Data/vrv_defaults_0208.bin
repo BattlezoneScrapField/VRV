@@ -79,7 +79,7 @@ numbers.palette 1.00
 numbers.r 255.00
 numbers.size 150.00
 numbers.stack 1.00
-race.last 0.00
+race.last 2.00
 radar.grid.density 400.00
 radar.lines.hue 305.00
 radar.lines.light 100.00

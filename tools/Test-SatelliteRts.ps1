@@ -58,6 +58,7 @@ Assert (([regex]::Matches($dll, [regex]::Escape('vrv::satmap::Install()'))).Coun
 $minimap = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/SatelliteMinimapHost.cpp'))
 Assert ($minimap -match [regex]::Escape('kRvaMapButton    = 0x4aa0e8') -and $minimap -match [regex]::Escape('kRvaClickPressed = 0x1a9858')) 'The minimap host shapes the native map button and its press gate (T-645 follow-up).'
 Assert ($minimap -match [regex]::Escape('Bounds(g.turn') -and $minimap -match [regex]::Escape('Contains(g.turn')) 'The minimap host fits the button to the diamond box and refuses its empty corners.'
+Assert ($minimap -match [regex]::Escape('ReleaseStuckMapCapture') -and $minimap -match [regex]::Escape('UpdateMapDrag(g.drag')) 'The minimap host releases stuck ICButton capture and guards map drags against released LMB / unfocused window (T-997).'
 $ordersH = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.h'))
 Assert ($ordersH -match [regex]::Escape('vrv::satrts::WaypointPlanner m_Waypoints;')) 'UnitOrders owns WaypointPlanner m_Waypoints.'
 
@@ -65,6 +66,7 @@ $ordersCpp = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.cpp'
 Assert ($ordersCpp -match [regex]::Escape('kTAIL_TAG26 = 0x51544E48')) 'UnitOrders defines SaveTail HNTQ tag (kTAIL_TAG26).'
 Assert ($ordersCpp -match [regex]::Escape('TransferWaypoints(false)') -and $ordersCpp -match [regex]::Escape('TransferWaypoints(true)')) 'UnitOrders serializes and loads Satellite waypoints & control groups.'
 Assert ($ordersCpp -match [regex]::Escape('WaypointPlanner::kNetTag')) 'UnitOrders handles NativeOrderStream tag 9 lockstep waypoint packets.'
+Assert ($ordersCpp -match [regex]::Escape('fresh && GameWindowForeground() && CanUseTacticalInput() && !vrv::satrts::IsSatelliteActive()')) 'Pocket Service Pod Q hotkey is blocked while Satellite View is active (T-997).'
 
 $buildCmd = [IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
 foreach ($name in 'SRC_Strategy02', 'SRC_Instant', 'SRC_deathmatch01', 'SRC_mpinstant', 'SRC_StratCTF') {

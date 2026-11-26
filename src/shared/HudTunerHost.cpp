@@ -410,12 +410,21 @@ void Restore(State &s)
 		for(int i = 0; i < kROW_COUNT; ++i) game[kROWS[i].var] = s.game[i];
 		_putenv_s(kGAME_ENV, Text(game).c_str());
 	}
-	Load(s.mine);
-	for(const auto &v : s.mine)
-	{
-		const int row = RowOf(v.first.c_str());
-		if(row >= 0) Set(kROWS[row], v.second);
-	}
+    Load(s.mine);
+    // A layout saved before a row existed owns only the rows it names. Fill the
+    // rest from the game's values so an old partial file cannot move the target
+    // view by silently dropping its multipliers (owner screenshot, T-989).
+    if(!s.mine.empty()) {
+        bool filled = false;
+        for(int i = 0; i < kROW_COUNT; ++i)
+            if(!s.mine.count(kROWS[i].var)) { s.mine[kROWS[i].var] = s.game[i]; filled = true; }
+        if(filled) Store(s.mine);
+    }
+    for(const auto &v : s.mine)
+    {
+        const int row = RowOf(v.first.c_str());
+        if(row >= 0) Set(kROWS[row], v.second);
+    }
 	s.restored = true;
 	if(!s.mine.empty()) VrvLog("HUD layout: %u of the player's values set (VRV-hud.txt)", static_cast<unsigned>(s.mine.size()));
 }

@@ -68,7 +68,9 @@ static bool IFace_IsActive(const char *k){return active.count(Strip(k))!=0;}
 static float RuntimeHudScale(){return 1;}
 static void VrvLog(const char*,...){}
 namespace vrv {namespace video {[[maybe_unused]] static void Open(float){} }}
-namespace vrv {namespace hitmarker {static void Preview(Kind){}static void EditorOpen(){}} namespace announcer {static void Open(){}} namespace killfeed {static void Open(){}} namespace fonttool {[[maybe_unused]] static void Open(){}[[maybe_unused]] static const char* OwnFont(){return "TINY";}}}
+namespace vrv {namespace crosshair {struct Snapshot {int pack=0,size=4,cursorSize=4,cursorSource=0;Tint reticleTint,cursorTint;}; [[maybe_unused]] static Snapshot CurrentSnapshot(){return {};}}}
+namespace vrv {namespace extras {[[maybe_unused]] static void CurrentChoices(int out[kSWITCH_COUNT]){for(int i=0;i<kSWITCH_COUNT;++i)out[i]=0;} [[maybe_unused]] static void SyncRaceOverrides(){}}}
+namespace vrv {namespace hitmarker {static void Preview(Kind){}static void EditorOpen(){}} namespace announcer {static void Open(){}} namespace killfeed {static void Open(){}} namespace fonttool {[[maybe_unused]] static void Open(){}[[maybe_unused]] static const char* OwnFont(){return "TINY";}[[maybe_unused]] static std::string RaceFontSummary(int,bool){return "Global";}[[maybe_unused]] static bool CopyCurrentFontsToRace(int){return false;}[[maybe_unused]] static void ApplyRaceFonts(int,bool){}}}
 namespace vrv {namespace gameprefs {
 struct State;
 static fs::path ProfileFile(const wchar_t *name){return root/name;}
@@ -78,6 +80,8 @@ static void WriteMenu(const State&){++menuWrites;}
 static void WriteColours(State&){}static void Remake(State&){}static bool WriteStartup(const State&){return true;}
 static void ApplyRadarColours(State&,bool);
 static bool ApplyGridDensity(State&);
+static void ApplyRaceProfiles(State&);
+static void ShowRacePreviewText(State&);
 static void SetStatus(const std::string&);
 static void ShowChildren(const State&){}
 struct RadarPreview {std::string stream="vrv_radar_preview_fixture",panel="fixture_radar_preview.cfg",lines,sprite,signature;};

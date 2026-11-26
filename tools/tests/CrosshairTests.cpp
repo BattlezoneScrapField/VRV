@@ -4,10 +4,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include "Crosshair.h"
 #include "CrosshairSize.h"
+#include "CursorAsset.h"
 
 using namespace vrv::crosshair;
 static int checks;
@@ -271,9 +275,109 @@ int main(int argc, char **argv)
 	std::string crlfColours = SettingsText(3, 7, tints);
 	for(size_t at = crlfColours.find('\n'); at != std::string::npos; at = crlfColours.find('\n', at + 2)) crlfColours.insert(at, "\r");
 	Check(ParseSettings(crlfColours, pack, readSize, readTints) && readTints[0] == tints[0] && readTints[1] == tints[1], "the colours with Windows line ends");
-	Check(ParseSettings(Text(1) + "size 150\n", pack, readSize, readTints) && readSize == 6 && Plain(readTints[0]) && Plain(readTints[1]), "a file of T-505 without colours: as drawn");
-	for(const char *bad : { "colour 1 120 80\n", "colour 3 0 100 100\n", "colour 1 360 100 100\n", "cursor 1 0 101 100\n", "cursor x\n", "colour 1 2 3 4 5\n" })
-		Check(!ParseSettings(Text(1) + "size 100\n" + bad, pack, readSize, readTints) && Plain(readTints[0]) && Plain(readTints[1]), "an invalid stored colour rejected");
+	Check(ParseSettings(Text(1) + "size 150\n", pack, readSize, readTints) && readSize == 6 && Plain(readTints[0]) && readTints[1].mode == kTINT_THEME, "a file of T-505 without colours: reticles as drawn, cursor follows theme");
+	for(const char *bad : { "colour 1 120 80\n", "colour 4 0 100 100\n", "colour 1 360 100 100\n", "cursor 4 0 100 100\n", "cursor 1 0 101 100\n", "cursor x\n", "colour 1 2 3 4 5\n", "cursorsize 0\n", "cursorsize 26\n", "cursorsize 325\n" })
+		Check(!ParseSettings(Text(1) + "size 100\n" + bad, pack, readSize, readTints) && Plain(readTints[0]) && readTints[1].mode == kTINT_THEME, "an invalid stored colour or cursor size rejected");
+	{
+		// T-997: Crosshair/Reticles also support Theme colour mode (mode 3), defaulting to Off (mode 0).
+		Tint rtints[kTINT_TARGETS] = { MakeTintFor(kTINT_RETICLES, kTINT_THEME, 0, 100, 100), DefaultTint(kTINT_CURSOR), Tint() }, readRtints[kTINT_TARGETS];
+		Check(DefaultTint(kTINT_RETICLES).mode == kTINT_OFF && rtints[kTINT_RETICLES].mode == kTINT_THEME && !Plain(rtints[kTINT_RETICLES]), "reticles default to Off and allow Theme mode");
+		int rp = 0, rs = 0, rcs = 0;
+		Check(ParseSettings(SettingsText(1, 4, 6, rtints), rp, rs, rcs, readRtints) && readRtints[kTINT_RETICLES].mode == kTINT_THEME, "reticle Theme mode persists round-trip");
+		const Tint eff = EffectiveTint(rtints[kTINT_RETICLES], 0, 112, 224);
+		Check(eff.mode == kTINT_COLORIZE && eff.hue >= 205 && eff.hue <= 215 && eff.saturation == 100 && eff.light >= 85 && eff.light <= 90, "EffectiveTint maps Theme mode to Colorize HSV of active HUD theme");
+		Check(EffectiveTint(MakeTint(kTINT_HUE, 90, 80, 70), 0, 112, 224) == MakeTint(kTINT_HUE, 90, 80, 70), "EffectiveTint leaves non-Theme modes unchanged");
+	}
+	{
+		// T-996: cursor mode 3 (Theme default) + cursor size 25%..300% persistence.
+		Tint ctints[kTINT_TARGETS] = { Tint(), DefaultTint(kTINT_CURSOR), Tint() }, readCtints[kTINT_TARGETS];
+		Check(ctints[kTINT_CURSOR].mode == kTINT_THEME && !Plain(ctints[kTINT_CURSOR]), "default cursor mode is Theme (auto from HUD theme)");
+		for(int csize = 1; csize <= 12; ++csize)
+		{
+			int rp = 0, rs = 0, rcs = 0;
+			const std::string saved = SettingsText(2, 6, csize, ctints);
+			Check(ParseSettings(saved, rp, rs, rcs, readCtints) && rp == 2 && rs == 6 && rcs == csize && readCtints[kTINT_CURSOR].mode == kTINT_THEME,
+				"cursor Theme mode and cursor size persist round-trip");
+			Check(CursorPixels(csize) == 8 * csize, "cursor pixel size is 8..96 px across 25%..300%");
+		}
+		// T-996: white-outline-preserving interior tint mask (matching 8.cur / 6.cur).
+		Picture mask;
+		mask.w = 4; mask.h = 1; mask.srgb = true;
+		mask.rgba = {
+			255, 255, 255, 255, // pure white outline
+			200, 200, 200, 255, // pure interior fill
+			227, 227, 227, 255, // AA border blend between outline and fill
+			255, 255, 255, 0    // transparent
+		};
+		Picture blue = mask;
+		TintCursorMask(blue, 0, 93, 255); // exact 6.cur blue fill
+		Check(blue.rgba[0] == 255 && blue.rgba[1] == 255 && blue.rgba[2] == 255 && blue.rgba[3] == 255, "white outline pixel stays pure white");
+		Check(blue.rgba[4] == 0 && blue.rgba[5] == 93 && blue.rgba[6] == 255 && blue.rgba[7] == 255, "interior pixel takes exact fill RGB");
+		Check(blue.rgba[8] > 120 && blue.rgba[8] < 135 && blue.rgba[9] > 168 && blue.rgba[9] < 180 && blue.rgba[10] == 255, "AA edge blends smoothly between fill and white outline");
+		Check(blue.rgba[15] == 0 && blue.rgba[12] == 255, "transparent pixel untouched");
+		// Theme auto-colour vs Off vs Colorize vs Hue fill resolution.
+		uint8_t tr = 0, tg = 0, tb = 0, fr = 0, fg = 0, fb = 0;
+		ThemeCursorRgb(0, 0, 100, 100, 100, 100, 100, tr, tg, tb);
+		Check(tr == 0 && tg == 112 && tb == 224, "Standard HUD theme yields BZCC blue cursor fill");
+		ThemeCursorRgb(1, 0, 100, 90, 100, 100, 100, tr, tg, tb); // Red preset
+		Check(tr >= 195 && tg == 0 && tb == 0, "Red HUD theme yields red cursor fill");
+		ThemeCursorRgb(0, 0, 0, 100, 100, 100, 100, tr, tg, tb); // Grey preset
+		Check(tr == tg && tg == tb && tr <= 200 && tr >= 180, "Grey HUD theme caps interior below white outline");
+		MaskFillRgb(DefaultTint(kTINT_CURSOR), 220, 40, 10, fr, fg, fb);
+		Check(fr == 220 && fg == 40 && fb == 10, "Theme mode uses active HUD theme RGB");
+		MaskFillRgb(MakeTintFor(kTINT_CURSOR, kTINT_OFF, 0, 100, 100), 220, 40, 10, fr, fg, fb);
+		Check(fr == 200 && fg == 200 && fb == 200, "Off mode restores neutral grey interior");
+		MaskFillRgb(MakeTintFor(kTINT_CURSOR, kTINT_COLORIZE, 120, 100, 100), 220, 40, 10, fr, fg, fb);
+		Check(fr == 0 && fg == 255 && fb == 0, "Colorize mode sets custom individual colour");
+		// ConfigureCursors() patching for Stock/Mirrored (bzgame_init.cfg) and BZui (bzgame_init_cursor.cfg).
+		Check(CursorDdsName(32) == "vrv_cursor_32.dds" && CursorTgaName(48) == "vrv_cursor_48.tga" && CursorDdsNameW(64) == L"vrv_cursor_64.dds", "size-scoped cursor asset names prevent Bitmap::Manager size mismatch crashes");
+		std::map<std::string, std::string> stockFiles = {
+			{ "bzgame_init.cfg", "ConfigureInterface() {}\r\nConfigureCursors()\r\n{\r\n\tCreateCursor(\"Default\") { Size(32, 32); Hotspot(5, 10); Image(\"cursor.tga\"); Frames(0, 15); }\r\n}\r\nCmd(\"x\");\r\n" }
+		};
+		Check(PatchCursorConfig(stockFiles, 64), "PatchCursorConfig patches stock bzgame_init.cfg");
+		Check(stockFiles["bzgame_init.cfg"].find("Size(64, 64);") != std::string::npos &&
+			stockFiles["bzgame_init.cfg"].find("Hotspot(0, 0);") != std::string::npos &&
+			stockFiles["bzgame_init.cfg"].find("Image(\"vrv_cursor_64.tga\");") != std::string::npos &&
+			stockFiles["bzgame_init.cfg"].find("Cmd(\"x\");") != std::string::npos, "patched stock init keeps rest of file and sets 64x64 vrv_cursor_64.tga");
+		const std::string once = stockFiles["bzgame_init.cfg"];
+		Check(PatchCursorConfig(stockFiles, 64) && stockFiles["bzgame_init.cfg"] == once, "PatchCursorConfig is idempotent");
+		std::map<std::string, std::string> bzuiFiles = {
+			{ "bzgame_init.cfg", "Exec(\"bzgame_init_cursor.cfg\");\r\n" },
+			{ "bzgame_init_cursor.cfg", "ConfigureCursors()\r\n{\r\n\tCreateCursor(\"Default\") { Size(32, 32); Hotspot(0, 0); Image(\"cursorHD.tga\"); Frames(0, 0); }\r\n}\r\n" }
+		};
+		Check(PatchCursorConfig(bzuiFiles, 48) && bzuiFiles["bzgame_init_cursor.cfg"].find("Size(48, 48);") != std::string::npos &&
+			bzuiFiles["bzgame_init_cursor.cfg"].find("Image(\"vrv_cursor_48.tga\");") != std::string::npos, "PatchCursorConfig patches BZui bzgame_init_cursor.cfg");
+		// Real shipped vrv_cursor.cur asset verification when path is supplied.
+		if(argc > 1 && std::strcmp(argv[1], "list") != 0)
+		{
+			std::ifstream in(argv[1], std::ios::binary);
+			const std::string curBytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			Check(!curBytes.empty(), "vrv_cursor.cur readable");
+			for(int csize = 1; csize <= 12; ++csize)
+			{
+				Picture p;
+				const int side = CursorPixels(csize);
+				Check(DecodeCur(curBytes, side, p) && p.w == side && p.h == side && p.srgb, "vrv_cursor.cur decodes cleanly at every size 8..96 px");
+				int whiteOutline = 0, greyFill = 0;
+				for(size_t i = 0; i < p.rgba.size(); i += 4)
+				{
+					if(!p.rgba[i + 3]) continue;
+					if(p.rgba[i] == 255 && p.rgba[i + 1] == 255 && p.rgba[i + 2] == 255) ++whiteOutline;
+					else if(p.rgba[i] == 200 && p.rgba[i + 1] == 200 && p.rgba[i + 2] == 200) ++greyFill;
+				}
+				Check(whiteOutline > 0 && greyFill > 0, "vrv_cursor.cur has both white outline and grey interior fill");
+				TintCursorMask(p, 255, 0, 128);
+				int keptWhite = 0, coloredFill = 0;
+				for(size_t i = 0; i < p.rgba.size(); i += 4)
+				{
+					if(!p.rgba[i + 3]) continue;
+					if(p.rgba[i] == 255 && p.rgba[i + 1] == 255 && p.rgba[i + 2] == 255) ++keptWhite;
+					else if(p.rgba[i] == 255 && p.rgba[i + 1] == 0 && p.rgba[i + 2] == 128) ++coloredFill;
+				}
+				Check(keptWhite == whiteOutline && coloredFill == greyFill, "vrv_cursor.cur tint preserves every white outline pixel and colours every interior pixel");
+			}
+		}
+	}
 	made.tint = MakeTint(kTINT_COLORIZE, 30, 70, 80);
 	Check(ParseMade(MadeText(made), back) && back.tint == made.tint && back.size == made.size, "the started colour kept for the page's Now");
 	Check(ParseMade("VRV-crosshair-made 1\npack Standard\nsize 300\nhud 2\n", back) && Plain(back.tint), "a marker of T-505: as drawn");

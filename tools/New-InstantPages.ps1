@@ -364,6 +364,24 @@ function Write-MainPage([string]$FileName) {
 	W "`t`t`tPosition(0, 192);"
 	W "`t`t`tSize(128, 128);"
 	W "`t`t}"
+	# T-1019: Random Map button directly below the minimap preview (native MenuKeys.cpp picks from List).
+	W "`t`tCreateControl(`"RandomMap`", `"BUTTON`")"
+	W "`t`t{"
+	W "`t`t`tColorGroup(`"LISTBOX`");"
+	W "`t`t`tGeometry(`"LEFT`", `"TOP`");"
+	W "`t`t`tPosition(3, 326);"
+	W "`t`t`tSize(122, 12);"
+	W "`t`t`tBorderSize(3);"
+	W "`t`t`tBevelSize(0);"
+	W "`t`t`tStyle(`"ROLLOVER`", `"OUTLINE`");"
+	W "`t`t`tFont(`"TINY`");"
+	W "`t`t`tText(`"Random Map`");"
+	W "`t`t`tCursor(`"Highlight`");"
+	W "`t`t`tNotifyParent(`"Button::Press`", `"RandomMap`");"
+	W "`t`t}"
+	W "`t`tOnEvent(`"RandomMap`")"
+	W "`t`t{"
+	W "`t`t}"
 	W "`t`tCreateControl(`"MapSpecs`", `"LISTBOX`")"
 	W "`t`t{"
 	W "`t`t`tColorGroup(`"BACKGROUND`");"
@@ -515,6 +533,12 @@ function Write-MainPage([string]$FileName) {
 	Write-TopButtons @()
 	W "`tOnEvent(`"Control::StartFadeInSelf`")"
 	W "`t{"
+	W "`t`tDeactivate(`"|ShellMain`");"
+	W "`t`tDeactivate(`"|InstantDeBrief`");"
+	W "`t`tDeactivate(`"|InstantDeBrief2`");"
+	W "`t`tDeactivate(`"|ShellSingle`");"
+	W "`t`tDeactivate(`"|ShellMulti`");"
+	W "`t`tDeactivate(`"|ShellMultiEnd`");"
 	W "`t`tCmd(`"shell.instant.load`");"
 	W "`t`tcmd(`"shell.instant.loadData`");"
 	foreach ($setting in @($preset.InstantShell.Keys | Sort-Object)) {
@@ -527,6 +551,12 @@ function Write-MainPage([string]$FileName) {
 	W "`t}"
 	W "`tOnEvent(`"Control::ActivateSelf`")"
 	W "`t{"
+	W "`t`tDeactivate(`"|ShellMain`");"
+	W "`t`tDeactivate(`"|InstantDeBrief`");"
+	W "`t`tDeactivate(`"|InstantDeBrief2`");"
+	W "`t`tDeactivate(`"|ShellSingle`");"
+	W "`t`tDeactivate(`"|ShellMulti`");"
+	W "`t`tDeactivate(`"|ShellMultiEnd`");"
 	W "`t`tcmd(`"shell.backgroundSound mire22_4.wav`");"
 	W "`t`tcmd(`"shell.background instant.tga BackStarField.tga`");"
 	W "`t}"
@@ -934,6 +964,55 @@ function Write-EscapeAces([string]$Path) {
 "@
 	}
 	W "`t}"
+	# T-1018 (SRC-891): Experimental (IA Only) Play settings switches in the empty
+	# upper-right of the Play page (x 550..750, y 230..290; Navigation starts at y 300).
+	# Stock grid: buttons at abs x = 555/635, y = 246/276, Size(65, 4), BorderSize(4).
+	W @'
+	CreateControl("Experimental", "WINDOW")
+	{
+		Position(550, 230);
+		Size(200, 60);
+		Style("TRANSPARENT", "INERT");
+		CreateControl("RagdollTitle", "STATIC")
+		{
+			Position(0, 0); Size(200, 8); Font("Small"); JustifyText("LEFT");
+			Text("Experimental (IA): Ragdoll"); Style("TRANSPARENT");
+		}
+		CreateControl("RagdollOff", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(5, 16); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("Off"); Cursor("Highlight");
+			UseVar("vrv.exp.ragdoll"); Value(0);
+		}
+		CreateControl("RagdollOn", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(85, 16); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("On"); Cursor("Highlight");
+			UseVar("vrv.exp.ragdoll"); Value(1);
+		}
+		CreateControl("RadarTitle", "STATIC")
+		{
+			Position(0, 30); Size(200, 8); Font("Small"); JustifyText("LEFT");
+			Text("Experimental (IA): Tactical Radar"); Style("TRANSPARENT");
+		}
+		CreateControl("RadarOff", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(5, 46); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("Off"); Cursor("Highlight");
+			UseVar("vrv.exp.radar"); Value(0);
+		}
+		CreateControl("RadarOn", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(85, 46); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("On"); Cursor("Highlight");
+			UseVar("vrv.exp.radar"); Value(1);
+		}
+	}
+'@
 	W "}"
 
 	W @'
@@ -1155,9 +1234,10 @@ $OrderOptions = @(
 	@{ Var = "vrv.jet.key1"; Min = 0; Max = 255; Default = 18 }
 	@{ Var = "vrv.jet.key2"; Min = 0; Max = 255; Default = 0 }
 	@{ Var = "vrv.orders.buildrecycleritem"; Min = 1; Max = 9; Default = 1 }
-	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 9; Default = 3 }
+	@{ Var = "vrv.orders.buildfactoryitem"; Min = 1; Max = 10; Default = 3 }
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
 	@{ Var = "vrv.orders.builddelay"; Min = 0; Max = 60; Default = 0 } # seconds the cap waits with the scrap full
+	@{ Var = "vrv.orders.minscavengers"; Min = 0; Max = 10; Default = 1 } # minimum automatically built scavengers (outside normal rules)
 	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 2 } # new turrets: Secure Pools by default
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
@@ -1186,15 +1266,26 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.immediatefactory"; Min = 0; Max = 1; Default = 0 }
 )
 # The reticles' and the mouse cursor's colour, CrosshairColour.h (T-508:
-# mode 0 as drawn, 1 Hue, 2 Colorize; the player's in VRV-crosshair.txt).
-$CrosshairTints = @(@{ Name = 'colour'; Title = "Reticles' colour" }, @{ Name = 'cursor'; Title = "Mouse cursor's colour" }, @{ Name = 'radar'; Title = "Cockpit radar's colour" })
+# mode 0 as drawn, 1 Hue, 2 Colorize, 3 Theme (cursor default); the player's in VRV-crosshair.txt).
+$CrosshairTints = @(
+	@{ Name = 'colour'; Title = "Reticles' colour"; ModeMax = 3; ModeDefault = 0 }
+	@{ Name = 'cursor'; Title = "Mouse cursor's colour"; ModeMax = 3; ModeDefault = 3 }
+	@{ Name = 'radar'; Title = "Cockpit radar's colour"; ModeMax = 2; ModeDefault = 0 }
+)
 $CrosshairTintFields = @(
 	@{ Field = 'mode'; Min = 0; Max = 2; Default = 0 }
 	@{ Field = 'hue'; Min = 0; Max = 359; Default = 0; Label = 'Hue: %d' }
 	@{ Field = 'sat'; Min = 0; Max = 100; Default = 100; Label = 'Saturation: %d%%' }
 	@{ Field = 'light'; Min = 0; Max = 100; Default = 100; Label = 'Light: %d%%' }
 )
-$OrderOptions += @(foreach ($t in $CrosshairTints) { foreach ($f in $CrosshairTintFields) { @{ Var = "vrv.crosshair.$($t.Name).$($f.Field)"; Min = $f.Min; Max = $f.Max; Default = $f.Default } } })
+$OrderOptions += @(foreach ($t in $CrosshairTints) {
+	foreach ($f in $CrosshairTintFields) {
+		$max = if ($f.Field -eq 'mode') { $t.ModeMax } else { $f.Max }
+		$def = if ($f.Field -eq 'mode') { $t.ModeDefault } else { $f.Default }
+		@{ Var = "vrv.crosshair.$($t.Name).$($f.Field)"; Min = $f.Min; Max = $max; Default = $def }
+	}
+})
+$OrderOptions += @(@{ Var = "vrv.crosshair.cursor.size"; Min = 1; Max = 12; Default = 4 })
 # The page's tab: 0 the packs and the size, 1 the colours.
 $OrderOptions += @(@{ Var = "vrv.crosshair.tab"; Min = 0; Max = 1; Default = 0 })
 # The extras, Extras.h kSWITCHES (0 the game's own; the player's in
@@ -1440,13 +1531,18 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "BuildOff" 355 184 65 "Off" 'vrv.orders.buildpriority' 0 $null
 	& $button "BuildRecyclerFirst" 435 184 65 "Recycler" 'vrv.orders.buildpriority' 1 $null
 	& $button "BuildFactoryFirst" 515 184 65 "Factory" 'vrv.orders.buildpriority' 2 $null
-	$rows = @(@{ Name = "Recycler"; Y = 199; Base = 0 }, @{ Name = "Factory"; Y = 225; Base = 10 })
+	$rows = @(@{ Name = "Recycler"; Y = 199; Base = 0; Count = 9 }, @{ Name = "Factory"; Y = 225; Base = 10; Count = 10 })
 	foreach ($r in $rows) {
 		W ('`t`tCreateControl("Build'+$r.Name+'Label", "STATIC") { Position(0, '+$r.Y+'); Size(60, 8); Font("TINY"); JustifyText("LEFT"); Text("'+$r.Name+'"); Style("TRANSPARENT"); }').Replace('`t',"`t")
-		for ($n = 1; $n -le 9; $n++) {
-			$x = 70 + 62 * ($n - 1)
-			& $button "Build$($r.Name)$n" $x $r.Y 50 "$n" "vrv.orders.build$($r.Name.ToLowerInvariant())item" $n $null
-			& $label "Build$($r.Name)Name$n" ($x - 5) ($r.Y + 12) 60 "options.instant.string$($BuildNameStrings[$r.Name][$n - 1])"
+		$stride = if ($r.Count -gt 9) { 58 } else { 62 }
+		$btnW = if ($r.Count -gt 9) { 46 } else { 50 }
+		$lblW = if ($r.Count -gt 9) { 56 } else { 60 }
+		for ($n = 1; $n -le $r.Count; $n++) {
+			$x = 70 + $stride * ($n - 1)
+			$caption = if ($n -eq 10) { "0" } else { "$n" }
+			$varName = if ($n -le 9) { "options.instant.string$($BuildNameStrings[$r.Name][$n - 1])" } else { "vrv.orders.buildfactoryname10" }
+			& $button "Build$($r.Name)$n" $x $r.Y $btnW $caption "vrv.orders.build$($r.Name.ToLowerInvariant())item" $n $null
+			& $label "Build$($r.Name)Name$n" ($x - 5) ($r.Y + 12) $lblW $varName
 		}
 	}
 	& $title "BuildNote" 246 "AutoBuild at cap waits %d s (0 = at once):" 'vrv.orders.builddelay'
@@ -1455,12 +1551,16 @@ function Write-EscapeOrders([string]$Path) {
 	& $button "OpenHeal" 85 272 65 "Heal All >>" $null 0 "OpenHeal"
 	& $button "Defaults" 165 272 65 "Defaults" $null 0 "Defaults"
 	foreach($nav in @(@{Name='Turrets';X=0;Var='secureturretnav'},@{Name='Units';X=350;Var='secureunitnav'})) {
-		W ('`t`tCreateControl("SecureNav'+$nav.Name+'Title", "STATIC") { Position('+$nav.X+', 296); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Secure Pools '+$nav.Name+' Nav"); Style("TRANSPARENT"); }').Replace('`t',"`t")
-		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 310 65 'Off' "vrv.orders.$($nav.Var)mode" 0 $null
-		& $button "SecureNav$($nav.Name)Far" ($nav.X+85) 310 65 'Far first' "vrv.orders.$($nav.Var)mode" 1 $null
-		& $button "SecureNav$($nav.Name)Near" ($nav.X+165) 310 65 'Near first' "vrv.orders.$($nav.Var)mode" 2 $null
+		W ('`t`tCreateControl("SecureNav'+$nav.Name+'Title", "STATIC") { Position('+$nav.X+', 294); Size(310, 8); Font("Small"); JustifyText("LEFT"); Text("Secure Pools '+$nav.Name+' Nav"); Style("TRANSPARENT"); }').Replace('`t',"`t")
+		& $button "SecureNav$($nav.Name)Off" ($nav.X+5) 307 65 'Off' "vrv.orders.$($nav.Var)mode" 0 $null
+		& $button "SecureNav$($nav.Name)Far" ($nav.X+85) 307 65 'Far first' "vrv.orders.$($nav.Var)mode" 1 $null
+		& $button "SecureNav$($nav.Name)Near" ($nav.X+165) 307 65 'Near first' "vrv.orders.$($nav.Var)mode" 2 $null
 	}
-	& $title 'SecureNavNote' 322 'Frontline first; covered friendly zones yield. Surplus holds the enemy perimeter.' $null 'TINY'
+	& $title 'SecureNavNote' 319 'Frontline first; covered friendly zones yield. Surplus holds the enemy perimeter.' $null 'TINY'
+	# T-990 / T-994: minimum mobile field scavengers (excludes deployed extractors; 0..10, default 1).
+	W '`t`tCreateControl("MinScavengersTitle", "STATIC") { Position(0, 331); Size(245, 8); Font("Small"); JustifyText("LEFT"); Text("AutoBuild min mobile scavs: %d"); UseVar("vrv.orders.minscavengers"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("MinScavengersSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(255, 333); Size(145, 4); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.minscavengers"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("MinScavengersNote", "STATIC") { Position(412, 332); Size(248, 8); Font("TINY"); JustifyText("LEFT"); Text("(0 = off; mobile field scavs only)"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tOnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }'.Replace('`t',"`t")
 	W "`t`tOnEvent(`"OpenHeal`")"
 	W "`t`t{"
@@ -1527,6 +1627,11 @@ function Write-HealVars([string]$Path) {
 	# page binds (VrvPreferences POCKET_KEY, default Q = 81; 0 none).
 	W '`tCreateInteger("vrv.pocket.key", 81);'.Replace('`t',"`t")
 	W '`tSetIntegerRange("vrv.pocket.key", 0, 255);'.Replace('`t',"`t")
+	# T-1018 (SRC-891): Experimental (IA Only) Play settings switches, default Off.
+	W '`tCreateInteger("vrv.exp.ragdoll", 0);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.exp.ragdoll", 0, 1);'.Replace('`t',"`t")
+	W '`tCreateInteger("vrv.exp.radar", 0);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.exp.radar", 0, 1);'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.escape.pages.ready", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.escape.refreshready", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.escape.observedopen", 0);'.Replace('`t',"`t")
@@ -1543,14 +1648,14 @@ function Write-HealVars([string]$Path) {
 	W '`tCreateInteger("vrv.prefs.menu.page", 1);'.Replace('`t',"`t")
 	W "`tSetIntegerRange(`"vrv.prefs.menu.page`", 1, $PrefsPageCount);"
 	W '`tCreateInteger("vrv.view.startlimit", -1);'.Replace('`t',"`t")
-	# The Alt jet's HUD: seconds of its cooldown, and its file was run
-	# (UnitOrders::JetHud, WorkshopBootstrap).
-	W '`tCreateInteger("vrv.jet.wait", 0);'.Replace('`t',"`t")
+	# The Alt jet's HUD file was run (UnitOrders::JetHud, WorkshopBootstrap);
+	# T-1013 removed its JET word and seconds counter.
 	W '`tCreateInteger("vrv.jet.hud", 0);'.Replace('`t',"`t")
 	# The shields' HUD file was run (UnitOrders::ShieldHud, WorkshopBootstrap).
 	W '`tCreateInteger("vrv.shield.hud", 0);'.Replace('`t',"`t")
 	# The jet keys' names on the jet page (VrvPreferences::kJET_KEY_NAMES), and
 	# the DLL made the page's Bind commands (UnitOrders.cpp kJET_BIND_COMMANDS).
+	W '`tCreateString("vrv.orders.buildfactoryname10", "");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.jet.name1", "ALT");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.jet.name2", "-");'.Replace('`t',"`t")
 	# T-917: the pocket key's name on the Hotkeys page
@@ -1812,13 +1917,13 @@ function Write-EscapeCrosshair([string]$Path) {
 	W "`t`t`tPosition(0, 0);"
 	W "`t`t`tSize(660, $($y + 24));"
 	W "`t`t`tStyle(`"TRANSPARENT`", `"INERT`");"
-	& $title "ColourTitle" 0 "Colours: Hue turns the colours (white stays white), Colorize gives all its hue (white too)." $null
+	& $title "ColourTitle" 0 "Colours: Theme follows HUD colours (white outline), Hue shifts, Colorize sets custom colour." $null
 	$row = 20
 	foreach ($t in $CrosshairTints | Where-Object Name -ne 'radar') {
 		W "`t`tCreateControl(`"$($t.Name)Title`", `"STATIC`") { Position(0, $row); Size(228, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"$($t.Title)`"); Style(`"TRANSPARENT`"); }"
-		$modes = @('Off', 'Hue', 'Colorize')
-		for ($m = 0; $m -lt 3; $m++) {
-			& $button "$($t.Name)Mode$m" (4 + 72 * $m) ($row + 14) 60 $modes[$m] "vrv.crosshair.$($t.Name).mode" $m $null
+		$modes = @('Off', 'Hue', 'Colorize', 'Theme')
+		for ($m = 0; $m -lt $modes.Count; $m++) {
+			& $button "$($t.Name)Mode$m" (4 + 57 * $m) ($row + 14) 47 $modes[$m] "vrv.crosshair.$($t.Name).mode" $m $null
 		}
 		for ($f = 1; $f -lt $CrosshairTintFields.Count; $f++) {
 			$field = $CrosshairTintFields[$f]; $x = 236 + 140 * ($f - 1); $var = "vrv.crosshair.$($t.Name).$($field.Field)"
@@ -1827,9 +1932,14 @@ function Write-EscapeCrosshair([string]$Path) {
 		}
 		$row += 28
 	}
+	& $title "CursorSizeTitle" $row "Cursor size: 25%..300% (100% = 32 px). Applies from the next start." $null
+	for ($s = 1; $s -le 12; $s++) {
+		& $button "CursorSize$s" (4 + 55 * ($s - 1)) ($row + 14) 43 "$($s * 25)%" "vrv.crosshair.cursor.size" $s $null
+	}
+	$row += 28
 	& $title "RadarWhere" $row "Radar colours moved to Ctrl+. > HUD colours > Radar colours >> (lines and full sprite)." $null "TINY"
 	$row += 12
-	& $title "CursorNote" $row "The mouse cursor: VRV Extras' Basic Cursor when it is on, else the game's own. Both count from the next start of the game." $null "TINY"
+	& $title "CursorNote" $row "Default cursor: VRV arrow (white outline, theme/custom fill) or Basic Cursor if enabled in Extras." $null "TINY"
 	W "`t`t} // Colours"
 	$y += 30
 	# A row of sheets: 30 units each, 33 apart (ten fill the 330), their names
@@ -1873,7 +1983,7 @@ function Write-EscapeCrosshair([string]$Path) {
 	# its title clear of the Esc menu's tabs (owner's screenshot, T-508).
 	$y += 110
 	& $button "Reset" 4 ($y + 4) 120 "Reset to default" $null 0 "Reset"
-	$reset = @('Cmd("vrv.crosshair.pack 0");', 'Cmd("vrv.crosshair.size 4");') + @(foreach ($t in $CrosshairTints) { foreach ($field in $CrosshairTintFields) { "Cmd(`"vrv.crosshair.$($t.Name).$($field.Field) $($field.Default)`");" } })
+	$reset = @('Cmd("vrv.crosshair.pack 0");', 'Cmd("vrv.crosshair.size 4");', 'Cmd("vrv.crosshair.cursor.size 4");') + @(foreach ($t in $CrosshairTints) { foreach ($field in $CrosshairTintFields) { $def = if ($field.Field -eq 'mode') { $t.ModeDefault } else { $field.Default }; "Cmd(`"vrv.crosshair.$($t.Name).$($field.Field) $def`");" } })
 	W ("`t`tOnEvent(`"Reset`") { " + ($reset -join ' ') + " }")
 	& $button "BackToScreen" 136 ($y + 4) 120 "<< Screen" $null 0 "BackToScreen"
 	W '`t`tOnEvent("BackToScreen") { Cmd("script.vrv.escape.openscreen"); }'.Replace('`t',"`t")
@@ -2024,7 +2134,7 @@ function Write-EscapeJet([string]$Path) {
 	& $button "AiJetOff" 5 140 65 "Off" "vrv.jet.ai" 0 $null
 	& $button "AiJetOn" 85 140 65 "On" "vrv.jet.ai" 1 $null
 	& $title "Note" 156 "One burn per press, anywhere: hold the key for a long push, tap it for a short one; the next needs the key let go and the cooldown run out." $null "TINY"
-	& $title "HudNote" 168 "By the hull and ammo gauge: JET and the seconds of the cooldown, a band along the ammo arc filling up as it runs." $null "TINY"
+	& $title "HudNote" 168 "By the hull and ammo gauge: a band along the ammo arc filling up as the cooldown runs." $null "TINY"
 	& $title "LocalNote" 180 "Defaults: Alt, 60, 0.6 s, 10 s: about 40 m up from level ground. A key the game uses keeps its own action too." $null "TINY"
 	# Network games (UnitOrders::PlayerJets): one set of rules for all, and
 	# the game's own synced Special Weapon key.
@@ -2205,7 +2315,7 @@ function Get-MenuSettings {
 	$header = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\VrvPreferences.h'))
 	$enum = [regex]::Match($header, 'enum \{([^}]*)\}').Groups[1].Value
 	$index = @{}
-	foreach ($name in @('COUNT', 'ORDERS', 'INPUT_PITCH', 'INPUT_STEER')) {
+	foreach ($name in @('COUNT', 'ORDERS', 'INPUT_PITCH', 'INPUT_STEER', 'MIN_SCAVENGERS')) {
 		$m = [regex]::Match($enum, "\b$name = (\d+)")
 		if (-not $m.Success) { throw "VrvPreferences.h: enum value $name missing" }
 		$index[$name] = [int]$m.Groups[1].Value
@@ -2218,6 +2328,7 @@ function Get-MenuSettings {
 	for ($i = 0; $i -lt $index.ORDERS; $i++) {
 		if (($i -ne $index.INPUT_PITCH) -and ($i -ne $index.INPUT_STEER)) { $all[$i] }
 	}
+	$all[$index.MIN_SCAVENGERS]
 }
 
 # VRV's pages there, each one the Esc menu's vrv_escape_<page>.cfg.
@@ -2320,6 +2431,46 @@ CreateControl("VrvShellPlay", "WINDOW")
 	}
 	W "`t`tOnEvent(`"OpenPrefs`") { $(Get-ShellOpen 'Prefs1') }"
 	W "`t}"
+	# T-1018 (SRC-891): Experimental (IA Only) Play settings switches under the
+	# left column (LanguageSelection ends at y 274; RightPlayOptionsPanel starts at x 390).
+	W @'
+	CreateControl("Experimental", "WINDOW")
+	{
+		Position(50, 285);
+		Size(330, 56);
+		Style("TRANSPARENT", "INERT");
+		CreateControl("RagdollTitle", "STATIC") { Position(0, 0); Size(320, 8); Font("Small"); JustifyText("LEFT"); Text("Experimental (IA Only): Ragdoll"); Style("TRANSPARENT"); }
+		CreateControl("RagdollOff", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(5, 16); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("Off"); Cursor("Highlight");
+			UseVar("vrv.exp.ragdoll"); Value(0);
+		}
+		CreateControl("RagdollOn", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(85, 16); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("On"); Cursor("Highlight");
+			UseVar("vrv.exp.ragdoll"); Value(1);
+		}
+		CreateControl("RadarTitle", "STATIC") { Position(0, 30); Size(320, 8); Font("Small"); JustifyText("LEFT"); Text("Experimental (IA Only): Tactical Radar"); Style("TRANSPARENT"); }
+		CreateControl("RadarOff", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(5, 46); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("Off"); Cursor("Highlight");
+			UseVar("vrv.exp.radar"); Value(0);
+		}
+		CreateControl("RadarOn", "BUTTON")
+		{
+			ColorGroup("LISTBOX"); Position(85, 46); Size(65, 4);
+			BorderSize(4); BevelSize(2); Style("ROLLOVER", "RADIO", "OUTLINE");
+			Font("TINY"); Text("On"); Cursor("Highlight");
+			UseVar("vrv.exp.radar"); Value(1);
+		}
+	}
+'@
 	W "}"
 	W ""
 	foreach ($page in $ShellPages) {

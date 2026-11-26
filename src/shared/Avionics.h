@@ -41,6 +41,15 @@ namespace vrv { namespace avionics {
 
 enum Subsystem {TVL,IFF,TAD,RWR,CMS,SubsystemCount};
 enum Status {Nominal,Disabled,Degraded,Failed,Unavailable,StatusCount};
+// RLD display mode (Ctrl+Alt+R): native terrain DEM, Tactical Situation Mode
+// (sparser terrain grid + 3D target bracket), or Threat-priority mode.
+enum RadarMode {RadarDem,RadarTsm,RadarThreat,RadarModeCount};
+constexpr const char* RadarModeName(int m) {
+    return m==RadarTsm?"TSM":m==RadarThreat?"THR":"DEM";
+}
+constexpr int RadarModeGridDensity(int m) {
+    return m==RadarTsm?50:m==RadarThreat?25:0;
+}
 constexpr const char* SubsystemName(int s) {
     return s==TVL?"TVL":s==IFF?"IFF":s==TAD?"TAD":s==RWR?"RWR":s==CMS?"CMS":"";
 }
@@ -479,15 +488,19 @@ inline std::string TargetRowText(const ContactEntry& e,bool iff,int clock) {
     if(clock>=1&&clock<=12)text+="  "+std::to_string(clock)+" O'CLOCK";
     return text;
 }
-inline std::vector<std::string> TargetRows(const Contacts& contacts,const Panel& panel,int selected,
-    Vec cameraRight,Vec cameraUp,Vec cameraFront,int maxRows=kTAD_ROWS) {
+inline std::vector<std::string> TargetRowsForMode(const Contacts& contacts,const Panel& panel,int selected,
+    Vec cameraRight,Vec cameraUp,Vec cameraFront,int mode,int maxRows=kTAD_ROWS) {
     std::vector<const ContactEntry*> live;
     for(const auto& e:contacts.Entries())if(e.state!=LastKnown)live.push_back(&e);
-    std::sort(live.begin(),live.end(),[](const ContactEntry* a,const ContactEntry* b){
+    const bool iff=panel.status[IFF]==Nominal;
+    std::sort(live.begin(),live.end(),[&](const ContactEntry* a,const ContactEntry* b){
+        if(mode==RadarThreat&&iff) {
+            const bool ah=a->identity==Hostile,bh=b->identity==Hostile;
+            if(ah!=bh)return ah;
+        }
         const float da=Dot(a->offset,a->offset),db=Dot(b->offset,b->offset);
         return da<db||(da==db&&a->handle<b->handle);
     });
-    const bool iff=panel.status[IFF]==Nominal;
     std::vector<std::string> rows;
     const int limit=(std::max)(0,maxRows);
     for(const auto* e:live) {
@@ -499,6 +512,10 @@ inline std::vector<std::string> TargetRows(const Contacts& contacts,const Panel&
         if(const auto* e=contacts.Find(selected))
             if(e->state==LastKnown)rows.push_back("> "+TargetRowText(*e,iff,Clock(e->offset,cameraRight,cameraUp,cameraFront)));
     return rows;
+}
+inline std::vector<std::string> TargetRows(const Contacts& contacts,const Panel& panel,int selected,
+    Vec cameraRight,Vec cameraUp,Vec cameraFront,int maxRows=kTAD_ROWS) {
+    return TargetRowsForMode(contacts,panel,selected,cameraRight,cameraUp,cameraFront,RadarDem,maxRows);
 }
 // clock: the priority track's clock position (0 = no bearing available).
 // designationClock: the same for the TAD selection. missiles/missileClock:
@@ -736,12 +753,54 @@ inline std::string ArrowFile(const std::string& cfg,int hour) {
     const size_t dot=cfg.rfind('.');
     return (dot==std::string::npos?cfg:cfg.substr(0,dot))+"_a"+std::to_string(hour);
 }
+// 3D world-to-screen target reticle brackets (T-1018): 0 = TAD cyan, 1 = Threat red-amber, 2 = Friendly green.
+enum BracketKind {BracketTad,BracketThreat,BracketFriendly,BracketKindCount};
+constexpr int kBOX_SIZE=28;
+constexpr int kBRACKET_RGB[BracketKindCount][3]={{120,210,255},{255,80,50},{70,225,120}};
+inline std::string BracketName(const std::string& boxRoot,int kind) {return boxRoot+".B"+std::to_string(kind);}
+inline std::string BracketFile(const std::string& cfg,int kind) {
+    const size_t dot=cfg.rfind('.');
+    return (dot==std::string::npos?cfg:cfg.substr(0,dot))+"_b"+std::to_string(kind);
+}
+inline std::vector<unsigned char> BracketPixels(int kind,int side) {
+    std::vector<unsigned char> rgba;
+    if(kind<0||kind>=BracketKindCount||side<8||side>256)return rgba;
+    rgba.assign(static_cast<size_t>(side)*side*4,0);
+    const int leg=(std::max)(3,side*30/100);
+    const int thick=(std::max)(2,side/12);
+    const auto corner=[&](int x,int y,int pad) {
+        const int dx=(std::min)(x,side-1-x),dy=(std::min)(y,side-1-y);
+        return (dx<thick+pad&&dy<leg+pad)||(dy<thick+pad&&dx<leg+pad);
+    };
+    for(int y=0;y<side;++y)for(int x=0;x<side;++x) {
+        const bool fill=corner(x,y,0),rim=!fill&&corner(x,y,1);
+        if(!fill&&!rim)continue;
+        auto* p=rgba.data()+(static_cast<size_t>(y)*side+x)*4;
+        if(fill) {
+            p[0]=static_cast<unsigned char>(kBRACKET_RGB[kind][0]);
+            p[1]=static_cast<unsigned char>(kBRACKET_RGB[kind][1]);
+            p[2]=static_cast<unsigned char>(kBRACKET_RGB[kind][2]);
+            p[3]=235;
+        } else {
+            p[0]=p[1]=p[2]=0;p[3]=185;
+        }
+    }
+    return rgba;
+}
+inline std::string BracketTexture(int kind,float scale) {
+    if(!std::isfinite(scale)||scale<.5f||scale>8)return {};
+    const int side=Pixels(kBOX_SIZE,scale);
+    const auto rgba=BracketPixels(kind,side);
+    return rgba.empty()?std::string():hitmarker::Dds(side,side,rgba);
+}
 
 // The generated cfg: colour groups, the APD row, the TAD contact list and the
-// banner with its twelve arrows (textures for this HUD scale). Every control
-// is INERT (never takes the mouse) and starts hidden.
+// banner with its twelve arrows (textures for this HUD scale), plus optional
+// 3D world-to-screen target reticle brackets when boxRoot is non-empty. Every
+// control is INERT (never takes the mouse) and starts hidden.
 inline std::map<std::string,std::string> PresentationFiles(const Settings& raw,const std::string& apdRoot,
-    const std::string& warnRoot,const std::string& tadRoot,const std::string& cfg,const std::string& tone,float scale=1) {
+    const std::string& warnRoot,const std::string& tadRoot,const std::string& cfg,const std::string& tone,float scale=1,
+    const std::string& boxRoot="") {
     std::map<std::string,std::string> files;
     if(apdRoot.empty()||warnRoot.empty()||tadRoot.empty()||cfg.empty()||tone.empty()||ArrowTexture(12,scale).empty())return files;
     const Settings s=Clamped(raw);
@@ -799,12 +858,27 @@ inline std::map<std::string,std::string> PresentationFiles(const Settings& raw,c
             ");Size("+std::to_string(kTAD_W-4)+","+std::to_string(kTAD_ROW_H-1)+");Font(\"SMALL\");Text(\"%s\");UseVar(\""+
             std::string(kTAD_VAR[row])+"\");JustifyText(\"LEFT\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"VrvAvxW3\");}\r\n";
     text+="}\r\n";
+    if(!boxRoot.empty()) {
+        window(boxRoot,kBOX_SIZE,kBOX_SIZE);
+        const std::string bsize=std::to_string(kBOX_SIZE)+","+std::to_string(kBOX_SIZE);
+        for(int kind=0;kind<BracketKindCount;++kind) {
+            const auto file=BracketFile(cfg,kind);
+            files[file+".dds"]=BracketTexture(kind,scale);
+            text+="CreateControl(\"B"+std::to_string(kind)+"\",\"STATIC\"){Position(0,0);Size("+bsize+
+                ");Style(\"INERT\");ColorGroup(\"WHITE\");Image(\""+file+".tga\");}\r\n";
+        }
+        text+="}\r\n";
+    }
     for(int i=0;i<SubsystemCount;++i)for(int c=0;c<StatusCount;++c)
         text+="Cmd(\"iface.deactivate |"+CellName(apdRoot,i,c)+"\");\r\n";
     for(int w=Tracking;w<=MissileCleared;++w)text+="Cmd(\"iface.deactivate |"+WarnName(warnRoot,w)+"\");\r\n";
     for(int hour=1;hour<=12;++hour)text+="Cmd(\"iface.deactivate |"+ArrowName(warnRoot,hour)+"\");\r\n";
     if(shade>0)text+="Cmd(\"iface.deactivate |"+ArrowBoxName(warnRoot)+"\");\r\n";
     for(int row=0;row<kTAD_ROWS;++row)text+="Cmd(\"iface.deactivate |"+TadRowName(tadRoot,row)+"\");\r\n";
+    if(!boxRoot.empty()) {
+        for(int kind=0;kind<BracketKindCount;++kind)text+="Cmd(\"iface.deactivate |"+BracketName(boxRoot,kind)+"\");\r\n";
+        text+="Cmd(\"iface.deactivate |"+boxRoot+"\");\r\n";
+    }
     text+="Cmd(\"iface.deactivate |"+apdRoot+"\");\r\nCmd(\"iface.deactivate |"+warnRoot+"\");\r\n";
     text+="Cmd(\"iface.deactivate |"+tadRoot+"\");\r\n";
     files[cfg]=std::move(text);

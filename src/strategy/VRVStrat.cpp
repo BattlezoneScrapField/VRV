@@ -740,7 +740,15 @@ Handle Strategy02::SetupPlayer(int Team)
 
 	int TeamBlock=WhichTeamGroup(Team);
 
-	if((!IsTeamplayOn()) || (TeamBlock<0))
+	if(EditingSession())
+	{
+		// An editing session (T-1009) builds no recycler and no starting
+		// vehicles, so a save keeps only what the player placed, but the player
+		// still gets a craft of their own: the VRV runtime (jet, HUD, orders)
+		// binds to it and the editor opens over the map.
+		spawnpointPosition = GetSpawnpointForTeam(Team);
+	}
+	else if((!IsTeamplayOn()) || (TeamBlock<0))
 	{
 		// This player is their own commander; set up their equipment.
 		if(!m_ThugFlag[Team]) // If this player is a commander. -GBD
@@ -880,6 +888,7 @@ void Strategy02::Init(void)
 	m_Cpu.Init();
 	vrv::doublestats::Init(GetVarItemInt("network.session.ivar122"),
 		GetVarItemInt("network.session.ivar123"));
+	vrv::parallelscrap::SetEnabled(GetVarItemInt("network.session.ivar56") != 0 ? 1 : 0);
 	if(vrv::doublestats::HpActive() || vrv::doublestats::AmmoActive())
 		VrvLog("Stats: health %d%%, ammo %d%% (MPI)", vrv::doublestats::HpPercent(), vrv::doublestats::AmmoPercent());
 	m_MpiMode = (GetVarItemInt("network.session.ivar12") != 0) || !IsNetworkOn();
@@ -2099,6 +2108,11 @@ void Strategy02::SetupCpuTeams(void)
 
 void Strategy02::ExecuteMpi(void)
 {
+	// T-1012: this tick builds the computers' bases and starting forces over
+	// the map (setup below); an editing session is the map as it is in the
+	// file, so it must not run or the enemies come back at every load.
+	if(EditingSession())
+		return;
 	if(!m_CpuStarted)
 		SetupCpuTeams();
 
@@ -2324,8 +2338,10 @@ void Strategy02::Execute(void)
 	// If Recycler invulnerability is on, then does the job of it.
 	{vrv::motion::Scope phase(vrv::motion::Phase::RecyInvulnerability,timingWorld,m_ElapsedGameTime);ExecuteRecyInvulnerability();}
 
-	// Check for absence of recycler & factory, gameover if so.
-	{vrv::motion::Scope phase(vrv::motion::Phase::Gameover,timingWorld,m_ElapsedGameTime);ExecuteCheckIfGameOver();}
+	// Check for absence of recycler & factory, gameover if so. An editing
+	// session (T-1009) has no recycler on purpose and never ends the game.
+	if(!EditingSession())
+		{vrv::motion::Scope phase(vrv::motion::Phase::Gameover,timingWorld,m_ElapsedGameTime);ExecuteCheckIfGameOver();}
 
 	// Do this as well...
 	UpdateGameTime();
@@ -2388,6 +2404,12 @@ bool Strategy02::AddPlayer(DPID id, int Team, bool IsNewPlayer)
 
 	if(IsNewPlayer)
 	{
+		// An editing session (T-1009) gives a craft to the local player only.
+		// The other teams of a map save keep nothing, so the map on screen is
+		// the one in the file: no enemy craft standing in for a base that was
+		// never built.
+		if(EditingSession() && Team != GetLocalPlayerTeamNumber())
+			return 1;
 		Handle PlayerH=SetupPlayer(Team);
 		SetAsUser(PlayerH, Team);
 		AddPilotByHandle(PlayerH);
@@ -2773,9 +2795,12 @@ bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
 	// We're a 1.3 DLL.
 	WantBotKillMessages();
 
-	// Do this for everyone as well.
-	ClearObjectives();
-	AddObjective("mpobjective_st.otf", WHITE, -1.0f); // negative time means don't change display to show it
+	// Do this for everyone as well. An editing session shows no objective (T-1009).
+	if(!EditingSession())
+	{
+		ClearObjectives();
+		AddObjective("mpobjective_st.otf", WHITE, -1.0f); // negative time means don't change display to show it
+	}
 
 	if (missionSave)
 	{

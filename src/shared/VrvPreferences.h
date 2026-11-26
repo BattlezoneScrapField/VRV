@@ -18,6 +18,7 @@
 #ifdef far
 #undef far
 #endif
+#include "ExperimentalPrefs.h"
 
 // Local preferences are separate from mission state. Loading a save only
 // displays its own settings; only subsequent user edits update this file.
@@ -28,7 +29,7 @@ namespace VrvPreferences
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SHIELD_FLASH = 43, SCREEN_END = 48,
 	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73,
-	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, AI_JET = 80, POCKET_KEY = 81, COUNT = 82 };
+	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, AI_JET = 80, POCKET_KEY = 81, MIN_SCAVENGERS = 82, COUNT = 83 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -50,7 +51,7 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.huntmode", 0, 3, 2 }, // Hunt: Chaos, Group, Adaptive (default), Destroy
 	{ "vrv.orders.defenddeepness", 10, 100, 100 },
 	{ "vrv.orders.buildrecycleritem", 1, 9, 1 },
-	{ "vrv.orders.buildfactoryitem", 1, 9, 3 },
+	{ "vrv.orders.buildfactoryitem", 1, 10, 3 },
 	{ "vrv.orders.buildpriority", 0, 2, 2 },
 	{ "vrv.orders.turretdefendshare", 10, 100, 100 },
 	{ "vrv.orders.autobasenav", 0, 1, 1 },
@@ -139,7 +140,10 @@ static const Option options[COUNT] = {
 	// T-917: the pocket service charge's key (PocketService.h), a Windows key
 	// code the player binds on VRV's Hotkeys page (UnitOrders::PocketKey), Q
 	// by default and 0 none. Personal: every player's own key.
-	{ "vrv.pocket.key", 0, 255, 81 } // VK_Q, 0 none
+	{ "vrv.pocket.key", 0, 255, 81 }, // VK_Q, 0 none
+	// T-990: the minimum number of scavengers AutoBuild builds at the opening
+	// regardless of the normal rules. 1 keeps the earlier behaviour.
+	{ "vrv.orders.minscavengers", 0, 10, 1 }
 };
 // Presentation only: retain the two legacy flags in profiles, saves and MPI.
 // The UI exposes one choice: Off=0, Far first=1, Near first=2. Its last
@@ -305,7 +309,7 @@ inline bool MenuSetting(int i)
 {
 	// The game's own input scales are not on VRV's pages, and outside a
 	// mission the game reports them as 0.
-	return (i >= 0) && (i < ORDERS) && (i != INPUT_PITCH) && (i != INPUT_STEER);
+	return ((i >= 0) && (i < ORDERS) && (i != INPUT_PITCH) && (i != INPUT_STEER)) || (i == MIN_SCAVENGERS);
 }
 inline bool MenuFolder(wchar_t *path, size_t capacity)
 {
@@ -340,6 +344,10 @@ inline bool StoreMenu(const int *values)
 		KeyName(Valid(POCKET_KEY, values[POCKET_KEY]) ? values[POCKET_KEY] : options[POCKET_KEY].initial, name, sizeof(name));
 		ok = (fprintf(file, "Cmd(\"%s '%s'\");\n", kPOCKET_KEY_NAME, name) >= 0) && ok;
 	}
+	{
+		const std::string expCmds = vrv::experimental::MenuCommands(vrv::experimental::LoadFromFolder(vrv::profile::Folder()));
+		if(!expCmds.empty()) ok = (fputs(expCmds.c_str(), file) >= 0) && ok;
+	}
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 	if(!ok) _wremove(temporary);
@@ -368,6 +376,17 @@ inline int AdoptMenu(void)
 {
 	if(IsNetworkOn() || (IFace_GetInteger(kMENU_SHOWN) != 1)) return 0;
 	IFace_SetInteger(kMENU_SHOWN, 0);
+	int expChanged = 0;
+	{
+		using namespace vrv::experimental;
+		const std::wstring folder = vrv::profile::Folder();
+		const Settings cur = LoadFromFolder(folder);
+		Settings fromMenu;
+		fromMenu.ragdoll = IFace_GetInteger(kRAGDOLL_VAR) == 1 ? 1 : 0;
+		fromMenu.radar = IFace_GetInteger(kRADAR_VAR) == 1 ? 1 : 0;
+		if(fromMenu != cur && StoreToFolder(folder, fromMenu))
+			expChanged = (fromMenu.ragdoll != cur.ragdoll ? 1 : 0) + (fromMenu.radar != cur.radar ? 1 : 0);
+	}
 	int profile[COUNT];
 	Load(profile);
 	int changed = 0;
@@ -377,7 +396,51 @@ inline int AdoptMenu(void)
 		const int value = IFace_GetInteger(options[i].name);
 		if(Valid(i, value) && (value != profile[i])) { profile[i] = value; ++changed; }
 	}
-	return (changed && !Store(profile)) ? -1 : changed;
+	if(changed) return Store(profile) ? (changed + expChanged) : -1;
+	if(expChanged) StoreMenu(profile);
+	return expChanged;
+}
+inline vrv::experimental::Settings &ExperimentalSeen(void)
+{
+	static vrv::experimental::Settings seen;
+	return seen;
+}
+inline bool &ExperimentalPrimed(void)
+{
+	static bool primed = false;
+	return primed;
+}
+inline void ApplyExperimental(void)
+{
+	using namespace vrv::experimental;
+	if(IsNetworkOn())
+	{
+		IFace_SetInteger(kRAGDOLL_VAR, 0);
+		IFace_SetInteger(kRADAR_VAR, 0);
+		ExperimentalSeen() = Settings{};
+		ExperimentalPrimed() = true;
+		return;
+	}
+	const Settings cur = LoadFromFolder(vrv::profile::Folder());
+	IFace_SetInteger(kRAGDOLL_VAR, cur.ragdoll);
+	IFace_SetInteger(kRADAR_VAR, cur.radar);
+	ExperimentalSeen() = cur;
+	ExperimentalPrimed() = true;
+}
+inline void PollExperimental(void)
+{
+	using namespace vrv::experimental;
+	if(IsNetworkOn()) return;
+	if(!ExperimentalPrimed()) { ApplyExperimental(); return; }
+	Settings now;
+	now.ragdoll = IFace_GetInteger(kRAGDOLL_VAR) == 1 ? 1 : 0;
+	now.radar = IFace_GetInteger(kRADAR_VAR) == 1 ? 1 : 0;
+	if(now == ExperimentalSeen()) return;
+	ExperimentalSeen() = now;
+	StoreToFolder(vrv::profile::Folder(), now);
+	int profile[COUNT];
+	Load(profile);
+	StoreMenu(profile);
 }
 inline void Capture(int *values, int first, int end)
 {

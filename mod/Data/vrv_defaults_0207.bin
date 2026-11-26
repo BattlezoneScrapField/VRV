@@ -5,7 +5,7 @@ vrv.orders.podseconds 10
 options.instant.bool24 0
 options.instant.bool25 0
 options.instant.bool27 0
-options.instant.bool28 13
+options.instant.bool28 19
 vrv.orders.autotarget 1
 vrv.orders.turretsecureshare 100
 vrv.heal.mode 2
@@ -17,8 +17,8 @@ vrv.heal.patient 90
 vrv.orders.securemode 2
 vrv.orders.huntmode 3
 vrv.orders.defenddeepness 100
-vrv.orders.buildrecycleritem 2
-vrv.orders.buildfactoryitem 3
+vrv.orders.buildrecycleritem 9
+vrv.orders.buildfactoryitem 9
 vrv.orders.buildpriority 2
 vrv.orders.turretdefendshare 100
 vrv.orders.autobasenav 1

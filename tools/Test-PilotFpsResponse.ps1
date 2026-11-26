@@ -66,12 +66,12 @@ try {
         if($latency -ne 0) { throw "Input-to-yaw latency is $latency frame(s), expected 0 ($flags)." }
         if($first -lt 0.999999 -or $first -gt 1.000001) { throw "First-frame gain $first shows added ramp/smoothing ($flags)." }
         if($jitter -gt 0.000001) { throw "Steady response jitter $jitter exceeds 1e-6 ($flags)." }
-        # The four sites span 26 bytes, but a relocation byte can equal the
+        # The six sites span 36 bytes, but a relocation byte can equal the
         # native byte it replaces depending on where the fixture landed. The
-        # invariant is full site coverage (4 first bytes) with no byte changed
-        # outside the four windows; the exact count only reports how many of
-        # the 26 differed from the preimage on this allocation.
-        if($sites -ne 4 -or $bytes -lt 20 -or $bytes -gt 26 -or $unexpected -ne 0) { throw "Adapter patched $sites site(s)/$bytes byte(s) with $unexpected unexpected byte(s); expected 4 sites within 26 bytes and 0 outside ($flags)." }
+        # invariant is full site coverage (6 first bytes) with no byte changed
+        # outside the six windows; the exact count only reports how many of
+        # the 36 differed from the preimage on this allocation.
+        if($sites -ne 6 -or $bytes -lt 30 -or $bytes -gt 36 -or $unexpected -ne 0) { throw "Adapter patched $sites site(s)/$bytes byte(s) with $unexpected unexpected byte(s); expected 6 sites within 36 bytes and 0 outside ($flags)." }
         if($lattice -gt 0.000001) { throw "Lattice aim error $lattice exceeds 1e-6 ($flags)." }
         if($wire -gt 1.01) { throw "Aim wire error $wire exceeds one carried wire unit ($flags)." }
         if($carry -gt 0.01) { throw "Aim carry residual $carry wire unit(s) exceeds 0.01 ($flags)." }

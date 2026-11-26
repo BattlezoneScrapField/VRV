@@ -112,7 +112,7 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 276 && LineOf("numbers.stack") >= 0, "release settings inventory includes damage stacking");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 290 && LineOf("numbers.stack") >= 0, "release settings inventory includes damage stacking and rich per-race profiles");
 	for(const char* key : {"ragdoll.pilot","ragdoll.walker","ragdoll.pilotkick","ragdoll.walkerkick"})
 		Check(LineOf(key)<0,"experimental ragdoll settings stay out of the release menu");
 	{
@@ -139,6 +139,53 @@ int main(int argc, char **argv)
 		Check(ValueKey(v, "race.ret.hue") == "race.1.ret.hue" && ValueKey(v, "race.1.on") == "race.1.on", "the reticle rows follow the picked race; the race switches do not");
 		PutLookAt(roundtrip, PresetLook(0, LookOf(roundtrip, -1)), 2);
 		Check(SameLook(LookOf(roundtrip, 2), PresetLook(0, LookOf(roundtrip, -1))) && SameLook(PlayLook(roundtrip), scion), "one race's palette changes alone");
+		// T-998: per-race HUD parts, radar rim/colours/grid, crosshair, cursor, extras and fonts persist independently.
+		Values full;
+		full["race.hud"] = 1; full["race.edit"] = 1; full["race.last"] = 1; full["race.1.on"] = 1;
+		Check(ValueKey(full, "colour.gauges") == "race.1.gauges", "HUD part switches route into the picked race when Race HUD is on");
+		Check(ValueKey(full, "radar.lines.hue") == "race.1.radar.lines.hue" && ValueKey(full, "radar.sprite.style") == "race.1.radar.sprite.style" &&
+			ValueKey(full, "radar.grid.density") == "race.1.radar.grid.density", "radar colours, rim and grid route into the picked race when Race HUD is on");
+		Check(ValueKey(full, "race.xh.pack") == "race.1.xh.pack" && ValueKey(full, "race.cur.mode") == "race.1.cur.mode" &&
+			ValueKey(full, "race.ex.bzui") == "race.1.ex.bzui" && ValueKey(full, "race.font.on") == "race.1.font.on", "Races page rows route into the picked race");
+		Look partLook = scion; partLook.parts[2] = false; partLook.parts[4] = false;
+		PutLookAt(full, partLook, 1);
+		PutLookPartsAt(full, partLook, 1);
+		full["radar.lines.style"] = 1; full["radar.lines.mode"] = 2; full["radar.lines.hue"] = 120;
+		full["radar.sprite.style"] = 2; full["radar.sprite.mode"] = 2; full["radar.sprite.hue"] = 240;
+		full["radar.grid.density"] = 200;
+		CopyGlobalRadarToRace(full, 1);
+		full["race.1.radar.lines.hue"] = 45; full["race.1.radar.sprite.style"] = 4; full["race.1.radar.grid.density"] = 400;
+		full["race.1.xh.pack"] = 3; full["race.1.xh.size"] = 6;
+		full["race.1.ret.on"] = 1; full["race.1.ret.mode"] = 3; full["race.1.ret.hue"] = 180;
+		full["race.1.cur.on"] = 1; full["race.1.cur.mode"] = 2; full["race.1.cur.hue"] = 300; full["race.1.cur.size"] = 5;
+		full["race.1.ex.bzui"] = 1; full["race.1.ex.icons"] = 3; full["race.1.ex.gauge"] = 1; full["race.1.ex.cursor"] = 0; full["race.1.ex.blackout"] = 1;
+		full["race.1.font.on"] = 1;
+		Values fullBack;
+		Check(Parse(Text(full), fullBack) && fullBack == full, "all per-race HUD parts, radar, crosshair, cursor, extras and font keys survive VRV-prefs.txt");
+		const Look loadedScion = LookOf(fullBack, 1), loadedGlobal = LookOf(fullBack, -1);
+		Check(!loadedScion.parts[2] && !loadedScion.parts[4] && loadedScion.parts[0] && loadedGlobal.parts[2] && loadedGlobal.parts[4], "per-race HUD part overrides stay isolated from global");
+		Check(PlayRadarRace(fullBack) == 1 && RaceHasRadar(fullBack, 1) && !RaceHasRadar(fullBack, 0), "PlayRadarRace activates only for races with radar profiles");
+		Check(RadarTint(fullBack, false, 1).hue == 45 && RadarTint(fullBack, false, -1).hue == 120 &&
+			RadarStyle(fullBack, true, 1) == 4 && RadarStyle(fullBack, true, -1) == 2 &&
+			RadarValue(fullBack, 1, "radar.grid.density") == 400 && RadarValue(fullBack, -1, "radar.grid.density") == 200,
+			"per-race radar lines, sprite rim and grid density stay isolated from global");
+		const auto xh = RaceCrosshair(fullBack, 1);
+		Check(xh.active && xh.pack == 3 && xh.size == 6 && xh.retOn && xh.retTint.mode == vrv::crosshair::kTINT_THEME &&
+			xh.curOn && xh.curTint.mode == vrv::crosshair::kTINT_COLORIZE && xh.curTint.hue == 300 && xh.curSize == 5,
+			"RaceCrosshair reads per-race pack, sizes and reticle/cursor tints");
+		const auto ex = RaceExtras(fullBack, 1);
+		Check(ex.active && ex.bzui == 1 && ex.icons == 3 && ex.gauge == 1 && ex.cursor == 0 && ex.blackout == 1 && RaceFontsOn(fullBack, 1) && !RaceFontsOn(fullBack, 0),
+			"RaceExtras and RaceFontsOn read per-race overrides independently");
+		int effEx[vrv::extras::kSWITCH_COUNT] = {};
+		effEx[vrv::extras::SwitchOf("cursor")] = 1; effEx[vrv::extras::SwitchOf("lesssound")] = 1;
+		vrv::extras::ApplyRaceOverrides(effEx, ex);
+		Check(effEx[vrv::extras::SwitchOf("bzui")] == 1 && effEx[vrv::extras::SwitchOf("icons")] == 3 &&
+			effEx[vrv::extras::SwitchOf("gauge")] == 1 && effEx[vrv::extras::SwitchOf("cursor")] == 0 &&
+			effEx[vrv::extras::SwitchOf("blackout")] == 1 && effEx[vrv::extras::SwitchOf("lesssound")] == 1,
+			"ApplyRaceOverrides overrides only visual Extras and preserves audio/gameplay Extras");
+		Values badRace;
+		Check(Parse(std::string(kFILE_HEAD) + "\nrace.1.radar.lines.hue 999\nrace.1.xh.size 99\nrace.1.ex.bzui 9\nrace.9.on 1\nrace.1.cur.mode 7\n", badRace) && badRace.empty(),
+			"out-of-range and unknown per-race keys are rejected by VRV-prefs.txt parser");
 	}
 	{
 		// T-842: the Bulletholes page picks a weapon category and a decal kind;
@@ -673,7 +720,24 @@ int main(int argc, char **argv)
 	Check(LookOf(look).hue == -90 && LookOf(look).saturation == 100 && LookOf(look).parts[0] && LookOf(look).parts[2], "the look from the player's values, gauges included by default");
 
 	// The panel's file against the buttons the DLL finds.
-	const std::string cfg = PanelCfg("vrv_radar_lines_probe.dds","vrv_radar_sprite_probe.dds");
+	RacePreviewFiles racePreview = {
+		"vrv_race_radar_lines_probe.dds", "vrv_race_radar_sprite_probe.dds",
+		"vrv_race_reticle_probe.dds", "vrv_race_cursor_probe.dds", "vrv_race_font_probe.dds"
+	};
+	const std::string cfg = PanelCfg("vrv_radar_lines_probe.dds", "vrv_radar_sprite_probe.dds", "TINY", racePreview);
+	const std::string raceSwatches = SwatchGroups(groups, still, gold, &gold);
+	Check(raceSwatches.size() < 4096, "SwatchGroups including VRVRACE0..4 fits inside ExecRuntimeCfg 4096-byte buffer");
+	for(int p = 0; p < kPARTS; ++p)
+		Check(raceSwatches.find("DefineColorGroup(\"VRVRACE" + std::to_string(p) + "\")") != std::string::npos &&
+			cfg.find("ColorGroup(\"VRVRACE" + std::to_string(p) + "\");") != std::string::npos,
+			"Races page carries live HUD colour swatches VRVRACE0..4");
+	for(const char *rv : kRACE_PREVIEW_VARS)
+		Check(cfg.find(std::string("CreateString(\"") + rv + "\", \"\");") != std::string::npos &&
+			cfg.find(std::string("UseVar(\"") + rv + "\");") != std::string::npos,
+			"Races page creates and binds every live preview summary variable");
+	for(const char *img : { "vrv_race_radar_lines_probe.dds", "vrv_race_radar_sprite_probe.dds", "vrv_race_reticle_probe.dds", "vrv_race_cursor_probe.dds", "vrv_race_font_probe.dds" })
+		Check(cfg.find(std::string("ColorGroup(\"") + vrv::ui::kPICTURE_GROUP + "\"); Image(\"" + img + "\"") != std::string::npos,
+			"Races page binds every live DDS preview texture under VRVPICTURE");
 	size_t open = 0, close = 0;
 	for(char c : cfg) { open += c == '{'; close += c == '}'; Check(static_cast<unsigned char>(c) < 127, "the panel's file is ASCII (the game reads ANSI)"); }
 	Check(open == close, "the panel's file has its braces");

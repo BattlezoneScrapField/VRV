@@ -1,9 +1,9 @@
-// T-911 / SRC-794: the pocket service charge rules the mission DLL compiles
-// (src/shared/PocketService.h). The header is engine-free, so this fixture
-// runs it directly: two charges, a 30 s cooldown between uses, a 15 s block
-// after a hit, a refill only at a bay with hull and ammo already whole, one
-// service pod stocking one charge (T-928), the ring on the disc
-// the next use spends (T-920), and the AI's own repair-trip decision.
+// T-911 / SRC-794, T-1013: the pocket service charge rules the mission DLL
+// compiles (src/shared/PocketService.h). The header is engine-free, so this
+// fixture runs it directly: two charges, a 60 s cooldown between uses and the
+// stock service pod's 1500/1500 (T-1013), a 15 s block after a hit, a refill
+// only at a bay with hull and ammo already whole, one service pod stocking one
+// charge (T-928), and the AI's own repair-trip decision.
 #include "PocketService.h"
 #include <cstdio>
 #include <cstdlib>
@@ -23,20 +23,21 @@ int main()
 {
 	using namespace vrv::pocket;
 	Check(kMAX_CHARGES == 2, "a craft carries two charges");
-	Check(kUSE_COOLDOWN == 30.0 && kHIT_BLOCK == 15.0, "30 s between uses and a 15 s block after a hit");
+	Check(kUSE_COOLDOWN == 60.0 && kHIT_BLOCK == 15.0, "60 s between uses and a 15 s block after a hit");
+	Check(kSERVICE_HEAL == 1500, "one charge gives the stock service pod's 1500 (T-1013)");
 
 	{
 		State s;
 		Check(s.charges == 2 && s.cooldown == 0.0, "a new craft starts with two charges and no cooldown");
 		Check(Ready(s, 100.0, 0.0), "both charges are ready when never hit");
 		Check(Use(s, 100.0, 0.0), "Q spends one charge");
-		Check(s.charges == 1 && s.cooldown == 30.0, "one charge left and the full cooldown set");
+		Check(s.charges == 1 && s.cooldown == 60.0, "one charge left and the full 60 s cooldown set");
 		Check(!Use(s, 100.0, 0.0), "a second press inside the cooldown spends nothing");
-		Tick(s, 29.9);
-		Check(!Ready(s, 129.9, 0.0) && s.charges == 1, "29.9 s of cooldown is not enough");
+		Tick(s, 59.9);
+		Check(!Ready(s, 159.9, 0.0) && s.charges == 1, "59.9 s of cooldown is not enough");
 		Tick(s, 0.1);
-		Check(Ready(s, 130.0, 0.0) && Use(s, 130.0, 0.0) && s.charges == 0, "30 s later the next charge is spent");
-		Check(!Ready(s, 160.0, 0.0), "an empty craft has nothing to spend even after the cooldown");
+		Check(Ready(s, 160.0, 0.0) && Use(s, 160.0, 0.0) && s.charges == 0, "60 s later the next charge is spent");
+		Check(!Ready(s, 220.0, 0.0), "an empty craft has nothing to spend even after the cooldown");
 	}
 
 	{
@@ -59,14 +60,14 @@ int main()
 		Check(RingArcs(s, 50.0, 35.0, 12) == 0, "the hit block over: the ring is gone");
 		Check(RingArcs(s, 50.0, 34.0, 12) == 0, "an old hit draws nothing");
 		Check(RingArcs(s, 50.0, 55.0, 12) == 0, "a future hit timestamp draws nothing");
-		s.cooldown = 30.0;
+		s.cooldown = 60.0;
 		Check(RingArcs(s, 100.0, 0.0, 12) == 0, "a fresh use cooldown starts the ring empty");
-		s.cooldown = 15.0;
-		Check(RingArcs(s, 100.0, 0.0, 12) == 6, "half the 30 s use cooldown lights half the ring");
+		s.cooldown = 30.0;
+		Check(RingArcs(s, 100.0, 0.0, 12) == 6, "half the 60 s use cooldown lights half the ring");
 		s.cooldown = 1.0;
 		Check(RingArcs(s, 100.0, 0.0, 12) == 11, "the last second of the use cooldown lights 11 arcs");
 		s.cooldown = 20.0;
-		Check(RingArcs(s, 50.0, 47.0, 12) == 4, "the longer use cooldown sets the ring, not a short hit block");
+		Check(RingArcs(s, 50.0, 47.0, 12) == 8, "the longer use cooldown sets the ring, not a short hit block");
 		s.cooldown = 2.0;
 		Check(RingArcs(s, 50.0, 38.0, 12) == 9, "a longer hit block sets the ring over a short use cooldown");
 		Check(RingArcs(s, 50.0, 38.0, 0) == 0, "no arcs asked for: no ring");
@@ -92,8 +93,8 @@ int main()
 		Check(StockOne(s) && s.charges == 1, "one picked-up service pod stocks one charge (T-928)");
 		Check(StockOne(s) && s.charges == 2, "a second picked-up pod fills the other charge");
 		Check(!StockOne(s) && s.charges == 2, "a full pocket takes nothing from a pod");
-		Check(Use(s, 100.0, 0.0) && s.charges == 1 && s.cooldown == 30.0, "a charge spent leaves one and the cooldown");
-		Check(StockOne(s) && s.charges == 2 && s.cooldown == 30.0, "a picked-up pod refills one charge during the cooldown");
+		Check(Use(s, 100.0, 0.0) && s.charges == 1 && s.cooldown == 60.0, "a charge spent leaves one and the cooldown");
+		Check(StockOne(s) && s.charges == 2 && s.cooldown == 60.0, "a picked-up pod refills one charge during the cooldown");
 		s.charges = 1;
 		Check(StockOne(s) && s.charges == 2, "one pod refills a half-spent pocket by one, never three");
 	}

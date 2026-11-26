@@ -337,8 +337,8 @@ void CacheHud() {
     auto& s=S();s.hud.clear();if(!s.image||!s.maskActive)return;
     struct Control {const char* name;int group;};
     static const Control controls[]={
-        {"|StatusPanel",Gauges},{"|StatusIcon",Gauges},{"|ScrapGauge",Gauges},{"|VrvJetHud",Gauges},{"|VrvShieldHud",Gauges},{"|VrvPocketHud",Gauges},
-        {"|WeaponPanel",Weapons},{"|GroupPanel",Groups},{"|BasePanel",Groups},{"|VrvSatellite",Groups},{"|TeamPanel",Groups},
+        {"|StatusPanel",Gauges},{"|StatusIcon",Gauges},{"|ScrapGauge",Gauges},{"|VrvJetHud",Gauges},{"|VrvShieldHud",Gauges},{"|VrvUntouchableHud",Gauges},
+        {"|WeaponPanel",Weapons},{"|VrvPocketHud",Weapons},{"|GroupPanel",Groups},{"|BasePanel",Groups},{"|VrvSatellite",Groups},{"|TeamPanel",Groups},
         {"|CommandPanel",Commands},{"|InfoPanel",Selection},{"|ActionPanel",Selection},{"|RequirePopup",Selection},
         {"|ObjectiveDisplay",Objectives},{"|InfoDisplay",Objectives},{"|StatsPanel.Messages",Chat},{"|StatsPanel.ChatLineIdentifier",Chat},{"|StatsPanel.GameChatEdit",Chat},
         {"|StatsPanel.TimeMessage",Score},{"|StatsPanel.BackDrop",Score},{"|VrvKillfeed",Killfeed},

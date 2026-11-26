@@ -4,9 +4,10 @@ param([string]$SourceRoot,[string]$WiringRoot,[string]$PhysicsSubject)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) {(Resolve-Path -LiteralPath $SourceRoot).Path} else {Split-Path $PSScriptRoot -Parent}
 
-# SRC-843: the owner keeps the death ragdoll a TEST-ONLY variant until he
-# approves it, so every production binding must stay inside a VRV_TEST_HOOKS
-# region: a release DLL must not contain a live ragdoll.
+# T-1018 (SRC-891): Death ragdoll is now wired into production builds behind the
+# Experimental (IA Only) Play settings toggle (vrv.exp.ragdoll, default Off,
+# IA-only via !IsNetworkOn()). Verify every production binding is ungated and
+# strictly gated at runtime by !IsNetworkOn() and vrv.exp.ragdoll.
 $cases=@(
     @{file='CombatVisualsHost.h';needle='#include "DeathRagdollHost.h"'},
     @{file='CombatVisualsHost.h';needle='ragdoll::Turn('},
@@ -43,7 +44,11 @@ foreach($case in $cases) {
     $at=-1
     for($i=0;$i -lt $lines.Count;++$i) {if($lines[$i].Contains($case.needle)) {$at=$i;break}}
     if($at -lt 0) {throw "Ragdoll binding missing: $($case.file): $($case.needle)"}
-    if(Test-Ungated $lines[0..$at]) {throw "Ragdoll binding went live in production (owner keeps it test-only): $($case.file): $($case.needle)"}
+    if(-not(Test-Ungated $lines[0..$at])) {throw "Ragdoll binding is still trapped inside VRV_TEST_HOOKS (T-1018 enables it via Play settings): $($case.file): $($case.needle)"}
+}
+$cvHost=[IO.File]::ReadAllText((Join-Path $ragdollWiring 'CombatVisualsHost.h'))
+if(-not($cvHost.Contains('!IsNetworkOn()') -and $cvHost.Contains('"vrv.exp.ragdoll"'))) {
+    throw 'Ragdoll production activation must enforce IA-only (!IsNetworkOn()) and vrv.exp.ragdoll.'
 }
 
 $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')

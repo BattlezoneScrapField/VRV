@@ -60,7 +60,8 @@ try {
 		}
 		return @{ Controls = $controls; Handlers = $handlers; Notes = $notes }
 	}
-	$stock = @('ShellLogin', 'ShellMulti', 'ShellInstant', 'ShellSingle', 'EscapeLoad', 'ShellLoad', 'OptionPanel', 'ShellPreMods', 'Communications',
+	$stock = @('ShellLogin', 'ShellMulti', 'ShellMultiEnd', 'ShellInstant', 'ShellSingle', 'EscapeLoad', 'ShellLoad', 'OptionPanel', 'ShellPreMods', 'Communications',
+		'SingleDeBrief', 'SingleDeBrief2', 'InstantDeBrief', 'InstantDeBrief2',
 		'ShellMultiVehicle', 'GameName', 'MultiWarningUnits',
 		# Made by vrv_editor_env.cfg, which the editor's enter file runs (New-EditorEnvironment.ps1).
 		'VrvEditorMapSave', 'VrvEditorClear')

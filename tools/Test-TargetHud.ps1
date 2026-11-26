@@ -27,6 +27,17 @@ try {
     if($LASTEXITCODE) {throw 'Native HUD scale fixture did not compile.'}
     & $exe
     if($LASTEXITCODE) {throw 'Native HUD scale fixture failed.'}
+    # T-1013: BZCC executes bzgame_weapon.cfg before BuildMission, so
+    # GrowWeaponPanel must be projected pre-mission (MapPreparation +
+    # GamePrefsHost) as well as idempotently in WorkshopBootstrap.
+    $strip = { param($rel) ([IO.File]::ReadAllLines((Join-Path $repo $rel)) | ForEach-Object { ($_ -split '//', 2)[0] }) -join "`n" }
+    foreach ($rel in @('src/shared/MapPreparation.cpp', 'src/shared/GamePrefsHost.cpp', 'src/shared/WorkshopBootstrap.cpp')) {
+        $src = & $strip $rel
+        if ($src -notmatch 'GrowWeaponPanel\(' -or $src -notmatch 'bzgame_weapon\.cfg') {
+            throw "T-1013: $rel must project GrowWeaponPanel for bzgame_weapon.cfg."
+        }
+    }
+    Write-Host 'PASS: pre-mission bzgame_weapon.cfg GrowWeaponPanel wiring (MapPreparation, GamePrefsHost, WorkshopBootstrap).'
 } finally {
     if((Split-Path $work -Parent) -ine $tempRoot -or (Split-Path $work -Leaf) -notlike 'VRV-target-hud-*') {throw 'Unexpected target HUD fixture path.'}
     Remove-Item -LiteralPath $work -Recurse -Force

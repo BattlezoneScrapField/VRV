@@ -17,6 +17,7 @@ public:
 	// Execution uses the settings each cohort was ordered with, never a caller's
 	// local menu: every peer of a network game must run the same values.
 	void Execute(int Turn, int TPS, UnitDefense &Defense, bool Force=false, const HealAll *Medics=nullptr);
+	void HeavyMoveFire();
 	void Cancel(Handle h);
 	bool HasJob(Handle h) const;
 	bool Owns(Handle h, int Cmd, Handle Who) const;
@@ -80,6 +81,5 @@ private:
 	Handle Pick(int Team,const Vector &From,const std::vector<Target> &Targets,bool Bases,int MaxClaims,UnitDefense &Defense,float MaxRange=0,Handle Avoid=0,bool Formation=false) const;
 	void Collect(std::vector<Target> &Targets,bool Buildings=false) const;
 	void Destroy(Group &G,const std::vector<Target> &Targets,int Turn,int TPS,UnitDefense &Defense,const HealAll *Medics=nullptr);
-	void HeavyMoveFire();
 };
 #endif

@@ -75,6 +75,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotF
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotRetreat.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CombatVisuals.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-LaserRocket.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineCrosshairSharp.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-RadarGrid.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Hitmarker.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-DamageDirection.ps1" || exit /b 1

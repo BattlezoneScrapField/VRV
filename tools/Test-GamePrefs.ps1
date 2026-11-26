@@ -52,6 +52,9 @@ $tuner = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cpp'))
 Assert ($tuner.Contains('vrv::gameprefs::Restore();') -and $tuner.Contains('vrv::gameprefs::Show(page)') -and $tuner.Contains('Go(s, vrv::gameprefs::Tick());') -and
 	$tuner.Contains('if(const int tab = TabOf(code); tab >= 0)')) 'the HUD layout panel shows the pages, its tabs ask for them and the pages restore the player''s settings.'
 $prefsHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\GamePrefsHost.cpp'))
+Assert ($prefsHost.Contains('ApplyRaceProfiles(s);') -and $prefsHost.Contains('RenderRaceReticlePreview(') -and
+	$prefsHost.Contains('RenderRaceCursorPreview(') -and $prefsHost.Contains('RenderRaceFontPreview(') -and
+	$prefsHost.Contains('CopyCurrentFontsToRace(race)') -and $prefsHost.Contains('s.mine[ValueKey(s.mine, kLINES[line].key)] = value;')) 'Races host wires live previews, per-race radar routing, crosshair/cursor, extras and fonts.'
 foreach ($panel in @($prefsHost, $tuner)) {
 	# T-513: a status text of 128 characters ended the game; one place sets it, through Fit.
 	Assert (([regex]::Matches($panel, [regex]::Escape('IFace_SetString(kSTATUS_VAR,'))).Count -eq 1 -and

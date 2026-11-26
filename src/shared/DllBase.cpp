@@ -31,6 +31,7 @@
 #include "EnginePilotRetreat.h"
 #include "EngineMortarBike.h"
 #include "EngineLaserRocket.h"
+#include "EngineCrosshairSharp.h"
 #include "EngineThirdPerson.h"
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
@@ -60,8 +61,8 @@ namespace {
 // engine's own command handling (Tab stopped closing the command panel while
 // the detour was installed), so the CRCs are computed once when the hook is
 // installed and the callback compares plain integers.
-unsigned long commandCRC[6]={};
-const int commandKeys[6]={0,6,7,8,9,4};
+unsigned long commandCRC[7]={};
+const int commandKeys[7]={0,6,7,8,9,4,5};
 unsigned long commandContextCRC[8]={};
 const char* commandContextNames[8]={"control.command.item~.trigger","control.command.item1.trigger",
 	"control.command.item2.trigger","control.command.item3.trigger","control.command.item4.trigger",
@@ -69,16 +70,17 @@ const char* commandContextNames[8]={"control.command.item~.trigger","control.com
 bool NativeCommandInput(unsigned long crc)
 {
 	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
-		// Capture a published recycler row before native Hold retires the menu.
-		// An unlisted 4 keeps the original Hold/member/submenu behavior.
-		// The recycler's native slot 4 does nothing, so the menu stays open:
-		// a captured AutoDeploy keeps this panel's epoch for the mission to
-		// close it (T-488), as 6-9 do.
+		// Capture a published recycler/medic row before native dispatch retires the menu.
+		// An unlisted 4/5 keeps the original Hold/member/submenu/production behavior.
+		// The recycler's native slot 4 and medic's slot 5 do nothing, so the menu stays
+		// open: a captured AutoDeploy or Medics keeps this panel's epoch for the mission
+		// to close it (T-488, T-1002), as 6-9 do.
 		if(crc==commandCRC[5] && vrv::input::QueueKey(4)) return false;
+		if(crc==commandCRC[6] && vrv::input::QueueKey(5)) return false;
 		vrv::input::NativeContextChanged();
 		return false;
 	}
-	for(int i=0;i<6;++i)
+	for(int i=0;i<7;++i)
 	{
 		if(crc!=commandCRC[i]) continue;
 		// The engine keeps its own command path in every case: a taken key left
@@ -92,7 +94,7 @@ bool NativeCommandInput(unsigned long crc)
 void PrepareNativeCommands()
 {
 	for(int i=0;i<8;++i) commandContextCRC[i]=CalcCRC(commandContextNames[i]);
-	for(int i=0;i<6;++i) {
+	for(int i=0;i<7;++i) {
 		char name[64];sprintf_s(name,"control.command.item%d.trigger",commandKeys[i]);
 		commandCRC[i]=CalcCRC(name);
 	}
@@ -154,9 +156,7 @@ void FilterAmmoText()
 void PrepareClassicWreckCrash()
 {
 	const bool active=vrv::physics::nativeWreckCrash.Install(GetModuleHandleW(nullptr),[](int handle) {
-#ifdef VRV_TEST_HOOKS
 		if(vrv::ragdoll::OwnsWalkerCrash(handle)) return true;
-#endif
 		return ClassicWreckReplacesCrash(handle);
 	});
 	SetClassicWreckCrashOwned(active);
@@ -222,6 +222,11 @@ void PrepareLaserRocket()
 {
 	VrvLog("Laser rocket adapter: %s",vrv::laserrocket::Install(GetModuleHandleW(nullptr))?
 		"active":"unavailable (engine version/signature or patch conflict)");
+}
+void PrepareCrosshairSharp()
+{
+	VrvLog("Crosshair sharp sampler: %s",vrv::crosshairsharp::adapter.Install(GetModuleHandleW(nullptr))?
+		"active (POINT/CLAMP/MaxLOD=0 + integer reticle snap)":"unavailable (engine version/signature or patch conflict)");
 }
 void PrepareNativeGroupCapacity()
 {
@@ -689,6 +694,7 @@ void DLLAPI InitialSetup(void)
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
 	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
+	PrepareCrosshairSharp();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -753,6 +759,7 @@ bool DLLAPI Load(bool misnSave)
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
 	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
+	PrepareCrosshairSharp();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -794,9 +801,7 @@ void DLLAPI AddObject(Handle h)
 
 void DLLAPI DeleteObject(Handle h)
 {
-#ifdef VRV_TEST_HOOKS
 	if(vrv::ragdoll::Enabled() && GetCurHealth(h) <= 0) vrv::ragdoll::ObserveDeath(h, 0);
-#endif
 	vrv::objects::Lifecycle("delete",h);
 	vrv::doublestats::Remove(h);
 	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
@@ -905,6 +910,7 @@ void DLLAPI PostRun(void)
 	vrv::satrts::RemoveHooks();
 	vrv::hopaim::Clear(s_HopAim);
 	if(!vrv::laserrocket::Remove()) VrvLog("Laser rocket adapter: restore unavailable");
+	if(!vrv::crosshairsharp::adapter.Remove()) VrvLog("Crosshair sharp sampler: restore unavailable");
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
 #if defined(VRV_PUBLIC_185)
@@ -974,9 +980,7 @@ EjectKillRetCodes DLLAPI PlayerEjected(Handle DeadObjectHandle)
 
 EjectKillRetCodes DLLAPI ObjectKilled(int DeadObjectHandle,int KillersHandle)
 {
-#ifdef VRV_TEST_HOOKS
 	vrv::ragdoll::ObserveDeath(DeadObjectHandle, KillersHandle);
-#endif
 	// VRV: the explosion's sound wave and a hover craft's classic wreck, in
 	// every mission DLL.
 	NoteExplosionWave(DeadObjectHandle);

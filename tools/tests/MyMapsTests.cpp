@@ -82,6 +82,14 @@ int main(int argc, char **argv)
 	for(size_t i = 0; i < rows.size(); ++i)
 		Check(_wcsicmp(Pick(addon.wstring(), table, static_cast<int>(i) + 1).c_str(), rows[i].file.c_str()) == 0, "row N opens the file row N showed");
 	Check(Pick(addon.wstring(), table, 0).empty() && Pick(addon.wstring(), table, static_cast<int>(rows.size()) + 1).empty(), "no row 0, none past the end");
+	Check(RowFromSelection(0) == 1 && RowFromSelection(6) == 7 && RowFromSelection(-1) == 0,
+		"the list's 0-based selection is the table's 1..N row (a LISTBOX integer variable holds the index)");
+	// The menu can show an older list than the table the trip reads (T-1010):
+	// the row's stem, not its number, finds the map.
+	const std::vector<Row> fewer(rows.begin() + 1, rows.end());
+	const std::string oldList = ListFile(rows), newerTable = Table(fewer);
+	const std::string oldStem = RowStem(oldList, 2);
+	Check(oldStem == "duel_map" && TableRowByStem(newerTable, oldStem) == 1, "a row named by an older list finds its map by stem in the newer table");
 	Check(Pick(addon.wstring(), "something else\nRiver.bzn\n", 1).empty(), "a table of another format opens nothing");
 	Check(Pick(addon.wstring(), std::string(kTABLE_HEAD) + "\n../River.bzn\n", 1).empty() && Pick(addon.wstring(), std::string(kTABLE_HEAD) + "\nC:/x.bzn\n", 1).empty(),
 		"a row outside the addon folder opens nothing");

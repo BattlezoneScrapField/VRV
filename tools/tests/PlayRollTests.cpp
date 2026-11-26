@@ -369,6 +369,13 @@ int main()
 	{
 		using vrv::autostart::Entry; using vrv::autostart::Page;
 		Check(Entry(Page::Main) == "Exec(\"bzgame_init.cfg\");\nCmd(\"iface.fadein ShellMain\");\n", "an ordinary trip returns to the main screen");
+		// T-1020: Entry(Page::Main) has no rogue VrvReturn timer that could fade ShellMain over post-game screens;
+		// Page::MapReturn explicitly clears campaign/debrief/sibling windows after a menu trip.
+		const std::string mapReturn = Entry(Page::MapReturn);
+		Check(Entry(Page::Main).find("VrvReturn") == std::string::npos, "ordinary post-game entry never arms a delayed ShellMain FadeIn");
+		Check(mapReturn.find("FadeIn(\"|ShellMain\");") != std::string::npos, "MapReturn returns to ShellMain");
+		for(const char *debrief : { "InstantDeBrief", "InstantDeBrief2", "SingleDeBrief", "SingleDeBrief2", "ShellMultiEnd", "ShellInstant", "ShellSingle", "ShellMulti" })
+			Check(mapReturn.find(std::string("Deactivate(\"|") + debrief + "\");") != std::string::npos, "MapReturn clears debrief and sibling pages");
 		const std::string creatorEntry = Entry(Page::MapCreator), poolEntry = Entry(Page::MapPool);
 		for(const std::string *e : { &creatorEntry, &poolEntry })
 		{

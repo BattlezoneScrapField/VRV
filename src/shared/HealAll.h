@@ -76,6 +76,10 @@ public:
 	}
 
 	void AddObject(Handle h, const char *ObjClass);
+	// Explicit per-truck Heal All mode from command panel 5/6/7 (T-1002):
+	// MODE_MEDICS (5), MODE_DEFEND (6), MODE_BASE (7), or -1 to inherit team Settings::Mode.
+	void SetTruckMode(Handle h, int Mode);
+	int TruckMode(Handle h) const;
 	// Every turn; Turn counts turns since the mission started. Defend's last
 	// scan gives the units on Defend.
 	void Execute(int Turn, int TPS, const UnitDefense &Defense);
@@ -100,6 +104,8 @@ public:
 	// UnitOrders' tail from HNTJ on: a joining player keeps the handoff
 	// window the others keep.
 	bool TransferOrderTurns(bool Loading);
+	// Per-truck Heal All mode override (m_TruckMode), appended in HNTY (T-1002).
+	bool TransferTruckModes(bool Loading);
 
 private:
 	enum { ROLE_NONE, ROLE_BASE, ROLE_MEDIC };
@@ -132,7 +138,9 @@ private:
 
 	void Plan(int Team, int TPS, const UnitDefense &Defense);
 	int BaseCalls(int Team, Handle *Calls, int Max) const;
-	int FindPatients(int Team, const UnitDefense &Defense);
+	int FindPatients(int Team, const UnitDefense &Defense, int Mode);
+	int FindPatients(int Team, const UnitDefense &Defense) { return FindPatients(Team, Defense, SettingsForTeam(Team).Mode); }
+	int EffectiveMode(int t, int DefaultMode) const { return (t >= 0 && t < MAX_TRUCKS && m_TruckMode[t] >= 0 && m_TruckMode[t] < NUM_MODES) ? m_TruckMode[t] : DefaultMode; }
 	void Share(int Medics);
 	void Look(int t, int TPS);
 	void LookMedic(int t);
@@ -155,6 +163,9 @@ private:
 	// still show the previous order for a few turns; the job is not the
 	// player's during that handoff. Saved apart (TransferOrderTurns).
 	int m_OrderTurn[MAX_TRUCKS];
+	// Per-truck mode override (-1 inherit team Settings::Mode, else MODE_*).
+	// Saved apart (TransferTruckModes) so legacy Truck records stay byte-exact.
+	int m_TruckMode[MAX_TRUCKS];
 
 	// Not saved: rebuilt by every plan.
 	Patient m_Patient[MAX_PATIENTS];

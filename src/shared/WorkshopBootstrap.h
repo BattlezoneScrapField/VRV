@@ -15,6 +15,10 @@ bool TakeMapCreatorCheats();
 // Creator for editing, or loaded while the editor was open (T-837). Instant
 // plays it as a sandbox: no strategy, no recycler built into the map.
 bool MapEditing();
+// True while this mission is an editing session, from the start: MapEditing()
+// or the menu's request still in vrv.maps.edit, for a mission callback that
+// runs before the bootstrap consumed it (T-1009).
+bool EditingSession();
 
 // Presentation/input binding only: native packets carry the resulting Jump.
 bool BindNativeJetKeys(int first,int second);

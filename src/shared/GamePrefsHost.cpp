@@ -14,6 +14,7 @@
 #include <string>
 #include "ClassicWrecks.h"
 #include "GamePrefs.h"
+#include "GaugeHud.h"
 #include "GamePrefsHost.h"
 #include "HitmarkerHost.h"
 #include "DamageDirectionHost.h"
@@ -27,7 +28,10 @@
 #include "VrvPreferences.h"
 #include "PlayNowMenu.h"
 #include "WorkshopBootstrap.h"
+#include "CrosshairHost.h"
 #include "CrosshairSize.h"
+#include "CursorAsset.h"
+#include "ExtrasHost.h"
 #include "RuntimeSession.h"
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
@@ -59,6 +63,7 @@ struct State
 	Groups groups;                 // the game's colour groups
 	ColourFiles sources;           // original colour-defining resources
 	std::string shown[kLINE_COUNT];
+	std::string raceShown[5];
 	std::map<int, float> sliderShown;
 	int slider = -1;
 	bool sliderDirty = false;
@@ -66,6 +71,7 @@ struct State
 	std::string radarError;
 	std::string gridError;
 	std::string stickError; // the map radar's heading stick (T-837)
+	int avionicsGridOverride = 0; // T-1018: RLD mode density override (0 = player setting)
 };
 State &Current() { static State state; return state; }
 // The view's values as the first mission of this game found them, before
@@ -125,11 +131,19 @@ float Kept(const State &s, int line)
 void Put(State &s, int line, float value)
 {
     if(kLINES[line].target==kSCREEN){IFace_SetInteger(kLINES[line].key,static_cast<int>(std::lround(value)));return;}
-	if(kLINES[line].target==kRADAR){s.mine[kLINES[line].key]=value;return;}
-	// The colour keys follow the race the Races page edits (GamePrefs.h ValueKey).
+	if(kLINES[line].target==kRADAR)
+	{
+		s.mine[ValueKey(s.mine, kLINES[line].key)] = value;
+		if(const int race = RaceEdited(s.mine); race >= 0)
+			s.mine["race." + std::to_string(race) + ".radar.on"] = 1.0f;
+		return;
+	}
+	// The colour, HUD-part and radar keys follow the race the Races page edits (GamePrefs.h ValueKey).
 	const std::string key = ValueKey(s.mine, kLINES[line].key);
 	if(value == GameOf(s, line)) s.mine.erase(key);
 	else s.mine[key] = value;
+	if(kLINES[line].target == kRADAR_GRID && RaceEdited(s.mine) >= 0)
+		s.mine["race." + std::to_string(RaceEdited(s.mine)) + ".radar.on"] = 1.0f;
 	if(!strcmp(kLINES[line].key,"numbers.palette"))combatvisuals::Palette(s.mine,static_cast<int>(value));
 	else if(!strcmp(kLINES[line].key,"numbers.r") || !strcmp(kLINES[line].key,"numbers.g") || !strcmp(kLINES[line].key,"numbers.b") ||
 	    !strcmp(kLINES[line].key,"numbers.hr") || !strcmp(kLINES[line].key,"numbers.hg") || !strcmp(kLINES[line].key,"numbers.hb"))s.mine["numbers.palette"]=4;
@@ -411,31 +425,66 @@ void ViewEdited(State &s, const char *key)
 }
 
 void SetStatus(const std::string &text);
+void ApplyRaceProfiles(State &s)
+{
+	const int playRace = PlayRace(s.mine);
+	const int retRace = playRace >= 0 ? playRace : RaceOfReticle(s.mine);
+	crosshair::RaceProfile rp;
+	if(playRace >= 0) rp = RaceCrosshair(s.mine, playRace);
+	else if(retRace >= 0)
+	{
+		rp.active = true;
+		rp.retOn = true;
+		rp.retTint = RaceReticle(s.mine, retRace);
+	}
+	vrv::crosshair::SetRaceProfile(rp);
+	vrv::extras::SetRaceOverrides(playRace >= 0 ? RaceExtras(s.mine, playRace) : extras::RaceOverrides{});
+	vrv::extras::SyncRaceOverrides();
+	vrv::fonttool::ApplyRaceFonts(playRace, playRace >= 0 && RaceFontsOn(s.mine, playRace));
+}
 bool ApplyGridDensity(State &s)
 {
-	const int density=static_cast<int>(ValueOf(s.mine,LineOf("radar.grid.density")));
-	const bool airLine=ValueOf(s.mine,LineOf("radar.air.line"))!=0;
-	const bool ok=vrv::radargrid::renderer.Apply(density,airLine);
-	s.gridError=ok?"":"Radar grid unavailable; saved selection was not applied.";
-	if(!ok) VrvLog("Radar grid: native adapter unavailable; requested density %d, airborne line %d",density,airLine?1:0);
+	const int radarRace = PlayRadarRace(s.mine);
+	const int savedDensity = static_cast<int>(std::floor(RadarValue(s.mine, radarRace, "radar.grid.density") + 0.5f));
+	const int density = s.avionicsGridOverride > 0 ? s.avionicsGridOverride : savedDensity;
+	const bool airLine = RadarValue(s.mine, radarRace, "radar.air.line") != 0.0f;
+	const bool ok = vrv::radargrid::renderer.Apply(density, airLine);
+	s.gridError = ok ? "" : "Radar grid unavailable; saved selection was not applied.";
+	if(!ok) VrvLog("Radar grid: native adapter unavailable; requested density %d, airborne line %d", density, airLine ? 1 : 0);
 	// T-837: the map radar's heading stick (EngineMapHeading.h); T-847: its
 	// tip at the player's radar range instead.
-	const int stick=static_cast<int>(ValueOf(s.mine,LineOf("radar.map.stick")));
-	const bool reach=ValueOf(s.mine,LineOf("radar.map.reach"))!=0;
+	const int stick = static_cast<int>(std::floor(RadarValue(s.mine, radarRace, "radar.map.stick") + 0.5f));
+	const bool reach = RadarValue(s.mine, radarRace, "radar.map.reach") != 0.0f;
 	vrv::mapheading::stick.Reach(reach);
-	s.stickError=vrv::mapheading::stick.Set(stick)?"":"Map stick unavailable on this game build; the stock stick stays.";
-	if(!s.stickError.empty()) VrvLog("Map radar: heading stick patch unavailable; requested %d %%, radar reach %d",stick,reach?1:0);
+	s.stickError = vrv::mapheading::stick.Set(stick) ? "" : "Map stick unavailable on this game build; the stock stick stays.";
+	if(!s.stickError.empty()) VrvLog("Map radar: heading stick patch unavailable; requested %d %%, radar reach %d", stick, reach ? 1 : 0);
 	return ok;
 }
 // Read the original sprite from the selected preset, never from our own
 // projected override: repeated edits must not compound the tint.
-std::string RadarSpriteSource(const State &s)
+std::string RadarSpriteSource(const State &s, int race = -2)
 {
-	const auto &style=hudtune::kSTYLES[RadarStyle(s.mine,true)];
+	const auto &style = hudtune::kSTYLES[RadarStyle(s.mine, true, race)];
 	if(style.rim) return Resource(style.rim);
-	wchar_t exe[MAX_PATH]={};
-	if(!GetModuleFileNameW(nullptr,exe,MAX_PATH)) return {};
-	return ReadAll(fs::path(exe).parent_path()/L"bz2r_res"/L"baked"/L"HUD"/L"ihrad00.dds");
+	wchar_t exe[MAX_PATH] = {};
+	if(!GetModuleFileNameW(nullptr, exe, MAX_PATH)) return {};
+	return ReadAll(fs::path(exe).parent_path() / L"bz2r_res" / L"baked" / L"HUD" / L"ihrad00.dds");
+}
+crosshair::Picture MakeRadarLinesPicture(const Values &values, int race, int densityPercent)
+{
+	crosshair::Picture lines;
+	lines.w = 96; lines.h = 80; lines.srgb = true; lines.rgba.resize(96 * 80 * 4, 0);
+	uint8_t r, g, b;
+	RadarLineColour(values, r, g, b, race);
+	const int percent = densityPercent > 0 ? densityPercent : vrv::radargrid::Standard;
+	int xStep = (12 * 100 + percent / 2) / percent; if(xStep < 2) xStep = 2;
+	int yStep = (10 * 100 + percent / 2) / percent; if(yStep < 2) yStep = 2;
+	for(int y = 0; y < 80; ++y) for(int x = 0; x < 96; ++x) if(y % yStep == 0 || x % xStep == 0)
+	{
+		const size_t at = static_cast<size_t>(y * 96 + x) * 4;
+		lines.rgba[at] = r; lines.rgba[at + 1] = g; lines.rgba[at + 2] = b; lines.rgba[at + 3] = 255;
+	}
+	return lines;
 }
 struct RadarPreview {
 	std::unique_ptr<runtime::RuntimeSession> session;
@@ -444,74 +493,134 @@ struct RadarPreview {
 RadarPreview &RadarPreviewState() { static RadarPreview preview; return preview; }
 void MakeRadarPreview(const State &s)
 {
-	auto &p=RadarPreviewState();
+	auto &p = RadarPreviewState();
+	const int picked = RacePicked(s.mine);
+	const crosshair::Snapshot snap = vrv::crosshair::CurrentSnapshot();
+	const std::string fontSummary = vrv::fonttool::RaceFontSummary(picked, RaceFontsOn(s.mine, picked));
 	std::string signature;
-	for(const auto &entry:s.mine) if(entry.first.compare(0,6,"radar.")==0)
-		signature+=entry.first+"="+std::to_string(entry.second)+";";
-	const int density=vrv::radargrid::renderer.Effective();
-	signature+="effective-grid="+std::to_string(density);
-	if(p.session && p.signature==signature) return;
+	for(const auto &entry : s.mine)
+		if(entry.first.compare(0, 6, "radar.") == 0 || entry.first.compare(0, 5, "race.") == 0 || entry.first.compare(0, 7, "colour.") == 0)
+			signature += entry.first + "=" + std::to_string(entry.second) + ";";
+	const int density = vrv::radargrid::renderer.Effective();
+	signature += "effective-grid=" + std::to_string(density);
+	signature += ";xh=" + std::to_string(snap.pack) + "," + std::to_string(snap.size) + "," + std::to_string(snap.cursorSize) + "," + std::to_string(snap.cursorSource);
+	signature += "," + std::to_string(snap.reticleTint.mode) + "," + std::to_string(snap.reticleTint.hue) + "," + std::to_string(snap.reticleTint.saturation) + "," + std::to_string(snap.reticleTint.light);
+	signature += "," + std::to_string(snap.cursorTint.mode) + "," + std::to_string(snap.cursorTint.hue) + "," + std::to_string(snap.cursorTint.saturation) + "," + std::to_string(snap.cursorTint.light);
+	signature += ";font=" + fontSummary;
+	if(p.session && p.signature == signature) return;
 	try {
-		crosshair::Picture sprite;
-		if(!crosshair::DecodeDds(RadarSpriteSource(s),sprite) || sprite.w!=512 || sprite.h!=512) return;
-		crosshair::Colour(sprite,RadarTint(s.mine,true));
-		crosshair::Picture lines;
-		lines.w=96; lines.h=80; lines.srgb=true; lines.rgba.resize(96*80*4,0);
-		uint8_t r,g,b; RadarLineColour(s.mine,r,g,b);
-		// The preview's lines follow the density as the slider sets it: 100 % is the
-		// stock 12/10-pixel pitch, 400 % four times as many lines.
-		const int percent=density>0?density:vrv::radargrid::Standard;
-		int xStep=(12*100+percent/2)/percent;if(xStep<2) xStep=2;
-		int yStep=(10*100+percent/2)/percent;if(yStep<2) yStep=2;
-		for(int y=0;y<80;++y) for(int x=0;x<96;++x) if(y%yStep==0 || x%xStep==0) {
-			const size_t at=static_cast<size_t>(y*96+x)*4;
-			lines.rgba[at]=r;lines.rgba[at+1]=g;lines.rgba[at+2]=b;lines.rgba[at+3]=255;
-		}
-		const std::string suffix=std::to_string(GetTickCount64());
-		const std::string lineName="vrv_radar_lines_"+suffix+".dds",spriteName="vrv_radar_sprite_"+suffix+".dds",panelName="vrv_radar_panel_"+suffix+".cfg";
-		const fs::path root=ProfileFile(L"Runtime");
+		const fs::path root = ProfileFile(L"Runtime");
 		if(root.empty() || !fs::is_directory(root)) return;
-		auto session=std::make_unique<runtime::RuntimeSession>(root,std::vector<std::string>{lineName,spriteName,panelName});
-		if(!WriteAll(session->Path()/lineName,crosshair::PictureDds(lines)) || !WriteAll(session->Path()/spriteName,crosshair::PictureDds(sprite)) ||
-			!WriteAll(session->Path()/panelName,PanelCfg(lineName,spriteName,vrv::fonttool::OwnFont()))) return;
-		const std::string stream="vrv_radar_preview_"+suffix;
-		const std::string mount="ConfigureFileSystem(){ConfigureStream(\""+stream+"\"){AddDirRecurse(\"@mydocsdir\\Runtime\\"+session->Path().filename().string()+"\");AddStream(\"vrv_runtime\");}SetActiveStream(\""+stream+"\");}";
+		const std::string suffix = std::to_string(GetTickCount64());
+		std::vector<std::pair<std::string, std::string>> blobs;
+		std::string lineName, spriteName;
+		// Page 8 radar previews (follows the edited race when Race HUD is On, else global).
+		const int page8Density = RaceEdited(s.mine) >= 0 ? static_cast<int>(std::floor(RadarValue(s.mine, -2, "radar.grid.density") + 0.5f)) : density;
+		lineName = "vrv_radar_lines_" + suffix + ".dds";
+		blobs.push_back({ lineName, crosshair::PictureDds(MakeRadarLinesPicture(s.mine, -2, page8Density)) });
+		crosshair::Picture sprite;
+		if(crosshair::DecodeDds(RadarSpriteSource(s, -2), sprite) && sprite.w == 512 && sprite.h == 512)
+		{
+			crosshair::Colour(sprite, RadarTint(s.mine, true, -2));
+			spriteName = "vrv_radar_sprite_" + suffix + ".dds";
+			blobs.push_back({ spriteName, crosshair::PictureDds(sprite) });
+		}
+		// Page 12 Races live previews (radar lines, radar rim, crosshair, cursor, font sample).
+		RacePreviewFiles raceFiles;
+		const int raceDensity = static_cast<int>(std::floor(RadarValue(s.mine, picked, "radar.grid.density") + 0.5f));
+		raceFiles.radarLines = "vrv_race_radar_lines_" + suffix + ".dds";
+		blobs.push_back({ raceFiles.radarLines, crosshair::PictureDds(MakeRadarLinesPicture(s.mine, picked, raceDensity)) });
+		crosshair::Picture raceSprite;
+		if(crosshair::DecodeDds(RadarSpriteSource(s, picked), raceSprite) && raceSprite.w == 512 && raceSprite.h == 512)
+		{
+			crosshair::Colour(raceSprite, RadarTint(s.mine, true, picked));
+			raceFiles.radarSprite = "vrv_race_radar_sprite_" + suffix + ".dds";
+			blobs.push_back({ raceFiles.radarSprite, crosshair::PictureDds(raceSprite) });
+		}
+		const Look raceLook = LookOf(s.mine, picked);
+		uint8_t themeRgb[3] = { 0, 112, 224 };
+		vrv::crosshair::ThemeCursorRgb(raceLook.mode, raceLook.hue, raceLook.saturation, raceLook.brightness,
+			raceLook.red, raceLook.green, raceLook.blue, themeRgb[0], themeRgb[1], themeRgb[2]);
+		const crosshair::RaceProfile rp = RaceCrosshair(s.mine, picked);
+		const extras::RaceOverrides eo = RaceExtras(s.mine, picked);
+		const int effPack = rp.pack >= 0 ? rp.pack : snap.pack;
+		const int effSize = rp.size > 0 ? rp.size : snap.size;
+		const crosshair::Tint effRetTint = rp.retOn ? rp.retTint : snap.reticleTint;
+		crosshair::Picture retPic;
+		if(vrv::crosshair::RenderRaceReticlePreview(effPack, effSize, effRetTint, themeRgb, retPic))
+		{
+			raceFiles.reticle = "vrv_race_reticle_" + suffix + ".dds";
+			blobs.push_back({ raceFiles.reticle, crosshair::PictureDds(retPic) });
+		}
+		const int effCurSize = rp.curSize > 0 ? rp.curSize : snap.cursorSize;
+		const crosshair::Tint effCurTint = rp.curOn ? rp.curTint : snap.cursorTint;
+		const int effCurSrc = eo.cursor >= 0 ? eo.cursor : snap.cursorSource;
+		crosshair::Picture curPic;
+		if(vrv::crosshair::RenderRaceCursorPreview(effCurSize, effCurTint, effCurSrc, themeRgb, curPic))
+		{
+			raceFiles.cursor = "vrv_race_cursor_" + suffix + ".dds";
+			blobs.push_back({ raceFiles.cursor, crosshair::PictureDds(curPic) });
+		}
+		Rgba fontFg = Find(s.groups, "COMMANDTEXT", 0, 0), fontBg = Find(s.groups, "COMMANDTEXT", 1, 0);
+		if(!Plain(raceLook) && raceLook.parts[0])
+		{
+			fontFg = LookColour(s.groups, raceLook, "COMMANDTEXT", 0, 0);
+			fontBg = LookColour(s.groups, raceLook, "COMMANDTEXT", 1, 0);
+		}
+		fontFg = ReadableInk(fontFg, fontBg);
+		std::string fontDds;
+		if(vrv::fonttool::RenderRaceFontPreview(picked, RaceFontsOn(s.mine, picked), kRACE_NAMES[picked],
+			fontFg.r, fontFg.g, fontFg.b, fontBg.r, fontBg.g, fontBg.b, fontDds))
+		{
+			raceFiles.font = "vrv_race_font_" + suffix + ".dds";
+			blobs.push_back({ raceFiles.font, std::move(fontDds) });
+		}
+		const std::string panelName = "vrv_radar_panel_" + suffix + ".cfg";
+		blobs.push_back({ panelName, PanelCfg(lineName, spriteName, vrv::fonttool::OwnFont(), raceFiles) });
+		std::vector<std::string> names;
+		names.reserve(blobs.size());
+		for(const auto &b : blobs) names.push_back(b.first);
+		auto session = std::make_unique<runtime::RuntimeSession>(root, names);
+		for(const auto &b : blobs) if(!WriteAll(session->Path() / b.first, b.second)) return;
+		const std::string stream = "vrv_radar_preview_" + suffix;
+		const std::string mount = "ConfigureFileSystem(){ConfigureStream(\"" + stream + "\"){AddDirRecurse(\"@mydocsdir\\Runtime\\" + session->Path().filename().string() + "\");AddStream(\"vrv_runtime\");}SetActiveStream(\"" + stream + "\");}";
 		session->RetainFiles();
 		if(!ExecRuntimeCfg(mount)) return;
-		if(p.session && ExecRuntimeCfg("ConfigureFileSystem(){DeleteStream(\""+p.stream+"\");}")) p.session->RemoveFilesOnRelease();
-		p.session=std::move(session);p.stream=stream;p.lines=lineName;p.sprite=spriteName;p.panel=panelName;p.signature=signature;
-	} catch(const std::exception &e) { VrvLog("Radar colours preview: %s",e.what()); }
+		if(p.session && ExecRuntimeCfg("ConfigureFileSystem(){DeleteStream(\"" + p.stream + "\");}")) p.session->RemoveFilesOnRelease();
+		p.session = std::move(session); p.stream = stream; p.lines = lineName; p.sprite = spriteName; p.panel = panelName; p.signature = signature;
+	} catch(const std::exception &e) { VrvLog("Radar colours preview: %s", e.what()); }
 }
 void ApplyRadarColours(State &s, bool saveSprite)
 {
 	s.radarError.clear();
-	if(OwnsRadar(s.mine,false)) {
-		uint8_t r,g,b; RadarLineColour(s.mine,r,g,b);
-		const int rgb[]={r,g,b};
-		for(int c=0;c<3;++c) if(IFace_GetInteger(hudtune::kSTYLE_COLOURS[c])!=rgb[c])
-			IFace_SetInteger(hudtune::kSTYLE_COLOURS[c],rgb[c]);
+	const int radarRace = PlayRadarRace(s.mine);
+	if(OwnsRadar(s.mine, false, radarRace)) {
+		uint8_t r, g, b; RadarLineColour(s.mine, r, g, b, radarRace);
+		const int rgb[] = { r, g, b };
+		for(int c = 0; c < 3; ++c) if(IFace_GetInteger(hudtune::kSTYLE_COLOURS[c]) != rgb[c])
+			IFace_SetInteger(hudtune::kSTYLE_COLOURS[c], rgb[c]);
 	}
-	if(!saveSprite || !OwnsRadar(s.mine,true)) return;
-	const fs::path profile=ProfileFile(L"addon");
-	if(profile.empty()) {s.radarError="Radar sprite not saved: no profile folder.";return;}
-	const fs::path folder=profile/hudtune::kRIM_FOLDER,path=folder/hudtune::kRIM_FILE;
-	const auto tint=RadarTint(s.mine,true);
+	if(!saveSprite || !OwnsRadar(s.mine, true, radarRace)) return;
+	const fs::path profile = ProfileFile(L"addon");
+	if(profile.empty()) { s.radarError = "Radar sprite not saved: no profile folder."; return; }
+	const fs::path folder = profile / hudtune::kRIM_FOLDER, path = folder / hudtune::kRIM_FILE;
+	const auto tint = RadarTint(s.mine, true, radarRace);
 	std::error_code error;
-	if(!RadarStyle(s.mine,true) && crosshair::Plain(tint)) {
-		fs::remove(path,error); // only VRV's exact owned override
-		if(error) s.radarError="Radar sprite reset failed: could not remove VRV's override.";
+	if(!RadarStyle(s.mine, true, radarRace) && crosshair::Plain(tint)) {
+		fs::remove(path, error); // only VRV's exact owned override
+		if(error) s.radarError = "Radar sprite reset failed: could not remove VRV's override.";
 		return;
 	}
 	crosshair::Picture picture;
-	if(!crosshair::DecodeDds(RadarSpriteSource(s),picture)) {
-		s.radarError="Radar sprite not saved: could not decode the original texture.";
+	if(!crosshair::DecodeDds(RadarSpriteSource(s, radarRace), picture)) {
+		s.radarError = "Radar sprite not saved: could not decode the original texture.";
 		VrvLog("Radar colours: could not decode the original radar sprite"); return;
 	}
-	crosshair::Colour(picture,tint);
-	const std::string bytes=crosshair::PictureDds(picture);
-	if(ReadAll(path)==bytes) return;
-	fs::create_directories(folder,error);
-	if(error || !WriteAll(path,bytes)) {s.radarError="Radar sprite not saved: could not write the profile override."; VrvLog("Radar colours: could not write %ls",path.c_str());}
+	crosshair::Colour(picture, tint);
+	const std::string bytes = crosshair::PictureDds(picture);
+	if(ReadAll(path) == bytes) return;
+	fs::create_directories(folder, error);
+	if(error || !WriteAll(path, bytes)) { s.radarError = "Radar sprite not saved: could not write the profile override."; VrvLog("Radar colours: could not write %ls", path.c_str()); }
 }
 void AdoptLegacyRadar(State &s)
 {
@@ -617,6 +726,12 @@ void WriteColours(State &s)
 	// its HUD as a mission starts, so it has to be here before that mission.
 	const Look l = PlayLook(s.mine);
 	const int race = PlayRace(s.mine);
+	uint8_t themeR = 0, themeG = 112, themeB = 224;
+	vrv::crosshair::ThemeCursorRgb(l.mode, l.hue, l.saturation, l.brightness, l.red, l.green, l.blue, themeR, themeG, themeB);
+	vrv::crosshair::SetThemeCursorRgb(themeR, themeG, themeB);
+	int cursorPx = 0;
+	std::string cursorName, cursorBytes;
+	const bool hasCursorAsset = vrv::crosshair::ActiveCursorAsset(cursorPx, cursorName, cursorBytes);
 	const ColourFiles colours = ProjectColourParts(s.sources, l);
 	// The Font Tool's roles (FontTool.h): here only those whose files the
 	// engine has indexed, in a menu session only those the session holds.
@@ -624,6 +739,26 @@ void WriteColours(State &s)
 	const fonts::Applied applied = fonts::ReadApplied(fontFolder);
 	ColourFiles files = WithFonts(colours, fonts::Resolvable(applied, [](const std::string &name) { return DoesFileExist(name.c_str()) != 0; }));
 	for(auto& file:files)file.second=vrv::uistyle::Project(std::move(file.second));
+	// T-1013: keep bzgame_weapon.cfg grown in Runtime\Colours and startup
+	// sessions so restarts and HUD Extra switches load the 5-row WeaponPanel
+	// before BuildMission.
+	const std::string weaponRaw = NextGameFile("bzgame_weapon.cfg");
+	const std::string weaponGrown = weaponRaw.empty() ? std::string() : vrv::uistyle::Project(vrv::hud::GrowWeaponPanel(weaponRaw));
+	if(!weaponGrown.empty()) files["bzgame_weapon.cfg"] = weaponGrown;
+	// T-997: only patch ConfigureCursors when the exact size-scoped cursor DDS
+	// is co-written into Runtime\Colours (prevents 0xC0000094 divide-by-zero in
+	// cursor.cpp when returning to Shell after resizing the cursor in-game).
+	fs::remove(folder / L"vrv_cursor.dds", error);
+	for(int z = 1; z <= vrv::crosshair::kSIZE_COUNT; ++z)
+	{
+		const std::string oldName = vrv::crosshair::CursorDdsName(vrv::crosshair::CursorPixels(z));
+		if(!hasCursorAsset || oldName != cursorName) fs::remove(folder / oldName, error);
+	}
+	if(hasCursorAsset)
+	{
+		files[cursorName] = cursorBytes;
+		vrv::crosshair::PatchCursorConfig(files, cursorPx);
+	}
 	unsigned changed = 0;
 	for(const auto &file : files)
 	{
@@ -636,6 +771,29 @@ void WriteColours(State &s)
 	vrv::playnow::RefreshSessions([&](const fs::path &session) {
 		ColourFiles out = WithFonts(colours, fonts::Resolvable(applied, [&](const std::string &name) { std::error_code e; return fs::is_regular_file(session / name, e); }));
 		for(auto& file:out)file.second=vrv::uistyle::Project(std::move(file.second));
+		if(hasCursorAsset)
+		{
+			std::error_code e;
+			if(fs::is_regular_file(session / cursorName, e))
+			{
+				out[cursorName] = cursorBytes;
+				vrv::crosshair::PatchCursorConfig(out, cursorPx);
+			}
+			else
+			{
+				for(int z = 1; z <= vrv::crosshair::kSIZE_COUNT; ++z)
+				{
+					const int sessionPx = vrv::crosshair::CursorPixels(z);
+					const std::string sessionName = vrv::crosshair::CursorDdsName(sessionPx);
+					if(fs::is_regular_file(session / sessionName, e))
+					{
+						vrv::crosshair::PatchCursorConfig(out, sessionPx);
+						break;
+					}
+				}
+			}
+		}
+		if(!weaponGrown.empty()) out["bzgame_weapon.cfg"] = weaponGrown;
 		out.insert(fontFiles.begin(), fontFiles.end());
 		return out;
 	});
@@ -661,6 +819,57 @@ std::string ValueText(const State &s, int line)
 	}
 	return Shown(kLINES[line], Now(s, line));
 }
+void ShowRacePreviewText(State &s)
+{
+	const int picked = RacePicked(s.mine);
+	const bool raceOn = Stored(s.mine, "race." + std::to_string(picked) + ".on", 0.0f) != 0.0f;
+	const bool hudOn = RaceColoursOn(s.mine);
+	const Look raceLook = LookOf(s.mine, picked);
+	const int playRace = PlayRace(s.mine);
+	int partsOn = 0;
+	for(int p = 0; p < kPARTS; ++p) if(raceLook.parts[p]) ++partsOn;
+	const int lStyle = RadarStyle(s.mine, false, picked), sStyle = RadarStyle(s.mine, true, picked);
+	const int gridPct = static_cast<int>(std::floor(RadarValue(s.mine, picked, "radar.grid.density") + 0.5f));
+	const crosshair::RaceProfile rp = RaceCrosshair(s.mine, picked);
+	const crosshair::Snapshot snap = vrv::crosshair::CurrentSnapshot();
+	const int effPack = rp.pack >= 0 ? rp.pack : snap.pack;
+	const int effSize = rp.size > 0 ? rp.size : snap.size;
+	const int effCurSize = rp.curSize > 0 ? rp.curSize : snap.cursorSize;
+	const extras::RaceOverrides eo = RaceExtras(s.mine, picked);
+	const char *const bzuiNames[] = { "Base", "Stock", "BZ1", "Mirr" };
+	const char *const iconNames[] = { "Base", "Std", "Grey", "Old", "OldG" };
+	const char *const triNames[] = { "Base", "Off", "On" };
+	const auto clampIdx = [](int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); };
+	const std::string packLabel = effPack == 0 ? "Stock" : (effPack > 0 && effPack < crosshair::kPACK_COUNT ? crosshair::kPACKS[effPack].label : "Std");
+	const std::string texts[5] = {
+		Said("%s live preview (%s, %s) | %s",
+			kRACE_NAMES[picked],
+			!hudOn ? "Race HUD off" : (raceOn ? "ACTIVE" : "inactive"),
+			LookName(raceLook),
+			playRace >= 0 ? (std::string("Playing: ") + kRACE_NAMES[playRace]).c_str() : "Playing: global"),
+		Said("Radar: %s (%s/%s %d%%)",
+			RaceHasRadar(s.mine, picked) ? "Own" : "Base",
+			hudtune::kSTYLES[lStyle].label, hudtune::kSTYLES[sStyle].label, gridPct),
+		Said("UI:%s Icn:%s Gg:%s Cur:%s Bk:%s",
+			bzuiNames[clampIdx(eo.bzui + 1, 0, 3)],
+			iconNames[clampIdx(eo.icons + 1, 0, 4)],
+			triNames[clampIdx(eo.gauge + 1, 0, 2)],
+			triNames[clampIdx(eo.cursor + 1, 0, 2)],
+			triNames[clampIdx(eo.blackout + 1, 0, 2)]),
+		Said("XH:%s %d%% | Cur:%s %d%% | Parts:%d/5",
+			packLabel.c_str(), effSize * 25,
+			rp.curOn ? kSETS[SET_TINT_MODE].labels[clampIdx(rp.curTint.mode, 0, 3)] : "Base",
+			effCurSize * 25, partsOn),
+		std::string("Fonts: ") + vrv::fonttool::RaceFontSummary(picked, RaceFontsOn(s.mine, picked)),
+	};
+	for(int k = 0; k < 5; ++k)
+	{
+		const std::string fitted = vrv::iface::Fit(texts[k]);
+		if(fitted == s.raceShown[k]) continue;
+		IFace_SetString(kRACE_PREVIEW_VARS[k], fitted.c_str());
+		s.raceShown[k] = fitted;
+	}
+}
 void ShowValues(State &s)
 {
 	for(int i = 0; i < kLINE_COUNT; ++i)
@@ -679,6 +888,7 @@ void ShowValues(State &s)
 		IFace_SetString((kVALUE_VAR + std::to_string(i)).c_str(), text.c_str());
 		s.shown[i] = text;
 	}
+	ShowRacePreviewText(s);
 }
 // The page's child window shown, the others hidden: showing the window
 // shows every child again, so this runs each tick (as ExtrasHost's ShowPage).
@@ -704,7 +914,8 @@ void ShowChildren(const State &s)
 bool Make(State &s)
 {
 	if(!DoesFileExist(kPANEL_FILE)) return false;
-	if(!ExecRuntimeCfg(SwatchGroups(s.groups, s.now, LookOf(s.mine)))) return false;
+	const Look raceLook = LookOf(s.mine, RacePicked(s.mine));
+	if(!ExecRuntimeCfg(SwatchGroups(s.groups, s.now, LookOf(s.mine), &raceLook))) return false;
 	MakeRadarPreview(s);
 	auto &preview=RadarPreviewState();
 	// ExecRuntimeCfg owns a 4096-byte mount file. The full panel is already
@@ -721,6 +932,7 @@ bool Make(State &s)
 	VrvLog("TEST prefs panel: made from %s", own ? preview.panel.c_str() : kPANEL_FILE);
 #endif
 	for(std::string &t : s.shown) t.clear();
+	for(std::string &t : s.raceShown) t.clear();
 	s.sliderShown.clear();
 	s.made = true;
 	return true;
@@ -775,13 +987,13 @@ void Press(State &s, int line, int button)
 		if(!strcmp(l.key, "colour.preset")) PutLook(s.mine, PresetLook(button, LookOf(s.mine)));
 		else Put(s, line, Pressed(l, ValueOf(s.mine, line), button));
 		Store(s.mine);
-		WriteColours(s);
-		// A reticle row of the Races page: the reticles' tint follows at once.
-		if(!strncmp(l.key, "race.ret.", 9))
+		if(!strncmp(l.key, "race.", 5))
 		{
-			const int reticleRace = RaceOfReticle(s.mine);
-			crosshair::SetRaceTint(reticleRace >= 0, reticleRace >= 0 ? RaceReticle(s.mine, reticleRace) : crosshair::Tint());
+			ApplyRaceProfiles(s);
+			ApplyRadarColours(s, true);
+			ApplyGridDensity(s);
 		}
+		WriteColours(s);
 		status = LookSaid(LookName(LookOf(s.mine)), l, was, ValueText(s, line));
 		Remake(s);
 	}
@@ -921,7 +1133,12 @@ void Reset(State &s, int only)
 		const Line &l = kLINES[i];
 		if(only >= 0 ? i != only : (only == -1 && l.page != s.page)) continue;
 		s.mine.erase(ValueKey(s.mine, l.key));
-		if(l.target == kRADAR) { s.mine[l.key]=l.game; radar=true; continue; }
+		if(l.target == kRADAR)
+		{
+			if(RaceEdited(s.mine) < 0) s.mine[l.key] = l.game;
+			radar = true;
+			continue;
+		}
 		if(l.target == kRADAR_GRID) {grid=true;continue;}
 		if(l.target == kLOOK)
 		{
@@ -941,16 +1158,36 @@ void Reset(State &s, int only)
 		else start = true;
 	}
 	// A page reset of the colours or of the Races page takes every race's
-	// palette with it (a single row's reset leaves the other races alone).
-	if(only == -2 || (only == -1 && (s.page == 1 || s.page == 12)))
+	// stored profile keys with it (a single row's reset leaves other races alone).
+	if(only == -2 || (only == -1 && s.page == 1))
 	{
 		for(int r = 0; r < kRACE_COUNT; ++r)
 		{
 			for(int f = 0; f < 7; ++f) s.mine.erase(RacePaletteKey(r, kCOLOUR_FIELD_KEYS[f]));
-			for(const char *field : { "ret.on", "ret.hue", "ret.sat", "ret.light" })
-				s.mine.erase(std::string("race.") + std::to_string(r) + "." + field);
+			for(int p = 0; p < kPARTS; ++p) s.mine.erase(RacePaletteKey(r, kPART_KEYS[p]));
 		}
 	}
+	if(only == -2 || (only == -1 && s.page == 8))
+	{
+		const int edited = RaceEdited(s.mine);
+		for(int r = 0; r < kRACE_COUNT; ++r)
+		{
+			if(only == -1 && r != edited) continue;
+			for(const char *rk : kRACE_RADAR_KEYS) s.mine.erase(RaceRadarKey(r, rk));
+			s.mine.erase("race." + std::to_string(r) + ".radar.on");
+		}
+	}
+	if(only == -2 || (only == -1 && s.page == 12))
+	{
+		for(auto it = s.mine.begin(); it != s.mine.end(); )
+		{
+			if(it->first.compare(0, 5, "race.") == 0 && it->first != "race.last") it = s.mine.erase(it);
+			else ++it;
+		}
+		look = radar = grid = true;
+	}
+	const bool raceRowReset = only >= 0 && !strncmp(kLINES[only].key, "race.", 5);
+	if(raceRowReset) { radar = grid = true; }
 	const bool cameraReset=only==-2 || (only==-1 && s.page==6) ||
 		(only>=0 && kLINES[only].page==6);
 	// T-842: a decal field's Reset: the picked profile follows its base line
@@ -967,6 +1204,7 @@ void Reset(State &s, int only)
 	if(only>=0 && !strcmp(kLINES[only].key,"numbers.palette"))combatvisuals::Palette(s.mine,0);
 	if(cameraReset) ViewEdited(s,only>=0 ? kLINES[only].key : "sat.view");
 	Store(s.mine);
+	if(only == -2 || (only == -1 && s.page == 12) || raceRowReset) ApplyRaceProfiles(s);
 	if(radar) {ApplyRadarColours(s,true); Remake(s);}
 	vrv::thirdperson::SetValues(s.mine);
 	vrv::combatvisuals::SetValues(s.mine);
@@ -1033,16 +1271,62 @@ int Act(State &s, int code)
 	if(code == 52004) return 8;
 	if(code == 52007)
 	{
-		// The Races page's button: the palette the player already uses, taken as
-		// this race's starting point.
-		const int race = RaceEdited(s.mine);
-		if(race < 0) { SetStatus("Race HUD is off; turn it on and pick a race."); return kSTAY; }
-		PutLookAt(s.mine, LookOf(s.mine, -1), race);
+		// The Races page's Copy button: snapshot all current global visual/HUD
+		// settings (HUD palette & parts, radar rim/colours/grid, crosshair pack/
+		// size/tint, cursor size/tint, visual Extras, and Font Tool roles) into
+		// the picked race profile.
+		const int race = RacePicked(s.mine);
+		const std::string base = "race." + std::to_string(race) + ".";
+		s.mine["race.hud"] = 1.0f;
+		s.mine[base + "on"] = 1.0f;
+		const Look globalLook = LookOf(s.mine, -1);
+		PutLookAt(s.mine, globalLook, race);
+		PutLookPartsAt(s.mine, globalLook, race);
+		CopyGlobalRadarToRace(s.mine, race);
+		const crosshair::Snapshot snap = vrv::crosshair::CurrentSnapshot();
+		s.mine[base + "xh.pack"] = static_cast<float>(snap.pack);
+		s.mine[base + "xh.size"] = static_cast<float>(snap.size);
+		s.mine[base + "ret.on"] = crosshair::Plain(snap.reticleTint) ? 0.0f : 1.0f;
+		s.mine[base + "ret.mode"] = static_cast<float>(snap.reticleTint.mode);
+		s.mine[base + "ret.hue"] = static_cast<float>(snap.reticleTint.hue);
+		s.mine[base + "ret.sat"] = static_cast<float>(snap.reticleTint.saturation);
+		s.mine[base + "ret.light"] = static_cast<float>(snap.reticleTint.light);
+		s.mine[base + "cur.size"] = static_cast<float>(snap.cursorSize);
+		s.mine[base + "cur.on"] = crosshair::Plain(snap.cursorTint) ? 0.0f : 1.0f;
+		s.mine[base + "cur.mode"] = static_cast<float>(snap.cursorTint.mode);
+		s.mine[base + "cur.hue"] = static_cast<float>(snap.cursorTint.hue);
+		s.mine[base + "cur.sat"] = static_cast<float>(snap.cursorTint.saturation);
+		s.mine[base + "cur.light"] = static_cast<float>(snap.cursorTint.light);
+		int exChoices[extras::kSWITCH_COUNT] = {};
+		vrv::extras::CurrentChoices(exChoices);
+		const auto copyEx = [&](const char *name) {
+			const int idx = extras::SwitchOf(name);
+			if(idx >= 0) s.mine[base + "ex." + name] = static_cast<float>(exChoices[idx]);
+		};
+		copyEx("bzui");
+		copyEx("icons");
+		copyEx("gauge");
+		copyEx("cursor");
+		copyEx("blackout");
+		if(vrv::fonttool::CopyCurrentFontsToRace(race)) s.mine[base + "font.on"] = 1.0f;
 		const bool saved = Store(s.mine);
+		ApplyRaceProfiles(s);
+		ApplyRadarColours(s, true);
+		ApplyGridDensity(s);
 		WriteColours(s); Remake(s);
-		SetStatus(saved ? Said("%s now takes your own palette; the HUD page edits it.", kRACE_NAMES[race])
-			: "Palette copied; VRV-prefs.txt could not be saved.");
+		SetStatus(saved ? Said("Copied HUD, radar, crosshair, cursor, extras & fonts into %s.", kRACE_NAMES[race])
+			: "Race profile copied; VRV-prefs.txt could not be saved.");
 		return kSTAY;
+	}
+	if(code == 52008)
+	{
+		if(!RaceColoursOn(s.mine)) { s.mine["race.hud"] = 1.0f; Store(s.mine); ApplyRaceProfiles(s); WriteColours(s); }
+		return 1;
+	}
+	if(code == 52009)
+	{
+		if(!RaceColoursOn(s.mine)) { s.mine["race.hud"] = 1.0f; Store(s.mine); ApplyRaceProfiles(s); ApplyRadarColours(s, true); ApplyGridDensity(s); }
+		return 8;
 	}
 	if(const int tab = hudtune::TabOf(code); tab >= 0) return tab;
 	if(code == kCLOSE_CODE) return kHIDE;
@@ -1070,6 +1354,7 @@ void Begin()
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid: previous adapter could not be restored");
 	EndSlider(s);
 	s.made = s.restored = s.teamsSynced = false;
+	s.avionicsGridOverride = 0;
 	s.line = -1;
     s.hotkeys = false;
     s.hotkeyMode = 0;
@@ -1082,10 +1367,6 @@ void Restore()
 	if(s.restored) return;
 	s.restored = true;
 	Load(s.mine);
-	// The Races page's reticle colour of the race the player played last: the
-	// reticles' tint, so the pictures of the next start are that race's.
-	if(const int reticleRace = RaceOfReticle(s.mine); reticleRace >= 0) crosshair::SetRaceTint(true, RaceReticle(s.mine, reticleRace));
-	else crosshair::SetRaceTint(false, crosshair::Tint());
 	AdoptLegacyRadar(s);
 	NormalizeCameraValues(s.mine);
 	Values game;
@@ -1139,6 +1420,7 @@ void Restore()
 	if(s.mine.count("teams.colours") || s.mine.count("TeamColorTeamA") || s.mine.count("TeamColorTeamB") || s.mine.count("ScrambleTeamplayColors"))
 		ApplyTeams(s);
 	ReadGame(s);
+	ApplyRaceProfiles(s);
 	ApplyRadarColours(s,true);
 	ApplyGridDensity(s);
 	WriteColours(s);
@@ -1341,7 +1623,7 @@ float LiveValue(const char *key)
 	if(!s.restored) return kLINES[idx].game;
 	return ValueOf(s.mine, idx);
 }
-bool RadarColoursOwned() { return OwnsRadar(Current().mine,false); }
+bool RadarColoursOwned() { return OwnsRadar(Current().mine, false, PlayRadarRace(Current().mine)); }
 void UseRadarStyle(int style)
 {
 	if(style<0 || style>=hudtune::kSTYLE_COUNT) return;
@@ -1370,6 +1652,14 @@ void SaveHitmarkers(const hitmarker::Settings&s)
 		{hitmarker::kKEY_ANIMATE,s.animate?1:0}};
 	for(const auto&f:fields)Put(state,LineOf(f.key),static_cast<float>(f.value));
 	Store(state.mine);
+}
+void SetAvionicsGridOverride(int density)
+{
+	State &s = Current();
+	const int clamped = density > 0 ? vrv::radargrid::Normalize(density) : 0;
+	if(s.avionicsGridOverride == clamped) return;
+	s.avionicsGridOverride = clamped;
+	if(s.restored) ApplyGridDensity(s);
 }
 
 } }

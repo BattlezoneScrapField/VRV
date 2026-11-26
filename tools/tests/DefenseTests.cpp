@@ -15,7 +15,7 @@
 #include "NativeHover.h"
 #include "MotionTrace.h"
 static int GetCurWorld() {return 0;}
-enum { CMD_NONE, CMD_GO, CMD_ATTACK, CMD_DEFEND, CMD_FOLLOW, CMD_HUNT, CMD_STOP, CMD_DEPLOY, CMD_UNDEPLOY,
+enum { CMD_NONE, CMD_GO, CMD_ATTACK, CMD_DEFEND, CMD_FOLLOW, CMD_FORMATION, CMD_HUNT, CMD_STOP, CMD_DEPLOY, CMD_UNDEPLOY,
     CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_MORPH_SETDEPLOYED, CMD_MORPH_SETUNDEPLOYED, CMD_MORPH_UNLOCK, CMD_DONE, CMD_BUILD, CMD_DROPOFF };
 enum { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY, DLL_TEAM_SLOT_ARMORY, DLL_TEAM_SLOT_SERVICE,
 	Get_GOClass, Get_CFG, Get_Weapon0Config, Get_Weapon1Config, Get_Weapon2Config, Get_Weapon3Config, Get_Weapon4Config };
@@ -397,6 +397,7 @@ static void TestAdaptiveDefend() {
 // firing at clear in-reach enemies while driving, every simulation check.
 static void TestHeavyMoveFire(UnitDefense &d, UnitDefense::TeamView &view) {
     Reset(d);
+    objects[5].team=0;
     objects[1].team=1;objects[1].cls="CLASS_ASSAULTTANK";objects[1].pos=Vector(0,0,0);objects[1].weaponRange=180;
     objects[2].team=1;objects[2].cls="CLASS_ASSAULTTANK";objects[2].pos=Vector(0,0,2); // crowds heavy 1 -> FormationPlace CMD_GO
     objects[20].team=2;objects[20].cls="CLASS_WINGMAN";objects[20].pos=Vector(120,0,0);
@@ -416,6 +417,34 @@ static void TestHeavyMoveFire(UnitDefense &d, UnitDefense::TeamView &view) {
     d.m_NumSoft=1;d.m_Soft[0]={6,1,objects[6].pos,false};
     targetOf[1]=0;d.HeavyMoveFire();
     Check(targetOf[1]==0,"a heavy unit on CMD_GO never fires through an allied building blocking its line");
+    // T-1003: Walkers and Treaded keep firing during CMD_FOLLOW/CMD_FORMATION/CMD_DEFEND,
+    // fall back to live scan when m_ScanTurn is stale, and do not drop active clear-lane
+    // CMD_ATTACK just to shuffle into a wide FormationPlace berth when not overlapping.
+    d.m_NumSoft=0;
+    objects[1].cls="CLASS_WALKER";
+    for(int cmd : {CMD_FOLLOW, CMD_FORMATION, CMD_DEFEND}) {
+        objects[1].cmd=cmd;targetOf[1]=0;
+        Check(d.ClearMoveTarget(1,20)==20,"Walker fires at clear threat during reposition command");
+    }
+    d.m_NumFoes=0;d.m_ScanTurn=0;d.m_Turn=50;d.m_TPS=10;
+    objects[1].cls="CLASS_ASSAULTTANK";objects[1].cmd=CMD_FOLLOW;
+    Check(d.ClearMoveTarget(1,0)==20,"Treaded unit falls back to live scan when defense scan is stale");
+    Reset(d);
+    objects[5].team=0;
+    objects[1].team=1;objects[1].cls="CLASS_WALKER";objects[1].pos=Vector(0,0,0);objects[1].weaponRange=200;objects[1].cmd=CMD_ATTACK;objects[1].who=20;
+    objects[2].team=1;objects[2].cls="CLASS_WALKER";objects[2].pos=Vector(0,0,18); // inside 33m berth, NOT overlapping (<12m)
+    objects[20].team=2;objects[20].cls="CLASS_ASSAULTTANK";objects[20].pos=Vector(140,0,0);
+    u0={};u0.h=1;u0.job=true;u0.heavy=1;u0.role=ROLE_GUARD;u0.state=STATE_RESPOND;u0.target=20;u0.orderCmd=CMD_ATTACK;u0.orderWho=20;
+    u1={};u1.h=2;u1.job=true;u1.heavy=1;u1.role=ROLE_GUARD;u1.state=STATE_RESPOND;u1.target=20;u1.orderCmd=CMD_ATTACK;u1.orderWho=20;
+    d.m_NumUnits=2;d.m_NumFoes=1;d.m_Foe[0]={20,2,objects[20].pos,false};
+    d.UpdateUnit(0,view,10);
+    Check(objects[1].cmd==CMD_ATTACK && objects[1].who==20,
+        "non-overlapping Walker actively firing at a clear in-range enemy does not drop Attack for slow formation shuffling");
+    // Secure heavy unit attacking enemy extractor (STATE_PATROL, target via U.post / GetCurrentWho) also keeps Attack.
+    u0.role=ROLE_SECURE;u0.state=STATE_PATROL;u0.post=20;u0.target=0;objects[1].cmd=CMD_ATTACK;objects[1].who=20;
+    d.UpdateUnit(0,view,10);
+    Check(objects[1].cmd==CMD_ATTACK && objects[1].who==20,
+        "non-overlapping Secure Walker actively attacking an enemy extractor does not drop Attack for formation shuffling");
 }
 int main() {
     {
@@ -463,6 +492,24 @@ int main() {
         for(int i=0;i<2;++i) {objects[6+i].team=1;objects[6+i].cls="CLASS_WINGMAN";objects[6+i].pos=Vector(0,0,20.0f*i);
             d.m_Foe[i]={6+i,1,objects[6+i].pos,false};}
         d.GiveAttack(0,4);Check(objects[1].cmd==CMD_ATTACK,"Secure may attack a protected target with sufficient nearby combat support");
+        // T-995: A gun spire behind a ridge (!TerrainView) does not block attacking a nearby enemy harvester,
+        // and Secure units engage nearby unguarded enemy harvesters within 145m.
+        Reset(d);objects[1].cls="CLASS_WINGMAN";objects[1].pos=Vector(0,0,0);
+        d.m_Unit[0].role=ROLE_GUARD;d.m_Unit[0].job=true;
+        objects[4].pos=Vector(80,0,0);objects[4].cls="CLASS_SCAVENGER";objects[4].team=2;
+        objects[5].pos=Vector(260,0,0);objects[5].cls="CLASS_TURRET";objects[5].team=2;objects[5].weaponRange=240;
+        d.m_NumGuns=1;d.m_Gun[0]={5,2,objects[5].pos};
+        terrain=4; // Ridge blocks line of sight between gun spire and valley harvester.
+        d.GiveAttack(0,4);
+        Check(objects[1].cmd==CMD_ATTACK,"a gun spire screened by terrain does not stop a unit from attacking a nearby enemy harvester");
+        terrain=0;
+        Reset(d);objects[1].cls="CLASS_WINGMAN";objects[1].pos=Vector(0,0,0);
+        d.m_Unit[0].role=ROLE_SECURE;d.m_Unit[0].job=true;d.m_Unit[0].post=10;d.m_Unit[0].slot=0;
+        objects[10].pos=Vector(-400,0,0);
+        objects[4].pos=Vector(80,0,0);objects[4].cls="CLASS_SCAVENGER";objects[4].team=2;
+        d.m_NumFoes=1;d.m_Foe[0]={4,2,objects[4].pos,true};
+        d.UpdateSecureUnit(0,view,10);
+        Check(objects[1].cmd==CMD_ATTACK && objects[1].who==4,"Secure unit attacks a nearby unguarded enemy harvester within 145m");
         Reset(d);objects[1].cls="CLASS_WINGMAN";d.m_NumDeposits=0;Secure(d,false);
         Check(d.m_Unit[0].slot<0,"a clear enemy perimeter still receives a Secure patrol");
         const Vector center=d.SecureUnitCenter(d.m_Unit[0]);

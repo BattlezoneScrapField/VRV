@@ -1,11 +1,12 @@
 #pragma once
 
-// Pocket service pod charges (T-911, owner request SRC-794): a craft carries
-// two service charges that repair its hull and reload its ammo as a service
-// pod does. They come back only while the craft stands at a service bay with
-// its hull and ammo already whole, or one per service pod the craft drives
-// over (T-914; one charge per pod since T-928); Q spends one with 30 s before the
-// next, and a craft hit in the last 15 s cannot spend one at all. The
+// Pocket service pod charges (T-911, owner request SRC-794; T-1013): a craft
+// carries two service charges that repair its hull and reload its ammo as a
+// service pod does — the stock pod's 1500/1500, not a whole hull. They come
+// back only while the craft stands at a service bay with its hull and ammo
+// already whole, or one per service pod the craft drives over (T-914; one
+// charge per pod since T-928); Q spends one with 60 s before the next
+// (T-1013), and a craft hit in the last 15 s cannot spend one at all. The
 // computer spends them on its own repair trips when it has not been hit. The
 // mission DLL saves the pool with the craft's handles, so a loaded save keeps
 // it.
@@ -22,8 +23,12 @@ namespace vrv
 	namespace pocket
 	{
 		static const int kMAX_CHARGES = 2;
-		static const double kUSE_COOLDOWN = 30.0; // seconds between two uses
+		static const double kUSE_COOLDOWN = 60.0; // seconds between two uses (T-1013)
 		static const double kHIT_BLOCK = 15.0;    // seconds after a hit
+		// What one charge gives back: the stock service pod's serviceUp
+		// (bz2r_res ISDF apserv.odf, 1500 health and 1500 ammo), not a whole
+		// hull (owner, T-1013: "as if a real Service Pod was used").
+		static const long kSERVICE_HEAL = 1500;
 		// The engine's service pods reach a few craft lengths; the bay a
 		// craft must stand at to stock up is the same reach a Defend trip
 		// finds its pod at (CpuTactics kSERVICE_HOME, 150 m).

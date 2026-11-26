@@ -84,6 +84,11 @@ if ($OwnedMaps) {
 $relativePaths = @(
 	'VRV.cfg',
 	'Data/UI/vrv_ui_main.tga', 'Data/UI/vrv_ui_plain.tga', 'Data/UI/vrv_ui_black.tga',
+	'Data/UI/vrv_cursor.cur', 'Data/UI/vrv_cursor_32.dds',
+	# T-1013: the Portable Service Pod row's two icons, from the owner's
+	# hp_service_pod.png and hp_use_scrap.png (the row's other textures are
+	# made at mission start, GaugeHud.h PspHudFiles).
+	'Data/UI/vrv_psp_pod.dds', 'Data/UI/vrv_psp_scrap.dds',
 	# VRV's HUD colour ramp and its scaling family (New-HudColorize.ps1): the
 	# game's own names, so they replace the baked HUD colour at every scale.
 	'Data/HUD/colorize.dds', 'Data/HUD/colorize_x1_5.dds', 'Data/HUD/colorize_x2_0.dds',

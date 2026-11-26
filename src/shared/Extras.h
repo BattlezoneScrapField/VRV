@@ -202,4 +202,35 @@ static inline std::vector<std::string> LeaveTaken(std::map<std::string, const Fi
 	return left;
 }
 
+// Per-race visual Extras overrides (T-998, Races profile): -1 keeps the
+// player's global VRV-extras.txt choice; >= 0 overrides that switch while the
+// race profile is active.
+struct RaceOverrides
+{
+	bool active = false;
+	int bzui = -1, icons = -1, gauge = -1, cursor = -1, blackout = -1;
+	bool operator==(const RaceOverrides &o) const
+	{
+		return active == o.active && bzui == o.bzui && icons == o.icons &&
+			gauge == o.gauge && cursor == o.cursor && blackout == o.blackout;
+	}
+	bool operator!=(const RaceOverrides &o) const { return !(*this == o); }
+};
+inline RaceOverrides gRaceOverrides;
+inline void SetRaceOverrides(const RaceOverrides &o) { gRaceOverrides = o; }
+static inline void ApplyRaceOverrides(int choice[kSWITCH_COUNT], const RaceOverrides &o = gRaceOverrides)
+{
+	if(!o.active) return;
+	const struct { const char *name; int value; } map[] = {
+		{ "bzui", o.bzui }, { "icons", o.icons }, { "gauge", o.gauge },
+		{ "cursor", o.cursor }, { "blackout", o.blackout },
+	};
+	for(const auto &e : map)
+	{
+		if(e.value < 0) continue;
+		const int sw = SwitchOf(e.name);
+		if(sw >= 0) choice[sw] = Clamp(sw, e.value);
+	}
+}
+
 } }

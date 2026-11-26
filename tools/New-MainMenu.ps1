@@ -571,7 +571,13 @@ MainEvent 'Control::ActivateSelf' @('cmd("shell.showversion");', 'cmd("shell.bac
 	'Activate("|ShellMain");', 'cmd("shell.backgroundSound mire22_2.wav");',
 	'Deactivate("|VrvAutoStart");', 'Activate("|VrvAutoStart");',
 	'// the map pool editor closes with the Instant Action page it sits on', 'Deactivate("|VrvPoolList");', 'Deactivate("|VrvPoolPanel");', 'Deactivate("|VrvPoolMaps");',
-	'// and the last map''s row with Play Presets', 'Deactivate("|VrvLastMap");')
+	'// and the last map''s row with Play Presets', 'Deactivate("|VrvLastMap");',
+	'// T-1020: close any sibling or post-game debrief screen so Main Menu never overlays it',
+	'Deactivate("|ShellInstant");', 'Deactivate("|ShellSingle");', 'Deactivate("|ShellMulti");',
+	'Deactivate("|ShellMultiEnd");', 'Deactivate("|SingleDeBrief");', 'Deactivate("|SingleDeBrief2");',
+	'Deactivate("|InstantDeBrief");', 'Deactivate("|InstantDeBrief2");', 'Deactivate("|ShellLoad");',
+	'Deactivate("|OptionPanel");', 'Deactivate("|ShellPreMods");', 'Deactivate("|ShellVrvPlay");',
+	'Deactivate("|ShellVrvMpi");', 'Deactivate("|ShellVrvMaps");')
 MainEvent 'Control::DeactivateSelf' @('cmd("shell.stopSound mire22_2.wav");')
 MainEvent 'Single' ((FadeAllBut @()) + @('FadeIn("|ShellSingle");', 'Cmd("shell.single.enter");'))
 MainEvent 'PostPreMovie' @('Deactivate("|ShellLogin");', 'Deactivate("|ShellMulti");', 'Deactivate("|ShellInstant");', 'Deactivate("|EscapeLoad");',
@@ -986,10 +992,13 @@ $myList = @('X', 'Y', 'W', 'H') | ForEach-Object { [int]([regex]::Match($myHeade
 $myTrip = [int]([regex]::Match($myHeader, 'kTRIP = (\d+);').Groups[1].Value)
 if (-not $myTrip -or -not $myList[2]) { throw 'MyMaps.h: kTRIP or kLIST_* not found.' }
 $openMine = @('Deactivate("|VrvMyMaps");', 'Cmd("shell.stopSound mire22_2.wav");', "Cmd(`"vrv.play.trip $myTrip`");", 'Cmd("shell.single.launch vrv_trip.bzn");')
-MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps, newest first: pick one, then Open it (or double-click it) to go on editing.' 3) +
-	(Press 'Open' 0 268 300 'Open the picked map in the editor' 'Open' 3 -Blink) +
+MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps, newest first: pick one, then Open it (or double-click it).' 3) +
+	(Press 'Open' 0 268 300 'Open the picked map' 'Open' 3 -Blink) +
 	(Press 'Instant' 315 268 305 'Or pick a map in Instant Action' 'Instant' 3) +
-	(TextList 'MineHelp' 0 290 625 82 'vrv_help_mymaps.txt' 3)) ([ordered]@{ Open = $openMine; Instant = @('Deactivate("|VrvMyMaps");') + $toInstant })
+	(Label 'OpenAsTitle' 0 288 80 'Open as:' 3) +
+	(Radio 'EditLoad' 85 288 255 'Edit (no script, like /noscript)' 'vrv.maps.editload' 1 3) +
+	(Radio 'PlayLoad' 345 288 270 'Play a test game' 'vrv.maps.editload' 0 3) +
+	(TextList 'MineHelp' 0 308 625 64 'vrv_help_mymaps.txt' 3)) ([ordered]@{ Open = $openMine; Instant = @('Deactivate("|VrvMyMaps");') + $toInstant })
 MapsSection 'Fix' (@(Label 'Title' 0 0 620 'Map will not load, crashes or looks wrong? Check here first:' 3) +
 	(TextList 'FixHelp' 0 18 625 354 'vrv_help_repair.txt' 3))
 MapsSection 'Help' @(TextList 'Text' 0 0 625 372 'vrv_help_editor.txt' 3)
@@ -1000,8 +1009,10 @@ foreach ($k in $sections) {
 	$maps.Add("`t`tOnEvent(`"Show$k`")"); $maps.Add("`t`t{")
 	foreach ($o in $sections) { if ($o -ne $k) { $maps.Add("`t`t`tDeactivate(`"|ShellVrvMaps.Panel.$o`");") } }
 	$maps.Add("`t`t`tActivate(`"|ShellVrvMaps.Panel.$k`");")
-	# The list over My maps only; the newest map picked, so Open goes on at once.
-	if ($k -eq 'Mine') { $maps.AddRange([string[]]@("`t`t`tCmd(`"vrv.maps.open 1`");", "`t`t`tDeactivate(`"|VrvMyMaps`");", "`t`t`tActivate(`"|VrvMyMaps`");")) }
+	# The list over My maps only; the newest map picked, so Open goes on at
+	# once. An integer list variable holds the row's 0-based index (T-1011):
+	# 0 is the first row, 1 the second (MyMaps.h RowFromSelection).
+	if ($k -eq 'Mine') { $maps.AddRange([string[]]@("`t`t`tCmd(`"vrv.maps.open 0`");", "`t`t`tDeactivate(`"|VrvMyMaps`");", "`t`t`tActivate(`"|VrvMyMaps`");")) }
 	else { $maps.Add("`t`t`tDeactivate(`"|VrvMyMaps`");") }
 	$maps.Add("`t`t}")
 }
@@ -1026,7 +1037,7 @@ foreach ($set in $newSettings) {
 	$default = $templates[0].Set[$set.Key]
 	$mapVars.Add("`tCreateInteger(`"vrv.maps.$($set.Key)`", $default);"); $mapVars.Add("`tSetIntegerRange(`"vrv.maps.$($set.Key)`", 0, $($set.Choices.Count - 1));")
 }
-$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", "`tCreateInteger(`"vrv.maps.open`", 1);", '}'))
+$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", "`tCreateInteger(`"vrv.maps.open`", 0);", "`tCreateInteger(`"vrv.maps.editload`", 1);", "`tSetIntegerRange(`"vrv.maps.editload`", 0, 1);", '}'))
 Write-Cfg $shellDir 'vrv_maps_vars.cfg' 'Map Creator variables' $mapVars
 # My maps' list before any mission wrote it: equal to MyMaps.h ListFile for
 # no map (MyMapsTests.cpp compares them).

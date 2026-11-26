@@ -2,6 +2,7 @@
 // health boundary, also executable against the T-553 source preimage.
 #include "Hitmarker.h"
 #include "CombatEvents.h"
+#include "Untouchable.h"
 #include "LocalSoundPool.h"
 #include "ShieldCore.h"
 #include <cstdio>

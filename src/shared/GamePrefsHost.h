@@ -43,5 +43,8 @@ bool RadarColoursOwned();
 void UseRadarStyle(int style);
 void ForgetRadarColours();
 void SaveHitmarkers(const hitmarker::Settings&settings);
+// Temporary cockpit radar grid density override for VRV Tactical Radar RLD modes
+// (0 = restore player's own radar.grid.density; 25/50/100 = override density).
+void SetAvionicsGridOverride(int density);
 
 } }

@@ -14,7 +14,7 @@ namespace vrv { namespace input {
 // So the trampoline publishes a key into this queue and nothing else, while
 // the mission's own UpdateCommandPanel writes the rows that currently exist.
 // World zero drains the queue in Execute, where IFace calls already run.
-enum { KEY0 = 1, KEY6 = 2, KEY7 = 4, KEY8 = 8, KEY9 = 16, KEY4 = 32 };
+enum { KEY0 = 1, KEY6 = 2, KEY7 = 4, KEY8 = 8, KEY9 = 16, KEY4 = 32, KEY5 = 64 };
 inline int &RowMask(void) { static int mask = 0; return mask; }
 inline int &RowAuthority(void) { static int authority = 0; return authority; }
 inline int &QueuedKeys(void) { static int queued = 0; return queued; }
@@ -33,7 +33,7 @@ inline void NativeContextChanged() {++PanelEpoch();RowMask()=0;RowAuthority()=0;
 // the mission publishes the count it is showing; while VRV draws a row of its
 // own there, that row covers the engine's line instead (T-333).
 inline int &SelectionRows(void) { static int rows = 0; return rows; }
-inline int KeyBit(int key) { return key == 4 ? KEY4 : key == 0 ? KEY0 : (key >= 6 && key <= 9) ? (1 << (key - 5)) : 0; }
+inline int KeyBit(int key) { return key == 4 ? KEY4 : key == 5 ? KEY5 : key == 0 ? KEY0 : (key >= 6 && key <= 9) ? (1 << (key - 5)) : 0; }
 inline void PublishRows(int mask, bool authority) { RowMask() = mask; RowAuthority() = authority ? 1 : 0; }
 inline void PublishSelection(int rows) { SelectionRows() = rows < 0 ? 0 : rows > 10 ? 10 : rows; }
 inline bool RowListed(int key) { const int bit = KeyBit(key); return bit != 0 && RowAuthority() != 0 && (RowMask() & bit) != 0; }

@@ -45,7 +45,7 @@ $kSUITE = @(
     'Test-NativeCatalogue.ps1', 'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1', 'Test-ServiceRefresh.ps1',
     'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-MenuKeys.ps1', 'Test-LoadBar.ps1', 'Test-EditorEnvironment.ps1', 'Test-EditorSave.ps1', 'Test-EngineCheats.ps1', 'Test-MapHeading.ps1', 'Test-ShellPages.ps1', 'Test-MyMaps.ps1', 'Test-InstantMemory.ps1', 'Test-SoundPoints.ps1',
     'Test-EditorObjects.ps1', 'Test-EditorPath.ps1', 'Test-Terrain.ps1', 'Test-Hitmarker.ps1', 'Test-CombatVisuals.ps1', 'Test-CombatDraw.ps1', 'Test-HudTuner.ps1', 'Test-GamePrefs.ps1',
-    'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
+    'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-EngineCrosshairSharp.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
     'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-PilotLanding.ps1', 'Test-PilotRetreat.ps1', 'Test-LaserRocket.ps1',
     'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1',
     'Test-ScrapAbsorb.ps1', 'Test-MdmDetonator.ps1'

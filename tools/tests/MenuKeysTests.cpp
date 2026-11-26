@@ -82,6 +82,14 @@ static int __fastcall FakeVarRead(void *var, void *) { return *static_cast<int *
 static void __fastcall FakeVarSet(void *var, void *, int value) { *static_cast<int *>(var) = value; }
 
 static int g_KeyFocusCleared = 0;
+static int g_Deactivated = 0;
+static const void *g_DeactivatedControl = nullptr;
+static void __fastcall FakeDeactivate(void *self, void *, int)
+{
+	++g_Deactivated;
+	g_DeactivatedControl = self;
+	Put<int>(self, kOFF_FLAGS, Field<int>(self, kOFF_FLAGS) & ~0x10);
+}
 
 // Weak references: {generation value, generation *, control *}.
 static unsigned g_Generation = 7;
@@ -101,6 +109,7 @@ static void InitVtable(Rva vtable)
 	Commit(vtable, 0x100);
 	Put<void *>(Image() + vtable, kVT_HANDLE_EVENT, reinterpret_cast<void *>(&FakeHandle));
 	Put<void *>(Image() + vtable, kVT_SET_VALUE, reinterpret_cast<void *>(&FakeSetValue));
+	Put<void *>(Image() + vtable, kVT_DEACTIVATE, reinterpret_cast<void *>(&FakeDeactivate));
 }
 
 const Rva kVT_BUTTON = 0x41af74, kVT_LIST = 0x41a45c, kVT_SLIDER = 0x41b5c0, kVT_EDIT = 0x41b788, kVT_CHECK = 0x41aff8,
@@ -161,6 +170,9 @@ static void Reset()
 	g_MouseX = g_MouseY = -1;
 	g_Off = g_Fault = false;
 	g_KeyFocusCleared = 0;
+	g_Deactivated = 0;
+	g_DeactivatedControl = nullptr;
+	g_OverlapSince = 0;
 	SetRef(kRVA_MODAL, nullptr);
 	SetRef(kRVA_CAPTURE, nullptr);
 	SetRef(kRVA_KEY_FOCUS, nullptr);
@@ -948,6 +960,59 @@ static std::vector<unsigned char> MapImage(const char *path, unsigned &base)
 	return image;
 }
 
+static void TestRandomMapAndOverlap()
+{
+	// T-1019: RandomMap button inside Instant picks a different map from sibling List
+	// via both mouse click and keyboard Enter.
+	Reset();
+	auto *shell = New(g_Root, kVT_WINDOW, "ShellInstant", 0, 0, 854, 480);
+	auto *instant = New(shell, kVT_WINDOW, "Instant", 30, 50, 820, 440);
+	auto *list = New(instant, kVT_LIST, "List", 0, 0, 270, 182);
+	Rows(list, 10, 8, 3, 0);
+	auto *randomBtn = New(instant, kVT_BUTTON, "RandomMap", 3, 326, 125, 338);
+	// Mouse click on RandomMap plans Action::kRANDOM_MAP on sibling List (returns false so button still clicks visually).
+	Event click = {};
+	click.type = Field<unsigned short>(Image(), kRVA_INPUT_TYPE);
+	click.sub = kMOUSE_DOWN;
+	click.code = static_cast<short>(Field<int>(Image(), kRVA_LEFT_BUTTON));
+	click.x = 50;
+	click.y = 330;
+	CHECK(!GuardedSwallow(&click));
+	CHECK(g_Action.kind == Action::kRANDOM_MAP && g_Action.control == list);
+	g_Seen.clear();
+	Act();
+	const int afterClick = Field<int>(list, kLIST_SELECTED);
+	const int keyHits = KeysOn(list, kDIK_DOWN) + KeysOn(list, kDIK_UP);
+	CHECK(keyHits == 1);
+	// kLIST_SELECTED is stepped by kDIK_DOWN (+1) or kDIK_UP (-1) inside the engine;
+	// verify the resulting index differs from the original row 3.
+	const int stepped = afterClick + (KeysOn(list, kDIK_DOWN) ? 1 : -1);
+	CHECK(stepped >= 0 && stepped < 10 && stepped != 3);
+
+	// Keyboard Enter on focused RandomMap also triggers Action::kRANDOM_MAP.
+	Put<int>(list, kLIST_SELECTED, 5);
+	g_Focus = randomBtn;
+	g_Shown = true;
+	g_LastKey = GetTickCount();
+	g_Seen.clear();
+	CHECK(Press(kDIK_ENTER));
+	CHECK(KeysOn(list, kDIK_DOWN) + KeysOn(list, kDIK_UP) == 1);
+
+	// T-1020: GuardShellOverlap deactivates ShellMain when co-active with a post-game
+	// debrief or sibling full-screen shell page for >= 150 ms, but never alone.
+	Reset();
+	auto *mainPage = New(g_Root, kVT_WINDOW, "ShellMain", 0, 0, 854, 480);
+	GuardShellOverlap();
+	CHECK(g_Deactivated == 0 && (Field<int>(mainPage, kOFF_FLAGS) & 0x10) != 0);
+	auto *debrief = New(g_Root, kVT_WINDOW, "InstantDeBrief", 0, 0, 854, 480);
+	(void)debrief;
+	GuardShellOverlap();
+	CHECK(g_Deactivated == 0 && g_OverlapSince != 0); // within 150 ms grace window
+	g_OverlapSince = GetTickCount() - 200;
+	GuardShellOverlap();
+	CHECK(g_Deactivated == 1 && g_DeactivatedControl == mainPage && (Field<int>(mainPage, kOFF_FLAGS) & 0x10) == 0);
+}
+
 static void TestRecordedImage(const char *path)
 {
 	unsigned base = 0;
@@ -1014,6 +1079,7 @@ int main(int argc, char **argv)
 	TestPaintThunk();
 	TestColourPreview();
 	TestFault();
+	TestRandomMapAndOverlap();
 	if(argc > 1) TestRecordedImage(argv[1]);
 	else printf("NOT RUN: the recorded image (no path given)\n");
 	printf("%s: %d checks, %d failed\n", g_Failed ? "FAIL" : "PASS", g_Passed + g_Failed, g_Failed);

@@ -4,6 +4,7 @@
 #include "SettingsLayoutChecks.h"
 #include "PocketService.h"
 #include "ScrapRestore.h"
+#include "Untouchable.h"
 #include <filesystem>
 #include <fstream>
 #include <cstdio>
