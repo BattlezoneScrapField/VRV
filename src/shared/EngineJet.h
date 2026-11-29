@@ -1,4 +1,5 @@
 #pragma once
+#include "AirRoll.h"
 #include "EngineMessages.h"
 #include "JetPhysics.h"
 #include "JetTrace.h"
@@ -37,6 +38,7 @@ class JetInputHook {
 public:
     using Callback=void (*)(unsigned char*);
     using KeySampler=bool (*)();
+    using RollSampler=unsigned char (*)();
     using PhysicsCallback=void (*)(unsigned char*,const unsigned char*);
     using CopyCallback=void (*)(unsigned char*,const unsigned char*);
 private:
@@ -44,6 +46,7 @@ private:
     Site sites_[5];
     Callback callback_=nullptr;
     KeySampler keys_=nullptr;
+    RollSampler roll_=nullptr;
     unsigned char* image_=nullptr;
     PhysicsCallback physics_=nullptr;
     CopyCallback copy_=nullptr;
@@ -57,7 +60,8 @@ private:
         reinterpret_cast<Function>(instance_->sites_[1].code)(input,wire);
         // Stock uses only bits 0..4 of byte 9. Keep all native axes/buttons.
         const bool held=instance_->keys_ && instance_->keys_();
-        wire[9]=static_cast<unsigned char>((wire[9]&~0x20)|(held?0x20:0));
+        const unsigned char roll=instance_->roll_ ? instance_->roll_() : 0;
+        wire[9]=vrv::airroll::PackTurnInput(wire[9],held,roll);
         vrv::jet::jetTrace.Encode(held);
     }
     static std::uintptr_t __fastcall Decode(unsigned char* wire,void*) {
@@ -66,7 +70,7 @@ private:
         // This byte is rebuilt from this player's turn-history record, never
         // a DLL-global key state, and is ignored by every native control.
         const bool held=(wire[9]&0x20)!=0;
-        instance_->image_[0xa8fa3a4+37]=held?1:0;
+        instance_->image_[0xa8fa3a4+37]=vrv::airroll::ReadTurnInput(wire[9]);
         vrv::jet::jetTrace.Decode(held);
         return result;
     }
@@ -128,11 +132,14 @@ private:
         return flushed && protectedAgain;
     }
 public:
-    bool Install(HMODULE module,Callback callback,KeySampler keys=nullptr,PhysicsCallback physics=nullptr,CopyCallback copy=nullptr) {
+    bool Install(HMODULE module,Callback callback,KeySampler keys=nullptr,PhysicsCallback physics=nullptr,CopyCallback copy=nullptr,RollSampler roll=nullptr) {
         if(sites_[0].entry) {
-            if(callback_!=callback || keys_!=keys || physics_!=physics || copy_!=copy) return false;
+            if(callback_!=callback || keys_!=keys || physics_!=physics || copy_!=copy || roll_!=roll) return false;
             const int count=physics_?5:3;
-            for(int i=0;i<count;++i) {const auto& site=sites_[i];if(!site.entry || !vrv::messages::Readable(site.entry,site.size) ||
+            const bool liveExe=module && module==GetModuleHandleW(nullptr) &&
+                image_==reinterpret_cast<unsigned char*>(module);
+            for(int i=0;i<count;++i) {const auto& site=sites_[i];if(!site.entry ||
+                (!liveExe && !vrv::messages::Readable(site.entry,site.size)) ||
                 std::memcmp(site.entry,site.patch,site.size)) return false;
             }
             return true;
@@ -175,7 +182,7 @@ public:
         HMODULE owner=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&Generic),&owner)) return false;
-        instance_=this;callback_=callback;keys_=keys;image_=image;physics_=physics;copy_=copy;
+        instance_=this;callback_=callback;keys_=keys;roll_=roll;image_=image;physics_=physics;copy_=copy;
         if(!(physics?Add(sites_[0],image+0x13d211,physicsEntry,sizeof(physicsEntry),reinterpret_cast<void*>(&OuterPhysics)):
                      Add(sites_[0],image+0x141cce,generic,sizeof(generic),reinterpret_cast<void*>(&Generic))) ||
            !Add(sites_[1],image+0x194c8d,encode,sizeof(encode),reinterpret_cast<void*>(&Encode)) ||
@@ -186,7 +193,7 @@ public:
         return true;
     }
     bool Remove() {
-        callback_=nullptr;keys_=nullptr;physics_=nullptr;copy_=nullptr;bool ok=true;
+        callback_=nullptr;keys_=nullptr;roll_=nullptr;physics_=nullptr;copy_=nullptr;bool ok=true;
         vrv::jet::physicsStates.Clear();
         for(auto& site:sites_) {
             if(!site.entry) continue;
@@ -225,23 +232,42 @@ inline JetInputHook nativeJetInput;
 inline int NativeJetTurn(unsigned char* image)
 {
     using vrv::messages::Readable;
+    if(!image) return -1;
+    static unsigned char* verifiedLiveExe=nullptr;
+    static unsigned char* verifiedClock=nullptr;
+    const auto* liveExe=reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if(image==liveExe && image==verifiedLiveExe) {
+        auto* clock=*reinterpret_cast<unsigned char**>(image+0x4c8e18);
+        if(!clock) return -1;
+        if(clock==verifiedClock) return *reinterpret_cast<int*>(clock+0x60);
+        if(!Readable(clock,0x64)) return -1;
+        verifiedClock=clock;
+        return *reinterpret_cast<int*>(clock+0x60);
+    }
     if(!Readable(image+0x4c8e18,4)) return -1;
     auto* clock=*reinterpret_cast<unsigned char**>(image+0x4c8e18);
-    return clock && Readable(clock,0x64) ? *reinterpret_cast<int*>(clock+0x60) : -1;
+    if(!clock || !Readable(clock,0x64)) return -1;
+    if(image==liveExe) {verifiedLiveExe=image;verifiedClock=clock;}
+    return *reinterpret_cast<int*>(clock+0x60);
 }
 // Same native controller id and current-world turn used by Player at RVAf5028.
 // The native reader performs player lookup, prediction/history and fallback.
-inline bool NativeJetHeld(unsigned char* object,unsigned char* image)
+inline unsigned char NativePlayerDriveInput(unsigned char* object,unsigned char* image)
 {
     using vrv::messages::Readable;
-    if(!Readable(object,0x424)) return false;
+    const bool liveExe=image && image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(object)<0x10000u) : !Readable(object,0x424)) return false;
     const int turn=NativeJetTurn(image);
     if(turn<0) return false;
     const int controller=*reinterpret_cast<int*>(object+0x420);
     if(controller<0) return false;
     using Inputs=unsigned char* (__fastcall*)(int,int);
     auto* input=reinterpret_cast<Inputs>(image+0x1d5cb0)(controller,turn);
-    return input && Readable(input,38) && input[37]==1;
+    return input && (liveExe ? (reinterpret_cast<std::uintptr_t>(input)>=0x10000u) : Readable(input,38)) ? input[37] & 7 : 0;
+}
+inline bool NativeJetHeld(unsigned char* object,unsigned char* image)
+{
+    return (NativePlayerDriveInput(object,image)&1)!=0;
 }
 inline unsigned char* JetActor(int handle)
 {

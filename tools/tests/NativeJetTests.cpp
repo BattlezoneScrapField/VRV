@@ -1,6 +1,8 @@
 #include "NativeJet.h"
+#include "AirRoll.h"
 #include "JetPhysics.h"
 #include "JetTrace.h"
+#include "HostPolicy.h"
 #include <array>
 #include <map>
 #include <string>
@@ -70,6 +72,62 @@ struct UnitOrders {
 #include "native_jet.inc"
 int main()
 {
+    using namespace vrv::airroll;
+    for(unsigned native=0; native<32; ++native)
+        for(unsigned jet=0; jet<2; ++jet)
+            for(unsigned char roll=0; roll<4; ++roll) {
+                const auto wire=PackTurnInput(static_cast<unsigned char>(native | 0xe0),jet!=0,roll);
+                Check((wire&0x1fu)==native && ReadTurnInput(wire)==(static_cast<unsigned>(roll)<<1 | jet),
+                    "air roll round-trips without changing Jet or any stock input bit");
+            }
+    Settings rollRules;
+    constexpr float rollStep=1.0f/30.0f;
+    Check(RollAuthority(4.93f,0.0f,1.2f,rollRules)==0.0f &&
+        RollAuthority(110.0f,100.0f,2.0f,rollRules)==0.0f,
+        "the measured stock jump and exact height threshold have no roll authority");
+    const float low=RollAuthority(10.1f,0.0f,1.2f,rollRules);
+    const float half=RollAuthority(17.5f,0.0f,1.2f,rollRules);
+    const float full=RollAuthority(25.0f,0.0f,1.2f,rollRules);
+    Check(low>0 && low<0.001f && half==0.5f && full==1.0f,
+        "roll authority eases in from zero and reaches full strength at the configured rise");
+    Check(RollAuthority(14.0f,0.0f,6.0f,rollRules)==0.0f &&
+        RollAuthority(20.0f,0.0f,-1.0f,rollRules)==0.0f,
+        "tall or invalid hover cushions do not make a grounded craft roll");
+    rollRules.progressive=false;
+    Check(RollAuthority(10.1f,0.0f,1.2f,rollRules)==1.0f &&
+        RollAuthority(4.93f,0.0f,1.2f,rollRules)==0.0f,
+        "the gradual switch changes flight response and retains short-hop protection");
+    rollRules.progressive=true;
+    const float rollLeft=StepOmegaZ(0,0,1,rollStep,Input::Left,rollRules);
+    const float rollRight=StepOmegaZ(0,0,1,rollStep,Input::Right,rollRules);
+    Check(rollLeft<0 && rollRight==-rollLeft, "Q and E command opposite turns about local Z");
+    const float gentle=StepOmegaZ(0,0,1,rollStep,Input::Right,rollRules,half);
+    Check(gentle>0 && gentle<rollRight && StepOmegaZ(0,0,1,rollStep,Input::Right,rollRules,0)==0,
+        "height changes the actual angular response");
+    rollRules.responseMs=280;
+    Check(StepOmegaZ(0,0,1,rollStep,Input::Right,rollRules)<rollRight,
+        "more smoothing makes a direction press gentler");
+    rollRules.responseMs=140;
+    rollRules.enabled=false;
+    Check(RollAuthority(80.0f,0.0f,1.2f,rollRules)==0.0f &&
+        StepOmegaZ(0,0,1,rollStep,Input::Right,rollRules)==0.0f,
+        "disabling air roll stops input even high in flight");
+    rollRules.enabled=true;
+    Check(StepOmegaZ(rollLeft,0,1,rollStep,Input::Idle,rollRules)==rollLeft,
+        "idle input keeps the engine's angular motion");
+    Check(StepOmegaZ(0,0.5f,0.86f,rollStep,Input::Level,rollRules)>0,
+        "release leveling corrects a left bank");
+    rollRules.levelOnRelease=false;
+    Check(StepOmegaZ(0,0.5f,0.86f,rollStep,Input::Level,rollRules)==0,
+        "leveling can be disabled without disabling roll input");
+    float rollOmega=0,bank=0;
+    for(int i=0;i<120;++i) {
+        rollOmega=StepOmegaZ(rollOmega,std::sin(bank),std::cos(bank),rollStep,Input::Left,rollRules);
+        bank-=rollOmega*rollStep;
+    }
+    Check(std::fabs(bank-55*RadiansPerDegree)<0.03f, "bank mode settles at its chosen angle");
+    rollRules.continuous=true;
+    Check(StepOmegaZ(0,0,0,rollStep,Input::Left,rollRules)<0, "full-roll mode works even with a vertical nose");
     players[1]=101;players[2]=202;
     ships[101].slots={"cannon","gun","gun","mine","shield"};
     ships[202].slots={"cannon","gun","gun","mortar","blink"};

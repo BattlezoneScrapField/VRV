@@ -51,12 +51,19 @@ inline std::wstring Output(void)
 }
 
 // This game's VRV profile folder, ending in a separator; empty for none.
+// Cached per-thread keyed on GetOutputPath()'s string so repeated VrvLog()
+// writes do not hit NTFS is_directory() on every line while still adapting
+// immediately if the engine changes GetOutputPath() after a restart (T-1028).
 inline std::wstring Folder(void)
 {
 	const std::wstring output = Output();
 	if(output.empty()) return output;
+	thread_local std::wstring cachedOutput, cachedFolder;
+	if(output == cachedOutput && !cachedFolder.empty()) return cachedFolder;
 	std::error_code error;
-	return FromOutput(output, std::filesystem::is_directory(std::filesystem::path(output) / kFOLDER, error));
+	cachedFolder = FromOutput(output, std::filesystem::is_directory(std::filesystem::path(output) / kFOLDER, error));
+	cachedOutput = output;
+	return cachedFolder;
 }
 } }
 #endif

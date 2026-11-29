@@ -57,6 +57,27 @@ int wmain(int argc,wchar_t** argv) {
             Check(RuntimeSession::Collect(root)==0,"live preload generation was collected");
         }
         Check(!std::filesystem::exists(projectedSession),"preload inventory prevents owned session cleanup");
+        {
+            std::map<std::string,std::string> batch;
+            std::vector<std::string> names;
+            for(int i=0;i<128;++i) {
+                names.push_back("batch_"+std::to_string(i)+".odf");
+                batch.emplace(names.back(),std::to_string(i));
+            }
+            std::filesystem::path attempted;
+            Reject([&]{
+                RuntimeSession session(root,names);
+                attempted=session.Path();
+                StageRuntimeFiles(session,batch,[](const auto& path,const auto& bytes) {
+                    if(bytes=="0") throw std::runtime_error("fixture write failure");
+                    Write(path,bytes);
+                });
+            });
+            Check(!attempted.empty() && !std::filesystem::exists(attempted),"failed parallel write finishes before cleanup");
+            RuntimeSession session(root,names);
+            StageRuntimeFiles(session,batch,Write);
+            for(const auto& file:batch) Check(Read(session.Path()/file.first)==file.second,"both lanes are complete when staging returns");
+        }
         // Blackout Background projects its two TGA backgrounds (UiStyle.h). A
         // session that refuses them loses the whole menu preparation: a profile
         // with Blackout on never left the startup mission (T-800).
@@ -129,6 +150,25 @@ int wmain(int argc,wchar_t** argv) {
             RuntimeSession session(root,{"unit.odf"});Write(session.Path()/"unit.odf","refresh");
             Check(RuntimeSession::Collect(root)==0,"refresh removed live session");
         }
+        // T-1028: adopting additional files into one accumulating session keeps
+        // manifest ownership valid, deduplicates existing names and cleans all files.
+        std::filesystem::path adoptedDir;
+        {
+            RuntimeSession session(root,{"vrv_killfeed_hud1.cfg","vrv_kf_extractor.dds"});
+            adoptedDir=session.Path();
+            Write(adoptedDir/"vrv_killfeed_hud1.cfg","gen1");
+            Write(adoptedDir/"vrv_kf_extractor.dds","tex1");
+            Check(session.OwnsFile("vrv_kf_extractor.dds") && !session.OwnsFile("vrv_killfeed_hud2.cfg"),"initial ownership set matches constructor");
+            session.AdoptFiles({"vrv_kf_extractor.dds","vrv_kfm_fbrecy.dds","vrv_killfeed_hud2.cfg"});
+            Check(session.OwnsFile("vrv_kfm_fbrecy.dds") && session.OwnsFile("vrv_killfeed_hud2.cfg"),"adopted files recorded in session");
+            Write(adoptedDir/"vrv_kfm_fbrecy.dds","meshicon");
+            Write(adoptedDir/"vrv_killfeed_hud2.cfg","gen2");
+            Reject([&]{session.AdoptFiles({"../escape.cfg"});});
+            Reject([&]{session.AdoptFiles({"save.sav"});});
+            Reject([&]{session.AdoptFiles({"dup.dds","DUP.dds"});});
+            Check(RuntimeSession::Collect(root)==0,"active adopted session was collected");
+        }
+        Check(!std::filesystem::exists(adoptedDir),"adopted session cleanup removed initial and adopted files cleanly");
         // A killed owner bypasses all C++ destructors. Its partial generation
         // must become collectible while an active second process stays locked.
         std::wstring command=L"\""+std::wstring(argv[0])+L"\" --hold \""+root.wstring()+L"\"";

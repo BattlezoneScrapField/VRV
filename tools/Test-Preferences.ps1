@@ -25,6 +25,10 @@ try {
         return $body+"`n"
     }
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
+    if($orders.Contains('using AirRollValues')) {
+        $impl+="`n"+(([regex]::Matches($orders,'(?ms)^static constexpr (?:int |const char \*)kFLIGHT_KEY_(?:OPTIONS|NAMES)\[\].*?;') | ForEach-Object Value) -join "`n")+"`n"
+        $impl+="`n"+[regex]::Match($orders,'(?s)using AirRollValues.*?(?=static AirRollValues MenuAirRollValues)').Value
+    }
     $impl+="`n"+[regex]::Match($orders,'enum \{ kTURRET_SECURE_SHARE_DEFAULT[^;]+;').Value+"`n"
     foreach($sig in @('static void NormalizeMenuSliders(', 'UnitOrders::UnitOrders(', 'void UnitOrders::Init(',
         'void UnitOrders::ResetTail(', 'static void ReadHealMenu(', 'static void WriteHealMenu(', 'static void LogHeal(',
@@ -47,6 +51,9 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferNetworkOrders('
     $impl+=Method $orders 'bool UnitOrders::TransferScopedRules('
     $impl+=Method $orders 'bool UnitOrders::TransferSecureNav('
+    $impl+=Method $orders 'bool UnitOrders::TransferExtendedRules('
+    if($orders.Contains('bool UnitOrders::TransferAirRollRules(')) { $impl+=Method $orders 'bool UnitOrders::TransferAirRollRules(' }
+    $impl+=Method $orders 'void UnitOrders::ConvertExtendedRules('
     $impl+=Method $orders 'bool UnitOrders::TransferScoutOrders('
     $impl+=Method $orders 'bool UnitOrders::TransferWaypoints('
     $impl+=Method $orders 'bool UnitOrders::TransferAiJets('
@@ -55,6 +62,8 @@ try {
     $impl+=Method $orders 'bool UnitOrders::TransferPocket('
     $impl+=Method $orders 'bool UnitOrders::TransferMatchState('
     $impl+=Method $orders 'void UnitOrders::ConvertPocket('
+    $impl+=Method $orders 'bool UnitOrders::TransferUntouchable('
+    $impl+=Method $orders 'void UnitOrders::ConvertUntouchable('
     $impl+=Method $orders 'bool UnitOrders::Talkative('
     $impl+=(Method $heal 'void HealAll::DefaultSettings(')+(Method $heal 'bool HealAll::CheckSettings(')
 
@@ -114,6 +123,7 @@ typedef int Handle;
 enum { MAX_TEAMS=16 };
 struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z){} };
 bool IsNetworkOn();
+float GetTime();
 bool GetOutputPath(size_t&,wchar_t*);
 int IFace_GetInteger(const char*);
 void IFace_SetInteger(const char*,int);
@@ -133,7 +143,7 @@ inline bool Write(bool *p,int n) { return Write((const void*)p,n*(int)sizeof(boo
     if ($Mode -eq 'Debug' -and $flags.Contains('/O2')) { continue }
     if ($Mode -eq 'Release' -and $flags.Contains('/Od')) { continue }
     Write-Output "Preferences: $flags"
-    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W3 /std:c++17 $flags /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\preferences.obj`" `"$fixture`" /link /STACK:8388608`r`n",[Text.Encoding]::ASCII)
+    [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W3 /std:c++17 $flags /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\preferences.obj`" `"$fixture`" /link /STACK:16777216`r`n",[Text.Encoding]::ASCII)
     & $env:ComSpec /d /c $runner
     if($LASTEXITCODE) { throw 'Preferences fixture did not compile.' }
     & $exe $work

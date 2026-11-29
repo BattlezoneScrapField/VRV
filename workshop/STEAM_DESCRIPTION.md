@@ -23,15 +23,13 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.5
+VRV - Vacuum Recycler Variant 0.4.7a
 ```
-
 ## Short description
 
 ```
-VRV - Vacuum Recycler Variant 0.4.5: Instant Action skirmishes on 189 multiplayer maps with up to 14 computers, hover aces, field medics and autonomous economy defense. Defend 7, Secure Pools 8, Recycler Auto Pod 9, APC Air Raid 6. New in 0.4.5: Untouchable speed buff with a HUD bar, Portable Service Pod row on the weapon panel, Experimental IA ragdolls and VRV Tactical Radar, Random Map picker. Open source: gitlab.com/vacuum34/vrv
+VRV 0.4.7a smooths airborne roll and keeps short jumps level. Includes the loading and Mortar Bike fixes from 0.4.7. Instant Action, MPI Co-op, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
-
 ## Description
 
 ```
@@ -52,6 +50,22 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
+[h2]What is new in 0.4.7a[/h2]
+[list]
+[*]Short jumps stay below the Air Roll start height. Q and E bank gently as the craft rises above its hover cushion.
+[*]Hotkeys > Air Roll adds on/off switches for roll and gradual strength, plus sliders for start height, rise to full strength and smoothing time.
+[/list]
+
+[h2]What is new in 0.4.7[/h2]
+[list]
+[*]CapsLock uses the Portable Service Pod. Q and E bank airborne hovercraft. Hotkeys > Air Roll lets you change the bindings, roll mode, speed, acceleration, bank angle and leveling.
+[*]Mortar Bikes aim and fire when they get into range. The per-turn mine controller skips weapon-policy work for units without mine dispensers.
+[*]Shell options are prepared first. AI plans are processed alongside map preparation, and loading screen updates continue during setup.
+[/list]
+
+[h2]What is new in 0.4.6[/h2]
+Skirmish prepares the starting recycler during map loading. The killfeed waits for the selected reticle style before building its initial display.
+
 [h2]What is new in 0.4.5[/h2]
 [list]
 [*][b]Untouchable buff & HUD bar:[/b] moving without damage builds up to +25% speed/agility over 5 min for all combat & service units (plus lighter air-glide for airborne hovercraft); any hit (even shield) resets to 0 for 30 s. Shown as a 10-cell #3932FF inner ammo bar.
@@ -62,7 +76,7 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [*][b]AutoBuild & Hadean fixes:[/b] tech-locked combat unit fallback, dual-producer scrap fairness, Min scavengers in VRV Orders (saved per match with Concurrent Scrap), Hadean slot 11 (F) AutoBuild keeping key 0 native, Hadean bulletholes & audio fixes.
 [*][b]UI, Camera & Editor:[/b] Instant Action Random Map button, end-of-game Main Menu overlap fix, stabilized cockpit camera, pilot landing walk fix, live Races previews, and Map Creator My maps Edit/Play switch.
 [/list]
-
+[img]https://i.ibb.co/My6yb7Y6/wezaof5i.png[/img]
 [h2]From 0.4.4 / 0.4.3 / 0.4.1 / 0.4.0 / 0.3.20[/h2]
 [b]Use Default Public Version (2.0.185).[/b] MPI/late join remains experimental.
 [list]
@@ -128,7 +142,6 @@ Orders use the command panel; manual commands override autonomous jobs.
 
 VRV is an independent fan project, not made, endorsed or supported by the VSR team or Rebellion. Rights and credit remain with their respective creators.
 ```
-
 ## Change notes
 
 The copy of record is `steam/changenotes.en.bbcode`; the block below is a
@@ -136,6 +149,25 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.4.7a - Smoother Air Roll[/h2]
+[list]
+[*]Short jumps stay below the Air Roll start height. Q and E bank gently as the craft rises above its hover cushion.
+[*]Hotkeys > Air Roll adds on/off switches for roll and gradual strength, plus sliders for start height, rise to full strength and smoothing time.
+[/list]
+
+[h2]VRV 0.4.7 - Air Roll, Mortar Bikes and loading[/h2]
+[list]
+[*]Shell options are prepared first. AI plans are processed in parallel with map preparation, and the loading screen stays animated while mission data is prepared.
+[*]CapsLock uses the Portable Service Pod. Hold Q or E to bank airborne hovercraft around their nose-to-tail axis. Change the bindings, roll speed, acceleration, angle, mode and leveling in Hotkeys > Air Roll.
+[*]Computer-controlled Mortar Bikes can pick their mortar, close into range and fire. The per-turn mine controller skips weapon-policy work for units without mine dispensers.
+[/list]
+
+[h2]VRV 0.4.6 - Skirmish startup performance hotfix[/h2]
+[list]
+[*]Preloads the starting recycler during map loading to reduce stalls at the start of a single-player skirmish.
+[*]Builds the initial killfeed after the selected reticle style is ready, avoiding a redundant HUD mount.
+[/list]
+
 [h2]VRV 0.4.5 - Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes[/h2]
 [list]
 [*][b]Untouchable mobility buff & HUD bar:[/b] every mobile combat and service unit builds up to +25% movement/agility over 5 min of movement without taking damage (plus up to 25% lighter gravity for airborne hovercraft; tracked service trucks & walkers stay grounded). Any hit (including shield hits) resets to 0 with a 30 s lockout. Displayed as a 10-segment #3932FF band on the inner edge of the ammo bar.
@@ -149,7 +181,6 @@ release is published.
 [/list]
 Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv
 ```
-
 ## Guide, post 1: controls and settings
 
 Title: `VRV guide 1/2: controls and settings`
@@ -202,7 +233,6 @@ Live in-game configuration applying instantly:
 VRV adds expanded CPU counts, separate computer races and alliance groups, AI Commander and Hover Aces. Existing game and VSR options retain their familiar meanings.
 Second page (Computers, Alliances & Hover Aces): race and alliance group of up to 14 computers, and hover aces settings (presets Light 5%, Medium 12%, Flying 30% default, Vets Around 60%). In a running game, Esc > Play has live presets.
 ```
-
 ## Guide, post 2: everything VRV changes
 
 Title: `VRV guide 2/2: everything VRV changes against the game and VSR`

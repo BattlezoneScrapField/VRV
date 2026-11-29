@@ -1,5 +1,6 @@
 #pragma once
 #include <ScriptUtils.h>
+#include "MdmState.h"
 #include "EngineMessages.h"
 #include <vector>
 #include <cmath>
@@ -7,22 +8,6 @@
 #include <algorithm>
 
 namespace vrv { namespace mdm {
-
-struct Bomb
-{
-	Handle handle = 0;
-	int team = 0;
-	int ticks = 0;
-	float closestDist = 1e9f;
-	Vector lastPos{0.0f, 0.0f, 0.0f};
-	bool isAi = true;
-};
-
-inline std::vector<Bomb>& ActiveBombs()
-{
-	static std::vector<Bomb> bombs;
-	return bombs;
-}
 
 inline void Detonate(Handle bomb)
 {
@@ -162,11 +147,6 @@ inline void Update(int TPS = 10)
 			++i;
 		}
 	}
-}
-
-inline void Reset()
-{
-	ActiveBombs().clear();
 }
 
 } }

@@ -25,6 +25,12 @@ int main()
 	Check(kMAX_CHARGES == 2, "a craft carries two charges");
 	Check(kUSE_COOLDOWN == 60.0 && kHIT_BLOCK == 15.0, "60 s between uses and a 15 s block after a hit");
 	Check(kSERVICE_HEAL == 1500, "one charge gives the stock service pod's 1500 (T-1013)");
+	Check(NeedsAutoService(1000, 2000, 1500, 1500, 50, 25), "HP alone triggers at its threshold");
+	Check(NeedsAutoService(2000, 2000, 500, 2000, 50, 25), "ammo alone triggers at its threshold");
+	Check(!NeedsAutoService(1001, 2000, 501, 2000, 50, 25), "values above the thresholds leave the charge ready");
+	Check(!NeedsAutoService(500, 2000, 500, 2000, 0, 0), "zero disables a threshold");
+	Check(!NeedsAutoService(2000, 2000, 2000, 2000, 100, 100), "full craft never wastes a charge even at 100 percent");
+	Check(!NeedsAutoService(2000, 2000, 0, 0, 50, 25), "craft without an ammo pool cannot trigger the ammo threshold");
 
 	{
 		State s;
@@ -142,6 +148,22 @@ int main()
 		State u;
 		Tick(u, 30.0);
 		Check(!NeedsService(1.0f, 1.0f, 1.0f) && Ready(u, 230.0, 0.0), "a whole craft has no repair trip to spend on");
+	}
+	{
+		// T-1030 (SRC-903): HasCharges skips zero-charge craft immediately
+		// without allocating, and NeedsTripService stays true across the whole
+		// return trip until restored (>= 90% hull and >= 85% ammo).
+		Reset();
+		Check(!HasCharges(0), "zero handle has no charges");
+		Check(HasCharges(42) && Charges().count(42) == 0, "fresh craft has charges without inserting a map entry");
+		Of(42).charges = 1;
+		Check(HasCharges(42), "craft with 1 charge remains eligible");
+		Of(42).charges = 0;
+		Check(!HasCharges(42), "craft with 0 charges is skipped immediately");
+		Check(NeedsTripService(0.55f, 1.0f, 1.0f), "partially healed craft at 55% hull still needs trip service");
+		Check(NeedsTripService(0.95f, 0.60f, 1.0f), "partially reloaded craft at 60% ammo still needs trip service");
+		Check(!NeedsTripService(0.90f, 0.85f, 1.0f), "craft at 90% hull and 85% ammo has finished trip service");
+		Check(!NeedsTripService(0.92f, 0.0f, 0.0f), "ammo-less craft at 92% hull has finished trip service");
 	}
 	std::printf("PASS: %d pocket service charge checks (count, cooldown, hit block, bay refill, pod restock, next disc, AI trips)\n", checks);
 }

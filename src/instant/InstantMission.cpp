@@ -27,6 +27,7 @@ void instantMission::ProcessCommand(unsigned long CRC)
 #include "../shared/FontToolHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
+#include "../shared/SatelliteRtsHost.h"
 
 /*
 InstantMission
@@ -789,15 +790,16 @@ void instantMission::SetupHumanForce(const Vector &HumanBase)
 		return;
 
 	grp=GetFirstEmptyGroup();
-	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vscav", "*vscav", "Scavenger", HumanBase, 20.0f, 35.0f, grp);
+	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vscav", "*vscav", "Scavenger", HumanBase, 30.0f, 50.0f, grp);
 
 	grp=GetFirstEmptyGroup();
-	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vturr", "*vturr", "Turret1", HumanBase, 25.0f, 45.0f, grp);
-	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vturr", "*vturr", "Turret2", HumanBase, 25.0f, 45.0f, grp);
-	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vturr", "*vturr", "Turret3", HumanBase, 25.0f, 45.0f, grp);
+	// GBD 2.0.200: wider starting distance keeps turrets from blocking recycler deploy.
+	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vturr", "*vturr", "Turret1", HumanBase, 40.0f, 65.0f, grp);
+	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vturr", "*vturr", "Turret2", HumanBase, 40.0f, 65.0f, grp);
+	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vturr", "*vturr", "Turret3", HumanBase, 40.0f, 65.0f, grp);
 
 	grp=GetFirstEmptyGroup();
-	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vscout", "*vscout", "Scout1", HumanBase, 20.0f, 40.0f, grp);
+	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vscout", "*vscout", "Scout1", HumanBase, 30.0f, 55.0f, grp);
 	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vscout", "*vscout", "Scout2", HumanBase, 20.0f, 40.0f, grp);
 	BuildStartingVehicleNear(m_StratTeam, m_HumanTeamRace, "*vscout", "*vscout", "Scout3", HumanBase, 20.0f, 40.0f, grp);
 
@@ -1342,6 +1344,9 @@ EjectKillRetCodes instantMission::PlayerDied(int DeadObjectHandle, bool bSniped)
 	}
 
 	// Local m_Player got killed (pilot or snipe). Do respawn as needed
+	// GBD 2.0.200: exit stuck Satellite view if the local pilot died while logged in.
+	if(vrv::satrts::IsSatelliteActive())
+		vrv::satrts::ExitSatellite();
 
 	// A sandbox has no recycler and no end: the pilot comes back where the
 	// player last was.

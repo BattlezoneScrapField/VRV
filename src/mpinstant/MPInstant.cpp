@@ -4,6 +4,7 @@
 #include "../shared/Taunts.h"
 #include "../shared/TRNAllies.h"
 #include "../shared/DLLUtils.h"
+#include "../shared/MapUtils.h"
 
 /*
 InstantMission
@@ -114,6 +115,40 @@ Handle instantMission::BuildStartingVehicle(int aTeam, int aRace, char *ODF1, ch
 	if((h != 0) && (aGrp >= 0))
 		SetGroup(h, aGrp);
 	return h;
+}
+
+// Mobile starting forces spawn around their recycler. Static defenses may
+// still use an authored gun tower site.
+Handle instantMission::BuildStartingVehicleNear(int aTeam, int aRace, const char *ODF1, const char *ODF2,
+	const char *Where, Handle Recycler, float MinRadius, float MaxRadius)
+{
+	if(!Recycler)
+		return 0;
+
+	char TempODF[64];
+	if(!RaceVariantODF(TempODF, sizeof(TempODF), aRace, ODF1, nullptr) &&
+		!RaceVariantODF(TempODF, sizeof(TempODF), aRace, ODF2, nullptr))
+		return 0;
+
+	const bool isBuilding = IsBuildingODF(TempODF);
+	if(isBuilding && Where && PathExists(Where))
+	{
+		const Handle defense = BuildObject(TempODF, aTeam, Where);
+		if(defense)
+			return defense;
+	}
+
+	Vector near;
+	GetPosition(Recycler, near);
+	Vector pos;
+	if(isBuilding)
+	{
+		if(TryBuildingGroundNear(near, MinRadius, MaxRadius, pos))
+			return BuildObject(TempODF, aTeam, pos);
+		if(!RaceVariantODF(TempODF, sizeof(TempODF), aRace, ODF2, nullptr) || IsBuildingODF(TempODF))
+			return 0;
+	}
+	return BuildObject(TempODF, aTeam, GroundNear(near, MinRadius, MaxRadius));
 }
 
 
@@ -737,6 +772,10 @@ void instantMission::AddObject(Handle h, bool IsStartingVehicles, Handle *pRecyc
 				{
 					++m_AssaultCounter;
 				}
+				// A late-game request survives a CommBunker delay or a siege.
+				if(_stricmp(ObjClass, "CLASS_ARTILLERY") == 0 ||
+					_stricmp(ObjClass, "CLASS_BOMBER") == 0)
+					m_LateGame = true;
 			}
 		} // on strat team
 
@@ -879,27 +918,29 @@ void instantMission::DoGenericStrategy(bool *pTeamIsSetUp, Handle *pRecyclerHand
 		pRecyclerHandles[m_CPUTeamNumber] = m_CPURecycler;
 		pTeamIsSetUp[m_CPUTeamNumber] = true;
 
-		BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vturr", "*vturr", "turretEnemy1");
-		BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vturr", "*vturr", "turretEnemy2");
+		// GBD 2.0.200: Wider spawn clearance around Recycler keeps turrets from blocking
+		// AI Recycler deployment, and removes hardcoded path-point / ISDF-Scion-only spawning.
+		BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vturr", "*vturr", nullptr, m_CPURecycler, 70.0f, 110.0f);
+		BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vturr", "*vturr", nullptr, m_CPURecycler, 70.0f, 110.0f);
 
 		if (m_CPUForce>0)
 		{
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow2");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow3");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", "SentryEnemy1");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", "SentryEnemy2");
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow2", m_CPURecycler, 80.0f, 120.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow3", m_CPURecycler, 80.0f, 120.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", nullptr, m_CPURecycler, 60.0f, 100.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", nullptr, m_CPURecycler, 60.0f, 100.0f);
 		}
 		if (m_CPUForce>1)
 		{
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow4");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow5");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", "tankEnemy1");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", "tankEnemy2");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", "tankEnemy3");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", "TankEnemy3");
-			BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", "SentryEnemy3");
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow4", m_CPURecycler, 80.0f, 120.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*bspir", "*vturr", "gtow5", m_CPURecycler, 80.0f, 120.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", nullptr, m_CPURecycler, 60.0f, 100.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", nullptr, m_CPURecycler, 60.0f, 100.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", nullptr, m_CPURecycler, 60.0f, 100.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vtank", nullptr, m_CPURecycler, 60.0f, 100.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", nullptr, m_CPURecycler, 60.0f, 100.0f);
 		}
-		BuildStartingVehicle(m_CPUTeamNumber, m_CPUTeamRace, "*vscav", "*vscav", "ScavengerEnemy");
+		BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vscav", "*vscav", nullptr, m_CPURecycler, 50.0f, 85.0f);
 
 		// 		int grp = GetFirstEmptyGroup();			
 		// 		SetGroup(m_HumanRecycler, grp);
@@ -925,51 +966,21 @@ void instantMission::DoGenericStrategy(bool *pTeamIsSetUp, Handle *pRecyclerHand
 			SetCPUAIPlan(AIPType0);
 		}
 
-		// do enemies
-		//					ClearObjectives();
-		//					AddObjective("isdf0501.otf", WHITE, 5.0f);
-
-		// because turrets suck
-		//		BuildObject("fvscout", m_CPUTeamNumber, "turretEnemy1");
+		// do enemies — custom-faction safe (GBD 2.0.200)
 		if (m_CPUForce>0)
 		{
-			if (m_CPUTeamRace == 'f')
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vscout", nullptr, m_CPURecycler, 60.0f, 105.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vscout", nullptr, m_CPURecycler, 60.0f, 105.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", nullptr, m_CPURecycler, 60.0f, 105.0f);
+			BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", nullptr, m_CPURecycler, 60.0f, 105.0f);
+			if (m_CPUForce>1)
 			{
-				// CPU is Scion
-				BuildObject("fvtank", m_CPUTeamNumber, "TankEnemy1");
-				BuildObject("fvtank", m_CPUTeamNumber, "TankEnemy2");
-				BuildObject("fvsent", m_CPUTeamNumber, "SentryEnemy1");
-				BuildObject("fvsent", m_CPUTeamNumber, "SentryEnemy2");
-				if (m_CPUForce>1)
-				{
-					BuildObject("fvtank", m_CPUTeamNumber, "TankEnemy3");
-					BuildObject("fvsent", m_CPUTeamNumber, "SentryEnemy3");	
-				}
-			}
-			else
-			{
-				// CPU is ISDF
-				BuildObject("ivtank", m_CPUTeamNumber, "TankEnemy1");
-				BuildObject("ivtank", m_CPUTeamNumber, "TankEnemy2");
-				BuildObject("ivscout", m_CPUTeamNumber, "SentryEnemy1");
-				BuildObject("ivscout", m_CPUTeamNumber, "SentryEnemy2");
-				if (m_CPUForce>1)
-				{
-					BuildObject("ivtank", m_CPUTeamNumber, "TankEnemy3");
-					BuildObject("ivscout", m_CPUTeamNumber, "SentryEnemy3");	
-				}
+				BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vtank", "*vscout", nullptr, m_CPURecycler, 60.0f, 105.0f);
+				BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vsent", "*vscout", nullptr, m_CPURecycler, 60.0f, 105.0f);
 			}
 		}
 
-		//		BuildObject("ivscout", m_StratTeam, "Scout1");
-		//		BuildObject("ivscout", m_StratTeam, "Scout2");
-		//		BuildObject("ivscout", m_StratTeam, "Scout3");
-		//		BuildObject("ivscav", m_StratTeam, "Scavenger");
-
-		if (m_CPUTeamRace == 'f') // CPU is Scion
-			BuildObject("fvscav", m_CPUTeamNumber, "ScavengerEnemy");
-		else
-			BuildObject("ivscav", m_CPUTeamNumber, "ScavengerEnemy");
+		BuildStartingVehicleNear(m_CPUTeamNumber, m_CPUTeamRace, "*vscav", "*vscav", nullptr, m_CPURecycler, 55.0f, 90.0f);
 
 		// power ups?
 		BuildObject("apammo", 0, "ammo1");
@@ -1140,8 +1151,11 @@ void instantMission::DoGenericStrategy(bool *pTeamIsSetUp, Handle *pRecyclerHand
 		const int kiSIEGE_TIME = 45 * m_GameTPS; // 45 seconds
 		if (m_SiegeCounter > kiSIEGE_TIME)
 		{
-			m_SiegeOn = true;
+			// GBD 2.0.200: only enter Siege once SetCPUAIPlan actually switches
+			// (avoids stalling forever if CPU has not built a CommBunker yet).
 			SetCPUAIPlan(AIPTypeS);
+			if(m_LastCPUPlan == AIPTypeS)
+				m_SiegeOn = true;
 		}
 	}  // !m_SiegeOn
 	else
@@ -1160,18 +1174,25 @@ void instantMission::DoGenericStrategy(bool *pTeamIsSetUp, Handle *pRecyclerHand
 		}
 	}  // m_SiegeOn
 
+	if(m_LateGame && !m_SiegeOn && m_LastCPUPlan != AIPTypeL)
+		SetCPUAIPlan(AIPTypeL);
+	if(m_LastCPUPlan == AIPTypeL)
+		m_AntiAssault = false;
+
 	// assault_test
 	if ((!m_LateGame) && (!m_SiegeOn) && (!m_AntiAssault) && (m_AssaultCounter>2))
 	{
-		m_AntiAssault = true;
 		SetCPUAIPlan(AIPTypeA);
+		if(m_LastCPUPlan == AIPTypeA)
+			m_AntiAssault = true;
 	}
 	else
 	{
-		if ((m_AntiAssault) && (m_AssaultCounter<3))
+		if ((m_AntiAssault) && (!m_SiegeOn) && (m_AssaultCounter<3))
 		{
-			m_AntiAssault = false;
 			SetCPUAIPlan(AIPTypeL);
+			if(m_LastCPUPlan == AIPTypeL)
+				m_AntiAssault = false;
 		}
 	}
 

@@ -8,7 +8,46 @@
 
 namespace vrv { namespace damagedirection {
 enum Edge {Top,Right,Bottom,Left,EdgeCount};
-constexpr int FadeLevels=8;
+// 24 fade levels (~40 steps/sec at default 0.6s duration) for smooth render-FPS
+// fade transitions across edge icons, edge fade masks, and reticle aim arrows.
+constexpr int FadeLevels=24;
+// Sub-tick render clock: interpolates smoothly between discrete simulation
+// ticks using monotonic wall time, capped to one tick window so pausing never
+// drifts ahead and loading a save resets cleanly.
+struct SmoothClock {
+    double simAnchor=-1.0;
+    double presented=-1.0;
+    double wallAnchor=0.0;
+    void Reset() {simAnchor=-1.0;presented=-1.0;wallAnchor=0.0;}
+    void Anchor(double simNow,double wallNow) {
+        if(!std::isfinite(simNow)||simNow<0)return;
+        if(!std::isfinite(wallNow))wallNow=wallAnchor;
+        if(simAnchor<0||simNow<simAnchor) {
+            simAnchor=simNow;presented=simNow;wallAnchor=wallNow;return;
+        }
+        if(simNow>simAnchor) {
+            simAnchor=simNow;wallAnchor=wallNow;
+            if(simNow>presented)presented=simNow;
+        } else {
+            wallAnchor=wallNow;
+        }
+    }
+    double Sample(double simNow,double wallNow,bool paused=false,double maxAhead=0.12) {
+        if(!std::isfinite(simNow)||simNow<0)return 0.0;
+        if(!std::isfinite(wallNow))wallNow=wallAnchor;
+        if(simAnchor<0||simNow<simAnchor) {
+            simAnchor=simNow;presented=simNow;wallAnchor=wallNow;return simNow;
+        }
+        if(simNow>simAnchor) {
+            simAnchor=simNow;wallAnchor=wallNow;
+        }
+        double extra=0.0;
+        if(!paused&&wallNow>wallAnchor&&maxAhead>0)extra=(std::min)(wallNow-wallAnchor,maxAhead);
+        const double candidate=simAnchor+extra;
+        if(candidate>presented)presented=candidate;
+        return presented;
+    }
+};
 struct Vec {float x=0,y=0,z=0;};
 inline bool Finite(Vec a) {return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(a.z);}
 inline float Dot(Vec a,Vec b) {return a.x*b.x+a.y*b.y+a.z*b.z;}
@@ -69,6 +108,10 @@ struct Timeline {
     int Frame(int edge,double now,double duration) const {
         const float alpha=Alpha(edge,now,duration);
         return alpha>0?(std::min)(FadeLevels-1,static_cast<int>(std::ceil(alpha*FadeLevels))-1):-1;
+    }
+    bool AnyActive(double now,double duration) const {
+        for(int i=0;i<EdgeCount;++i)if(Alpha(i,now,duration)>0)return true;
+        return false;
     }
 };
 struct Style {int opacity=70,red=255,green=0,blue=0;};
@@ -265,13 +308,21 @@ inline std::string MaskTexture(Style style,Settings settings,Edge edge,int frame
     style=Clamped(style);settings=Clamped(settings);
     const bool horizontal=edge==Top||edge==Bottom;const int w=horizontal?128:64,h=horizontal?64:128;
     std::vector<unsigned char> pixels(static_cast<size_t>(w)*h*4,0);
-    for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
-        float inward=horizontal?static_cast<float>(y)/(h-1):static_cast<float>(x)/(w-1);
+    const float softness=settings.softness*.01f;
+    const float scaleAlpha=settings.maskStrength*.01f*(frame+1)/FadeLevels;
+    const int steps=horizontal?h:w;
+    unsigned char lut[64]={};
+    for(int s=0;s<steps;++s) {
+        float inward=static_cast<float>(s)/(steps-1);
         if(edge==Bottom||edge==Right)inward=1-inward;
-        const float alpha=std::pow(1-inward,settings.softness*.01f)*settings.maskStrength*.01f*(frame+1)/FadeLevels;
+        lut[s]=static_cast<unsigned char>(std::lround(255*std::pow(1-inward,softness)*scaleAlpha));
+    }
+    const unsigned char r=static_cast<unsigned char>(style.red);
+    const unsigned char g=static_cast<unsigned char>(style.green);
+    const unsigned char b=static_cast<unsigned char>(style.blue);
+    for(int y=0;y<h;++y)for(int x=0;x<w;++x) {
         auto* pixel=pixels.data()+(static_cast<size_t>(y)*w+x)*4;
-        pixel[0]=static_cast<unsigned char>(style.red);pixel[1]=static_cast<unsigned char>(style.green);
-        pixel[2]=static_cast<unsigned char>(style.blue);pixel[3]=static_cast<unsigned char>(std::lround(255*alpha));
+        pixel[0]=r;pixel[1]=g;pixel[2]=b;pixel[3]=lut[horizontal?y:x];
     }
     return hitmarker::Dds(w,h,pixels);
 }

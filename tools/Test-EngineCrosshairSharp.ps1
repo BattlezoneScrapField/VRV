@@ -1,13 +1,16 @@
 <# Execute production crosshair/cursor sharp sampler and integer quad snap hooks
    against captured public 2.0.185 bytes in x86 Debug and Release builds. #>
 [CmdletBinding()]
-param([switch]$Embedded)
+param([switch]$Embedded, [string]$CoreSource)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $work = Join-Path $tempRoot ('VRV-crosshair-sharp-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+    if ($CoreSource) {
+        Copy-Item -LiteralPath $CoreSource -Destination (Join-Path $work 'EngineCrosshairSharp.h')
+    }
     $vcvars = $env:VCVARS
     if (-not $vcvars) {
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -28,7 +31,7 @@ try {
     foreach ($flags in @('/Od /MTd /D _DEBUG', '/O2 /Oy- /MT /D NDEBUG')) {
         $exe = Join-Path $work 'crosshair_sharp.exe'
         $runner = Join-Path $work 'build.cmd'
-        [IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$repo/src/shared`" /Fe:`"$exe`" /Fo:`"$work/crosshair_sharp.obj`" `"$PSScriptRoot/tests/EngineCrosshairSharpTests.cpp`"`r`n", [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText($runner, "@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$repo/src/shared`" /Fe:`"$exe`" /Fo:`"$work/crosshair_sharp.obj`" `"$PSScriptRoot/tests/EngineCrosshairSharpTests.cpp`"`r`n", [Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if ($LASTEXITCODE) { throw "Native crosshair sharp fixture compile failed ($flags)." }
         $redSampler = & $exe $capture red-sampler 2>&1

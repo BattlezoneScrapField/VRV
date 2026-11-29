@@ -42,8 +42,9 @@ class Adapter {
         encoded_=encoded;
     }
 
+    bool LiveExe() const {return image_ && image_==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));}
     bool HumanPerson(const unsigned char* object) const {
-        return messages::Readable(object,0x2e9) &&
+        return (LiveExe() ? (reinterpret_cast<std::uintptr_t>(object)>=0x10000u) : messages::Readable(object,0x2e9)) &&
             *reinterpret_cast<const unsigned char* const*>(object)==image_+0x3c260c &&
             (object[0x2e8]&0xc0)!=0;
     }
@@ -54,7 +55,7 @@ class Adapter {
         if(!self->HumanPerson(player)) {
             self->Units(false);self->actor_=0;self->remainder_[0]=self->remainder_[1]=0;return;
         }
-        if(!messages::Readable(reinterpret_cast<const void*>(r->ebp-4),4))return;
+        if(self->LiveExe() ? (r->ebp<0x10004u) : !messages::Readable(reinterpret_cast<const void*>(r->ebp-4),4))return;
         const auto entry=*reinterpret_cast<const std::uintptr_t*>(r->ebp-4);
         const auto first=r->ebx+0x3c;
         if(entry!=first && entry!=first+0x10)return;
@@ -92,7 +93,8 @@ class Adapter {
         // EventHook saved ESP after PUSHFD. The preceding native MOVSS
         // stored steer at original ESP+30; pitch/strafe/throttle are separate.
         auto* steer=reinterpret_cast<float*>(r->esp+4+0x30);
-        if(messages::Readable(steer,sizeof(*steer)) && std::isfinite(*steer) && std::fabs(*steer)<=1)
+        if((self->LiveExe() ? (reinterpret_cast<std::uintptr_t>(steer)>=0x10000u) : messages::Readable(steer,sizeof(*steer))) &&
+           std::isfinite(*steer) && std::fabs(*steer)<=1)
             *steer*=Range;
     }
     static void __cdecl Pitch(const engine185::Registers* r) {

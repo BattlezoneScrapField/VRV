@@ -254,6 +254,22 @@ static void Secure(UnitDefense &d,bool turret) {
     Check(n==1,"secure or defense fallback consumes the selected order");
 }
 static bool Securing(const UnitDefense& d,bool t) { return t ? d.m_Turret[0].job>=TURRET_SECURE_MOVING : d.m_Unit[0].role==ROLE_SECURE; }
+static void TestUncoveredBaseExtractor(UnitDefense &d) {
+    Reset(d);objects[1].cls="CLASS_WINGMAN";
+    objects[6].team=1;objects[6].cls="CLASS_WINGMAN";objects[6].pos=Vector(25,0,0);
+    objects[20].team=2;objects[20].cls="CLASS_EXTRACTOR";objects[20].pos=Vector(-200,0,0);
+    d.m_NumScavEntries=1;d.m_ScavEntry[0]={20,2,objects[20].pos,true};
+    const Handle squad[]={1,6};
+    Check(d.StartSecureUnits(1,squad,2,d.m_Deposit,d.m_NumDeposits)==2,
+        "Secure Pools accepts both craft when a hostile extractor is behind the base");
+    const bool firstAttacks=objects[1].cmd==CMD_ATTACK && objects[1].who==20;
+    const bool secondAttacks=objects[6].cmd==CMD_ATTACK && objects[6].who==20;
+    Check(firstAttacks!=secondAttacks,
+        "Secure Pools sends one craft to clear the uncovered hostile extractor before securing the forward pool");
+    const Handle other=firstAttacks?6:1;
+    Check(objects[other].cmd==CMD_GO && DistanceXZ(objects[other].where,objects[10].pos)<100,
+        "the second craft still secures the forward pool after the local extractor is covered");
+}
 // One craft's assignment, keyed by the craft itself: two peers may list the
 // same craft in any order, but this record must come out the same.
 struct Assignment { Handle h; int role, slot; Handle post; float goalX, goalZ; };
@@ -775,6 +791,12 @@ int main() {
     Check(!d.StartBaseTurret(2,100)&&objects[2].cmd==CMD_FOLLOW,"no safe terrain preserves previous manual order");
     Reset(d); terrain=1;
     Check(!d.StartBaseTurret(2,10)||objects[2].where.x<=20,"perimeter rejects an inaccessible flat ledge instead of filling the rear");
+    Reset(d); terrain=4;
+    objects[2].pos=Vector(520,80,0);
+    objects[20].team=1; objects[20].cls="CLASS_FACTORY"; objects[20].pos=Vector(500,80,0);
+    bases[1][DLL_TEAM_SLOT_FACTORY]=20;
+    Check(d.StartBaseTurret(2,10) && d.m_Turret[0].pool==20 && objects[2].where.x>500,
+        "a Guardian at a separate Forge defends the reachable factory perimeter on its side of the cliff");
     Reset(d); objects[20].team=1; objects[20].cls="CLASS_BUILDING"; objects[20].pos=Vector(70,0,0);
     Check(d.StartBaseTurret(2,10)&&DistanceSquared3(objects[2].where,objects[20].pos)>=38.0f*38.0f,"perimeter avoids a building footprint");
     Reset(d);
@@ -2094,6 +2116,7 @@ int main() {
                 "opposite peer registration and selection order produce identical perimeter jobs");
         }
     }
+    TestUncoveredBaseExtractor(d);
     {
         Reset(d);objects[1].cls="CLASS_WINGMAN";Secure(d,false);
         Check(d.m_Unit[0].role==ROLE_SECURE && d.m_Unit[0].post==10,"reachable pool keeps priority before it is captured");
@@ -2237,6 +2260,75 @@ int main() {
         const auto first=targets(false),second=targets(true);
         Check(first==second,"production Execute assigns identical fire targets with reversed peer registries");
         Check(first[0]!=4&&first[1]!=4&&first[0]!=first[1],"deployed turrets share reachable alternatives instead of all fixing on the same blocked unit");
+    }
+    for(const bool onStation : {false, true}) {
+        Reset(d);
+        d.m_NumUnits = 0;
+        d.m_Turret[0].job = onStation ? TURRET_ON_STATION : TURRET_NONE;
+        if(onStation) d.m_Turret[0].pool = 3;
+        objects[2].deployed = true;
+        objects[2].weaponRange = 200;
+        objects[4].pos = Vector(80,0,0);
+        objects[5].pos = Vector(0,0,80);
+        objects[7].team = 2;
+        objects[7].pos = Vector(-80,0,0);
+        targetOf[2] = 4;
+        const int start = d.m_Turn;
+        d.m_NextTick = start + 1000;
+        const auto step = [&](int elapsed, Handle shooter = 0, float damage = 0.0f) {
+            gameTime = 100.0f + elapsed / 10.0f;
+            if(shooter) {
+                shotAt[2] = gameTime;
+                shooterOf[2] = shooter;
+                unitHealth[2] -= damage;
+            }
+            d.Execute(start + elapsed, 10);
+        };
+        step(0);
+        shotAt[4] = 100.0f;
+        shooterOf[4] = 2;
+        step(1,5,0.05f);
+        Check(targetOf[2]==5,"a deployed turret immediately answers a reachable attacker even when its old target is taking hits");
+        step(10,7,0.18f);
+        Check(targetOf[2]==5,"a second attacker cannot interrupt the minimum target hold");
+        step(15,5,0.04f);
+        step(25,7,0.08f);
+        Check(targetOf[2]==5,"alternating hits do not flip the turret's target");
+        if(onStation) {
+            saveBytes.clear(); saveCursor=0;
+            Check(d.SaveTail(false),"active turret retaliation saves through the defense tail");
+            UnitDefense joined;
+            Check(joined.LoadTail(false) && saveCursor==saveBytes.size(),"the defense tail restores the active turret's threat history");
+            objects[17]=objects[7]; convertedHandles[7]=17;
+            Check(joined.PostLoadTail(false),"retaliation handles convert on save/join");
+            convertedHandles.clear();
+            joined.Execute(start+29,10);
+            Check(targetOf[2]==5,"a loaded turret keeps its remaining target hold");
+            joined.Execute(start+31,10);
+            Check(targetOf[2]==17,"the loaded turret retaliates against the higher-priority attacker after handle conversion");
+            objects[17].team=0;
+        }
+        step(31);
+        Check(targetOf[2]==7,"the stronger attacker takes priority after the hold even if no new hit arrives");
+        step(35,5,0.04f);
+        Check(targetOf[2]==7,"a weaker attacker does not steal the new target");
+        step(62,5,0.04f);
+        Check(targetOf[2]==7,"similarly dangerous attackers do not take over when the target hold ends");
+        objects[7].pos = Vector(-230,0,0);
+        step(63);
+        Check(targetOf[2]==5,"an out-of-range attacker is passed over for a reachable one");
+        objects[7].pos = Vector(-80,0,0);
+        objects[6].team = 1;
+        objects[6].cls = "CLASS_BUILDING";
+        objects[6].pos = Vector(0,0,40);
+        d.m_Soft[0] = {6,1,objects[6].pos,false};
+        d.m_NumSoft = 1;
+        step(64);
+        Check(targetOf[2]==7,"a blocked firing lane releases the target hold immediately");
+        objects[2].cmd = CMD_ATTACK;
+        objects[2].who = targetOf[2] = 4;
+        step(65,5,0.1f);
+        Check(targetOf[2]==4 && objects[2].who==4,"retaliation respects a player's explicit Attack order");
     }
     {
         Reset(d);auto&t=d.m_Turret[0];t.job=TURRET_ON_STATION;t.pool=3;
@@ -2538,14 +2630,16 @@ int main() {
         restored.Execute(restored.m_Turn+120,10);
         Check(restored.m_Unit[0].h==21 && secureRunning(restored,false),"the remapped unit, not its stale pre-load handle, resumes Secure");
 
-        // An empty DEF3 payload ends immediately after its historical fields.
-        Reset(d);saveBytes.clear();saveCursor=0;Check(d.SaveTail(false),"empty defense save writes");
-        int tag=0;memcpy(&tag,saveBytes.data(),sizeof(tag));
-        if(tag==0x34464544) saveBytes.resize(saveBytes.size()-sizeof(int)); // empty DEF4 sidecar count
-        tag=0x33464544;memcpy(saveBytes.data(),&tag,sizeof(tag));
-        const size_t legacyEnd=saveBytes.size();const int following=0x12345678;Write(&following,1);
-        UnitDefense legacy;Check(legacy.LoadTail(false)&&saveCursor==legacyEnd,"DEF3 reads stop before the next mission tail");
-        int next=0;Check(Read(&next,1)&&next==following,"loading DEF3 never consumes a DEF4 sidecar from the next record");
+        // Both older formats must stop exactly at the next mission record.
+        Reset(d);
+        for(int tag : {0x33464544, 0x34464544}) {
+            saveBytes.clear(); saveCursor=0;
+            Check(Write(&tag,1) && d.TransferRuntime(false,false,false,tag==0x34464544),"legacy defense save writes");
+            const size_t legacyEnd=saveBytes.size(); const int following=0x12345678; Write(&following,1);
+            UnitDefense legacy;
+            Check(legacy.LoadTail(false) && saveCursor==legacyEnd,"legacy defense load stops before the next mission tail");
+            int next=0; Check(Read(&next,1) && next==following,"legacy defense load preserves the next mission record");
+        }
     }
 #ifdef VRV_LEADER_LABELS
     {
@@ -2662,6 +2756,25 @@ int main() {
         unitAmmo[1]=0.12f;d.m_Turn+=60;
         Check(!d.UpdateRepair(0,10) && d.m_Unit[0].state==STATE_PATROL,
             "T-949: Scion passive ammo regen above kLOW_AMMO_RATIO releases the scout when no pod exists");
+    }
+    // T-1025: HostPolicy AutoRepair off passes m_RepairRatio=0.0f; synced MPI teamRules
+    // must NOT override 0.0f and trigger repair trips in UnitDefense.
+    {
+        Reset(d);
+        objects[1].pos=Vector(120.0f,0,0.0f);
+        objects[20].team=1;objects[20].pos=Vector(100.0f,0,0.0f);
+        d.m_NumPods=1;d.m_Pod[0]={20,objects[20].pos,true,true};
+        d.BeginDefend(0);
+        vrv::orders::teamRules[1].ready=1;
+        vrv::orders::teamRules[1].values[1]=40;
+        d.SetRepairRatio(0.0f);
+        unitHealth[1]=0.10f;
+        Check(!d.UpdateRepair(0,10) && d.m_Unit[0].state!=STATE_REPAIR,
+            "T-1025: SetRepairRatio(0) blocks Defend health repair even when MPI teamRules has 40%");
+        d.SetRepairRatio(0.25f);
+        Check(d.UpdateRepair(0,10) && d.m_Unit[0].state==STATE_REPAIR,
+            "T-1025: positive repair ratio restores teamRules threshold in MPI");
+        vrv::orders::teamRules={};
     }
     TestHeavyMoveFire(d,view);
 	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);

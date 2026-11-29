@@ -4,6 +4,7 @@
 #include "ProfilePath.h"
 #include <Windows.h>
 #include <wincodec.h>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -14,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "user32.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
 namespace {
@@ -312,7 +314,7 @@ bool ReadSplashScreen(SplashJob &Job, unsigned Random)
 // searched recursively and a plain Splash\ folder comes before VRV Splash,
 // which hid every rotation in play (T-377). No game function here, VrvLog
 // included (it asks the game for the profile): this runs beside the mission,
-// and the line it returns goes to the log once it is done.
+// and the worker can report the resulting line without touching the engine.
 std::string PlaceSplashScreen(const SplashJob &Job)
 {
 	const ULONGLONG started = GetTickCount64();
@@ -352,44 +354,87 @@ std::string PlaceSplashScreen(const SplashJob &Job)
 	sprintf_s(line, "Splash: the next load shows %s (%d of %d, made in %llu ms)", Job.name.c_str(), Job.pick, Job.count, GetTickCount64() - started);
 	return line;
 }
-}
 
-SplashRotation::SplashRotation()
+struct SplashWork
 {
-	if(!DoesFileExist("vrv_splash01.jpg"))
-		return;
-	const std::filesystem::path profile = ProfileFolder();
-	if(profile.empty())
+	SplashJob job;
+	HMODULE module = nullptr;
+	HANDLE lease = nullptr;
+	~SplashWork()
 	{
-		VrvLog("Splash: no profile folder, the splash screen stays as it is");
-		return;
+		if(lease) {
+			ReleaseSemaphore(lease, 1, nullptr);
+			CloseHandle(lease);
+		}
 	}
-	auto job = std::make_shared<SplashJob>();
-	job->folder = profile / L"addon" / L"Splash";
-	job->mirror = profile / L"addon" / L"VRV Splash";
-	// Not the game's random numbers: those belong to the lockstep simulation.
-	std::random_device device;
-	if(!ReadSplashScreen(*job, device()))
-		return;
-	auto note = std::make_shared<std::string>();
+};
+
+// Different mission DLLs can schedule a rotation for the same profile.
+// Use one lease through the read and atomic write so none share a temp file.
+HANDLE TrySplashLease(std::wstring profile)
+{
+	CharLowerBuffW(profile.data(), static_cast<DWORD>(profile.size()));
+	std::uint64_t hash = 14695981039346656037ull;
+	for(wchar_t ch : profile) {
+		hash ^= ch;
+		hash *= 1099511628211ull;
+	}
+	const auto name = L"Local\\VRV-Splash-" + std::to_wstring(hash);
+	HANDLE lease = CreateSemaphoreW(nullptr, 1, 1, name.c_str());
+	if(lease && WaitForSingleObject(lease, 0) == WAIT_OBJECT_0) return lease;
+	if(lease) CloseHandle(lease);
+	return nullptr;
+}
+
+DWORD WINAPI RunSplashWork(void* context)
+{
+	std::unique_ptr<SplashWork> work(static_cast<SplashWork*>(context));
+	const HMODULE module = work->module;
+	SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
 	try {
-		m_Worker = std::thread([job, note]() { *note = PlaceSplashScreen(*job); });
-		m_Note = note;
-	} catch(const std::exception &) {
-		VrvLog("Splash: no thread for it, the splash screen stays as it is");
+		const auto note = PlaceSplashScreen(work->job) + "\n";
+		OutputDebugStringA(note.c_str());
+	} catch(...) {
+		OutputDebugStringA("Splash: background rotation failed\n");
 	}
+	work.reset();
+	FreeLibraryAndExitThread(module, 0);
 }
 
-SplashRotation::~SplashRotation()
+HANDLE StartSplashRotation()
 {
-	Finish();
+	try {
+		if(!DoesFileExist("vrv_splash01.jpg")) return nullptr;
+		const auto profile = ProfileFolder();
+		if(profile.empty()) {
+			VrvLog("Splash: no profile folder, the splash screen stays as it is");
+			return nullptr;
+		}
+		auto work = std::make_unique<SplashWork>();
+		work->lease = TrySplashLease(profile.native());
+		if(!work->lease) return nullptr;
+		work->job.folder = profile / L"addon" / L"Splash";
+		work->job.mirror = profile / L"addon" / L"VRV Splash";
+		// Leave the lockstep simulation's random number stream alone.
+		std::random_device device;
+		if(!ReadSplashScreen(work->job, device())) return nullptr;
+		if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+			reinterpret_cast<LPCWSTR>(&RunSplashWork), &work->module))
+			return nullptr;
+		auto* context = work.release();
+		HANDLE thread = CreateThread(nullptr, 0, &RunSplashWork, context, 0, nullptr);
+		if(thread) return thread;
+		work.reset(context);
+		FreeLibrary(work->module);
+		VrvLog("Splash: no thread for it, the splash screen stays as it is");
+	} catch(const std::exception &) {
+		VrvLog("Splash: could not prepare the background rotation");
+	}
+	return nullptr;
+}
 }
 
-void SplashRotation::Finish()
+void QueueSplashRotation()
 {
-	if(m_Worker.joinable())
-		m_Worker.join();
-	if(m_Note && !m_Note->empty())
-		VrvLog("%s", m_Note->c_str());
-	m_Note.reset();
+	if(HANDLE thread = StartSplashRotation()) CloseHandle(thread);
 }

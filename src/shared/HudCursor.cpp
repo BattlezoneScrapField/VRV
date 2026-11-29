@@ -42,6 +42,8 @@ unsigned char *g_Image = nullptr;
 unsigned char *g_Previous = nullptr;
 unsigned g_PaintRel = 0, g_ArrowRel = 0;
 bool g_ArrowOff = false;
+HudOverlayFn g_HudOverlay = nullptr;
+bool g_OverlayOff = false;
 ArrowRun g_Runs[kARROW_RUNS];
 int g_RunCount = 0;
 
@@ -121,10 +123,19 @@ void SyncInput()
 void __cdecl GuardedArrow()
 {
 	if(!g_Image) return;
-	SyncInput();
-	if(Shared().nativeUI.load() || g_ArrowOff) return;
+	const bool cursorActive = Shared().thread.load() != 0;
+	const bool overlayOnly = g_HudOverlay != nullptr && !cursorActive;
+	if(!overlayOnly) SyncInput();
 	unsigned *flags = reinterpret_cast<unsigned *>(g_Image + menukeys::kRVA_UI_FLAGS);
 	const unsigned kept = *flags;
+	const bool modal = overlayOnly ? NativeUI() : Shared().nativeUI.load();
+	if(g_HudOverlay && !g_OverlayOff && !modal)
+	{
+		__try { *flags = kept & ~kUI_SCALED; g_HudOverlay(&FillPixels); }
+		__except(EXCEPTION_EXECUTE_HANDLER) { g_OverlayOff = true; }
+		*flags = kept;
+	}
+	if(overlayOnly || modal || g_ArrowOff) return;
 	__try { *flags = kept & ~kUI_SCALED; DrawArrow(); }
 	__except(EXCEPTION_EXECUTE_HANDLER) { g_ArrowOff = true; }
 	*flags = kept;
@@ -313,7 +324,7 @@ bool PaintOn()
 
 void PaintOff()
 {
-	if(!g_Image) return;
+	if(!g_Image || g_HudOverlay) return;
 	unsigned char *call = g_Image + menukeys::kRVA_PAINT_CALL;
 	// Nothing else takes this call while a mission runs; if it did, its call must stay.
 	if(menukeys::ReadU32(call + 1) == g_ArrowRel && !WriteRel(call, g_PaintRel))
@@ -386,6 +397,15 @@ void Stop()
 	PaintOff();
 	MouseBack(s);
 	if(const DWORD id = s.thread.exchange(0)) PostThreadMessageW(id, WM_QUIT, 0, 0);
+}
+
+bool SetHudOverlay(HudOverlayFn fn)
+{
+	g_HudOverlay = fn;
+	g_OverlayOff = false;
+	if(fn) return PaintOn();
+	if(!Shared().thread.load()) PaintOff();
+	return true;
 }
 
 bool Suspended() { return Shared().nativeUI.load(); }

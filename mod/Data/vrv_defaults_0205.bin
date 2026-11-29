@@ -1,32 +1,66 @@
-VRV-hud 1
-gameprefs.Edit_MapRadarHeight 128
-gameprefs.Edit_MapRadarWidth 128
-gameprefs.Edit_MapRadarXDiff -30.00
-gameprefs.Edit_MapRadarXMult 1.00
-gameprefs.Edit_MapRadarYDiff -10.00
-gameprefs.Edit_MapRadarYMult 1.00
-gameprefs.HistogramPosX -260.00
-gameprefs.HistogramPosY 60.00
-gameprefs.Play_CockpitRadarColorB 0
-gameprefs.Play_CockpitRadarColorG 102
-gameprefs.Play_CockpitRadarColorR 153
-gameprefs.Play_CockpitRadarHeight 290
-gameprefs.Play_CockpitRadarWidth 350
-gameprefs.Play_CockpitRadarXDiff 5.00
-gameprefs.Play_CockpitRadarXMult 0.00
-gameprefs.Play_CockpitRadarYDiff 49.90
-gameprefs.Play_CockpitRadarYMult 1.00
-gameprefs.Play_CockpitTimerPosX 309.90
-gameprefs.Play_CockpitTimerPosY 48.90
-gameprefs.Play_MapRadarHeight 208
-gameprefs.Play_MapRadarWidth 218
-gameprefs.Play_MapRadarXDiff 30.40
-gameprefs.Play_MapRadarXMult 0.00
-gameprefs.Play_MapRadarYDiff -1.20
-gameprefs.Play_MapRadarYMult 1.00
-gameprefs.TargetViewHeightMult 0.11
-gameprefs.TargetViewWidthMult 0.11
-gameprefs.TargetViewXDiff 80.00
-gameprefs.TargetViewXMult 0.75
-gameprefs.TargetViewYDiff 740.00
-gameprefs.TargetViewYMult 0.00
+VRV-fonts 1
+LARGE.family=bz1
+LARGE.face=
+LARGE.size=0
+LARGE.spacing=0
+LARGE.shiftx=0
+LARGE.shifty=0
+LARGE.stroke=0
+LARGE.brightness=100
+LARGE.contrast=100
+LARGE.sharp=1
+LARGE.shadow=0
+LARGE.shadowx=1
+LARGE.shadowy=1
+MEDIUM.family=bz1
+MEDIUM.face=
+MEDIUM.size=0
+MEDIUM.spacing=0
+MEDIUM.shiftx=0
+MEDIUM.shifty=0
+MEDIUM.stroke=0
+MEDIUM.brightness=100
+MEDIUM.contrast=100
+MEDIUM.sharp=1
+MEDIUM.shadow=0
+MEDIUM.shadowx=1
+MEDIUM.shadowy=1
+SMALL.family=bz1
+SMALL.face=
+SMALL.size=0
+SMALL.spacing=0
+SMALL.shiftx=0
+SMALL.shifty=0
+SMALL.stroke=0
+SMALL.brightness=100
+SMALL.contrast=100
+SMALL.sharp=1
+SMALL.shadow=0
+SMALL.shadowx=1
+SMALL.shadowy=1
+TINY.family=bz1
+TINY.face=
+TINY.size=0
+TINY.spacing=0
+TINY.shiftx=0
+TINY.shifty=0
+TINY.stroke=0
+TINY.brightness=100
+TINY.contrast=100
+TINY.sharp=1
+TINY.shadow=0
+TINY.shadowx=1
+TINY.shadowy=1
+SYSTEM.family=bz1
+SYSTEM.face=
+SYSTEM.size=0
+SYSTEM.spacing=0
+SYSTEM.shiftx=0
+SYSTEM.shifty=0
+SYSTEM.stroke=0
+SYSTEM.brightness=100
+SYSTEM.contrast=100
+SYSTEM.sharp=1
+SYSTEM.shadow=0
+SYSTEM.shadowx=1
+SYSTEM.shadowy=1

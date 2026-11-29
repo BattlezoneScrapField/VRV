@@ -74,6 +74,7 @@ struct State {
     bool           frame = false;
     float          margin = 0.f; // the backdrop's border past the panel, pixels
     bool           logged = false;
+    bool           buttonTurned = false;
 } g;
 
 using PressedFn = unsigned char(__thiscall *)(void *);
@@ -144,10 +145,15 @@ void Screen(float &left, float &top, float &right, float &bottom) {
 // while the map is turned the frame becomes the diamond's box, so the engine
 // delivers presses at its tips. The click is still checked against the diamond
 // in MapPressed, so the empty corners of that box do nothing.
+bool LiveImage() {
+    return g.image && g.image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+}
+
 bool AbsoluteOffset(const unsigned char *control, int &x, int &y) {
     x = y = 0;
+    const bool live = LiveImage();
     for (int depth = 0; control && depth < 16; ++depth) {
-        if (!vrv::messages::Readable(control, 0x158)) return false;
+        if (live ? (reinterpret_cast<std::uintptr_t>(control) < 0x10000u) : !vrv::messages::Readable(control, 0x158)) return false;
         x += *reinterpret_cast<const int *>(control + 0x14c);
         y += *reinterpret_cast<const int *>(control + 0x150);
         control = *reinterpret_cast<unsigned char *const *>(control + 0x154);
@@ -158,7 +164,8 @@ bool AbsoluteOffset(const unsigned char *control, int &x, int &y) {
 void FitButton() {
     auto *slot = reinterpret_cast<unsigned char **>(g.image + kRvaMapButton);
     unsigned char *button = *slot;
-    if (!button || !vrv::messages::Readable(button, 0x158)) return;
+    const bool live = LiveImage();
+    if (!button || (live ? (reinterpret_cast<std::uintptr_t>(button) < 0x10000u) : !vrv::messages::Readable(button, 0x158))) return;
     int ax = 0, ay = 0;
     if (!AbsoluteOffset(button, ax, ay)) return;
     float left, top, right, bottom;
@@ -193,15 +200,15 @@ void ReleaseStuckMapCapture() {
     if (anyBtn && GameForeground()) return;
     g.drag.Reset();
     auto *slot = reinterpret_cast<const void *const *>(g.image + kRvaMapButton);
-    if (!vrv::messages::Readable(slot, sizeof(*slot))) return;
     const void *mapBtn = *slot;
     if (!mapBtn) return;
     unsigned char *ref = g.image + kRvaUiMouseCapture;
-    if (!vrv::messages::Readable(ref, 12)) return;
-    const auto *genPtr = *reinterpret_cast<const unsigned *const *>(ref + 4);
     const void *captured = *reinterpret_cast<const void *const *>(ref + 8);
-    if (!genPtr || !vrv::messages::Readable(genPtr, sizeof(*genPtr)) ||
-        *genPtr != *reinterpret_cast<const unsigned *>(ref) || captured != mapBtn) return;
+    if (captured != mapBtn) return;
+    const auto *genPtr = *reinterpret_cast<const unsigned *const *>(ref + 4);
+    const bool live = LiveImage();
+    if (!genPtr || (live ? (reinterpret_cast<std::uintptr_t>(genPtr) < 0x10000u) : !vrv::messages::Readable(genPtr, sizeof(*genPtr))) ||
+        *genPtr != *reinterpret_cast<const unsigned *>(ref)) return;
     std::memset(ref, 0, 12);
 }
 
@@ -229,7 +236,10 @@ void DecideTurn() {
                g.frame ? "on" : "off");
     }
     if (!g.turn.on) g.logged = false;
-    FitButton();
+    if (g.turn.on || g.buttonTurned) {
+        FitButton();
+        g.buttonTurned = g.turn.on;
+    }
 }
 
 // The backdrop is the panel grown by the engine's border on every side.
@@ -349,7 +359,9 @@ void Install() {
         !CallsTo(image + kRvaFrameCorner, entry) ||
         !CallsTo(image + kRvaClickReadX, image + kRvaCursorXFn) ||
         !CallsTo(image + kRvaClickReadY, image + kRvaCursorYFn) ||
-        !CallsTo(image + kRvaClickPressed, image + kRvaPressedFn)) {
+        !CallsTo(image + kRvaClickPressed, image + kRvaPressedFn) ||
+        !vrv::messages::Readable(image + kRvaMapButton, sizeof(void *)) ||
+        !vrv::messages::Readable(image + kRvaUiMouseCapture, 12)) {
         VrvLog("Satellite minimap: native signature mismatch; the map stays north-up");
         return;
     }

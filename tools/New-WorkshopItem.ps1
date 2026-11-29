@@ -65,7 +65,7 @@ $ErrorActionPreference = "Stop"
 $Native = $true
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo "VERSION") -TotalCount 1).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
+if ($version -cnotmatch '^\d+\.\d+\.\d+[a-z]?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
 $build = Join-Path $repo "build\release"
 if($Native) {
 	$build=Join-Path $repo 'build/native'

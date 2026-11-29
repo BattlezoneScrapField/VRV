@@ -397,9 +397,15 @@ struct Mark {
 // eviction, and only occupied nearby cells visited for drawing. No entities.
 class Marks {
     using Cell=std::pair<int,int>;
+    struct CellBucket {
+        int head=-1;
+        int terrainCount=0;
+        float minY=1e30f,maxY=-1e30f,maxRadius=0.f;
+        bool hasGrid=false;
+    };
     std::vector<Mark> slots_;
     std::vector<int> free_;
-    std::map<Cell,int> cells_;
+    std::map<Cell,CellBucket> cells_;
     std::vector<int> attached_;
     using DensityKey=std::tuple<int,int,int,int,int,int,int,int>;
     struct DensityHash {
@@ -415,6 +421,18 @@ class Marks {
     mutable std::vector<std::pair<float,int>> order_; // Nearby's per-frame scratch
     int oldest_=-1,newest_=-1,count_=0;
     static Cell At(Point p){return {static_cast<int>(std::floor(p.x/32)),static_cast<int>(std::floor(p.z/32))};}
+    void RecomputeCellBounds(CellBucket& b)const {
+        b.terrainCount=0;b.minY=1e30f;b.maxY=-1e30f;b.maxRadius=0.f;b.hasGrid=false;
+        for(int cur=b.head;cur>=0;cur=slots_[cur].cellNext){
+            const auto& m=slots_[cur];
+            if(m.parent)continue;
+            ++b.terrainCount;
+            if(m.point.y<b.minY)b.minY=m.point.y;
+            if(m.point.y>b.maxY)b.maxY=m.point.y;
+            if(m.radius>b.maxRadius)b.maxRadius=m.radius;
+            if(m.grid)b.hasGrid=true;
+        }
+    }
     static DensityKey DensityAt(const Mark& m){
         const Point p=m.parent?m.localPoint:m.point,n=m.parent?m.localNormal:m.normal;
         float cell=m.decal?1.f:.5f;int level=0;
@@ -454,9 +472,19 @@ public:
         if(id<0 || static_cast<size_t>(id)>=slots_.size() || !slots_[id].active)return;
         auto& m=slots_[id];const auto cell=At(m.point);
         if(m.sparse){const auto at=density_.find(DensityAt(m));if(at!=density_.end() && at->second==id)density_.erase(at);}
+        const auto at=cells_.find(cell);
         if(m.cellPrev>=0)slots_[m.cellPrev].cellNext=m.cellNext;
-        else {const auto at=cells_.find(cell);if(at!=cells_.end()){if(m.cellNext<0)cells_.erase(at);else at->second=m.cellNext;}}
+        else if(at!=cells_.end())at->second.head=m.cellNext;
         if(m.cellNext>=0)slots_[m.cellNext].cellPrev=m.cellPrev;
+        if(at!=cells_.end()){
+            auto& b=at->second;
+            if(b.head<0)cells_.erase(at);
+            else if(!m.parent){
+                --b.terrainCount;
+                if(b.terrainCount<=0 || m.point.y<=b.minY || m.point.y>=b.maxY || m.radius>=b.maxRadius || m.grid)
+                    RecomputeCellBounds(b);
+            }
+        }
         if(m.older>=0)slots_[m.older].newer=m.newer;else oldest_=m.newer;
         if(m.newer>=0)slots_[m.newer].older=m.older;else newest_=m.older;
         if(m.attachedIndex>=0){
@@ -477,12 +505,20 @@ public:
         while(count_>=capacity)Remove(oldest_);
         int id;
         if(free_.empty()){id=static_cast<int>(slots_.size());slots_.push_back({});}else{id=free_.back();free_.pop_back();}
-        mark.cellPrev=-1;const auto cell=At(mark.point);const auto old=cells_.find(cell);
-        mark.cellNext=old==cells_.end()?-1:old->second;if(mark.cellNext>=0)slots_[mark.cellNext].cellPrev=id;
+        const auto cell=At(mark.point);auto& bucket=cells_[cell];
+        mark.cellPrev=-1;mark.cellNext=bucket.head;if(mark.cellNext>=0)slots_[mark.cellNext].cellPrev=id;
         mark.older=newest_;mark.newer=-1;mark.active=true;mark.sparse=false;
         if(mark.parent){mark.attachedIndex=static_cast<int>(attached_.size());attached_.push_back(id);}else mark.attachedIndex=-1;
         if(newest_>=0)slots_[newest_].newer=id;else oldest_=id;
-        newest_=id;slots_[id]=mark;cells_[cell]=id;++count_;return true;
+        newest_=id;slots_[id]=mark;bucket.head=id;
+        if(!mark.parent){
+            ++bucket.terrainCount;
+            if(mark.point.y<bucket.minY)bucket.minY=mark.point.y;
+            if(mark.point.y>bucket.maxY)bucket.maxY=mark.point.y;
+            if(mark.radius>bucket.maxRadius)bucket.maxRadius=mark.radius;
+            if(mark.grid)bucket.hasGrid=true;
+        }
+        ++count_;return true;
     }
     // Keep a battle scar rather than thousands of indistinguishable overlays.
     // Repeated hits refresh the existing scar without changing its position,
@@ -512,7 +548,7 @@ public:
         for(int dx=-1;dx<=1;++dx)for(int dz=-1;dz<=1;++dz){
             const auto cellIt=cells_.find({baseCell.first+dx,baseCell.second+dz});
             if(cellIt==cells_.end())continue;
-            for(int id=cellIt->second;id>=0;id=slots_[id].cellNext){
+            for(int id=cellIt->second.head;id>=0;id=slots_[id].cellNext){
                 const auto& old=slots_[id];
                 if(old.decal!=kHIT_BLOOD_MARK || old.parent!=mark.parent)continue;
                 const Point d=Add(mark.point,Scale(old.point,-1));
@@ -525,7 +561,10 @@ public:
                         merged.team=mark.team;merged.race=mark.race;
                         for(int c=0;c<3;++c)merged.teamRgb[c]=mark.teamRgb[c];
                     }
-                    if(mark.radius>merged.radius)merged.radius=mark.radius;
+                    if(mark.radius>merged.radius){
+                        merged.radius=mark.radius;
+                        if(!merged.parent && merged.radius>cellIt->second.maxRadius)cellIt->second.maxRadius=merged.radius;
+                    }
                     return true;
                 }
             }
@@ -537,15 +576,19 @@ public:
     // frame. Then the occupied cells within range, nearest first, so a drawing
     // budget that stops the walk leaves the farthest marks undrawn, never the
     // ones in front of the player (the map order cut them anywhere, T-787).
-    template<class Visit> void Nearby(Point camera,float range,Visit visit)const {
+    template<class Visit,class CellAccept> void Nearby(Point camera,float range,Visit visit,CellAccept acceptCell)const {
         for(int id:attached_)if(!visit(id,slots_[id]))return;
         if(!Finite(camera) || !std::isfinite(range) || range<=0)return;
         const float square=range*range;
         order_.clear();
-        const auto consider=[&](const std::pair<const Cell,int>& cell){
+        const auto consider=[&](const std::pair<const Cell,CellBucket>& cell){
+            const auto& b=cell.second;
+            if(b.terrainCount<=0)return;
             const float x=static_cast<float>(cell.first.first*32),z=static_cast<float>(cell.first.second*32);
             const float dx=(std::max)({x-camera.x,0.f,camera.x-(x+32)}),dz=(std::max)({z-camera.z,0.f,camera.z-(z+32)});
-            const float d=dx*dx+dz*dz;if(d<=square)order_.emplace_back(d,cell.second);
+            const float d=dx*dx+dz*dz;
+            if(d<=square && acceptCell(x,b.minY,z,x+32.f,b.maxY,z+32.f,b.maxRadius,b.hasGrid,b.terrainCount))
+                order_.emplace_back(d,b.head);
         };
         // Only the columns within range are looked up when that is fewer
         // than all occupied cells (stored marks are within +-1e6 m).
@@ -563,6 +606,9 @@ public:
                 const float px=m.point.x-camera.x,pz=m.point.z-camera.z;
                 if(!m.parent && px*px+pz*pz<=square)if(!visit(id,m))return;
             }
+    }
+    template<class Visit> void Nearby(Point camera,float range,Visit visit)const {
+        Nearby(camera,range,visit,[](float,float,float,float,float,float,float,bool,int){return true;});
     }
 };
 struct Number {Point point{};double born=0;long amount=0;bool healing=false;unsigned seed=0;int victim=0;bool stacked=false;};

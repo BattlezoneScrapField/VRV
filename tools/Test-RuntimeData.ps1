@@ -37,6 +37,8 @@ try {
     Write-Fixture 'ivarchived_vsr.odf' "[GameObjectClass]`r`nclassLabel=`"packed_tank`"`r`n[CraftClass]`r`ncanHunt=0`r`n"
     Write-Fixture 'ivtank.odf' "// PRIVATE SOURCE SENTINEL`r`n[GameObjectClass]`r`nclassLabel=`"wingman`"`r`naiName=`"TankFriend`"`r`n[CraftClass]`r`ngoMsg=`"original.wav`"`r`nselectMsg=`"selected.wav`"`r`nhealth=100`r`n"
     Write-Fixture 'ivtank_vsr.odf' "[GameObjectClass]`r`nclassLabel=`"ivtank`"`r`n[CraftClass]`r`ncanHunt=0`r`ngoMsg=`"variant.wav`"`r`nuser1Msg=`"`"`r`n"
+    Write-Fixture 'ivmbike.odf' "[GameObjectClass]`r`nclassLabel=`"wingman`"`r`n[CraftClass]`r`nattackTask=`"MortarBikeAttack`"`r`n"
+    Write-Fixture 'ivmbike_vsr.odf' "[GameObjectClass]`r`nclassLabel=`"ivmbike`"`r`n[CraftClass]`r`nUseSelectWeapon=false`r`n"
     Write-Fixture 'projectile(not used).odf' "[GameObjectClass]`r`nclassLabel=`"bullet`"`r`n"
     foreach($pair in @(@('ivscav','scavenger'),@('ivturr','turrettank'),@('ivserv','serviceh'),@('ivscout','wingman'))) {
         Write-Fixture ($pair[0]+'.odf') ("[GameObjectClass]`r`nclassLabel=`""+$pair[1]+"`"`r`n[CraftClass]`r`nhealth=450`r`ngoMsg=`"`"`r`n")

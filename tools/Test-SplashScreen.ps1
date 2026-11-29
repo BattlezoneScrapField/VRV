@@ -57,9 +57,9 @@ try {
     if($LASTEXITCODE) { throw 'Splash screen fixture failed.' }
     # Every DLL rotates it once at mission start, the startup preparation too.
     $base=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/DllBase.cpp'))
-    if(-not $base.Contains('splash=std::make_unique<SplashRotation>();') -or -not $base.Contains('missionStart.FirstTurn();')) { throw 'DllBase.cpp no longer rotates the splash screen at mission start.' }
+    if(-not $base.Contains('QueueSplashRotation();') -or -not $base.Contains('missionStart.FirstTurn();')) { throw 'DllBase.cpp no longer rotates the splash screen at mission start.' }
     $prepare=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/MapPreparation.cpp'))
-    if(-not $prepare.Contains('SplashRotation splash;')) { throw 'The startup preparation no longer rotates the splash screen.' }
+    if(-not $prepare.Contains('if(shellReady) QueueSplashRotation();')) { throw 'Startup must queue the splash only after mounting shell assets.' }
     $build=[IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
     if(([regex]::Matches($build,'shared\\DllBase\.cpp shared\\SplashScreen\.cpp')).Count -ne 5) { throw 'Every DLL must build SplashScreen.cpp beside DllBase.cpp.' }
     # The hot folder (T-652, Import-SplashScreens.ps1): new art of any name and

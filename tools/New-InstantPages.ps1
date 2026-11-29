@@ -1238,6 +1238,9 @@ $OrderOptions = @(
 	@{ Var = "vrv.orders.buildpriority"; Min = 0; Max = 2; Default = 2 }
 	@{ Var = "vrv.orders.builddelay"; Min = 0; Max = 60; Default = 0 } # seconds the cap waits with the scrap full
 	@{ Var = "vrv.orders.minscavengers"; Min = 0; Max = 10; Default = 1 } # minimum automatically built scavengers (outside normal rules)
+	@{ Var = "vrv.orders.portablepod"; Min = 0; Max = 1; Default = 0 }
+	@{ Var = "vrv.orders.portablepodhp"; Min = 0; Max = 100; Default = 50 }
+	@{ Var = "vrv.orders.portablepodammo"; Min = 0; Max = 100; Default = 25 }
 	@{ Var = "vrv.orders.turretdefendshare"; Min = 10; Max = 100; Default = 100 }
 	@{ Var = "vrv.orders.newturrets"; Min = 0; Max = 2; Default = 2 } # new turrets: Secure Pools by default
 	@{ Var = "vrv.orders.hunttrigger"; Min = 0; Max = 1; Default = 0 }
@@ -1561,6 +1564,13 @@ function Write-EscapeOrders([string]$Path) {
 	W '`t`tCreateControl("MinScavengersTitle", "STATIC") { Position(0, 331); Size(245, 8); Font("Small"); JustifyText("LEFT"); Text("AutoBuild min mobile scavs: %d"); UseVar("vrv.orders.minscavengers"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("MinScavengersSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(255, 333); Size(145, 4); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.minscavengers"); }'.Replace('`t',"`t")
 	W '`t`tCreateControl("MinScavengersNote", "STATIC") { Position(412, 332); Size(248, 8); Font("TINY"); JustifyText("LEFT"); Text("(0 = off; mobile field scavs only)"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("PortablePodTitle", "STATIC") { Position(0, 345); Size(155, 8); Font("Small"); JustifyText("LEFT"); Text("Portable Service Pod auto-use"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	& $button "PortablePodOff" 165 345 65 "Off" "vrv.orders.portablepod" 0 $null
+	& $button "PortablePodOn" 245 345 65 "On" "vrv.orders.portablepod" 1 $null
+	W '`t`tCreateControl("PortablePodHp", "STATIC") { Position(320, 345); Size(51, 8); Font("TINY"); JustifyText("LEFT"); Text("HP %d%%"); UseVar("vrv.orders.portablepodhp"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("PortablePodHpSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(374, 346); Size(94, 4); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.portablepodhp"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("PortablePodAmmo", "STATIC") { Position(481, 345); Size(66, 8); Font("TINY"); JustifyText("LEFT"); Text("Ammo %d%%"); UseVar("vrv.orders.portablepodammo"); Style("TRANSPARENT"); }'.Replace('`t',"`t")
+	W '`t`tCreateControl("PortablePodAmmoSlider", "SLIDER") { ColorGroup("LISTBOX"); Position(550, 346); Size(98, 4); BorderSize(3); BevelSize(3); Style("ROLLOVER"); Cursor("Highlight"); UseVar("vrv.orders.portablepodammo"); }'.Replace('`t',"`t")
 	W '`t`tOnEvent("Defaults") { Cmd("script.vrv.escape.defaults"); }'.Replace('`t',"`t")
 	W "`t`tOnEvent(`"OpenHeal`")"
 	W "`t`t{"
@@ -1624,9 +1634,18 @@ function Write-HealVars([string]$Path) {
 		W "`tSetIntegerRange(`"$($o.Var)`", $($o.Min), $($o.Max));"
 	}
 	# T-917: the pocket service charge's key, a Windows key code the Hotkeys
-	# page binds (VrvPreferences POCKET_KEY, default Q = 81; 0 none).
-	W '`tCreateInteger("vrv.pocket.key", 81);'.Replace('`t',"`t")
+	# page binds (VrvPreferences POCKET_KEY, default CapsLock = 20; 0 none).
+	W '`tCreateInteger("vrv.pocket.key", 20);'.Replace('`t',"`t")
 	W '`tSetIntegerRange("vrv.pocket.key", 0, 255);'.Replace('`t',"`t")
+	foreach ($option in @(
+		@('left', 81, 0, 255), @('right', 69, 0, 255), @('rate', 200, 30, 360),
+		@('acceleration', 900, 90, 1800), @('bank', 55, 15, 85),
+		@('continuous', 0, 0, 1), @('level', 1, 0, 1),
+		@('enabled', 1, 0, 1), @('progressive', 1, 0, 1),
+		@('startheight', 8, 2, 30), @('rampheight', 15, 2, 50), @('response', 140, 40, 320))) {
+		W ("`tCreateInteger(`"vrv.airroll.{0}`", {1});" -f $option[0], $option[1])
+		W ("`tSetIntegerRange(`"vrv.airroll.{0}`", {2}, {3});" -f $option)
+	}
 	# T-1018 (SRC-891): Experimental (IA Only) Play settings switches, default Off.
 	W '`tCreateInteger("vrv.exp.ragdoll", 0);'.Replace('`t',"`t")
 	W '`tSetIntegerRange("vrv.exp.ragdoll", 0, 1);'.Replace('`t',"`t")
@@ -1660,8 +1679,10 @@ function Write-HealVars([string]$Path) {
 	W '`tCreateString("vrv.jet.name2", "-");'.Replace('`t',"`t")
 	# T-917: the pocket key's name on the Hotkeys page
 	# (VrvPreferences::kPOCKET_KEY_NAME), and the DLL made its Bind command
-	# (UnitOrders.cpp kPOCKET_BIND_COMMAND).
-	W '`tCreateString("vrv.pocket.name", "Q");'.Replace('`t',"`t")
+	# (UnitOrders.cpp kFLIGHT_BIND_COMMANDS).
+	W '`tCreateString("vrv.pocket.name", "CAPSLOCK");'.Replace('`t',"`t")
+	W '`tCreateString("vrv.airroll.leftname", "Q");'.Replace('`t',"`t")
+	W '`tCreateString("vrv.airroll.rightname", "E");'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.pocket.ready", 0);'.Replace('`t',"`t")
 	W '`tCreateString("vrv.crosshair.nowlabel", "Minigun - Now");'.Replace('`t',"`t")
 	W '`tCreateString("vrv.crosshair.afterlabel", "After (next start)");'.Replace('`t',"`t")
@@ -2189,7 +2210,8 @@ $Hotkeys = @(
 		@{ Key = '8'; Text = 'Secure Pools: craft and turrets take the forward pools (mode: Esc > VRV Orders)'; Where = 'IA and MPI' },
 		@{ Key = '9'; Text = 'With your recycler selected: Auto Service Pod on / off'; Where = 'IA and MPI' },
 		@{ Key = '0'; Text = 'With a recycler or factory selected: AutoBuild on / off'; Where = 'IA and MPI' },
-		@{ Key = 'Q'; Text = 'Pocket service charge: repair and reload with one of two charges (rebind below)'; Where = 'Local Games' },
+		@{ Key = 'CapsLock'; Text = 'Portable Service Pod: repair and reload with one of two charges (rebind below)'; Where = 'IA and MPI' },
+		@{ Key = 'Q / E'; Text = 'Air roll left / right around the nose-to-tail axis (rebind in Air Roll)'; Where = 'IA and MPI' },
 		@{ Key = 'F'; Text = 'Aiming at a craft of yours: it follows you (Follow Me)'; Where = 'IA and MPI' },
 		@{ Key = 'Ctrl+Space'; Text = 'Go To that does not stop to answer fire'; Where = 'Local Games' },
 		@{ Key = 'Ctrl+2, nav'; Text = 'Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav''s number)'; Where = 'Local Games' },
@@ -2253,16 +2275,15 @@ function Write-EscapeKeys([string]$Path) {
 	foreach ($section in $Hotkeys) {
 		if($section.Section -eq "Video filming") {
 			if($y -gt 328){throw "Hotkeys game page overlaps navigation."}
-			# T-917: the one key the page itself changes, under the game keys and
-			# above the navigation: Bind asks the mission DLL for the next key,
-			# Clear makes it none (Clear runs the variable's own command).
-			if($y -gt 304){throw "Hotkeys: the pocket key row needs the space above y 304."}
-			W 'CreateControl("PocketTitle", "STATIC") { Position(0, 304); Size(660, 8); Font("Small"); JustifyText("LEFT"); Text("Pocket service charge: Bind, then press any key or mouse button; Esc keeps the old key."); Style("TRANSPARENT"); }'
-			W 'CreateControl("PocketName", "STATIC") { Position(5, 316); Size(150, 8); Font("Small"); JustifyText("LEFT"); Text("Key: %s"); UseVar("vrv.pocket.name"); Style("TRANSPARENT"); }'
-			W 'CreateControl("PocketBind", "BUTTON") { ColorGroup("LISTBOX"); Position(160, 316); Size(65, 4); BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Bind"); Cursor("Highlight"); NotifyParent("Button::Press", "PocketBind"); }'
+			if($y -gt 310){throw "Hotkeys: the pocket key row needs the space above y 310."}
+			W 'CreateControl("PocketTitle", "STATIC") { Position(0, 310); Size(660, 8); Font("Small"); JustifyText("LEFT"); Text("Portable Service Pod: Bind, then press a key or mouse button. Esc cancels."); Style("TRANSPARENT"); }'
+			W 'CreateControl("PocketName", "STATIC") { Position(5, 322); Size(150, 8); Font("Small"); JustifyText("LEFT"); Text("Key: %s"); UseVar("vrv.pocket.name"); Style("TRANSPARENT"); }'
+			W 'CreateControl("PocketBind", "BUTTON") { ColorGroup("LISTBOX"); Position(160, 322); Size(65, 4); BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Bind"); Cursor("Highlight"); NotifyParent("Button::Press", "PocketBind"); }'
 			W 'OnEvent("PocketBind") { Cmd("script.vrv.pocket.bind"); }'
-			W 'CreateControl("PocketClear", "BUTTON") { ColorGroup("LISTBOX"); Position(240, 316); Size(65, 4); BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Clear"); Cursor("Highlight"); NotifyParent("Button::Press", "PocketClear"); }'
+			W 'CreateControl("PocketClear", "BUTTON") { ColorGroup("LISTBOX"); Position(240, 322); Size(65, 4); BorderSize(4); BevelSize(2); Style("ROLLOVER", "OUTLINE"); Font("TINY"); Text("Clear"); Cursor("Highlight"); NotifyParent("Button::Press", "PocketClear"); }'
 			W 'OnEvent("PocketClear") { Cmd("vrv.pocket.key 0"); }'
+			W 'CreateControl("AirRoll", "BUTTON") { Position(315,336); Size(155,12); Font("TINY"); Text("Air Roll >>"); NotifyParent("Button::Press","AirRoll"); }'
+			W 'OnEvent("AirRoll") { Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.activate |VrvEscapeKeys.Keys.Page2"); }'
 			W 'CreateControl("Filming", "BUTTON") { Position(480,336); Size(170,12); Font("TINY"); Text("Filming keys >>"); NotifyParent("Button::Press","Filming"); }'
 			W 'OnEvent("Filming") { Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.activate |VrvEscapeKeys.Keys.Page1"); }'
 			W "}"
@@ -2288,7 +2309,42 @@ function Write-EscapeKeys([string]$Path) {
 	}
 	if ($y -gt 328) { throw "Hotkeys: $row rows end at y $y, under the Back button (328): split the page" }
 	W "}"
-	W 'OnEvent("Control::ActivateSelf") { Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page1"); }'
+	W 'CreateControl("Page2", "STATIC") { Position(0,0); Size(660,350); Style("TRANSPARENT");'
+	Write-Title 'RollTitle' 0 0 660 'Air Roll' 'SMALL'
+	Write-Title 'RollDescription' 0 18 660 'Roll strength builds as the craft rises. Set the start height above its hover cushion.' 'TINY'
+	$bindY = 40
+	foreach ($direction in @('Left', 'Right')) {
+		$dir = $direction.ToLowerInvariant()
+		Write-Title "Roll${direction}Name" 5 $bindY 150 "${direction}: %s" 'SMALL' "vrv.airroll.${dir}name"
+		W "CreateControl(`"Roll${direction}Bind`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(160,$bindY); Size(65,4); BorderSize(4); BevelSize(2); Style(`"ROLLOVER`",`"OUTLINE`"); Font(`"TINY`"); Text(`"Bind`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`",`"Roll${direction}Bind`"); }"
+		W "OnEvent(`"Roll${direction}Bind`") { Cmd(`"script.vrv.airroll.bind$dir`"); }"
+		W "CreateControl(`"Roll${direction}Clear`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(240,$bindY); Size(65,4); BorderSize(4); BevelSize(2); Style(`"ROLLOVER`",`"OUTLINE`"); Font(`"TINY`"); Text(`"Clear`"); Cursor(`"Highlight`"); NotifyParent(`"Button::Press`",`"Roll${direction}Clear`"); }"
+		W "OnEvent(`"Roll${direction}Clear`") { Cmd(`"vrv.airroll.$dir 0`"); }"
+		$bindY += 20
+	}
+	$rollY = 87
+	foreach ($row in @(
+		@('Start', 'Start height %d m', 'startheight'),
+		@('Ramp', 'Rise to full strength %d m', 'rampheight'),
+		@('Response', 'Smoothing time %d ms', 'response'),
+		@('Rate', 'Max roll rate %d deg/s', 'rate'),
+		@('Acceleration', 'Roll acceleration %d deg/s/s', 'acceleration'),
+		@('Bank', 'Max bank angle in Bank mode %d deg', 'bank'))) {
+		$var = "vrv.airroll.$($row[2])"
+		Write-Title "Roll$($row[0])Title" 5 $rollY 315 $row[1] 'SMALL' $var
+		Write-Slider "Roll$($row[0])Slider" 330 $rollY 278 $var
+		$rollY += 23
+	}
+	$airToggle = @(@{ Name = 'Off'; Text = 'Off'; Value = 0 }, @{ Name = 'On'; Text = 'On'; Value = 1 })
+	Write-RadioRow 'RollEnabled' 5 229 164 'Air Roll' 'vrv.airroll.enabled' $airToggle 84
+	Write-RadioRow 'RollProgress' 5 251 164 'Gradual strength' 'vrv.airroll.progressive' $airToggle 84
+	Write-RadioRow 'RollMode' 5 273 164 'While held' 'vrv.airroll.continuous' @(
+		@{ Name = 'Bank'; Text = 'Bank'; Value = 0 }, @{ Name = 'Full'; Text = 'Full roll'; Value = 1 }) 84
+	Write-RadioRow 'RollLevel' 5 295 164 'Level on release' 'vrv.airroll.level' $airToggle 84
+	W 'CreateControl("RollGameKeys", "BUTTON") { Position(480,336); Size(170,12); Font("TINY"); Text("<< Game keys"); NotifyParent("Button::Press","RollGameKeys"); }'
+	W 'OnEvent("RollGameKeys") { Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page2"); Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); }'
+	W '}'
+	W 'OnEvent("Control::ActivateSelf") { Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page1"); Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page2"); }'
 	& $button "BackToGame" 5 336 65 "<< Play" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"
@@ -2315,7 +2371,7 @@ function Get-MenuSettings {
 	$header = [IO.File]::ReadAllText((Join-Path (Split-Path $PSScriptRoot -Parent) 'src\shared\VrvPreferences.h'))
 	$enum = [regex]::Match($header, 'enum \{([^}]*)\}').Groups[1].Value
 	$index = @{}
-	foreach ($name in @('COUNT', 'ORDERS', 'INPUT_PITCH', 'INPUT_STEER', 'MIN_SCAVENGERS')) {
+	foreach ($name in @('COUNT', 'ORDERS', 'INPUT_PITCH', 'INPUT_STEER', 'MIN_SCAVENGERS', 'POCKET_AUTO', 'POCKET_AUTO_AMMO')) {
 		$m = [regex]::Match($enum, "\b$name = (\d+)")
 		if (-not $m.Success) { throw "VrvPreferences.h: enum value $name missing" }
 		$index[$name] = [int]$m.Groups[1].Value
@@ -2329,6 +2385,7 @@ function Get-MenuSettings {
 		if (($i -ne $index.INPUT_PITCH) -and ($i -ne $index.INPUT_STEER)) { $all[$i] }
 	}
 	$all[$index.MIN_SCAVENGERS]
+	for ($i = $index.POCKET_AUTO; $i -le $index.POCKET_AUTO_AMMO; $i++) { $all[$i] }
 }
 
 # VRV's pages there, each one the Esc menu's vrv_escape_<page>.cfg.
@@ -2500,7 +2557,8 @@ CreateControl("VrvShellPlay", "WINDOW")
 			$pocket = [regex]::Match($text, '(?s)\r\n[\t ]*CreateControl\("PocketTitle".*?OnEvent\("PocketClear"\)[^\r\n]*')
 			if (-not $pocket.Success) { throw 'vrv_escape_keys.cfg: the pocket key block changed' }
 			$text = $text.Remove($pocket.Index, $pocket.Length).Insert($pocket.Index,
-				"`r`n`t`tCreateControl(`"PocketTitle`", `"STATIC`") { Position(0, 304); Size(660, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Pocket service charge: %s (bound in a mission: Esc > Play > Hotkeys >>)`"); UseVar(`"vrv.pocket.name`"); Style(`"TRANSPARENT`"); }")
+				"`r`n`t`tCreateControl(`"PocketTitle`", `"STATIC`") { Position(0, 310); Size(660, 8); Font(`"Small`"); JustifyText(`"LEFT`"); Text(`"Portable Service Pod: %s (bound in a mission: Esc > Play > Hotkeys >>)`"); UseVar(`"vrv.pocket.name`"); Style(`"TRANSPARENT`"); }")
+			$text = [regex]::Replace($text, '(?m)^[\t ]*(?:CreateControl|OnEvent)\("Roll(?:Left|Right)(?:Bind|Clear)"[^\r\n]*\r?\n', '')
 		}
 		if ($page -eq 'Screen') {
 			$note = "Front/back: top/bottom; sides: left/right; diagonal hits light two edges. Live settings; 0% hides indicators."

@@ -43,6 +43,7 @@ struct PendingBody {
     std::vector<int> parents;
     const meshskin::Model* ground = nullptr;
     bool primed = false;
+    Vector omega{0, 0, 0};
 };
 struct Corpse {
     Handle handle;
@@ -55,6 +56,8 @@ struct Corpse {
     const meshskin::Model* ground = nullptr;
     float groundAt = -1;
     std::optional<Matrix> entityOffset, movedEntity;
+    Vector lastEntityPos{0, 0, 0};
+    bool hasLastEntityPos = false;
 #ifdef VRV_TEST_HOOKS
     float firstDraw = 0;
     bool reported = false, reportedRest = false;
@@ -87,6 +90,7 @@ inline std::map<Handle, float> replaced;
 inline std::map<std::string, meshskin::Model> walkerGround;
 inline std::array<Blast, 32> blasts{};
 inline unsigned blastCount = 0, nextBlast = 0;
+inline float lastTurnTime = -1.0f;
 inline bool Enabled() { return image && (settings.pilot || settings.walker); }
 
 inline bool OwnsWalkerCrash(Handle original) {
@@ -178,9 +182,11 @@ inline bool StartWalker(Corpse& corpse, const std::vector<Matrix>& pose, const s
 inline void Start(Corpse& corpse, const std::vector<meshskin::Matrix>& raw,
                   const std::vector<const unsigned char*>& nodes, const PendingBody* body, float now) {
     const auto* entity = corpse.entity;
+    if(!messages::Readable(entity, 0x338)) return;
     const auto& transform = *reinterpret_cast<const Matrix*>(entity + 0x50);
     const auto motion = *reinterpret_cast<const Vector*>(entity + 0x320);
-    const auto omega = *reinterpret_cast<const Vector*>(entity + 0x32c);
+    const auto rawOmega = body ? body->omega : *reinterpret_cast<const Vector*>(entity + 0x32c);
+    const auto omega = Finite(rawOmega) ? rawOmega : Vector(0, 0, 0);
     const auto spin = Scale(wreck::Rotate(transform, omega), -1);
     std::vector<Matrix> pose;
     pose.reserve(raw.size());
@@ -225,15 +231,20 @@ inline void Start(Corpse& corpse, const std::vector<meshskin::Matrix>& raw,
     const auto right = Cross(Vector(0, 1, 0), forward);
     const float fallSide = Dot(direction, right) < -0.05f ? -1.0f : 1.0f;
     const auto kick = corpse.walker ? Scale(Add(direction, Scale(right, fallSide)), tuning * 0.55f) :
-        Scale(direction, tuning * (ejected ? 5.5f : 2.4f));
-    velocity = Add(velocity, Add(kick, Vector(0, tuning * (ejected ? 2.5f : 0.35f), 0)));
+        Scale(direction, tuning * (ejected ? 5.5f : 1.05f));
+    velocity = Add(velocity, Add(kick, Vector(0, tuning * (ejected ? 2.5f : 0.15f), 0)));
     if(corpse.walker) {
         const auto chassis = ChassisCenter(corpse.ground, bones, corpse.parents, roles);
         corpse.supported = StartWalker(corpse, pose, roles, velocity, Scale(forward, -fallSide), now, chassis);
         if(body && corpse.supported) corpse.entityOffset = ParentLocal(body->pose, pose.front());
     } else {
-        const auto tip = Scale(Cross(Vector(0, 1, 0), direction), tuning * 1.9f);
-        corpse.supported = corpse.pose.Start(pose, corpse.parents, velocity, Add(spin, tip), false, now, roles);
+        const auto tip = Scale(Cross(Vector(0, 1, 0), direction), tuning * (ejected ? 2.0f : 1.15f));
+        // Pass live facing so standing/running pilots get anatomical knee/elbow bends
+        // and natural knee buckle, then pitch the upper torso over their planted feet.
+        corpse.supported = corpse.pose.Start(pose, corpse.parents, velocity, Add(spin, tip), false, now, roles, {}, forward);
+        if(corpse.supported && !ejected) corpse.pose.HitUpper(direction, tuning * 2.1f);
+        // Track carrier bounding-box offset so blasted/sniped pilots stay frustum-visible.
+        if(body && corpse.supported) corpse.entityOffset = ParentLocal(body->pose, pose.front());
     }
     if(!corpse.supported) return;
     if(body && body->original) replaced[body->original] = now;
@@ -255,7 +266,7 @@ struct WalkerContact {
     std::array<WalkerFall::Contact, Body::MaxJoints> bones;
 };
 
-inline WalkerContact ReadWalkerContact(const meshskin::Model* skin, const Matrix* solved, size_t count) {
+inline WalkerContact ReadWalkerContact(const meshskin::Model* skin, const Matrix* solved, size_t count, bool fastSample = false) {
     WalkerContact contact;
     const auto sample = [&](float x, float y, float z, unsigned bone) {
         const float floor = TerrainFindFloor(x, z);
@@ -270,7 +281,10 @@ inline WalkerContact ReadWalkerContact(const meshskin::Model* skin, const Matrix
     if(skin) {
         std::vector<meshskin::Matrix> bones(count);
         for(size_t i = 0; i < count; ++i) std::memcpy(bones[i].data(), &solved[i], sizeof(Matrix));
-        for(unsigned vertex = 0; vertex < skin->vertices.size(); ++vertex) {
+        const unsigned totalVerts = static_cast<unsigned>(skin->vertices.size());
+        const unsigned stride = fastSample && totalVerts > 160 ? totalVerts / 128 :
+            (!fastSample && totalVerts > 512 ? totalVerts / 256 : 1);
+        for(unsigned vertex = 0; vertex < totalVerts; vertex += stride) {
             meshskin::Point p;
             if(meshskin::Position(*skin, vertex, bones, p)) {
                 const auto& weights = skin->vertices[vertex].weights;
@@ -313,13 +327,14 @@ inline bool StartWalker(Corpse& corpse, const std::vector<Matrix>& pose, const s
     const auto otherDiagonal = Unit(Sub(axis, across), axis);
     const auto score = [&](WalkerFall& fall, Vector candidate) {
         fall.MeasureRest(corpse.parents, [&](const Matrix* bones) {
-            return ReadWalkerContact(corpse.ground, bones, pose.size()).bones;
+            return ReadWalkerContact(corpse.ground, bones, pose.size(), true).bones;
         });
         std::array<Matrix, Body::MaxJoints> rest;
         fall.Solve(corpse.parents, rest.data(), true);
-        const auto contact = ReadWalkerContact(corpse.ground, rest.data(), pose.size());
+        const auto contact = ReadWalkerContact(corpse.ground, rest.data(), pose.size(), true);
         const auto center = fall.ChassisCenter(rest.data());
-        const float height = center.y + contact.clearance - TerrainFindFloor(center.x, center.z);
+        const float floorY = TerrainFindFloor(center.x, center.z);
+        const float height = std::isfinite(floorY) ? (center.y + contact.clearance - floorY) : 0.0f;
         return height + 0.55f * (1.0f - Dot(axis, candidate));
     };
     float best = score(corpse.walkerFall, axis);
@@ -337,7 +352,7 @@ inline bool StartWalker(Corpse& corpse, const std::vector<Matrix>& pose, const s
 }
 
 inline float WalkerGroundLift(Corpse& corpse, float now, Matrix* solved) {
-    if(corpse.groundAt == now) return 0;
+    if(corpse.walkerFall.Frozen() || corpse.groundAt == now) return 0;
     corpse.groundAt = now;
     const size_t count = corpse.walkerFall.Size();
     const auto contact = ReadWalkerContact(corpse.ground, solved, count);
@@ -354,6 +369,41 @@ inline float WalkerGroundLift(Corpse& corpse, float now, Matrix* solved) {
     return lift;
 }
 
+inline bool EvictOneCorpse(Handle keep = 0) {
+    // Prefer evicting an uncarried corpse (e.g., already-replaced dying original
+    // or oldest uncarried entry) before removing a live carrier object.
+    auto uncarried = corpses.end();
+    for(auto it = corpses.begin(); it != corpses.end(); ++it) {
+        if(it->handle == keep || carriers.count(it->handle) != 0) continue;
+        if(uncarried == corpses.end() || replaced.count(it->handle) > replaced.count(uncarried->handle) ||
+           it->seen < uncarried->seen) {
+            uncarried = it;
+        }
+    }
+    if(uncarried != corpses.end()) {
+        corpses.erase(uncarried);
+        return true;
+    }
+    auto victim = carriers.end();
+    bool victimSettled = false;
+    for(auto it = carriers.begin(); it != carriers.end(); ++it) {
+        if(it->first == keep) continue;
+        const auto cIt = std::find_if(corpses.begin(), corpses.end(), [&](const Corpse& c) { return c.handle == it->first; });
+        const bool settled = cIt != corpses.end() && (cIt->walker ? cIt->walkerFall.Frozen() : cIt->pose.Asleep());
+        if(victim == carriers.end() || (settled && !victimSettled) ||
+           (settled == victimSettled && it->second.time < victim->second.time)) {
+            victim = it;
+            victimSettled = settled;
+        }
+    }
+    if(victim == carriers.end()) return false;
+    const Handle old = victim->first;
+    carriers.erase(victim);
+    corpses.erase(std::remove_if(corpses.begin(), corpses.end(), [&](const Corpse& c) { return c.handle == old; }), corpses.end());
+    RemoveObject(old);
+    return true;
+}
+
 inline bool __fastcall Draw(unsigned char* entity, void*, void* context, void* camera) {
     const auto* table = *reinterpret_cast<const void* const* const*>(entity);
     const auto render = reinterpret_cast<bool (__thiscall*)(void*, void*, void*)>(table[0x9c / 4]);
@@ -362,13 +412,17 @@ inline bool __fastcall Draw(unsigned char* entity, void*, void* context, void* c
     const bool walker = table == reinterpret_cast<const void* const*>(image + 0x3c73dc);
     if(carriers.empty() && ((!person || !settings.pilot) && (!walker || !settings.walker)))
         return render(entity, context, camera);
-    if(!messages::Readable(entity, 0x334 + sizeof(float))) return render(entity, context, camera);
+    // Avoid VirtualQuery on every living non-dying entity every frame: the engine
+    // is mid-render on `entity`, and only carriers / replaced / dying actors enter.
     const Handle h = *reinterpret_cast<const Handle*>(entity + 0x2e0);
+    if(!h) return render(entity, context, camera);
+    const bool dying = (*reinterpret_cast<const unsigned*>(entity + 0x2e8) & 0x400) != 0;
+    if(carriers.empty() && replaced.empty() && !dying)
+        return render(entity, context, camera);
     const auto carrier = carriers.find(h);
     if((person ? settings.pilot : settings.walker) && replaced.count(h)) return false;
     const bool carried = carrier != carriers.end() && (carrier->second.walker ? settings.walker : settings.pilot);
-    const bool dying = (*reinterpret_cast<const unsigned*>(entity + 0x2e8) & 0x400) != 0;
-    if(!h || (!carried && (!dying || !((person && settings.pilot) || (walker && settings.walker)))))
+    if(!carried && (!dying || !((person && settings.pilot) || (walker && settings.walker))))
         return render(entity, context, camera);
 
     const float now = GetTime();
@@ -376,7 +430,9 @@ inline bool __fastcall Draw(unsigned char* entity, void*, void* context, void* c
         return corpse.entity == entity && corpse.handle == h;
     });
     const bool fresh = at == corpses.end();
-    if((fresh && corpses.size() >= MaxBodies) || (!fresh && !at->supported))
+    if(fresh && corpses.size() >= MaxBodies && (!carried || !EvictOneCorpse(h)))
+        return carried ? false : render(entity, context, camera);
+    if(!fresh && !at->supported)
         return carried ? false : render(entity, context, camera);
     std::vector<meshskin::Matrix> raw;
     std::vector<const unsigned char*> nodes;
@@ -400,6 +456,18 @@ inline bool __fastcall Draw(unsigned char* entity, void*, void* context, void* c
             at->ground = carrier->second.ground;
         Start(*at, raw, nodes, carried ? &carrier->second : nullptr, now);
         if(!at->supported) return carried ? false : render(entity, context, camera);
+        // Immediately drop any uncarried corpse entry for the superseded original
+        // entity so it never occupies a MaxBodies slot alongside its carrier.
+        if(carried && carrier->second.original) {
+            const Handle superseded = carrier->second.original;
+            corpses.erase(std::remove_if(corpses.begin(), corpses.end(), [&](const Corpse& c) {
+                return c.handle == superseded && carriers.count(c.handle) == 0;
+            }), corpses.end());
+            at = std::find_if(corpses.begin(), corpses.end(), [&](const Corpse& c) {
+                return c.entity == entity && c.handle == h;
+            });
+            if(at == corpses.end()) return false;
+        }
 #ifdef VRV_TEST_HOOKS
         at->firstDraw = now;
 #endif
@@ -451,8 +519,15 @@ inline bool __fastcall Draw(unsigned char* entity, void*, void* context, void* c
     if(at->entityOffset) {
         const auto& root = solved[0];
         const auto& offset = *at->entityOffset;
-        at->movedEntity = Matrix(wreck::Rotate(root, offset.right), wreck::Rotate(root, offset.up),
-            wreck::Rotate(root, offset.front), Add(root.posit, wreck::Rotate(root, offset.posit)));
+        const Vector nextPos = Add(root.posit, wreck::Rotate(root, offset.posit));
+        const bool settled = at->walker ? at->walkerFall.Frozen() : at->pose.Asleep();
+        const float moved = at->hasLastEntityPos ? Length(Sub(nextPos, at->lastEntityPos)) : 1e30f;
+        if(Finite(nextPos) && (!settled || moved > 0.05f) && (at->walker || moved > 0.15f)) {
+            at->movedEntity = Matrix(wreck::Rotate(root, offset.right), wreck::Rotate(root, offset.up),
+                wreck::Rotate(root, offset.front), nextPos);
+            at->lastEntityPos = nextPos;
+            at->hasLastEntityPos = true;
+        }
     }
 #ifdef VRV_TEST_HOOKS
     float chassisClearance = 0;
@@ -547,7 +622,6 @@ inline void CaptureDeath(Handle victim, Handle attacker, const unsigned char* en
         if(traced) VrvLog("Death ragdoll debug: refused victim %d: %s", victim, why);
     };
 #else
-    struct {} cpp11noop;
     const auto refused = [&](const char*) {};
 #endif
     if(!Enabled()) {refused("disabled"); return;}
@@ -556,7 +630,7 @@ inline void CaptureDeath(Handle victim, Handle attacker, const unsigned char* en
     if(replaced.count(victim)) {refused("already replaced"); return;}
     if(std::any_of(pending.begin(), pending.end(), [&](const PendingBody& body) {return body.original==victim;})) {refused("pending duplicate"); return;}
     if(std::any_of(carriers.begin(), carriers.end(), [&](const auto& body) {return body.second.original==victim;})) {refused("carrier duplicate"); return;}
-    if(!messages::Readable(entity, 0x334)) {refused("entity not readable"); return;}
+    if(!messages::Readable(entity, 0x338)) {refused("entity not readable"); return;}
     const auto* table = *reinterpret_cast<const void* const* const*>(entity);
     const bool pilot = table == reinterpret_cast<const void* const*>(image + 0x3c260c);
     if(!(pilot ? settings.pilot : settings.walker)) {refused("kind switch"); return;}
@@ -567,9 +641,12 @@ inline void CaptureDeath(Handle victim, Handle attacker, const unsigned char* en
     const auto odf = CarrierName(name);
     if(odf.empty()) {refused("carrier name"); return;}
     if(!DoesFileExist((odf + ".odf").c_str())) {refused("carrier odf"); return;}
+    if(!attacker) attacker = reinterpret_cast<Handle (__thiscall*)(const void*)>(image + 0x156ad3)(entity);
     const auto& pose = *reinterpret_cast<const Matrix*>(entity + 0x50);
     const auto velocity = *reinterpret_cast<const Vector*>(entity + 0x320);
-    PendingBody body{odf, pose, velocity, HitDirection(attacker, pose.posit, pose.front), GetTime(), victim, !pilot, {}, {}};
+    const auto rawOmega = *reinterpret_cast<const Vector*>(entity + 0x32c);
+    const auto omega = Finite(rawOmega) ? rawOmega : Vector(0, 0, 0);
+    PendingBody body{odf, pose, velocity, HitDirection(attacker, pose.posit, pose.front), GetTime(), victim, !pilot, {}, {}, nullptr, false, omega};
     std::vector<const unsigned char*> nodes;
     ReadRig(entity, body.bones, nodes, &body.parents);
 #ifdef VRV_TEST_HOOKS
@@ -605,9 +682,11 @@ inline void __cdecl Sniped(const engine185::Registers* registers) {
     const auto front = Unit(Vector(transform.front.x, 0, transform.front.z), Vector(0, 0, 1));
     const auto direction = HitDirection(static_cast<Handle>(registers->edi), position, front);
     const auto velocity = *reinterpret_cast<const Vector*>(craft + 0x320);
+    const auto rawOmega = *reinterpret_cast<const Vector*>(craft + 0x32c);
+    const auto omega = Finite(rawOmega) ? rawOmega : Vector(0, 0, 0);
     const auto spawn = Add(position, Add(Scale(direction, 0.4f), Vector(0, 0.4f, 0)));
     if(Finite(spawn)) pending.push_back({odf,
-        Matrix(Vector(front.z, 0, -front.x), Vector(0, 1, 0), front, spawn), velocity, direction, GetTime(), 0, false, {}, {}});
+        Matrix(Vector(front.z, 0, -front.x), Vector(0, 1, 0), front, spawn), velocity, direction, GetTime(), 0, false, {}, {}, nullptr, false, omega});
 }
 
 inline bool WriteCall(unsigned char* target, const unsigned char* bytes) {
@@ -652,6 +731,7 @@ inline void Reset() {
     replaced.clear();
     walkerGround.clear();
     blastCount = nextBlast = 0;
+    lastTurnTime = -1.0f;
 }
 inline bool Remove() {
     Reset();
@@ -684,13 +764,35 @@ inline void Turn(Settings next, bool (*loadSkin)(const std::string&, meshskin::M
     if(!image) return;
     settings = next;
     const float now = GetTime();
+    if(lastTurnTime >= 0.0f && now < lastTurnTime) {
+        // Save/load or mission time rewind: discard stale corpse clocks so new falls run cleanly.
+        corpses.clear(); pending.clear(); carriers.clear(); replaced.clear();
+        blastCount = nextBlast = 0;
+    }
+    lastTurnTime = now;
     for(auto it = replaced.begin(); it != replaced.end();)
-        if(now - it->second > 5.0f) it = replaced.erase(it); else ++it;
-    corpses.erase(std::remove_if(corpses.begin(), corpses.end(), [&](const Corpse& corpse) {
-        return Entity(corpse.handle) != corpse.entity || now - corpse.seen > 5.0f;
-    }), corpses.end());
-    // Native emitters simulate on the carrier transform between mesh draws.
-    for(auto& corpse : corpses) if(corpse.movedEntity && settings.walker) {
+        if(now - it->second > 8.0f) it = replaced.erase(it); else ++it;
+    // Never evict a settled carried corpse just because the camera looked away for >5s;
+    // doing so caused the carrier to re-spawn upright and fall a second time when seen again.
+    // Unsupported carried rigs are pruned immediately so they do not hold carrier slots forever.
+    for(auto it = corpses.begin(); it != corpses.end();) {
+        if(Entity(it->handle) != it->entity) { it = corpses.erase(it); continue; }
+        if(!it->supported) {
+            const auto carrierIt = carriers.find(it->handle);
+            if(carrierIt != carriers.end()) {
+                const Handle h = carrierIt->first;
+                carriers.erase(carrierIt);
+                RemoveObject(h);
+            }
+            it = corpses.erase(it);
+            continue;
+        }
+        if(carriers.count(it->handle) != 0) { ++it; continue; }
+        if(now - it->seen > 5.0f) it = corpses.erase(it);
+        else ++it;
+    }
+    // Native emitters and frustum culling follow the carrier transform between mesh draws.
+    for(auto& corpse : corpses) if(corpse.movedEntity && (corpse.walker ? settings.walker : settings.pilot)) {
         SetPosition(corpse.handle, *corpse.movedEntity);
         corpse.movedEntity.reset();
     }
@@ -708,7 +810,9 @@ inline void Turn(Settings next, bool (*loadSkin)(const std::string&, meshskin::M
     }
     for(auto& shot : pending) {
         if(!(shot.walker ? settings.walker : settings.pilot)) continue;
-        if(carriers.size() >= MaxBodies || now - shot.time > 0.5f || !DoesFileExist((shot.odf + ".odf").c_str())) continue;
+        if(now - shot.time > 0.5f || !DoesFileExist((shot.odf + ".odf").c_str())) continue;
+        while((carriers.size() >= MaxBodies || corpses.size() >= MaxBodies) && EvictOneCorpse()) {}
+        if(carriers.size() >= MaxBodies) continue;
         const Handle h = BuildObject(shot.odf.c_str(), 0, shot.pose);
         if(!h) continue;
         if(shot.walker) {

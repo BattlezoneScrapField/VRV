@@ -66,7 +66,7 @@ $ordersCpp = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.cpp'
 Assert ($ordersCpp -match [regex]::Escape('kTAIL_TAG26 = 0x51544E48')) 'UnitOrders defines SaveTail HNTQ tag (kTAIL_TAG26).'
 Assert ($ordersCpp -match [regex]::Escape('TransferWaypoints(false)') -and $ordersCpp -match [regex]::Escape('TransferWaypoints(true)')) 'UnitOrders serializes and loads Satellite waypoints & control groups.'
 Assert ($ordersCpp -match [regex]::Escape('WaypointPlanner::kNetTag')) 'UnitOrders handles NativeOrderStream tag 9 lockstep waypoint packets.'
-Assert ($ordersCpp -match [regex]::Escape('fresh && GameWindowForeground() && CanUseTacticalInput() && !vrv::satrts::IsSatelliteActive()')) 'Pocket Service Pod Q hotkey is blocked while Satellite View is active (T-997).'
+Assert ($ordersCpp -match 'm_PocketKeyDown = down;\s*if\(fresh\b[^{}]*?!vrv::satrts::IsSatelliteActive\(\)[^{}]*?\)\s*\{') 'Portable Service Pod hotkey is blocked while Satellite View is active (T-997).'
 
 $buildCmd = [IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
 foreach ($name in 'SRC_Strategy02', 'SRC_Instant', 'SRC_deathmatch01', 'SRC_mpinstant', 'SRC_StratCTF') {

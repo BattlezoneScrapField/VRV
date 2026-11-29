@@ -48,6 +48,8 @@ UnitOrders::~UnitOrders() {}
 // Engine object pointers are outside this typed serialization/handle fixture.
 void UnitOrders::UpdateNativeJetSave(int) {}
 void UnitOrders::RestoreNativeJets() {}
+static float fixtureTime = 100.0f;
+float GetTime() { return fixtureTime; }
 int GetCurWorld() { return 0; }
 namespace vrv { namespace satrts {
 static SelectionController s_stubGroups;
@@ -231,6 +233,66 @@ int main()
 		Check(!source.TransferPocket(false), "the pool never writes a cooldown past every rule");
 		Of(8).cooldown = -1.0;
 		Check(!source.TransferPocket(false), "the pool never writes a negative cooldown");
+	}
+
+	{
+		// T-1025: Untouchable per-unit states survive save/join with handle conversion
+		// and exact applied-bonus recovery so MPI peers stay lockstep identical.
+		using namespace vrv::untouchable;
+		Reset();
+		auto &u1 = States()[41];
+		u1.moveSeconds = 180.0 + 1.0 / 30.0;
+		u1.lockout = 0.0;
+		u1.hasPos = true; u1.x = 12.5f; u1.y = 3.0f; u1.z = -45.25f;
+		u1.kind = UnitKind::Tracked;
+		u1.lastAppliedBonus = 0.15002778f;
+		u1.lastDeployed = true;
+		float fields[kTRACKED_FIELDS] = { 5.1f, 9.7f, 0.91f, 32.8f, 10.3f, 11.9f };
+		ApplyTracked(u1, fields);
+		const State host = u1;
+		auto &u2 = States()[42];
+		u2.moveSeconds = 0.0;
+		u2.lockout = 17.5 + 1.0 / 30.0;
+		u2.hasPos = true; u2.x = -8.0f; u2.y = 1.0f; u2.z = 9.0f;
+		u2.lastAppliedBonus = 0.0f;
+		bytes.clear();
+		Check(source.TransferUntouchable(false), "Untouchable states save cleanly");
+		const auto savedUntouchable = bytes;
+		cursor = 0;
+		Check(joined.TransferUntouchable(true) && cursor == bytes.size(), "Untouchable states load cleanly");
+		Check(joined.m_UntouchableTailLoaded && Pending().size() == 2, "loaded Untouchable records wait for PostLoad conversion");
+		Reset(); // Session reset between LoadTail and PostLoadTail must not wipe Pending().
+		joined.ConvertUntouchable();
+		Check(!joined.m_UntouchableTailLoaded && Pending().empty(), "Untouchable conversion runs once");
+		Check(States().count(41) == 0 && States().count(100041) == 1 && States().count(100042) == 1,
+			"Untouchable handles convert on join");
+		const auto &r1 = States().at(100041);
+		Check(r1.moveSeconds == host.moveSeconds && r1.lastAppliedBonus == host.lastAppliedBonus &&
+			r1.hasPos && r1.x == 12.5f && r1.z == -45.25f, "Untouchable progress, position, and applied bonus survive join exactly");
+		Check(r1.kind == UnitKind::Tracked && r1.lastDeployed && r1.hasTracked &&
+			memcmp(r1.trackedBase, host.trackedBase, sizeof(host.trackedBase)) == 0 &&
+			memcmp(r1.trackedLast, host.trackedLast, sizeof(host.trackedLast)) == 0,
+			"Untouchable native parameter baseline and update guard survive join exactly");
+		const auto &r2 = States().at(100042);
+		Check(r2.moveSeconds == 0.0 && r2.lockout == 17.5 + 1.0 / 30.0 && r2.loadedAppliedBonus == 0.0f,
+			"Untouchable hit lockout survives join exactly");
+		// Truncated / out-of-range Untouchable records refuse.
+		bytes = savedUntouchable; bytes.pop_back(); cursor = 0;
+		Check(!joined.TransferUntouchable(true), "truncated Untouchable block refuses");
+		bytes = savedUntouchable;
+		double badMove = 300.001;
+		memcpy(bytes.data() + 4 * sizeof(int), &badMove, sizeof(badMove));
+		cursor = 0;
+		Check(!joined.TransferUntouchable(true), "out-of-range Untouchable movement time refuses");
+		bytes.clear(); cursor = 0;
+		int legacy[] = {1, 41, 180000, 0, 1, 150000};
+		float position[] = {12.5f, 3.0f, -45.25f};
+		Check(Write(legacy, 6) && Write(position, 3) && joined.TransferUntouchable(true, true) && cursor == bytes.size(),
+			"legacy HNTZ Untouchable records retain their original layout");
+		joined.ConvertUntouchable();
+		Check(States().at(100041).moveSeconds == 180.0 && States().at(100041).loadedAppliedBonus == 0.15f,
+			"legacy HNTZ restores the approximate timer and baseline recovery input");
+		Reset();
 	}
 
 	UnitDefense defense, resumed;

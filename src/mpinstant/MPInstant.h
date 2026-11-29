@@ -37,6 +37,8 @@ public:
 	// (preferred, if found) or ODF2 as its name, modified by the
 	// race. Sets group, if specified. Returns the handle
 	Handle BuildStartingVehicle(int Team, int Race, char *ODF1, char *ODF2, char *Where, int aGrp = -1);
+	Handle BuildStartingVehicleNear(int Team, int Race, const char *ODF1, const char *ODF2, const char *Where,
+		Handle Recycler, float MinRadius, float MaxRadius);
 
 	// h points to a CPU scav (regular or hover). Add it to the lists,
 	// delete some older ones as needed. Same rules as for AddObject--

@@ -11,7 +11,7 @@ try {
     $implementation=''
     $signatures=@('bool UseKillfeedFiles(','void EnsureWorkshopRuntimeUi()','void ReleaseWorkshopRuntimeData()')
     if($text.Contains('static std::string PresentationMount(')){$signatures=@('static std::string PresentationMount(')+$signatures}
-    if(-not $text.Contains('MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation,true)')){throw 'Killfeed cache requires its previous resource indexes to remain reachable.'}
+    if(-not ($text.Contains('MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation,true)') -or ($text.Contains('MountAccumulatingFiles(killfeedFiles,"killfeed",files,cfg)') -and $text.Contains('session.AdoptFiles(names)')))){throw 'Killfeed cache requires its previous resource indexes to remain reachable.'}
     if($text.Contains('void DropPresentation(')){$signatures=@('void DropPresentation(')+$signatures}
     foreach($signature in $signatures) {
         $start=$text.IndexOf($signature)

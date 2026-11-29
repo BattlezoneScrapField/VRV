@@ -39,7 +39,7 @@ try {
 		throw 'The Instant Action screen''s Launch button and map double click must mark the launch (New-InstantPages.ps1).'
 	}
 	if ($main -notmatch 'CreateInteger\("vrv\.ia\.pending", 0\);') { throw 'The Instant Action screen does not create vrv.ia.pending.' }
-	if ($main -notmatch 'OnEvent\("Control::StartFadeInSelf"\)\s*\{\s*Cmd\("shell\.instant\.load"\);\s*cmd\("shell\.instant\.loadData"\);[^}]*?Exec\("vrv_instant_values\.cfg"\);\s*\}') {
+	if ($main -notmatch 'OnEvent\("Control::StartFadeInSelf"\)\s*\{[^}]*?Cmd\("shell\.instant\.load"\);\s*cmd\("shell\.instant\.loadData"\);[^}]*?Exec\("vrv_instant_values\.cfg"\);\s*\}') {
 		throw 'The screen must run vrv_instant_values.cfg last in its start (after load, loadData and the defaults).'
 	}
 	$pages = @(Get-ChildItem -LiteralPath $shell -Filter 'bzshell_instant_xo_VRV*.cfg')

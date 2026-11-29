@@ -1,4 +1,5 @@
 #include "HoverAces.h"
+#include "HostPolicy.h"
 #include "VrvLog.h"
 #include "VrvPreferences.h"
 #include "NativeHover.h"
@@ -436,6 +437,7 @@ void HoverAces::PredictNative(int World, int NativeTurn)
 {
 	if(World==0) {m_PredictionOffset=m_PredictionTurn-NativeTurn;return;}
 	if(World<1 || World>2) return;
+	const bool policyOn=vrv::hostpolicy::SessionEffective(vrv::hostpolicy::HoverAces);
 	for(const auto& plan:m_NativePrediction[World-1]) {
 		if(!plan.sequence || plan.tps<=0) continue;
 		const int TPS=plan.tps,Turn=NativeTurn+plan.offset;
@@ -444,7 +446,7 @@ void HoverAces::PredictNative(int World, int NativeTurn)
 		float* altitude=vrv::physics::HoverAltitude(h);
 		if(!altitude) continue;
 		float base=plan.base;bool owned=true;
-		if(IsPlayer(h) || IsDeployed(h)) {
+		if(!policyOn || IsPlayer(h) || IsDeployed(h)) {
 			vrv::hover::Step(altitude,base,owned,false,false,0,0,0,TPS);continue;
 		}
 		const Settings& S=plan.settings;
@@ -462,6 +464,7 @@ void HoverAces::PredictNative(int World, int NativeTurn)
 void HoverAces::CopyNativePrediction(int Sequence, int World)
 {
 	if(World<1 || World>2) return;
+	const bool policyOn=vrv::hostpolicy::SessionEffective(vrv::hostpolicy::HoverAces);
 	for(int a=0;a<m_NumCraft;++a) {
 		if(!m_Handle[a] || (m_Handle[a]&0xfffff)!=Sequence || !m_PredictionReady[a]) continue;
 		NativePrediction plan;
@@ -471,7 +474,7 @@ void HoverAces::CopyNativePrediction(int Sequence, int World)
 		const int group=team>0 && team<MAX_TEAMS?m_PredictionGroup[team]:NO_GROUP;
 		if(group>=0 && group<NUM_GROUPS) {
 			plan.settings=m_Settings[group];
-			plan.enabled=plan.settings.On && plan.roll*100.0f<plan.settings.Chance;
+			plan.enabled=policyOn && plan.settings.On && plan.roll*100.0f<plan.settings.Chance;
 		}
 		// The plan is pinned to this world's native snapshot. Later world-zero
 		// settings/engagement changes must not leak backward into its catch-up.

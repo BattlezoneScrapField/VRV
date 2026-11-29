@@ -64,7 +64,11 @@ static float TerrainFindFloor(float x,float) {return fixtureTerrain==1 && x>30?1
 static bool GetAllGameObjectHandles(size_t& count,Handle* out) {
     count=static_cast<size_t>(fixtureObjectCount);if(out)for(int i=0;i<fixtureObjectCount;++i)out[i]=i+1;return true;
 }
-namespace vrv {namespace physics {inline unsigned char* JetActor(int) {return reinterpret_cast<unsigned char*>(100);}}}
+static int fixtureTurn=1;
+static double fixtureTime=1.0;
+static void* GetModuleHandleW(const wchar_t*) {return nullptr;}
+static double GetTime() {return fixtureTime;}
+namespace vrv {namespace physics {inline unsigned char* JetActor(int) {return reinterpret_cast<unsigned char*>(100);} inline int NativeJetTurn(unsigned char*) {return fixtureTurn;}}}
 #include "AiJetHost.h"
 static int checks=0;
 static void Check(bool ok,const char* what) {++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",what);std::exit(1);}}
@@ -207,21 +211,21 @@ int main() {
     Check(!terrainescape::Find({2,33,0},escape,precipice),"a tempting downhill endpoint across a precipice is refused");
     fixtureObjectCount=42;fixtureCommand=CMD_ATTACK;fixturePose.posit={0,3,0};targetPosition={60,35,0};
     JetBoost::Reset(state);collisionReads=0;
-    for(int i=0;i<40;++i) aijet::Control(1,100,state,rules,true,50000);
+    for(int i=0;i<40;++i) {++fixtureTurn;aijet::Control(1,100,state,rules,true,50000);}
     const int coldReads=collisionReads;
-    for(int i=0;i<40;++i) aijet::Control(1,100,state,rules,true,50000);
+    for(int i=0;i<40;++i) {++fixtureTurn;aijet::Control(1,100,state,rules,true,50000);}
     std::printf("AI Jet obstacle definition reads: cold=%d, warm=%d (40 obstacles, 40 physics calls)\n",coldReads,collisionReads-coldReads);
     Check(coldReads==2 && collisionReads==coldReads,"native AI physics resolves missing obstacle radii once per hull type");
-    changedObstacle=true;aijet::Control(1,100,state,rules,true,50000);
+    changedObstacle=true;++fixtureTurn;aijet::Control(1,100,state,rules,true,50000);
     Check(collisionReads==coldReads+1,"a changed obstacle hull resolves its own definition instead of reusing handle data");
     // T-863 host: a structure at a ground target screens every line to it,
     // and no hop can clear it (refused in flight planning); a craft there,
     // still or moving, screens nothing, so no hop is even considered.
-    fixtureObjectCount=3;targetPosition={60,3,0};JetBoost::Reset(state);fixtureBuilding=true;
+    fixtureObjectCount=3;targetPosition={60,3,0};JetBoost::Reset(state);fixtureBuilding=true;++fixtureTurn;
     const int refusedBefore=aijet::auditCounts[aijet::Flight],unusedBefore=aijet::auditCounts[aijet::NoUse];
     Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditCounts[aijet::Flight]==refusedBefore+1,
         "a structure at the target asks for a clear-shot hop that cannot clear it: refused");
-    fixtureBuilding=false;
+    fixtureBuilding=false;++fixtureTurn;
     Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditCounts[aijet::NoUse]==unusedBefore+1 &&
         aijet::auditCounts[aijet::Flight]==refusedBefore+1,"a craft at the target does not screen: no tactic, no hop");
     fixtureObjectCount=1;targetPosition={60,35,0};

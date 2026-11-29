@@ -41,6 +41,9 @@ inline bool Readable(const void* address,size_t bytes)
 inline unsigned char* VerifiedImage(HMODULE module)
 {
     auto* image=reinterpret_cast<unsigned char*>(module);
+    if(!image) return nullptr;
+    static HMODULE cachedLive=nullptr;
+    if(module==cachedLive) return image;
     if(!Readable(image,sizeof(IMAGE_DOS_HEADER))) return nullptr;
     const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
     if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)) || dos->e_lfanew>0x1000) return nullptr;
@@ -48,6 +51,7 @@ inline unsigned char* VerifiedImage(HMODULE module)
     if(!Readable(nt,sizeof(*nt)) || nt->Signature!=IMAGE_NT_SIGNATURE ||
        nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 || nt->FileHeader.TimeDateStamp!=EngineTimestamp ||
        nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC || nt->OptionalHeader.SizeOfImage!=EngineImageSize) return nullptr;
+    if(module==GetModuleHandleW(nullptr)) cachedLive=module;
     return image;
 }
 

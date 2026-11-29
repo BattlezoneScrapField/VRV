@@ -12,6 +12,8 @@
 #pragma comment(lib, "user32.lib")
 using namespace vrv;
 using namespace vrv::hudcursor;
+using FillRectFn = void (*)(int l, int t, int r, int b, unsigned argb);
+using HudOverlayFn = void (*)(FillRectFn fill);
 
 static HWND fixtureGame=reinterpret_cast<HWND>(1);
 static bool focused=true,positionOk=true,rectOk=true,registerOk=true,faultInFill=false;
@@ -123,6 +125,24 @@ static void Arrow(){
     faultInFill=true;fills.clear();GuardedArrow();faultInFill=false;
     Check(fills.size()==1&&g_ArrowOff&&fakeFlags==0x801,"a fault turns the arrow off and gives the scale back");
     fills.clear();GuardedArrow();Check(fills.empty(),"after a fault no more arrow");g_ArrowOff=false;
+
+    // 2D pixel HUD overlay (Tactical Radar 3D brackets): draws unscaled without the cursor arrow when
+    // the cursor thread is off, suppresses itself under NativeUI modals, and isolates faults.
+    static int overlayCalls=0;
+    overlayCalls=0;
+    auto sampleOverlay=[](FillRectFn fill){++overlayCalls;fill(10,20,30,40,0xeeff5032u);};
+    s.thread=0;g_HudOverlay=sampleOverlay;g_OverlayOff=false;fills.clear();fakeFlags=0x801;
+    GuardedArrow();
+    Check(overlayCalls==1&&fills.size()==1&&fills[0].l==10&&fills[0].t==20&&fills[0].r==30&&fills[0].b==40&&fills[0].flags==0x001&&fakeFlags==0x801,
+        "overlay draws unscaled pixel rects without drawing the cursor arrow when cursor is off");
+    *reinterpret_cast<int *>(g_Image+menukeys::kRVA_CURSOR_COUNT)=1;
+    fills.clear();GuardedArrow();
+    Check(overlayCalls==1&&fills.empty(),"overlay suppresses itself while native modal/Escape UI is active");
+    *reinterpret_cast<int *>(g_Image+menukeys::kRVA_CURSOR_COUNT)=0;
+    faultInFill=true;fills.clear();GuardedArrow();faultInFill=false;
+    Check(g_OverlayOff&&fakeFlags==0x801,"an overlay fault turns off only the overlay and restores UI scale");
+    g_HudOverlay=nullptr;g_OverlayOff=false;fills.clear();
+
     g_Image=nullptr;fakeFlags=0x801;GuardedArrow();Check(fills.empty()&&fakeFlags==0x801,"out of the paint nothing is touched");
 }
 

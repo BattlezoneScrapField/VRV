@@ -157,6 +157,7 @@ void CpuTactics::Init(void)
 	m_MinX = m_MinZ = -1.0e6f;
 	m_MaxX = m_MaxZ = 1.0e6f;
 	memset(m_View, 0, sizeof(m_View));
+	m_ServiceTrips.clear();
 }
 
 void CpuTactics::Configure(int Brain, int ScrapLevel)
@@ -1901,6 +1902,7 @@ bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken
 		Goto(h, to, kTACTICS_PRIORITY);
 		if(NumTaken < MAX_OP_UNITS)
 			Taken[NumTaken++] = pod;
+		TrackServiceTrip(h);
 		VrvLog("Tactics: team %d unit %d leaves for %s at pod %d, %.0f m off (hp %.0f%%, ammo %.0f%%)", Team, h,
 			hurt ? "repair" : "ammo", pod, DistanceXZ(at, to), 100.0f * GetHealth(h), 100.0f * ammo);
 		return true;
@@ -1910,6 +1912,7 @@ bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken
 		return false;
 	const Vector home = SafeGroundNear(V.home.x, V.home.z, 45.0f);
 	Goto(h, home, kTACTICS_PRIORITY);
+	TrackServiceTrip(h);
 	VrvLog("Tactics: team %d unit %d goes home for %s, no pod serves it (hp %.0f%%, ammo %.0f%%)", Team, h,
 		hurt ? "repair" : "ammo", 100.0f * GetHealth(h), 100.0f * ammo);
 	return true;
@@ -1939,17 +1942,31 @@ void CpuTactics::RepairIdleRigs(void)
 		if(pod == 0)
 			continue;
 		Goto(h, Pos(pod), kTACTICS_PRIORITY);
+		TrackServiceTrip(h);
 		VrvLog("Tactics: team %d idle rig %d at %.0f%% drives to repair pod %d", T.team, h, 100.0f * GetHealth(h), pod);
 	}
 }
 
-// T-911 (PocketService.h, owner SRC-794): on its own repair trip a craft
-// spends a pocket service charge instead of driving off, as long as it has
-// one and was not hit in the last 15 s. The charge repairs and reloads it in
-// place. True: serviced, the operation keeps it.
-bool CpuTactics::AiPocketService(int Team, Handle h)
+void CpuTactics::TrackServiceTrip(Handle h)
 {
-	if((h == 0) || !IsAround(h) || !NeedsService(h))
+	if((h == 0) || !vrv::pocket::HasCharges(h))
+		return;
+	if(std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) == m_ServiceTrips.end())
+		m_ServiceTrips.push_back(h);
+}
+
+// T-911 (PocketService.h, owner SRC-794), T-1030 (SRC-903): on its own repair
+// or rearm trip a craft spends pocket service charges whenever it has charges
+// and was not hit in the last 15 s (skipping immediately if 0 charges remain).
+bool CpuTactics::AiPocketService(int Team, Handle h, bool OnTrip)
+{
+	if((h == 0) || !IsAround(h) || !IsAlive2(h) || !vrv::pocket::HasCharges(h))
+		return false;
+	const float health = GetHealth(h), maxAmmo = GetMaxAmmo(h), ammo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
+	const bool needs = OnTrip
+		? vrv::pocket::NeedsTripService(health, ammo, maxAmmo)
+		: vrv::pocket::NeedsService(health, ammo, maxAmmo);
+	if(!needs)
 		return false;
 	const auto &hits = vrv::combat::LastHits();
 	const auto hit = hits.find(h);
@@ -1965,17 +1982,88 @@ bool CpuTactics::AiPocketService(int Team, Handle h)
 		newHealth = maxHealth;
 	if(newHealth > GetCurHealth(h))
 		SetCurHealth(h, newHealth);
-	const long maxAmmo = (long)GetMaxAmmo(h);
-	if(maxAmmo > 0)
+	const long maxAmmoPts = (long)maxAmmo;
+	if(maxAmmoPts > 0)
 	{
 		long newAmmo = GetCurAmmo(h) + vrv::pocket::kSERVICE_HEAL;
-		if(newAmmo > maxAmmo)
-			newAmmo = maxAmmo;
+		if(newAmmo > maxAmmoPts)
+			newAmmo = maxAmmoPts;
 		if(newAmmo > GetCurAmmo(h))
 			SetCurAmmo(h, newAmmo);
 	}
-	VrvLog("Tactics: team %d unit %d spends a pocket service charge in the field (%d left)", Team, h, state.charges);
+	VrvLog("Tactics: team %d unit %d spends a pocket service charge %s (%d left)", Team, h,
+		OnTrip ? "on its service trip" : "in the field", state.charges);
 	return true;
+}
+
+// T-1030 (SRC-903): while an AI craft is driving back to base or a pod for
+// repair/rearm (tracked service trips or native CMD_GET_REPAIR/CMD_GET_RELOAD),
+// keep activating Portable Service Pod across the entire trip while charges > 0,
+// and end the trip early once restored. Craft with 0 charges are skipped at once.
+void CpuTactics::AiPocketTrips(void)
+{
+	std::vector<Handle> candidates;
+	std::vector<Handle> kept;
+	kept.reserve(m_ServiceTrips.size());
+	for(Handle h : m_ServiceTrips)
+	{
+		if((h == 0) || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || Owns(h) || !vrv::pocket::HasCharges(h))
+			continue;
+		const int team = GetTeamNum(h);
+		if((team <= 0) || (team >= MAX_TEAMS) || !m_TeamOn[team])
+			continue;
+		const int cmd = GetCurrentCommand(h);
+		if((cmd != CMD_GO) && (cmd != CMD_GET_REPAIR) && (cmd != CMD_GET_RELOAD) && (cmd != CMD_NONE))
+			continue;
+		const float maxAmmo = GetMaxAmmo(h), ammo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
+		if(!vrv::pocket::NeedsTripService(GetHealth(h), ammo, maxAmmo))
+			continue;
+		kept.push_back(h);
+		candidates.push_back(h);
+	}
+	m_ServiceTrips.swap(kept);
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if(!T.mobile || ((T.kind != K_COMBAT) && !T.constructor) || (T.team <= 0) || (T.team >= MAX_TEAMS) ||
+			!m_TeamOn[T.team] || !IsAround(T.h) || !IsAlive2(T.h) || IsPlayer(T.h))
+			continue;
+		if(!vrv::pocket::HasCharges(T.h))
+			continue;
+		const int cmd = GetCurrentCommand(T.h);
+		if((cmd != CMD_GET_REPAIR) && (cmd != CMD_GET_RELOAD))
+			continue;
+		const float maxAmmo = GetMaxAmmo(T.h), ammo = (maxAmmo > 0.0f) ? GetAmmo(T.h) : 1.0f;
+		if(!vrv::pocket::NeedsTripService(GetHealth(T.h), ammo, maxAmmo))
+			continue;
+		if(std::find(candidates.begin(), candidates.end(), T.h) == candidates.end())
+			candidates.push_back(T.h);
+	}
+	if(candidates.empty())
+		return;
+	// Shared object sequence order preserves MPI lockstep determinism (T-945).
+	std::sort(candidates.begin(), candidates.end(), [](Handle a, Handle b) {
+		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (a < b);
+	});
+	for(Handle h : candidates)
+	{
+		if(!vrv::pocket::HasCharges(h))
+			continue;
+		const int team = GetTeamNum(h);
+		if(!AiPocketService(team, h, true))
+			continue;
+		const float maxAmmo = GetMaxAmmo(h), ammo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
+		const bool restored = !vrv::pocket::NeedsTripService(GetHealth(h), ammo, maxAmmo);
+		if(restored || !vrv::pocket::HasCharges(h))
+			m_ServiceTrips.erase(std::remove(m_ServiceTrips.begin(), m_ServiceTrips.end(), h), m_ServiceTrips.end());
+		if(restored)
+		{
+			const int cmd = GetCurrentCommand(h);
+			if((cmd == CMD_GO) || (cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD))
+				Stop(h, 0);
+		}
+	}
 }
 
 // T-911: an AI craft serviced at a bay with hull and ammo whole stocks both
@@ -2604,6 +2692,7 @@ void CpuTactics::Execute(int Turn, int TPS)
 		return;
 	Scan();
 	PocketStock();
+	AiPocketTrips();
 	for(int t = 1; t < MAX_TEAMS; ++t)
 		if(m_TeamOn[t])
 		{
@@ -2757,6 +2846,7 @@ bool CpuTactics::Load(void)
 	m_ScrapLevel = header[3];
 	if((m_Brain < EASY) || (m_Brain > HARD) || (m_ScrapLevel < SCRAP_LEGACY) || (m_ScrapLevel >= NUM_SCRAP_LEVELS))
 		return false;
+	m_ServiceTrips.clear();
 	for(int t = 0; t < MAX_TEAMS; ++t)
 		if((m_Round[t] < 0) || (m_Round[t] > 2))
 			m_Round[t] = 0;

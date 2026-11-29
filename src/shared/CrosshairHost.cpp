@@ -874,6 +874,12 @@ void Update()
 		VrvLog("Crosshair: %s, colour %s, cursor %s at %d%%, radar %s (VRV-crosshair.txt)", kPACKS[s.pack].name, Describe(s.tint[kTINT_RETICLES]).c_str(), Describe(s.tint[kTINT_CURSOR]).c_str(), Percent(s.cursorSize), Describe(s.tint[kTINT_RADAR]).c_str());
 		return;
 	}
+	const bool raceChanged = gRaceProfile != s.appliedRace;
+	static unsigned s_IdlePoll = 0;
+	if(!raceChanged && !s.previewFront && s.settle >= kSETTLE_TICKS &&
+		IFace_GetInteger("options.entered") == 0 && !IFace_IsActive(kPAGE) &&
+		(++s_IdlePoll & 15u) != 0)
+		return;
 	const int now = Clamp(IFace_GetInteger(kPACK_VAR));
 	const int size = ClampSize(IFace_GetInteger(kSIZE_VAR));
 	const int cursorSize = ClampSize(IFace_GetInteger(kCURSOR_SIZE_VAR));
@@ -892,7 +898,6 @@ void Update()
 	ShowTab();
 	ShowPick(now);
 	ShowSize(now, size, cursorSize, tint, cursorSource);
-	const bool raceChanged = gRaceProfile != s.appliedRace;
 	const bool sheets = now != s.pack || size != s.size || tint[kTINT_RETICLES] != s.tint[kTINT_RETICLES] || raceChanged;
 	const bool cursorConfigChanged = cursorSize != s.cursorSize || cursorSource != s.cursorSource || raceChanged;
 	const bool cursor = tint[kTINT_CURSOR] != s.tint[kTINT_CURSOR] || cursorConfigChanged;

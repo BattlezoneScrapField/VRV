@@ -5,6 +5,7 @@
 
 #include <AiCmds.h>
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -391,19 +392,34 @@ void WorldRules::CleanUpScrap(void)
 	if(!GetAllGameObjectHandles(count, &handles[0]))
 		return;
 
-	std::vector<Handle> scrap;
+	struct ScrapEntry { Handle h; Vector pos; unsigned seq; };
+	std::vector<ScrapEntry> scrap;
 	char objClass[64];
 	for(size_t i = 0; i < count; ++i)
 	{
 		if(GetObjInfo(handles[i], Get_GOClass, objClass) && IsClass(objClass, "CLASS_SCRAP"))
-			scrap.push_back(handles[i]);
+		{
+			Vector pos(0.0f, 0.0f, 0.0f);
+			GetPosition(handles[i], pos);
+			scrap.push_back({ handles[i], pos, static_cast<unsigned>(handles[i]) & 0xfffffu });
+		}
 	}
 	if(scrap.size() <= (size_t)MAX_LOOSE_SCRAP)
 		return;
 
+	// MPI determinism: sort canonically by shared sequence and world position so
+	// every peer removes the exact same excess scrap pieces regardless of local table order.
+	std::sort(scrap.begin(), scrap.end(), [](const ScrapEntry &a, const ScrapEntry &b) {
+		if(a.seq != b.seq) return a.seq < b.seq;
+		if(a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
+		if(a.pos.z != b.pos.z) return a.pos.z < b.pos.z;
+		if(a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
+		return a.h < b.h;
+	});
+
 	const size_t extra = scrap.size() - (MAX_LOOSE_SCRAP - kSCRAP_CLEANUP_MARGIN);
 	for(size_t i = 0; i < extra; ++i)
-		RemoveObject(scrap[i]);
+		RemoveObject(scrap[i].h);
 	VrvLog("Loose scrap: %d pieces, removed the oldest %d", (int)scrap.size(), (int)extra);
 }
 

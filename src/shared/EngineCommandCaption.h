@@ -47,6 +47,9 @@ public:
         hidden_=hidden;
         image_=image;
         auto* control=Find();
+        if(!control) return false;
+        if(control==control_ && image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)) &&
+           *reinterpret_cast<void***>(control)==table_+1) return true;
         if(!vrv::messages::Readable(control,0x2bc)) return false;
         auto** table=*reinterpret_cast<void***>(control);
         if(control==control_ && table==table_+1) return true;

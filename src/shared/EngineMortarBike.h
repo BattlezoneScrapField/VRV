@@ -32,14 +32,14 @@ inline bool IsCombatWaitState(int state) {
     return state==5 || state==7 || state==10 || state==12 || state==15 || state==17;
 }
 
-inline bool ShouldReturnToChase(const unsigned char* task,int world,int turn) {
-    if(!task || !messages::Readable(task,0x154))return false;
+inline bool ShouldReturnToChase(const unsigned char* task,int world,int turn,bool trustedLive=false) {
+    if(!task || (trustedLive ? (reinterpret_cast<std::uintptr_t>(task)<0x10000u) : !messages::Readable(task,0x154)))return false;
     const void* target=*reinterpret_cast<const void* const*>(task+0xb4);
     const int state=*reinterpret_cast<const int*>(task+0x11c);
     const int nextState=*reinterpret_cast<const int*>(task+0x12c);
     const bool canFire=task[0x14c]!=0;
     const unsigned char* owner=*reinterpret_cast<const unsigned char* const*>(task+0x14);
-    const int handle=(owner && messages::Readable(owner,0x2e4))
+    const int handle=(owner && (trustedLive ? (reinterpret_cast<std::uintptr_t>(owner)>=0x10000u) : messages::Readable(owner,0x2e4)))
         ?*reinterpret_cast<const int*>(owner+0x2e0)
         :static_cast<int>(reinterpret_cast<std::uintptr_t>(task));
     const int bucket=world&3;
@@ -84,10 +84,21 @@ class Adapter {
     engine185::EventHook hook_;
     unsigned char* image_=nullptr;
     int (*worldFn_)()=nullptr;
+    bool liveExe_=false;
+    mutable const unsigned char* verifiedClock_=nullptr;
     inline static Adapter* owner_=nullptr;
 
     int Turn() const {
-        if(!image_ || !messages::Readable(image_+ClockPtrRva,4))return -1;
+        if(!image_)return -1;
+        if(liveExe_) {
+            const auto* clock=*reinterpret_cast<const unsigned char* const*>(image_+ClockPtrRva);
+            if(!clock)return -1;
+            if(clock==verifiedClock_)return *reinterpret_cast<const int*>(clock+0x60);
+            if(!messages::Readable(clock,0x64))return -1;
+            verifiedClock_=clock;
+            return *reinterpret_cast<const int*>(clock+0x60);
+        }
+        if(!messages::Readable(image_+ClockPtrRva,4))return -1;
         const auto* clock=*reinterpret_cast<const unsigned char* const*>(image_+ClockPtrRva);
         return clock && messages::Readable(clock,0x64)?*reinterpret_cast<const int*>(clock+0x60):-1;
     }
@@ -95,27 +106,31 @@ class Adapter {
         auto* self=owner_;
         if(!self || !self->image_)return;
         auto* task=reinterpret_cast<unsigned char*>(r->edi);
-        if(!messages::Readable(task,0x154))return;
+        if(self->liveExe_ ? (reinterpret_cast<std::uintptr_t>(task)<0x10000u) : !messages::Readable(task,0x154))return;
         const auto* vtable=*reinterpret_cast<const unsigned char* const*>(task);
         if(vtable!=self->image_+VtableAttackRva && vtable!=self->image_+VtableSubAttackRva)return;
         const int world=self->worldFn_?self->worldFn_():0;
-        if(ShouldReturnToChase(task,world,self->Turn()))
+        if(ShouldReturnToChase(task,world,self->Turn(),self->liveExe_))
             *reinterpret_cast<int*>(task+0x12c)=2;
     }
 public:
     bool Install(HMODULE module,int (*worldFn)()=nullptr) {
+        if(owner_==this && module && liveExe_ && image_==reinterpret_cast<unsigned char*>(module))return true;
         auto* image=messages::VerifiedImage(module);
         if(!image || (owner_ && owner_!=this) || (image_ && image_!=image))return false;
         if(owner_==this && image_==image)return true;
         if(!messages::Readable(image+SimRva,sizeof(SimBytes)) ||
            std::memcmp(image+SimRva,SimBytes,sizeof(SimBytes)))return false;
         if(!hook_.Install(module,SimRva,SimBytes,sizeof(SimBytes),Sim))return false;
-        image_=image;worldFn_=worldFn;owner_=this;stalls.Reset();
+        image_=image;worldFn_=worldFn;owner_=this;verifiedClock_=nullptr;
+        liveExe_=(module==GetModuleHandleW(nullptr) && messages::Readable(image+ClockPtrRva,4));
+        stalls.Reset();
         return true;
     }
     bool Remove() {
         const bool ok=hook_.Remove();
         stalls.Reset();
+        liveExe_=false;verifiedClock_=nullptr;
         if(!ok)return false;
         image_=nullptr;worldFn_=nullptr;
         if(owner_==this)owner_=nullptr;

@@ -8,6 +8,8 @@ namespace vrv { namespace laserrocket {
 // serialization and prediction stay native. Only our ordnance bypasses the
 // stock descending-flight gate; no local camera data enters simulation.
 inline unsigned char* image=nullptr;
+inline bool liveExe=false;
+inline const unsigned char* verifiedClock=nullptr;
 inline engine185::EventHook gateHook,aimHook,finishHook,traceHook;
 struct Flight {
     std::uintptr_t identity=0;
@@ -33,13 +35,23 @@ inline bool Selected(int owner) {
     return false;
 }
 inline bool OurMissile(const unsigned char* missile) {
-    if(!messages::Readable(missile,0x420)) return false;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(missile)<0x10000u) : !messages::Readable(missile,0x420)) return false;
     const auto* kind=*reinterpret_cast<const unsigned char* const*>(missile+0x41c);
-    return messages::Readable(kind,0xa8) &&
+    return (liveExe ? (reinterpret_cast<std::uintptr_t>(kind)>=0x10000u) : messages::Readable(kind,0xa8)) &&
         std::memchr(kind+0x68,0,64) && !_stricmp(reinterpret_cast<const char*>(kind+0x68),"vrv_lmsl");
 }
 inline unsigned Tick() {
-    if(!image || !messages::Readable(image+0x4c8e18,4)) return 0;
+    if(!image) return 0;
+    if(liveExe) {
+        const auto* clock=*reinterpret_cast<const unsigned char* const*>(image+0x4c8e18);
+        if(!clock) return 0;
+        if(clock!=verifiedClock) {
+            if(!messages::Readable(clock,0x64)) return 0;
+            verifiedClock=clock;
+        }
+        return *reinterpret_cast<const unsigned*>(clock+0x60);
+    }
+    if(!messages::Readable(image+0x4c8e18,4)) return 0;
     const auto* clock=*reinterpret_cast<const unsigned char* const*>(image+0x4c8e18);
     return messages::Readable(clock,0x64)?*reinterpret_cast<const unsigned*>(clock+0x60):0;
 }
@@ -153,7 +165,7 @@ inline bool Remove() {
         overlayRegistered=false;
     }
     bool ok=finishHook.Remove();ok=traceHook.Remove()&&ok;ok=aimHook.Remove()&&ok;ok=gateHook.Remove()&&ok;
-    if(ok) image=nullptr;
+    if(ok) {image=nullptr;liveExe=false;verifiedClock=nullptr;}
     flights={};return ok;
 }
 inline bool Install(HMODULE module) {
@@ -175,6 +187,8 @@ inline bool Install(HMODULE module) {
         !finishHook.Install(module,0x23d4b8,finish,sizeof(finish),Finish) ||
         !traceHook.Install(module,0x23d319,trace,sizeof(trace),Trace)) {Remove();return false;}
     image=verified;
+    liveExe=(module==GetModuleHandleW(nullptr) && messages::Readable(verified+0x4c8e18,4));
+    verifiedClock=nullptr;
     reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f032)(&Render);
     overlayRegistered=true;return true;
 }

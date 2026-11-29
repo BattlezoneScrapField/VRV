@@ -80,6 +80,19 @@ namespace vrv
 			return (S.charges > 0) && (S.cooldown <= 0.0) && !HitBlocked(Now, LastHit);
 		}
 
+		// Zero disables that threshold. Full pools and craft without a pool
+		// never trigger a charge, even with the slider at 100%.
+		inline bool AtServiceThreshold(long Current, long Maximum, int Percent)
+		{
+			return (Percent > 0) && (Percent <= 100) && (Maximum > 0) && (Current < Maximum) &&
+				(static_cast<long long>(Current) * 100 <= static_cast<long long>(Maximum) * Percent);
+		}
+
+		inline bool NeedsAutoService(long Health, long MaxHealth, long Ammo, long MaxAmmo, int HpPercent, int AmmoPercent)
+		{
+			return AtServiceThreshold(Health, MaxHealth, HpPercent) || AtServiceThreshold(Ammo, MaxAmmo, AmmoPercent);
+		}
+
 		inline bool Use(State &S, double Now, double LastHit)
 		{
 			if(!Ready(S, Now, LastHit))
@@ -164,12 +177,30 @@ namespace vrv
 			return (Health < 0.30f) || ((MaxAmmo > 0.0f) && (Ammo <= 0.10f));
 		}
 
+		// T-1030 (SRC-903): while an AI craft is already driving back to base
+		// or a pod for repair/rearm, keep activating available pocket charges
+		// across the entire trip until restored to the repair-done threshold.
+		inline bool NeedsTripService(float Health, float Ammo, float MaxAmmo)
+		{
+			return (Health < 0.90f) || ((MaxAmmo > 0.0f) && (Ammo < 0.85f));
+		}
+
 		// One charge pool per craft, by its lockstep handle. A new craft
 		// starts whole; the session clears the map (AnnouncerHost).
 		inline std::map<int, State> &Charges()
 		{
 			static std::map<int, State> charges;
 			return charges;
+		}
+
+		// Fast-skip check (T-1030): false immediately when a craft has already
+		// spent all charges, without allocating a map entry or trying to use.
+		inline bool HasCharges(int Handle)
+		{
+			if(!Handle)
+				return false;
+			const auto it = Charges().find(Handle);
+			return (it == Charges().end()) || (it->second.charges > 0);
 		}
 
 		inline State &Of(int Handle)

@@ -5,6 +5,7 @@
 #include <iterator>
 #include <set>
 #include "AnnouncerHost.h"
+#include "HostPolicy.h"
 #include "HitmarkerHost.h"
 #include "PocketService.h"
 #include "ScrapRestore.h"
@@ -447,7 +448,7 @@ void ObserveKill(int victim,int killer,bool sniped) {
     State &s=S();Kill k;if(!KillEvent(k,victim,killer,sniped))return;
     s.reported.insert(victim);
     combat::Publish(k,victim,killer);
-    if(!s.config.enabled)return;
+    if(!s.config.enabled || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Announcer))return;
     // Decided before the counting policy below can drop this loss; queued
     // last, after a death has cleared the voices still waiting.
     const bool humiliated=k.victim.local && s.tracker.Humiliated(s.config,k);
@@ -488,7 +489,7 @@ void ObserveKill(int victim,int killer,bool sniped) {
     for(const auto &p:s.tracker.generated)Enqueue(s.arbiter,s.config,p);humiliate();Trace(k,d);
 }
 void ObserveResult(bool won) {
-    State&s=S();if(GetCurWorld()!=0 || !s.started || !s.config.enabled || s.resultAnnounced)return;
+    State&s=S();if(GetCurWorld()!=0 || !s.started || !s.config.enabled || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Announcer) || s.resultAnnounced)return;
     s.resultAnnounced=true;Stop();s.arbiter.Reset();s.lastVoice=-1e9;
     const Event e=won?Win:Lose;const Rule&r=s.config.rules[e];
     Enqueue(s.arbiter,s.config,{e,0,GetTime(),GetTime()+r.delay,r.priority});Pump(s.arbiter,s.config,false);
@@ -509,7 +510,7 @@ void Update() {
     const double now=GetTime();if(s.lastTime>=0&&now<s.lastTime)EvidenceReset();s.lastTime=now;
     if(s.config.enabled||combat::Listening())RefreshCredits();
     for(auto it=s.playingEvents.begin();it!=s.playingEvents.end();)if(std::find(s.sounds.begin(),s.sounds.end(),it->first)==s.sounds.end())it=s.playingEvents.erase(it);else ++it;
-    if(s.config.enabled){SyncRoster();Pump(s.arbiter,s.config,false);}
+    if(s.config.enabled && vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Announcer)){SyncRoster();Pump(s.arbiter,s.config,false);}
     if(!s.previewQueue.queue.empty()){Config c=s.config;c.enabled=true;for(auto&r:c.rules)r.enabled=true;Pump(s.previewQueue,c,true);}
     if(Shown()){const int code=IFace_GetInteger(Press);if(code){IFace_SetInteger(Press,0);Pressed(code);}Refresh();}
 }

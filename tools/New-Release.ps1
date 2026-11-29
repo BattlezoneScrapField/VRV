@@ -19,7 +19,7 @@ Param(
 $ErrorActionPreference = "Stop"
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo "VERSION") -TotalCount 1).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
+if ($version -cnotmatch '^\d+\.\d+\.\d+[a-z]?(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') { throw "Invalid release version: $version" }
 $name = "VRV-$version"
 $dist = Join-Path $repo "dist"
 $out = Join-Path $dist $name

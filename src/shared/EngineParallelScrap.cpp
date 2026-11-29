@@ -10,6 +10,7 @@ constexpr unsigned char kENTRY[]={0x8b,0x0e,0x39,0x4c,0x24,0x24};
 // The six displaced bytes end just before JE (not its relative operand).
 static_assert(sizeof(kENTRY)==6,"complete native instructions");
 unsigned char* image=nullptr;
+bool liveExe=false;
 void* resume=nullptr;void* skip=nullptr;
 
 bool BelowGreen(const Segment* segments,int count,int scrap)
@@ -32,11 +33,11 @@ bool __cdecl Allow(int team)
     const int world=*reinterpret_cast<const int*>(image+kWORLD);
     if(world<0 || world>=3)return true;
     const auto* state=reinterpret_cast<const int* const*>(image+kTEAMS)[team];
-    if(!Readable(state,8))return true;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(state)<0x10000u) : !Readable(state,8))return true;
     const int index=world*16+team;
     const int count=reinterpret_cast<const int*>(image+kCOUNTS)[index];
     const auto* entries=reinterpret_cast<const Segment*>(image+kSEGMENTS+index*0x300);
-    if(count<0 || count>32 || !Readable(entries,static_cast<size_t>(count)*sizeof(Segment)))return true;
+    if(count<0 || count>32 || (!liveExe && !Readable(entries,static_cast<size_t>(count)*sizeof(Segment))))return true;
     return BelowGreen(entries,count,state[0]);
 }
 
@@ -86,6 +87,11 @@ const char* InstallLimit(HMODULE module)
     DWORD old=0;
     if(!VirtualProtect(candidate+kSITE,sizeof(kENTRY),PAGE_EXECUTE_READWRITE,&old))return "unavailable (patch protection)";
     image=candidate;resume=candidate+kSITE+sizeof(kENTRY);skip=candidate+kSKIP;
+    liveExe=(module==GetModuleHandleW(nullptr) &&
+        vrv::messages::Readable(candidate+kWORLD,4) &&
+        vrv::messages::Readable(candidate+kTEAMS,16*sizeof(void*)) &&
+        vrv::messages::Readable(candidate+kCOUNTS,48*sizeof(int)) &&
+        vrv::messages::Readable(candidate+kSEGMENTS,48*0x300));
     unsigned char patch[sizeof(kENTRY)]={0xe9,0,0,0,0,0x90};
     const auto delta=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Gate)-reinterpret_cast<std::uintptr_t>(candidate+kSITE+5));
     std::memcpy(patch+1,&delta,4);std::memcpy(candidate+kSITE,patch,sizeof(patch));

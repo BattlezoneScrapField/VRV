@@ -59,7 +59,8 @@ try {
     if($source.Contains('bool UnitDefense::UnitGotoIsJobs(')) { $impl+=Method $source 'bool UnitDefense::UnitGotoIsJobs(' }
     if($source.Contains('bool UnitDefense::HoldDefendDistance(')) { $impl+=Method $source 'bool UnitDefense::HoldDefendDistance(' }
     foreach($signature in @('bool UnitDefense::ScrapNear(', 'bool UnitDefense::UnblockLineOfFire(', 'bool UnitDefense::LocalAdvantage(', 'Handle UnitDefense::NearbyDefendTarget(',
-        'bool UnitDefense::ClearFireLane(', 'void UnitDefense::GateTurretFire(', 'Handle UnitDefense::ClearMoveTarget(', 'void UnitDefense::HeavyMoveFire(', 'void UnitDefense::StationFire(')) {
+        'bool UnitDefense::ClearFireLane(', 'void UnitDefense::GateTurretFire(', 'Handle UnitDefense::ClearMoveTarget(', 'void UnitDefense::HeavyMoveFire(',
+        'Handle UnitDefense::RetaliationTarget(', 'void UnitDefense::StationFire(')) {
         if($source.Contains($signature)) {$impl+=Method $source $signature}
     }
     $impl+=(Method $source 'void UnitDefense::Scan(').Replace('UnitDefense::Scan','ScanFixture::ScanNow')
@@ -73,6 +74,8 @@ try {
     if($source.Contains('bool UnitDefense::SecureStation(')) { $impl+=Method $source 'bool UnitDefense::SecureStation(' }
     $impl+=Method $source 'Handle UnitDefense::NearestEnemy('
     $impl+=Method $source 'Handle UnitDefense::ThreatNear('
+    if($source.Contains('Handle UnitDefense::SoftEnemyNear(')) { $impl+=Method $source 'Handle UnitDefense::SoftEnemyNear(' }
+    if($source.Contains('bool UnitDefense::HoldTurretDefend(')) { $impl+=Method $source 'bool UnitDefense::HoldTurretDefend(' }
     $transferStart=$source.IndexOf('// Counts and raw records')
     $impl+=$source.Substring($transferStart,$source.IndexOf('bool UnitDefense::SaveTail(')-$transferStart)
     foreach($signature in @('bool UnitDefense::SaveTail(', 'bool UnitDefense::LoadTail(', 'bool UnitDefense::PostLoadTail(')) {
@@ -135,7 +138,7 @@ struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z
     $exe=Join-Path $work 'defense.exe'
     $defines=if($LegacyCapacityOnly) { '/DVRV_LEGACY_CAPACITY_ONLY' } else { '' }
     foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG /fp:precise')) {
-        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 $flags $defines /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\defense.obj`" `"$fixture`"`r`n",[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 $flags $defines /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\defense.obj`" `"$fixture`" /link /STACK:0x400000`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if($LASTEXITCODE) { throw "Defense fixture did not compile ($flags)." }
         & $exe

@@ -1,5 +1,6 @@
 #include "JetBoost.h"
 #include "ShieldCore.h"
+#include "HostPolicy.h"
 #include <map>
 #include <cstdio>
 #include <cstdlib>
@@ -13,8 +14,10 @@ static bool IsPlayer(Handle h) {return h==1 || h==2;}
 static bool IsCraftButNotPerson(Handle h) {return h==1;}
 static int GetMaxHealth(Handle h) {return IsPerson(h)?200:1000;}
 static bool GetObjInfo(Handle h,int,char* name) {
-    strcpy_s(name,64,h==1?"CLASS_HOVER":h==5?"CLASS_COMMVEHICLE":h==6?"CLASS_COMMVEHICLEH":"CLASS_BUILDING");return true;
+    strcpy_s(name,64,h==1?"CLASS_HOVER":h==5?"CLASS_COMMVEHICLE":h==6?"CLASS_COMMVEHICLEH":
+        h==7?"CLASS_MORPHTANK":h==8?"CLASS_ASSAULTHOVER":"CLASS_BUILDING");return true;
 }
+namespace vrv { namespace untouchable { inline void NoteDamage(Handle) {} } }
 class UnitOrders {
 public:
     int m_LastTPS=10;
@@ -29,6 +32,7 @@ int main() {
     Check(JetCraft(1)&&JetCraft(2),"player pilot and hover craft are Jet-capable");
     Check(!JetCraft(0)&&!JetCraft(3)&&!JetCraft(4),"AI persons and unsupported objects do not gain player input");
     Check(JetCraft(5)&&JetCraft(6),"both native Camera Pod classes qualify for the player's Jet");
+    Check(JetCraft(7)&&JetCraft(8),"morphed Scion tanks and assault hover craft qualify for the player's Jet (T-1029)");
     for(const auto& heading: {std::pair<float,float>{1.f,0.f},{0.f,1.f},{-1.f,0.f},{0.f,-1.f},{3.f,4.f}}) {
         const float up[]={.6f,.8f,0},front[]={heading.first,99,heading.second};float impulse[3];
         Check(JetBoost::Impulse(true,36,up,front,impulse),"pilot heading produces an impulse");

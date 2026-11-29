@@ -1,10 +1,6 @@
 #ifndef VRV_SPLASH_SCREEN_H__
 #define VRV_SPLASH_SCREEN_H__
 
-#include <memory>
-#include <string>
-#include <thread>
-
 // The picture of the next load. While a mission loads, the game shows
 // intro.dds, the first one its file system finds: the profile's addon folder
 // comes before the Workshop item (Mod.cfg). It reads that file again at every
@@ -20,22 +16,9 @@
 // loads under the trip's own. The item itself ships no intro.dds. A local
 // file only: nothing of the mission depends on it.
 //
-// The JPEG is read at once (the game's file system belongs to the mission's
-// thread); decoding, encoding and writing run on a thread of their own, behind
-// the caller's work, until Finish() or the destructor, which log its line:
-// the DLL never unloads under that thread.
-class SplashRotation
-{
-public:
-	SplashRotation();
-	~SplashRotation();
-	void Finish();
-	SplashRotation(const SplashRotation &) = delete;
-	SplashRotation &operator=(const SplashRotation &) = delete;
-
-private:
-	std::thread m_Worker;
-	std::shared_ptr<std::string> m_Note;
-};
+// Snapshot the JPEG on the game thread. A low-priority worker owns the
+// snapshot and its module reference until it has atomically replaced the
+// pictures. A quick next load can keep using the last completed picture.
+void QueueSplashRotation();
 
 #endif

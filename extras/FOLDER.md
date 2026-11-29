@@ -57,6 +57,8 @@ The cards' two tabs: *HUD and look*, and *Sound, radar, more*.
 | `Dot Reticles Big_Building` | the owner's working files of Dot Reticles Big | its published mod's line (VRV Crosshair) |
 | `Dot Reticles Tiny_building` | the owner's working files of Dot Reticles Tiny | its published mod's line (VRV Crosshair) |
 | `_MAPPACK1` | Vacuum Map Pack 1: the owner's 10 maps (`vacuum34`, its Workshop version), Chillzone, the pack's picture | Extras card Vacuum Map Pack: the 10 maps in Instant Action and MPI (`mod/Data/Maps`, `vac34_maps`, T-435); Chillzone is T-493's |
+| `_MAPPACK2` | Vacuum Map Pack 2 working folder: in-progress map and HUD icon assets | not carried: in progress, not published yet |
+| `__VRV__` | the owner's local VRV assets working folder | not carried: owner's working folder |
 | `map1_backup` | the owner's backup of a map in the making (VSR: Greenyard, its terrain pictures) | not carried: not published, not in the map pack |
 | `Mirrored UI` | the HUD's boxes and gauges on the other side (Workshop 3716234543) | Extras card Mirrored UI (`extras/mirrored`, fixed for 2.0.185, T-504; the BZ1 User Interface switch's third choice) |
 | `Mirrored UI No Chat No Stats` | Mirrored UI with NO CHAT&STATS (Workshop 3720791052) | the Extras cards Mirrored UI and NO CHAT&STATS together |

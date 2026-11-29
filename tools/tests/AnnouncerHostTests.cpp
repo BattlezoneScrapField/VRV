@@ -1,4 +1,5 @@
 #include "Announcer.h"
+#include "HostPolicy.h"
 #include "GamePrefs.h"
 #include "IFaceText.h"
 #include "SettingsLayoutChecks.h"
@@ -388,5 +389,16 @@ int main(){
     units[4]=Unit();units[4].human=true;units[4].team=1;ObjectAdded(1);now+=5;ObserveKill(1,4,false);
     Check(state.arbiter.queue.empty(),"same-team kill is not Humiliation");
     ObjectAdded(1);now+=5;ObserveKill(1,1,false);Check(state.arbiter.queue.empty(),"own-weapon death is not Humiliation");
+    // T-1025: HostPolicy Announcer off suppresses announcer queuing while keeping shared Killfeed publication alive.
+    {
+        vrv::hostpolicy::Mask mask = vrv::hostpolicy::DefaultMask;
+        vrv::hostpolicy::Set(mask, vrv::hostpolicy::Announcer, false);
+        vrv::hostpolicy::SyncSession(true, vrv::hostpolicy::Encode(mask).c_str());
+        state.config=Preset(1);state.config.enabled=true;EvidenceReset();
+        units[2]=Unit();units[2].team=2;ObjectAdded(2);now+=1;
+        ObserveKill(2,1,false);
+        Check(state.tracker.actors.empty() && state.arbiter.queue.empty(),"HostPolicy Announcer off suppresses announcer counters in MPI");
+        vrv::hostpolicy::ResetSession();
+    }
     std::printf("PASS Announcer production host %d checks\n",checks);
 }

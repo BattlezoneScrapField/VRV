@@ -73,6 +73,7 @@ class Stick {
 	bool reach_ = false;
 	float metres_ = 0.0f;
 	volatile float length_ = kSTOCK_PIXELS;
+	bool liveVerified_ = false;
 	static bool Write(unsigned char *at, std::uint32_t value)
 	{
 		DWORD old = 0, ignored = 0;
@@ -83,7 +84,7 @@ class Stick {
 	}
 	int Width() const
 	{
-		if(!image_ || !messages::Readable(image_ + kPANEL, 16)) return 0;
+		if(!image_ || (!liveVerified_ && !messages::Readable(image_ + kPANEL, 16))) return 0;
 		int box[4] = {};
 		std::memcpy(box, image_ + kPANEL, sizeof(box));
 		return box[2] - box[0];
@@ -91,7 +92,7 @@ class Stick {
 	bool Scale(float &sx, float &sy) const
 	{
 		sx = sy = 0.0f;
-		if(!image_ || !messages::Readable(image_ + kSCALE, 8)) return false;
+		if(!image_ || (!liveVerified_ && !messages::Readable(image_ + kSCALE, 8))) return false;
 		std::memcpy(&sx, image_ + kSCALE, 4);
 		std::memcpy(&sy, image_ + kSCALE + 4, 4);
 		return true;
@@ -132,9 +133,11 @@ public:
 			if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
 				reinterpret_cast<LPCWSTR>(&kSTOCK_PIXELS), &owner)) return false;
 			image_ = image;
+			liveVerified_ = (module == GetModuleHandleW(nullptr) &&
+				messages::Readable(image + kPANEL, 16) && messages::Readable(image + kSCALE, 8));
 			length_ = Pixels(percent_, Width());
 			const auto own = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&length_));
-			if(!Write(image + kRSQRT + 8, own)) { image_ = nullptr; return false; }
+			if(!Write(image + kRSQRT + 8, own)) { image_ = nullptr; liveVerified_ = false; return false; }
 			at_ = image + kRSQRT + 8;
 			saved_ = stock;
 		}
@@ -159,6 +162,7 @@ public:
 		if(now == own && !Write(at_, saved_)) return false; // another DLL's length now: leave it
 		at_ = nullptr;
 		image_ = nullptr;
+		liveVerified_ = false;
 		length_ = kSTOCK_PIXELS;
 		return true;
 	}

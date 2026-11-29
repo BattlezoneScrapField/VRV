@@ -20,6 +20,7 @@
 #include <cstring>
 #include <memory>
 #include <set>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,9 @@ inline std::set<std::string> wantedShapes;
 // Craft (not pilots) and their ODFs, listed twice a second; buildings too, for
 // their drawn ground pads (T-831), and pilots for hit-blood projection (T-946).
 inline std::vector<std::pair<Handle,std::string>> bodies,grounds;
+inline std::vector<std::pair<Handle,std::shared_ptr<const meshsurface::Shape>>> padGrounds;
+inline std::unordered_map<Handle,std::shared_ptr<const meshsurface::Shape>> holderShapes;
+inline bool padGroundsDirty=true;
 inline std::vector<Handle> pilots;
 inline int bodiesTurn=0;
 // T-839: per ODF, where the blasts on its collision went; logged at the end of
@@ -71,7 +75,7 @@ inline int metalState=0;
 inline unsigned metalFrames=0,metalCaptured=0,metalShown=0;
 // T-832: the ground decal atlas, and when each pilot last left blood.
 inline int decalState=0;
-inline unsigned clippedDecals=0;
+inline unsigned clippedDecals=0,lastVisited=0;
 inline std::map<int,double> bloodSeen;
 inline double shapeMs=0;
 inline Point From(Vector p){return {p.x,p.y,p.z};}
@@ -305,6 +309,7 @@ inline bool PlaceBloodSurface(Point sampleAt,float probeY,float maxY,float maxDr
 // here: once per pilot. Positions: GetPosition2 (GetPosition is 0 there).
 inline void Blood(int victim) {
     if(!started || GetCurWorld()!=0 || !victim || decalState<=0)return;
+    if(IsNetworkOn() && !Visible(victim))return;
     const Settings settings=Current();if(!settings.holes || !settings.blood)return;
     char goClass[64]="";if(!GetObjInfo(victim,Get_GOClass,goClass) || !IsPersonClass(goClass))return;
     const double now=GetTime();
@@ -337,6 +342,7 @@ inline void Forget(int victim) {
     if(GetCurWorld()!=0)return;
     if(victim && GetCurHealth(victim)<=0)Blood(victim);
     cachedIdentities.erase(victim);
+    {std::lock_guard<std::mutex> slock(shapeMutex);holderShapes.erase(victim);}
     const double now=GetTime();
     std::lock_guard<std::mutex> lock(stateMutex);
     state.alliedBlood.ResolveVictim(victim,0,false,false,now,[](const Mark& m){FinalizeHitBlood(m);},state.settings.bloodCooldown);
@@ -523,21 +529,60 @@ struct SkinFrame {std::shared_ptr<const meshsurface::Shape> shape;meshskin::Tria
 // A generous whole-object bound rejects offscreen/distant hulls before bone
 // snapshots. Include both known deploy poses, skin motion and interpolation
 // slack. Unknown surfaces retain the ordinary per-mark path.
+inline std::shared_ptr<const meshsurface::Shape> ShapeForHolder(Handle h) {
+    if(!h)return nullptr;
+    std::lock_guard<std::mutex> lock(shapeMutex);
+    const auto cached=holderShapes.find(h);
+    if(cached!=holderShapes.end())return cached->second;
+    const auto at=shapes.find(Kind(h));
+    if(at==shapes.end())return nullptr;
+    if(holderShapes.size()<2048)holderShapes.emplace(h,at->second);
+    return at->second;
+}
 inline bool HolderBounds(Handle h,Matrix& body,float& radius){
-    std::shared_ptr<const meshsurface::Shape> shape;
-    {std::lock_guard<std::mutex> lock(shapeMutex);const auto at=shapes.find(Kind(h));if(at!=shapes.end())shape=at->second;}
+    const auto shape=ShapeForHolder(h);
     if(!shape)return false;
     radius=16+2*(std::max)(shape->radius,shape->deployed?shape->deployed->radius:0.f);
     if(!std::isfinite(radius) || radius<16)return false;
     GetPosition(h,body);return Finite(From(body.posit));
 }
-inline SkinFrame ReadSkinFrame(Handle h) {
+inline bool QueryShapeBounds(int handle,float lo[3],float hi[3]) {
+    if(!handle || !lo || !hi)return false;
+    const Handle h=static_cast<Handle>(handle);
+    if(!IsAround(h))return false;
+    std::shared_ptr<const meshsurface::Shape> shape;
+    {
+        std::lock_guard<std::mutex> lock(shapeMutex);
+        const auto cached=holderShapes.find(h);
+        if(cached!=holderShapes.end())shape=cached->second;
+        else {
+            const std::string kind=Kind(h);
+            if(kind.empty())return false;
+            const auto at=shapes.find(kind);
+            if(at!=shapes.end()){shape=at->second;if(holderShapes.size()<2048)holderShapes.emplace(h,shape);}
+            else if(wantedShapes.size()<256)wantedShapes.insert(kind);
+        }
+    }
+    if(!shape)return false;
+    const auto* shown=Showing(*shape,h);
+    if(!shown)shown=shape.get();
+    for(int axis=0;axis<3;++axis)
+        if(!std::isfinite(shown->lo[axis])||!std::isfinite(shown->hi[axis])||shown->lo[axis]>shown->hi[axis])return false;
+    std::copy_n(shown->lo,3,lo);
+    std::copy_n(shown->hi,3,hi);
+    return true;
+}
+inline SkinFrame ReadSkinFrame(Handle h,meshpose::ReadableRegions& regions) {
     SkinFrame frame;if(!liveSkin)return frame;
-    {std::lock_guard<std::mutex> lock(shapeMutex);const auto at=shapes.find(Kind(h));if(at!=shapes.end())frame.shape=at->second;}
+    frame.shape=ShapeForHolder(h);
     std::vector<meshskin::Matrix> bones;
-    if(!frame.shape || !frame.shape->skin || !meshpose::Read(Entity(h),frame.shape->skin->bones,bones))frame.shape.reset();
+    if(!frame.shape || !frame.shape->skin || !meshpose::ReadWith(Entity(h),frame.shape->skin->bones,bones,regions))frame.shape.reset();
     else frame.pose.Reset(*frame.shape->skin,std::move(bones));
     return frame;
+}
+inline SkinFrame ReadSkinFrame(Handle h) {
+    meshpose::ReadableRegions regions;
+    return ReadSkinFrame(h,regions);
 }
 inline bool SkinPoint(const Mark& mark,const SkinFrame& frame,Point& point,Point& normal) {
     if(!frame.shape || !frame.shape->skin || mark.skinTriangle<0)return false;
@@ -576,15 +621,27 @@ inline void ReadShapes() {
         std::lock_guard<std::mutex> lock(shapeMutex);
         wantedShapes.erase(kind);shapeMs+=ms;
         if(shape)++shapesRead;else ++shapesMissing;
+        if(shape && (shape->pads || (shape->deployed && shape->deployed->pads)))padGroundsDirty=true;
         shapes[kind]=std::move(shape);
         if(ms>3)break;
     }
+}
+inline void RebuildPadGroundsLocked() {
+    padGrounds.clear();
+    for(const auto& body:grounds) {
+        const auto known=shapes.find(body.second);
+        if(known==shapes.end() || !known->second)continue;
+        if(known->second->pads || (known->second->deployed && known->second->deployed->pads))
+            padGrounds.emplace_back(body.first,known->second);
+    }
+    padGroundsDirty=false;
 }
 // Every craft's ODF, so its surface is read before the first round meets it.
 inline void ListBodies() {
     if(bodiesTurn++%10)return;
     size_t count=0;GetAllGameObjectHandles(count,nullptr);
-    std::vector<Handle> all(count);
+    static std::vector<Handle> all;
+    all.resize(count);
     if(!count || count>4096 || !GetAllGameObjectHandles(count,all.data()))count=0;
     std::vector<std::pair<Handle,std::string>> found,standing;
     std::vector<Handle> people;
@@ -600,6 +657,7 @@ inline void ListBodies() {
     for(const auto& body:found)if(!shapes.count(body.second))wantedShapes.insert(body.second);
     for(const auto& body:standing)if(!shapes.count(body.second))wantedShapes.insert(body.second);
     bodies=std::move(found);grounds=std::move(standing);pilots=std::move(people);
+    RebuildPadGroundsLocked();
 }
 // The sprite table's own loader (0x2c2310, cdecl: 0, 0, name, 0x5b, 1, 0;
 // sprite.stb's sheets go through it) finds a texture in the engine's cache
@@ -678,7 +736,9 @@ inline unsigned BindImpactClasses(bool all) {
 }
 inline void Turn() {
     if(!started || GetCurWorld()!=0)return;
-    const bool expRagdoll=!IsNetworkOn() && DoesFileExist("vrv_heal_vars.cfg") && IFace_GetInteger("vrv.exp.ragdoll")==1;
+    static int hasHealVars=-1;
+    if(hasHealVars<0)hasHealVars=DoesFileExist("vrv_heal_vars.cfg")?1:0;
+    const bool expRagdoll=!IsNetworkOn() && hasHealVars==1 && IFace_GetInteger("vrv.exp.ragdoll")==1;
     ragdoll::Turn({state.settings.pilotRagdoll || expRagdoll,state.settings.walkerRagdoll || expRagdoll,state.settings.pilotKick,state.settings.walkerKick}, LoadRagdollSkin);
     if(state.settings.holes){LoadAtlas();if(state.settings.metal)LoadMetal();if(state.settings.scorch || state.settings.blood || state.settings.bloodDrops)LoadDecals();}
     ListBodies();ReadShapes();
@@ -732,7 +792,7 @@ inline void End() {
                 order[i].second.c_str(),order[i].first,t.walls,t.pads,t.edges,t.noWall,t.noSurface,t.unread,t.hidden);
         }
         kindTally.clear();missingLogged=unfoldLogged=0;
-        shapes.clear();wantedShapes.clear();bodies.clear();grounds.clear();pilots.clear();bodiesTurn=0;
+        shapes.clear();wantedShapes.clear();bodies.clear();grounds.clear();padGrounds.clear();holderShapes.clear();padGroundsDirty=true;pilots.clear();bodiesTurn=0;
         shapesRead=shapesMissing=craftHoles=wallHoles=wallMisses=unreadHoles=0;shapeMs=0;
         padHoles=edgeMisses=surfaceMisses=eyeCuts=0;
     }
@@ -809,10 +869,11 @@ inline bool CraftSurface(Point blast,Point travel,bool flight,float rim,Mark& ma
 // hole goes on the pad straight above, on the building.
 inline bool PadSurface(Point ground,float rim,Mark& mark,Handle& holder,float span,float offset,bool countTally) {
     std::lock_guard<std::mutex> lock(shapeMutex);
-    for(const auto& body:grounds) {
+    if(padGroundsDirty)RebuildPadGroundsLocked();
+    for(const auto& body:padGrounds) {
         const Handle h=body.first;
-        const auto known=shapes.find(body.second);if(known==shapes.end() || !known->second || !IsAround(h))continue;
-        const meshsurface::Shape* shape=PadShape(*known->second,h);if(!shape || !shape->pads)continue;
+        if(!body.second || !IsAround(h))continue;
+        const meshsurface::Shape* shape=PadShape(*body.second,h);if(!shape || !shape->pads)continue;
         const Point gap=Add(ground,Scale(From(GetPosition(h)),-1));
         if(gap.x*gap.x+gap.z*gap.z>(shape->radius+2)*(shape->radius+2) || !HoleSurface(h))continue;
         Matrix pose;GetPosition(h,pose);
@@ -859,20 +920,25 @@ inline Handle LivingHitTarget(Point blast,Handle holder,const unsigned char* own
 }
 
 struct NearbyBloodPad { std::shared_ptr<const meshsurface::Shape> shape; Matrix pose; };
-inline void CollectNearbyPads(Point p,float reach,std::vector<NearbyBloodPad>& out) {
+inline void CollectNearbyPads(const BloodRay& ray,float maxD,std::vector<NearbyBloodPad>& out) {
     out.clear();
     std::lock_guard<std::mutex> lock(shapeMutex);
-    for(const auto& body:grounds) {
+    if(padGroundsDirty)RebuildPadGroundsLocked();
+    if(padGrounds.empty())return;
+    const float latMargin=std::fabs(ray.lateral)*6.f;
+    for(const auto& body:padGrounds) {
         const Handle h=body.first;
-        const auto known=shapes.find(body.second);
-        if(known==shapes.end() || !known->second || !IsAround(h))continue;
-        const auto* shape=PadShape(*known->second,h);
+        if(!body.second || !IsAround(h))continue;
+        const auto* shape=PadShape(*body.second,h);
         if(!shape || !shape->pads || !HoleSurface(h))continue;
         Matrix pose;GetPosition(h,pose);
-        const Point gap=Add(p,Scale(From(pose.posit),-1));
-        const float limit=shape->radius+reach+2.f;
-        if(gap.x*gap.x+gap.z*gap.z<=limit*limit)
-            out.push_back({std::shared_ptr<const meshsurface::Shape>(known->second,shape),pose});
+        // Closest point on the ray's horizontal segment [0..maxD] to the pad centre.
+        const float rx=pose.posit.x-ray.origin.x,rz=pose.posit.z-ray.origin.z;
+        const float along=(std::clamp)(rx*ray.fx+rz*ray.fz,0.f,maxD);
+        const float cx=rx-ray.fx*along,cz=rz-ray.fz*along;
+        const float limit=shape->radius+latMargin+2.5f;
+        if(cx*cx+cz*cz<=limit*limit)
+            out.push_back({std::shared_ptr<const meshsurface::Shape>(body.second,shape),pose});
     }
 }
 inline bool SampleNearbyPadY(Point ground,const std::vector<NearbyBloodPad>& pads,float maxY,float& outY) {
@@ -914,7 +980,7 @@ inline bool TraceBloodRay(const BloodRay& ray,Point targetCenter,const Settings&
     const float maxDrop=(std::clamp)(ray.maxHeight,1.f,30.f);
     const float maxD=(std::min)(ray.maxReach,maxDrop/(std::max)(ray.tanAngle,.01f));
     std::vector<NearbyBloodPad> nearbyPads;
-    if(s.bloodOn!=1)CollectNearbyPads(ray.origin,maxD+4.f,nearbyPads);
+    if(s.bloodOn!=1)CollectNearbyPads(ray,maxD,nearbyPads);
     const auto sampleAt=[&](float d,float& x,float& z,float& surfY){
         const float lat=ray.lateral*(std::min)(d,6.f);
         x=ray.origin.x+ray.fx*d-ray.fz*lat;z=ray.origin.z+ray.fz*d+ray.fx*lat;
@@ -1024,10 +1090,11 @@ inline void __cdecl Impact(const engine185::Registers* registers) {
     const Settings settings=Current();
     if(!settings.holes && !ragdoll::Enabled())return;
     // After the prologue: [ebp+4] return, [ebp+8] pose, [ebp+0xc] owner.
+    meshpose::ReadableRegions impactRegions;
     const auto* args=reinterpret_cast<const unsigned*>(registers->ebp+4);
-    if(!messages::Readable(args,16))return;
+    if(!impactRegions(args,16))return;
     const auto* pose=reinterpret_cast<const float*>(args[1]);
-    if(!messages::Readable(pose,64) || !thirdperson::FinitePose(pose))return;
+    if(!impactRegions(pose,64) || !thirdperson::FinitePose(pose))return;
     const Point center{pose[12],pose[13],pose[14]};if(!Finite(center))return;
     ragdoll::OnBlast(Vector(center.x,center.y,center.z),blast.radius,blast.damage);
     if(!settings.holes)return;
@@ -1035,7 +1102,7 @@ inline void __cdecl Impact(const engine185::Registers* registers) {
     const auto* owner=reinterpret_cast<const unsigned char*>(args[2]);
     Point axes[7]={{0,1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0},{0,1,0}};
     bool flight=false;
-    if(messages::Readable(owner,0x90)) {
+    if(owner && impactRegions(owner,0x90)) {
         const auto* origin=reinterpret_cast<const float*>(owner+0x80);
         Point incoming{origin[0]-center.x,origin[1]-center.y,origin[2]-center.z};
         if(Unit(incoming)){axes[0]=incoming;flight=true;}
@@ -1064,7 +1131,7 @@ inline void __cdecl Impact(const engine185::Registers* registers) {
     if(found && !parent && !holder && PadSurface(Add(mark.point,Scale(mark.normal,-.025f)),rim,mark,holder)){who=holder;onPad=true;how="building pad";}
     if(found && parent && !holder) {
         keep=false;how="collision of an object without holes";
-        if(messages::Readable(parent,0x2e4)) {
+        if(impactRegions(parent,0x2e4)) {
             const auto handle=*reinterpret_cast<const Handle*>(static_cast<const unsigned char*>(parent)+0x2e0);who=handle;
             const std::string kind=IsAround(handle)?Kind(handle):std::string();
             if(!HoleSurface(handle))Tally(kind,&KindTally::hidden);
@@ -1168,13 +1235,24 @@ inline void __cdecl Impact(const engine185::Registers* registers) {
 
 inline bool Billboard(unsigned char* camera,Point point,Point& right,Point& up,float& cell,const Settings& s) {
     if(!camera)return false;
-    using Transform=void(__thiscall*)(void*,Point*,const Point*);
-    const auto transform=reinterpret_cast<Transform>(thirdperson::viewTransform);
-    Point zero{},origin{},axes[3];transform(camera+0x1a0,&origin,&zero);
-    const Point worldAxes[]={{1,0,0},{0,1,0},{0,0,1}};
-    for(int n=0;n<3;++n){transform(camera+0x1a0,&axes[n],&worldAxes[n]);axes[n]=Add(axes[n],Scale(origin,-1));}
-    right={axes[0].x,axes[1].x,axes[2].x};up={axes[0].y,axes[1].y,axes[2].y};
-    if(!Unit(right) || !Unit(up))return false;
+    // Cache camera Right/Up axes per view matrix so 4 native viewTransform calls
+    // execute once per frame instead of once per floating HP number.
+    static thread_local bool axisCached=false;
+    static thread_local float cachedMat[12]={};
+    static thread_local Point cachedRight{},cachedUp{};
+    const auto* mat=reinterpret_cast<const float*>(camera+0x1a0);
+    if(!axisCached || std::memcmp(cachedMat,mat,sizeof(cachedMat))) {
+        using Transform=void(__thiscall*)(void*,Point*,const Point*);
+        const auto transform=reinterpret_cast<Transform>(thirdperson::viewTransform);
+        Point zero{},origin{},axes[3];transform(camera+0x1a0,&origin,&zero);
+        const Point worldAxes[]={{1,0,0},{0,1,0},{0,0,1}};
+        for(int n=0;n<3;++n){transform(camera+0x1a0,&axes[n],&worldAxes[n]);axes[n]=Add(axes[n],Scale(origin,-1));}
+        Point r={axes[0].x,axes[1].x,axes[2].x},u={axes[0].y,axes[1].y,axes[2].y};
+        if(!Unit(r) || !Unit(u))return false;
+        std::memcpy(cachedMat,mat,sizeof(cachedMat));
+        cachedRight=r;cachedUp=u;axisCached=true;
+    }
+    right=cachedRight;up=cachedUp;
     Point pixel{},above{};if(!thirdperson::ProjectWith(camera,point,pixel) || !thirdperson::ProjectWith(camera,Add(point,up),above))return false;
     const float pixels=std::hypot(above.x-pixel.x,above.y-pixel.y);
     if(!std::isfinite(pixels) || pixels<.01f)return false;
@@ -1205,10 +1283,13 @@ inline void __cdecl Draw() {
     if(!HasDrawWork(state))return;
     groundGeometry.BeginFrame();
     const auto began=std::chrono::steady_clock::now();
+    // Share one frame-scoped readable-region cache across the sprite table,
+    // rigid hulls and skinned bone snapshots so Draw avoids per-hull VirtualQuery.
+    meshpose::ReadableRegions frameRegions;
     const int sprites=*reinterpret_cast<const int*>(image+0xa8b2ecc);
     if(marker::whiteSprite<0)marker::whiteSprite=reinterpret_cast<int(__fastcall*)(const char*)>(marker::backend.findSprite)("square.1");
     if(marker::whiteSprite<0 || marker::whiteSprite>=sprites)return;
-    const auto* sprite=image+0xa8b5ed0+marker::whiteSprite*48;if(!messages::Readable(sprite,48))return;
+    const auto* sprite=image+0xa8b5ed0+marker::whiteSprite*48;if(!frameRegions(sprite,48))return;
     Batch batch{*reinterpret_cast<const int*>(sprite),*reinterpret_cast<const unsigned*>(sprite+44),
         (*reinterpret_cast<const float*>(sprite+4)+*reinterpret_cast<const float*>(sprite+20))*.5f,
         (*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*.5f};
@@ -1261,9 +1342,20 @@ inline void __cdecl Draw() {
             frames.emplace_back(h,ParentFrame{});return frames.back().second;
         };
         int total=0;
+        float maxLookScale=1.f;
+        for(const auto& p:s.decal)if(std::isfinite(p.size) && p.size>maxLookScale)maxLookScale=p.size;
         // T-831: from the cockpit the player's own hull is not drawn, so its
         // holes would hang before the eye.
         const unsigned own=thirdperson::Current()<0?static_cast<unsigned>(GetPlayerHandle())&0xfffff:0;
+        const auto acceptCell=[&](float x0,float y0,float z0,float x1,float y1,float z1,float maxR,bool hasGrid,int terrainCount) {
+            if(!clipDecals || !decalClip.valid)return true;
+            const float pad=(std::max)(DecalBound(maxR,hasGrid),maxR*maxLookScale*kATLAS_QUAD+.25f);
+            if(decalClip.OutsideBox(x0-pad,y0-pad,z0-pad,x1+pad,y1+pad,z1+pad)) {
+                clippedDecals+=static_cast<unsigned>(terrainCount);
+                return false;
+            }
+            return true;
+        };
         state.marks.Nearby(camera,s.decalRange,[&](int id,const Mark& mark){
             ++visited;
             if(own && mark.parent==own){++eyeCuts;return true;}
@@ -1302,13 +1394,13 @@ inline void __cdecl Draw() {
                     if(nearest>(mark.decal?decalRange:look.range) || (focal>0 && nearest>diameter))return true;
                 }
                 if(mark.skinTriangle>=0) {
-                    if(!frame.skinRead){frame.skin=ReadSkinFrame(h);frame.skinRead=true;}
+                    if(!frame.skinRead){frame.skin=ReadSkinFrame(h,frameRegions);frame.skinRead=true;}
                     if(!SkinPoint(mark,frame.skin,point,normal)){++skinUnposed;return true;}
                 } else {
                     if(!frame.rigidRead) {
                         if(!frame.bodyRead)GetPosition(h,frame.body);
                         const auto* object=Entity(h);float rendered[16];
-                        if(messages::Readable(object,0x148) && thirdperson::RenderedBody(object,*reinterpret_cast<const float*>(image+0x48c8dc),rendered))std::memcpy(&frame.body,rendered,64);
+                        if(object && frameRegions(object,0x148) && thirdperson::RenderedBody(object,*reinterpret_cast<const float*>(image+0x48c8dc),rendered))std::memcpy(&frame.body,rendered,64);
                         frame.rigidRead=true;
                     }
                     point=World(mark.localPoint,frame.body);normal=World(mark.localNormal,frame.body,true);
@@ -1340,7 +1432,7 @@ inline void __cdecl Draw() {
             if(distance>look.range*look.range || (focal>0 && across*across<distance))return true;
             alpha*=VisibilityFade(distance,across,focal,look.range);if(alpha<=.005f)return true;
             if(AtEye(distance,radius)){++eyeCuts;return true;}
-            if(Dot(normal,delta)>=0 || !thirdperson::ProjectWith(view,point,pixel))return true;
+            if(Dot(normal,delta)>=0 || (clipDecals && decalClip.Outside(point,radius*kATLAS_QUAD)) || !thirdperson::ProjectWith(view,point,pixel))return true;
             if(asMetal) {
                 ++metalShown;
                 const int metalMode=MetalMode(ProfileBlend(look,looks.metalBlend));
@@ -1388,7 +1480,7 @@ inline void __cdecl Draw() {
                 }
             }
             ++shown;return ++total<s.holeDraw;
-        });
+        },acceptCell);
     }
     if(s.numbers)for(const auto& number:state.numbers.Visible()) {
         const Point point=Animated(number,now,s),delta=Add(point,Scale(camera,-1));
@@ -1409,6 +1501,7 @@ inline void __cdecl Draw() {
     for(auto& pass:metalPasses)pass.Flush();
     multiply.Flush();batch.Flush();FlushCombined();
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count();
+    lastVisited=visited;
     ++drawFrames;drawMs+=ms;if(ms>drawMaxMs)drawMaxMs=ms;
     if(ms>=20 && (slowDrawAt<0 || now<slowDrawAt || now-slowDrawAt>=10)) {
         slowDrawAt=now;
@@ -1417,7 +1510,10 @@ inline void __cdecl Draw() {
     }
 }
 inline void __cdecl DrawFrame() {
-    if(started) mortarladder::Draw();
+    if(started) {
+        mortarladder::Draw();
+        combat::NotifyRenderObservers();
+    }
     Draw();
 }
 inline bool Install(HMODULE module) {
@@ -1436,6 +1532,7 @@ inline bool Install(HMODULE module) {
     directTerrain=messages::Readable(base+0x27254d,sizeof(terrainGet)) && !memcmp(base+0x27254d,terrainGet,sizeof(terrainGet));
     image=base;combat::healthObservers={&Damage,&Kill,&Forget,&Begin,&Turn,&End};
     combat::DamageOutcomeHook()=&DamageOutcome;
+    combat::BoundsQueryHook()=&QueryShapeBounds;
     liveSkin=meshpose::Compatible(module);skinMarkPoint=&SkinMarkPoint;
     VrvLog("Combat visuals: animated skin surfaces %s; direct terrain %s",liveSkin?"active":"unavailable (native pose signature)",directTerrain?"active":"unavailable");
     reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f032)(&DrawFrame);return true;
@@ -1443,7 +1540,7 @@ inline bool Install(HMODULE module) {
 inline bool Remove() {
     const bool ragdollRemoved=ragdoll::Remove();
     if(!image)return ragdollRemoved;
-    End();combat::healthObservers={};combat::DamageOutcomeHook()=nullptr;
+    End();combat::healthObservers={};combat::DamageOutcomeHook()=nullptr;combat::BoundsQueryHook()=nullptr;
     reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f047)(&DrawFrame);
     const bool ok=explosionHook.Remove();liveSkin=false;directTerrain=false;skinMarkPoint=nullptr;if(ok)image=nullptr;return ok && ragdollRemoved;
 }

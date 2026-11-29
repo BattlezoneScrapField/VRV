@@ -10,6 +10,18 @@
 #include <cstring>
 
 namespace vrv { namespace aijet {
+struct WorldObstacle { Handle h; Vec pos; float radius; bool building; };
+struct ScanCache { int world=-1; int turn=-1; double simTime=-1.0; std::vector<WorldObstacle> items; };
+struct ScanCacheStore {
+    ScanCache slots[3];
+    std::map<std::string,float> obstacleRadii;
+};
+inline ScanCacheStore& ObstacleStore() { static ScanCacheStore store; return store; }
+inline void ClearScanCache() {
+    auto& store=ObstacleStore();
+    for(auto& slot:store.slots) { slot.world=-1; slot.turn=-1; slot.simTime=-1.0; slot.items.clear(); }
+    store.obstacleRadii.clear();
+}
 // Published at the authoritative mission boundary, never sampled from local
 // menu state inside network/prediction physics.
 inline JetBoost::Rules localRules=JetBoost::DefaultRules();
@@ -196,43 +208,62 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
     }
     // Use current-world objects, including allied vehicles and structures.
     // A bridge/roof is also an obstacle: clearing terrain alone is not enough.
-    size_t count=0;GetAllGameObjectHandles(count,nullptr);
-    if(count>4096) return false;
-    std::vector<Handle> objects(count);
-    if(count && !GetAllGameObjectHandles(count,objects.data())) return false;
-    // These immutable hull definitions are shared by all actors/worlds.
-    // Cache misses too: this native physics callback runs outside Execute,
-    // and reopening every neighbour's ODF can dominate an entire frame.
-    static std::map<std::string,float> obstacleRadii;
-    for(Handle h:objects) {
-        if(h==ship || h==target || !IsAlive2(h) || (!IsBuilding(h) && !IsCraftOrPerson(h))) continue;
-        const auto p=GetPosition(h);
-        if(std::hypot(p.x-s.position.x,p.z-s.position.z)>260) continue;
-        float radius=IsBuilding(h)?20.0f:7.5f;
-        char cfg[64]="",value[64]="";
-        if(GetObjInfo(h,Get_CFG,cfg)) {
-            if(char* colon=strchr(cfg,':')) *colon=0;
-            const size_t len=strlen(cfg);
-            if(len>=4 && !_stricmp(cfg+len-4,".odf")) cfg[len-4]=0;
-            for(char* c=cfg;*c;++c) if(*c>='A' && *c<='Z') *c=static_cast<char>(*c-'A'+'a');
-            if(cfg[0]) {
-                auto found=obstacleRadii.find(cfg);
-                if(found==obstacleRadii.end()) {
-                    float declared=0;
-                    if(GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
-                        const float parsed=static_cast<float>(atof(value));
-                        if(std::isfinite(parsed) && parsed>0 && parsed<500) declared=parsed;
+    // Share one object snapshot per (world, native turn) across all fighting AI
+    // craft (exact PilotRetreat T-820 pattern) instead of re-enumerating every unit.
+    auto& obstacleRadii=ObstacleStore().obstacleRadii;
+    auto& scanCache=ObstacleStore().slots;
+    const int curWorld=GetCurWorld();
+    const int cacheIdx=(curWorld>=0 && curWorld<3)?curWorld:0;
+    const int nativeTurn=physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
+    const double simTime=GetTime();
+    auto& cache=scanCache[cacheIdx];
+    if(cache.world!=curWorld || cache.turn!=nativeTurn || cache.simTime!=simTime) {
+        cache.items.clear();
+        size_t count=0;GetAllGameObjectHandles(count,nullptr);
+        if(count>4096) return false;
+        static std::vector<Handle> objects;
+        objects.resize(count);
+        if(count && !GetAllGameObjectHandles(count,objects.data())) return false;
+        cache.items.reserve(count);
+        for(size_t i=0;i<count;++i) {
+            const Handle h=objects[i];
+            if(!h || !IsAlive2(h)) continue;
+            const bool building=IsBuilding(h)!=0;
+            if(!building && !IsCraftOrPerson(h)) continue;
+            const auto p=GetPosition(h);
+            float radius=building?20.0f:7.5f;
+            char cfg[64]="",value[64]="";
+            if(GetObjInfo(h,Get_CFG,cfg)) {
+                if(char* colon=strchr(cfg,':')) *colon=0;
+                const size_t len=strlen(cfg);
+                if(len>=4 && !_stricmp(cfg+len-4,".odf")) cfg[len-4]=0;
+                for(char* c=cfg;*c;++c) if(*c>='A' && *c<='Z') *c=static_cast<char>(*c-'A'+'a');
+                if(cfg[0]) {
+                    auto found=obstacleRadii.find(cfg);
+                    if(found==obstacleRadii.end()) {
+                        float declared=0;
+                        if(GetODFStringInherited(cfg,"GameObjectClass","collisionRadius",value,sizeof(value))) {
+                            const float parsed=static_cast<float>(atof(value));
+                            if(std::isfinite(parsed) && parsed>0 && parsed<500) declared=parsed;
+                        }
+                        found=obstacleRadii.emplace(cfg,declared).first;
                     }
-                    found=obstacleRadii.emplace(cfg,declared).first;
+                    if(found->second>0) radius=found->second;
                 }
-                if(found->second>0) radius=found->second;
             }
+            cache.items.push_back({h,{p.x,p.y,p.z},radius,building});
         }
+        cache.world=curWorld;cache.turn=nativeTurn;cache.simTime=simTime;
+    }
+    for(const auto& item:cache.items) {
+        if(item.h==ship || item.h==target) continue;
+        const float dx=item.pos.x-s.position.x,dz=item.pos.z-s.position.z;
+        if(dx*dx+dz*dz>260.0f*260.0f) continue;
         // Only a structure screens a firing line. Another craft is a hull to
         // miss in flight, never a reason to hop: the native attack run brings
         // a craft straight back to its firing spot, so scouts stacked on one
         // target hopped out and back over and over (T-863, owner 13.11.2026).
-        s.obstacles.push_back({{p.x,p.y,p.z},radius,IsBuilding(h)});
+        s.obstacles.push_back({item.pos,item.radius,item.building});
     }
     const auto plan=Choose(s,rules,[](float x,float z) {return TerrainFindFloor(x,z);});
     Note(plan.why);

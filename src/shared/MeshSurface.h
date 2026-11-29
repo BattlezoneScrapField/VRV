@@ -66,8 +66,16 @@ struct Triangle {
     bool moving = false;
     bool pad = false; // a building's drawn ground pad
 };
+struct BvhNode {
+    float lo[3] = { 0, 0, 0 }, hi[3] = { 0, 0, 0 };
+    int left = -1, right = -1;
+    uint32_t first = 0, count = 0; // count > 0: leaf [first..first+count) in bvhOrder; count == 0: internal (left, right)
+};
 struct Shape {
     std::vector<Triangle> triangles;
+    std::vector<BvhNode> bvh;
+    std::vector<uint32_t> bvhOrder;
+    std::vector<uint32_t> padIndices;
     float lo[3] = { 0, 0, 0 }, hi[3] = { 0, 0, 0 };
     float radius = 0; // of the box, from the model's origin
     // A deploy animation: the rest pose is the folded one (T-690), so the
@@ -389,6 +397,98 @@ inline void MoveSubtree(Shape &shape, const std::vector<Node> &nodes, size_t i) 
     const uint32_t first = nodes[i].first, last = nodes[(size_t)nodes[i].end - 1].last;
     for(uint32_t t = first; t < last && t < shape.triangles.size(); ++t) shape.triangles[t].moving = true;
 }
+inline void TriBounds(const Triangle &t, float lo[3], float hi[3]) {
+    for(int j = 0; j < 3; ++j) {
+        const float p0 = t.a[j], p1 = t.a[j] + t.e1[j], p2 = t.a[j] + t.e2[j];
+        lo[j] = (std::min)(p0, (std::min)(p1, p2));
+        hi[j] = (std::max)(p0, (std::max)(p1, p2));
+    }
+}
+inline int BuildBvhNode(Shape &shape, const std::vector<float> &triLo, const std::vector<float> &triHi,
+                        uint32_t first, uint32_t count, int depth) {
+    const int nodeIdx = static_cast<int>(shape.bvh.size());
+    shape.bvh.emplace_back();
+    float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+    float clo[3] = { 1e30f, 1e30f, 1e30f }, chi[3] = { -1e30f, -1e30f, -1e30f };
+    for(uint32_t i = first; i < first + count; ++i) {
+        const size_t base = static_cast<size_t>(shape.bvhOrder[i]) * 3;
+        for(int j = 0; j < 3; ++j) {
+            const float a = triLo[base + j], b = triHi[base + j], c = (a + b) * 0.5f;
+            lo[j] = (std::min)(lo[j], a); hi[j] = (std::max)(hi[j], b);
+            clo[j] = (std::min)(clo[j], c); chi[j] = (std::max)(chi[j], c);
+        }
+    }
+    for(int j = 0; j < 3; ++j) { shape.bvh[nodeIdx].lo[j] = lo[j] - 1e-4f; shape.bvh[nodeIdx].hi[j] = hi[j] + 1e-4f; }
+    if(count <= 8 || depth >= 22) {
+        shape.bvh[nodeIdx].first = first;
+        shape.bvh[nodeIdx].count = count;
+        return nodeIdx;
+    }
+    int axis = 0;
+    float span = chi[0] - clo[0];
+    for(int j = 1; j < 3; ++j) {
+        const float s = chi[j] - clo[j];
+        if(s > span) { span = s; axis = j; }
+    }
+    if(!(span > 1e-6f)) {
+        shape.bvh[nodeIdx].first = first;
+        shape.bvh[nodeIdx].count = count;
+        return nodeIdx;
+    }
+    const uint32_t mid = first + count / 2;
+    std::nth_element(shape.bvhOrder.begin() + first, shape.bvhOrder.begin() + mid, shape.bvhOrder.begin() + first + count,
+        [&](uint32_t a, uint32_t b) {
+            const size_t ia = static_cast<size_t>(a) * 3 + axis, ib = static_cast<size_t>(b) * 3 + axis;
+            return (triLo[ia] + triHi[ia]) < (triLo[ib] + triHi[ib]);
+        });
+    const int left = BuildBvhNode(shape, triLo, triHi, first, mid - first, depth + 1);
+    const int right = BuildBvhNode(shape, triLo, triHi, mid, first + count - mid, depth + 1);
+    shape.bvh[nodeIdx].left = left;
+    shape.bvh[nodeIdx].right = right;
+    shape.bvh[nodeIdx].count = 0;
+    return nodeIdx;
+}
+inline void BuildAccel(Shape &shape) {
+    shape.padIndices.clear();
+    if(shape.pads) {
+        for(size_t i = 0; i < shape.triangles.size(); ++i)
+            if(shape.triangles[i].pad) shape.padIndices.push_back(static_cast<uint32_t>(i));
+    }
+    const size_t n = shape.triangles.size();
+    if(n <= 16) {
+        shape.bvh.clear();
+        shape.bvhOrder.clear();
+        return;
+    }
+    // Fast bottom-up refit when BVH topology already matches (e.g., PoseSkin copies rest Shape).
+    if(!shape.bvh.empty() && shape.bvhOrder.size() == n) {
+        for(int i = static_cast<int>(shape.bvh.size()) - 1; i >= 0; --i) {
+            BvhNode &node = shape.bvh[i];
+            if(node.count > 0) {
+                float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+                for(uint32_t k = node.first; k < node.first + node.count; ++k) {
+                    float tlo[3], thi[3];
+                    TriBounds(shape.triangles[shape.bvhOrder[k]], tlo, thi);
+                    for(int j = 0; j < 3; ++j) { lo[j] = (std::min)(lo[j], tlo[j]); hi[j] = (std::max)(hi[j], thi[j]); }
+                }
+                for(int j = 0; j < 3; ++j) { node.lo[j] = lo[j] - 1e-4f; node.hi[j] = hi[j] + 1e-4f; }
+            } else if(node.left >= 0 && node.right >= 0) {
+                const BvhNode &L = shape.bvh[node.left], &R = shape.bvh[node.right];
+                for(int j = 0; j < 3; ++j) { node.lo[j] = (std::min)(L.lo[j], R.lo[j]); node.hi[j] = (std::max)(L.hi[j], R.hi[j]); }
+            }
+        }
+        return;
+    }
+    shape.bvh.clear();
+    shape.bvh.reserve(n / 2 + 16);
+    shape.bvhOrder.resize(n);
+    std::vector<float> triLo(n * 3), triHi(n * 3);
+    for(size_t i = 0; i < n; ++i) {
+        shape.bvhOrder[i] = static_cast<uint32_t>(i);
+        TriBounds(shape.triangles[i], &triLo[i * 3], &triHi[i * 3]);
+    }
+    BuildBvhNode(shape, triLo, triHi, 0, static_cast<uint32_t>(n), 0);
+}
 // geometryScale, then the box's reach from the origin.
 inline void Finish(Shape &shape, float scale) {
     if(scale != 1.0f) {
@@ -404,6 +504,7 @@ inline void Finish(Shape &shape, float scale) {
                 far2 = (std::max)(far2, c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
             }
     shape.radius = std::sqrt(far2);
+    BuildAccel(shape);
 }
 // A node with nothing drawn of its own or below it, not a hardpoint: a bone.
 inline bool Bone(const std::vector<Node> &nodes, size_t i) {
@@ -540,23 +641,79 @@ inline bool Cast(const Shape &shape, const float *origin, const float *direction
     float best = limit;
     const Triangle *nearest = nullptr;
     float bestU=0,bestV=0;
-    for(const Triangle &t : shape.triangles) {
-        if(padsOnly && !t.pad) continue;
+    const auto testTri = [&](const Triangle &t) {
+        if(padsOnly && !t.pad) return;
         // Moller-Trumbore.
         const float p[3] = { direction[1] * t.e2[2] - direction[2] * t.e2[1], direction[2] * t.e2[0] - direction[0] * t.e2[2],
                              direction[0] * t.e2[1] - direction[1] * t.e2[0] };
         const float det = t.e1[0] * p[0] + t.e1[1] * p[1] + t.e1[2] * p[2];
-        if(std::fabs(det) < 1e-12f) continue;
+        if(std::fabs(det) < 1e-12f) return;
         const float inverse = 1.0f / det;
         const float s[3] = { origin[0] - t.a[0], origin[1] - t.a[1], origin[2] - t.a[2] };
         const float u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inverse;
-        if(u < 0 || u > 1) continue;
+        if(u < 0 || u > 1) return;
         const float q[3] = { s[1] * t.e1[2] - s[2] * t.e1[1], s[2] * t.e1[0] - s[0] * t.e1[2], s[0] * t.e1[1] - s[1] * t.e1[0] };
         const float v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverse;
-        if(v < 0 || u + v > 1) continue;
+        if(v < 0 || u + v > 1) return;
         const float at = (t.e2[0] * q[0] + t.e2[1] * q[1] + t.e2[2] * q[2]) * inverse;
-        if(at < 0 || at > best) continue;
-        best = at; nearest = &t; found = true;bestU=u;bestV=v;
+        if(at < 0 || at > best) return;
+        best = at; nearest = &t; found = true; bestU = u; bestV = v;
+    };
+    if(padsOnly) {
+        if(!shape.pads) return false;
+        if(!shape.padIndices.empty()) {
+            for(uint32_t idx : shape.padIndices) testTri(shape.triangles[idx]);
+        } else {
+            for(const Triangle &t : shape.triangles) testTri(t);
+        }
+    } else if(!shape.bvh.empty() && shape.bvhOrder.size() == shape.triangles.size()) {
+        const bool isZero[3] = { std::fabs(direction[0]) < 1e-12f, std::fabs(direction[1]) < 1e-12f, std::fabs(direction[2]) < 1e-12f };
+        const float invDir[3] = { isZero[0] ? 0.0f : 1.0f / direction[0], isZero[1] ? 0.0f : 1.0f / direction[1], isZero[2] ? 0.0f : 1.0f / direction[2] };
+        const auto hitBox = [&](const BvhNode &n, float &tNear) -> bool {
+            float en = 0.0f, lv = best;
+            for(int j = 0; j < 3; ++j) {
+                if(isZero[j]) {
+                    if(origin[j] < n.lo[j] || origin[j] > n.hi[j]) return false;
+                    continue;
+                }
+                float t0 = (n.lo[j] - origin[j]) * invDir[j], t1 = (n.hi[j] - origin[j]) * invDir[j];
+                if(t0 > t1) std::swap(t0, t1);
+                en = (std::max)(en, t0);
+                lv = (std::min)(lv, t1);
+                if(en > lv) return false;
+            }
+            tNear = en;
+            return true;
+        };
+        int stack[64];
+        int sp = 0;
+        stack[sp++] = 0;
+        while(sp > 0) {
+            const BvhNode &node = shape.bvh[stack[--sp]];
+            if(node.count > 0) {
+                for(uint32_t k = node.first; k < node.first + node.count; ++k)
+                    testTri(shape.triangles[shape.bvhOrder[k]]);
+            } else {
+                float tL = 0.0f, tR = 0.0f;
+                const bool hitL = node.left >= 0 && hitBox(shape.bvh[node.left], tL);
+                const bool hitR = node.right >= 0 && hitBox(shape.bvh[node.right], tR);
+                if(hitL && hitR) {
+                    if(tL < tR) {
+                        if(sp < 64) stack[sp++] = node.right;
+                        if(sp < 64) stack[sp++] = node.left;
+                    } else {
+                        if(sp < 64) stack[sp++] = node.left;
+                        if(sp < 64) stack[sp++] = node.right;
+                    }
+                } else if(hitL && sp < 64) {
+                    stack[sp++] = node.left;
+                } else if(hitR && sp < 64) {
+                    stack[sp++] = node.right;
+                }
+            }
+        }
+    } else {
+        for(const Triangle &t : shape.triangles) testTri(t);
     }
     if(!found) return false;
     float n[3] = { nearest->e1[1] * nearest->e2[2] - nearest->e1[2] * nearest->e2[1], nearest->e1[2] * nearest->e2[0] - nearest->e1[0] * nearest->e2[2],

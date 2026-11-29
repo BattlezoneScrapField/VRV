@@ -15,7 +15,7 @@ static CachedODFInfo odf={true,40};
 static bool haveCfg=true;
 static int world,checks,failures,diagnostics;
 static char TempMsgString[256];
-static constexpr int MaxSpawnKillTime=15,ScoreDecrementForSpawnKill=500;
+static constexpr int MaxSpawnKillTime=15,ScoreDecrementForSpawnKill=500,ScoreForWinning=10000;
 static int GetTeamNum(Handle h) {return objects[h].team;}
 static bool IsPlayer(Handle h) {return objects[h].player;}
 static bool IsPerson(Handle h) {return objects[h].person;}
@@ -47,8 +47,17 @@ static void ObserveResult(bool win){++resultCalls;won=win;}
 namespace vrv { namespace scrap {
 static bool ObservePickup(int,int,int) {return false;}
 } }
+namespace vrv { namespace satrts {
+static bool satelliteActive=false;
+static int exitCalls=0;
+static bool IsSatelliteActive() {return satelliteActive;}
+static void ExitSatellite() {++exitCalls;satelliteActive=false;}
+} }
 static const char *GetPlayerName(Handle) {return "player";}
+static Handle GetPlayerHandle(int team) {return team;}
+static int RGB(int,int,int) {return 0;}
 static void AddToMessagesBox(const char *) {}
+static void AddToMessagesBox2(const char *,int) {}
 static void NoteGameoverByKillLimit(Handle) {}
 static void DoGameover(float) {}
 struct Strategy02 {
@@ -59,6 +68,15 @@ struct Strategy02 {
     EjectKillRetCodes PlayerEjected(Handle);
     EjectKillRetCodes ObjectKilled(int,int);
     EjectKillRetCodes ObjectSniped(int,int);
+};
+struct StratCTF {
+    bool m_KillForAIKill=false,m_PointsForAIKill=false;
+    int m_GameTPS=10,m_ElapsedGameTime=1000,m_SpawnedAtTime[MAX_TEAMS]={},m_KillLimit=0;
+    Handle m_GoalHandle=4;
+    EjectKillRetCodes RespawnPilot(Handle,int) {return DLLHandled;}
+    EjectKillRetCodes DeadObject(int,int,bool,bool);
+    EjectKillRetCodes PlayerEjected(Handle);
+    EjectKillRetCodes ObjectKilled(int,int);
 };
 #include "strategy_scoring_impl.inc"
 static void Check(bool good,const char *why) {++checks;if(!good){++failures;std::fprintf(stderr,"FAIL: %s\n",why);}}
@@ -113,6 +131,33 @@ int main() {
     mission.DeadObject(2,1,false,true);Check(vrv::announcer::resultCalls==1&&vrv::announcer::won,"local kill-limit victory reaches cosmetic result without changing scoring");
     Reset();mission=Strategy02();mission.m_KillLimit=1;objects[3].player=true;objects[3].team=2;vrv::announcer::resultCalls=0;
     mission.DeadObject(2,3,false,true);Check(vrv::announcer::resultCalls==1&&!vrv::announcer::won,"enemy kill-limit victory reports local defeat independently of score calculation");
+    // GBD 2.0.200: dying as local pilot while logged into Satellite exits Satellite view cleanly.
+    Reset();objects[1].person=true;objects[1].team=1;vrv::satrts::satelliteActive=true;vrv::satrts::exitCalls=0;
+    mission.DeadObject(1,2,true,false);
+    Check(vrv::satrts::exitCalls==1 && !vrv::satrts::satelliteActive,"local pilot death exits active Satellite view");
+    Reset();objects[2].person=true;objects[2].team=2;objects[2].player=true;vrv::satrts::satelliteActive=true;vrv::satrts::exitCalls=0;
+    mission.DeadObject(2,1,true,false);
+    Check(vrv::satrts::exitCalls==0 && vrv::satrts::satelliteActive,"remote pilot death leaves local Satellite view active");
+    StratCTF ctf;
+    for(int team:{1,3,2}) {
+        Reset();objects[2].team=team;objects[2].rawCost=INT_MAX;
+        ctf.DeadObject(2,1,false,true);
+        Check(objects[1].score==(team==2?40:-40) && objects[1].kills==(team==2?1:-1),
+            "StrategyCTF applies Strategy scrap costs and allied kill penalties");
+    }
+    Reset();objects[2].player=true;objects[2].team=2;ctf.m_GameTPS=20;
+    ctf.m_SpawnedAtTime[2]=ctf.m_ElapsedGameTime-299;
+    ctf.DeadObject(2,1,true,false);
+    Check(objects[1].score==40-500 && objects[1].kills==1 && objects[2].deaths==1,
+        "StrategyCTF charges the spawn-kill penalty without reversing deaths or kills");
+    Reset();objects[1].score=100;ctf.PlayerEjected(1);
+    Check(objects[1].score==60 && objects[1].kills==0 && objects[1].deaths==0,
+        "StrategyCTF ejection charges the craft cost");
+    Reset();objects[4].team=0;ctf.ObjectKilled(4,1);
+    Check(objects[1].score==-ScoreForWinning && objects[1].kills==0,
+        "StrategyCTF applies the goal-destruction penalty to a neutral goal");
+    Reset();objects[4].team=0;world=1;ctf.ObjectKilled(4,1);
+    Check(objects[1].score==0,"prediction does not apply a second goal penalty");
     std::printf("%s: %d production Strategy scoring checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;
 }

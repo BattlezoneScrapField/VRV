@@ -1,4 +1,5 @@
 #include "CpuDirector.h"
+#include "HostPolicy.h"
 #include "AiScriptPause.h"
 #include "MapUtils.h"
 #include "SkirmishLayout.h"
@@ -866,8 +867,25 @@ bool CpuDirector::StartLateGame(void)
 {
 	if(m_LateGame)
 		return false;
+
+	// Keep the request in the saved state. A CPU that still needs a
+	// CommBunker can switch later without another artillery or bomber.
 	m_LateGame = true;
-	return SetAllPlans(AIPTypeL);
+	bool changed = false;
+	for(int k = 0; k < m_NumCPUs; ++k)
+		changed = ApplyLateGamePlan(k) || changed;
+	return changed;
+}
+
+bool CpuDirector::ApplyLateGamePlan(int k)
+{
+	if(m_CPUDefeated[k] || m_CPUSiegeOn[k])
+		return false;
+
+	const bool changed = m_CPULastPlan[k] != AIPTypeL && SetPlan(k, AIPTypeL);
+	if(m_CPULastPlan[k] == AIPTypeL)
+		m_CPUAntiAssault[k] = false;
+	return changed;
 }
 
 
@@ -964,6 +982,10 @@ bool CpuDirector::AddObject(Handle h, const char *ObjClass, const char *ODFName,
 
 		if(IsClass(ObjClass, "CLASS_ASSAULTTANK") || IsClass(ObjClass, "CLASS_WALKER"))
 			++m_AssaultCounter;
+
+		// GBD 2.0.200: trigger Late Game AIP when human fields artillery or bomber.
+		if(!m_LateGame && (IsClass(ObjClass, "CLASS_ARTILLERY") || IsClass(ObjClass, "CLASS_BOMBER")))
+			return StartLateGame();
 		return false;
 	}
 
@@ -1142,7 +1164,7 @@ bool CpuDirector::Execute(int TPS)
 	// Orders before this are the player's, the ones until AfterOrders VRV's.
 	{vrv::motion::Scope phase(vrv::motion::Phase::Radio,timingWorld,m_TurnCounter);m_Radio.BeforeOrders(m_TurnCounter, TPS, m_Orders);}
 	{vrv::motion::Scope phase(vrv::motion::Phase::AiDispatch,timingWorld,m_TurnCounter);m_Ai.Execute(TPS);}
-	{vrv::motion::Scope phase(vrv::motion::Phase::CpuTactics,timingWorld,m_TurnCounter);m_Tactics.Execute(m_TurnCounter, TPS);}
+	if(vrv::hostpolicy::SessionEffective(vrv::hostpolicy::CpuTactics)) {vrv::motion::Scope phase(vrv::motion::Phase::CpuTactics,timingWorld,m_TurnCounter);m_Tactics.Execute(m_TurnCounter, TPS);}
 	{vrv::motion::Scope phase(vrv::motion::Phase::Portals,timingWorld,m_TurnCounter);m_Portals.Execute(TPS);}
 	{vrv::motion::Scope phase(vrv::motion::Phase::Attachments,timingWorld,m_TurnCounter);m_Attachments.Execute();}
 	{vrv::motion::Scope phase(vrv::motion::Phase::WorldRules,timingWorld,m_TurnCounter);m_World.Execute(TPS);}
@@ -1173,6 +1195,7 @@ bool CpuDirector::Execute(int TPS)
 	// The Esc menu's APC ground wait (the local or sole-host menu only).
 	m_Ai.SetApcWaitSeconds(m_Orders.ApcWaitSeconds());
 	{vrv::motion::Scope phase(vrv::motion::Phase::Radio,timingWorld,m_TurnCounter);m_Radio.AfterOrders(m_TurnCounter, TPS, m_Orders);}
+	if(vrv::hostpolicy::SessionEffective(vrv::hostpolicy::HoverAces))
 	{
 		vrv::motion::Scope phase(vrv::motion::Phase::Aces,timingWorld,m_TurnCounter);
 		int group[MAX_TEAMS];
@@ -1241,8 +1264,13 @@ bool CpuDirector::Execute(int TPS)
 			m_CPUSiegeCounter[k] = enemy ? (m_CPUSiegeCounter[k] + 1) : 0;
 			if(m_CPUSiegeCounter[k] > (45 * TPS))
 			{
-				m_CPUSiegeOn[k] = true;
-				changed = SetPlan(k, AIPTypeS) || changed;
+				// GBD 2.0.200: do not stall in Siege when CommBunker is missing (PLAN_BLOCKED).
+				const PlanResult r = TryPlan(k, AIPTypeS);
+				if(r != PLAN_BLOCKED)
+				{
+					m_CPUSiegeOn[k] = true;
+					changed = (r == PLAN_SET) || changed;
+				}
 			}
 		}
 		else if(enemy == 0)
@@ -1258,16 +1286,32 @@ bool CpuDirector::Execute(int TPS)
 			}
 		}
 
+		// Late game requests wait for each CPU's CommBunker. Siege
+		// takes precedence until the threat to that base is gone.
+		if(m_LateGame && !m_CPUSiegeOn[k])
+		{
+			changed = ApplyLateGamePlan(k) || changed;
+			continue;
+		}
+
 		// Anti-assault: the human fields three or more assault tanks or walkers.
 		if(!m_LateGame && !m_CPUSiegeOn[k] && !m_CPUAntiAssault[k] && (m_AssaultCounter > 2))
 		{
-			m_CPUAntiAssault[k] = true;
-			changed = SetPlan(k, AIPTypeA) || changed;
+			const PlanResult r = TryPlan(k, AIPTypeA);
+			if(r != PLAN_BLOCKED)
+			{
+				m_CPUAntiAssault[k] = true;
+				changed = (r == PLAN_SET) || changed;
+			}
 		}
-		else if(m_CPUAntiAssault[k] && (m_AssaultCounter < 3))
+		else if(m_CPUAntiAssault[k] && !m_CPUSiegeOn[k] && (m_AssaultCounter < 3))
 		{
-			m_CPUAntiAssault[k] = false;
-			changed = SetPlan(k, AIPTypeL) || changed;
+			const PlanResult r = TryPlan(k, AIPTypeL);
+			if(r != PLAN_BLOCKED)
+			{
+				m_CPUAntiAssault[k] = false;
+				changed = (r == PLAN_SET) || changed;
+			}
 		}
 	}
 	return changed;

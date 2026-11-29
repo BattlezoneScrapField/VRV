@@ -112,7 +112,7 @@ private:
 	bool m_PollPrimed;
 	int m_Seen[NUM_GROUPS][NUM_SETTINGS];
 	bool m_LoadedSettings; // UI/profile state only; existing save records stay unchanged
-	int m_PreferencesSeen[83];
+	int m_PreferencesSeen[98];
 	// Transient source metadata, rebuilt by Execute after load/join. Native
 	// pose/altitude snapshots own the actual per-world trajectory.
 	int m_PredictionTurn=0, m_PredictionTPS=10, m_PredictionOffset=0;

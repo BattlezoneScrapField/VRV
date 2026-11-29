@@ -5,6 +5,7 @@
 // MapUtils.h's CleanODFName and GetODFStringInherited.
 #include <algorithm>
 #include <map>
+#include <unordered_map>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -533,6 +534,27 @@ int main() {
         Find(100)->ammo=300;Update(&Cap,nullptr);Check(!(Mask(100)&16),"mine placement preserves the combat ammunition reserve");
         Find(100)->player=true;Find(100)->mask=31;Update(&Cap,nullptr);
         Check(Mask(100)==31,"manual player mine firing remains under player control");
+    }
+    {
+        // A large battle without dispersers must not read any team weapon
+        // restrictions on the per-turn mine path. A new dispenser is seen
+        // immediately and its movement and reserve rules still apply.
+        g_World.clear();
+        for(int handle=200;handle<296;++handle)
+            g_World.push_back(Tank(handle,2,static_cast<float>(handle),0,0,7));
+        int capCalls=0;
+        const auto countCap=[](void* counter,Handle h) {
+            ++*static_cast<int*>(counter);
+            return Cap(nullptr,h);
+        };
+        GateMines(countCap,&capCalls);
+        printf("Mine gate weapon-cap reads for 96 non-minelayers: %d\n",capCalls);
+        Check(capCalls==0 && Mask(200)==7,"the mine gate skips ordinary loadouts and preserves their masks");
+        Find(200)->weapon[4]="testminegun";
+        Find(200)->mask=23;
+        capCalls=0;
+        GateMines(countCap,&capCalls);
+        Check(capCalls==1 && Mask(200)==7,"a newly fitted mine dispenser is gated on its first stationary turn");
     }
     printf("%d failure(s)\n", g_Failures);
     return g_Failures ? 1 : 0;

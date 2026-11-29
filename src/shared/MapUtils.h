@@ -18,6 +18,19 @@
 // inside a cliff (VSR changelog: "terrain height + 5m").
 const float kfSPAWN_HEIGHT = 5.0f;
 
+// The public ST:Rock TRN predates the beta's spawn distance overrides.
+// Keep explicit map values, including any supplied by a newer TRN.
+inline void ReadSpawnpointRanges(const char *trn, float &maxAlly, float &minEnemy, float &randomMinEnemy)
+{
+	const char *name = trn;
+	for(const char *p = trn; *p; ++p)
+		if(*p == '/' || *p == '\\') name = p + 1;
+	const bool rock = _stricmp(name, "strock.trn") == 0;
+	GetODFFloat(trn, "DLL", "FriendlySpawnpointMaxAllyRange", &maxAlly, maxAlly);
+	GetODFFloat(trn, "DLL", "FriendlySpawnpointMinEnemyRange", &minEnemy, rock ? 150.0f : minEnemy);
+	GetODFFloat(trn, "DLL", "RandomSpawnpointMinEnemyRange", &randomMinEnemy, rock ? 150.0f : randomMinEnemy);
+}
+
 // True when the map has a path (or path point) with this name.
 inline bool PathExists(const char *Name)
 {
@@ -272,6 +285,7 @@ struct CachedODFInfo
 	int numProvides;
 	char provides[16][48];
 	char buildItems[11][48];
+	char upgradedBuildItems[11][48];
 	bool exists;
 	bool isBuilding;
 	bool isScout;
@@ -436,6 +450,17 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 			CleanODFName(item);
 			if((item[0] != '\0') && (strlen(item) < 48) && DoesODFExist(item))
 				strcpy_s(info.buildItems[n], item);
+		}
+		// The Hadean factory names the standard Hedoux as item 1 of its
+		// submenu and its upgrade as item 2. Other groups can list distinct units.
+		char label[64] = "";
+		if(_stricmp(info.baseClassLabel, "factory") == 0 &&
+			GetODFStringInherited(clean, group, "buildLabel", label, sizeof(label)) && _stricmp(label, "Hedoux") == 0 &&
+			GetODFStringInherited(clean, group, "buildItem2", item, sizeof(item)))
+		{
+			CleanODFName(item);
+			if(item[0] && strlen(item) < sizeof(info.upgradedBuildItems[n]) && DoesODFExist(item))
+				strcpy_s(info.upgradedBuildItems[n], item);
 		}
 	}
 

@@ -112,13 +112,13 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 290 && LineOf("numbers.stack") >= 0, "release settings inventory includes damage stacking and rich per-race profiles");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 307 && LineOf("numbers.stack") >= 0 && LineOf("avionics.boxstyle") >= 0, "release settings inventory includes damage stacking, rich per-race profiles and dedicated Tactical Radar page");
 	for(const char* key : {"ragdoll.pilot","ragdoll.walker","ragdoll.pilotkick","ragdoll.walkerkick"})
 		Check(LineOf(key)<0,"experimental ragdoll settings stay out of the release menu");
 	{
 		// The Races page: a palette for each race, the HUD page editing the
 		// picked one, and the race played last giving a mission its palette.
-		Check(kPAGES == 16 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
+		Check(kPAGES == 17 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
 			kLINES[LineOf("race.hud")].page == 12 && LineOf("race.3.on") >= 0, "the Races page offers a palette for each of the four races");
 		Values v;
 		Check(RaceEdited(v) == -1 && PlayRace(v) == -1 && SameLook(LookOf(v), LookOf(Values())), "the Races page is off: the player's own palette is edited and played");
@@ -236,7 +236,7 @@ int main(int argc, char **argv)
 		e[d::Key(vrv::hitmarker::Mortar, d::Crack, d::Alpha)] = 10; d::Reset(e, -1);
 		for(const auto &key : e) { int s = 0, k = 0, f = 0; Check(!d::Decode(key.first, s, k, f), "the page's Reset clears every weapon's own decals"); }
 	}
-    Check(kPAGES==16 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
+    Check(kPAGES==17 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
     Check(kLINES[LineOf("holes.life")].game==600 && kLINES[LineOf("holes.fade")].game==600 &&
         kLINES[LineOf("holes.limit")].game==262144 && kLINES[LineOf("holes.limit")].high==1048576,"ten-minute holes have large storage and a separate draw budget");
     Check(LineOf("holes.adapt")>=0 && kLINES[LineOf("holes.adapt")].game==100 && kLINES[LineOf("holes.adapt")].low==0 &&

@@ -66,7 +66,7 @@ static void VrvLog(const char *Format, ...)
 #include "SplashScreen.cpp"
 #include "EditorLoad.h"
 
-// One rotation as SplashRotation makes it, on this thread: the pick, or 0
+// One rotation as the worker makes it, on this thread: the pick, or 0
 // when nothing was put in place.
 static int Rotate(const std::filesystem::path &Folder, const std::filesystem::path &Mirror, unsigned Random)
 {
@@ -229,32 +229,35 @@ int main(int argc, char **argv)
 	resources.erase("vrv_splash03.jpg");
 	Check(Rotate(folder, mirror, 7) == 1 && Rotate(folder, mirror, 8) == 1, "a single splash screen is shown every time");
 	std::filesystem::remove_all(addon, error);
-	// The rotation itself: without a profile nothing; with one, the picture
-	// made on its own thread, which calls no game function, the log line
-	// written once it is done.
+	// The rotation snapshots engine resources on the caller and runs the
+	// encoder separately. Only the fixture waits for that worker.
 	{
-		SplashRotation none;
-		none.Finish();
-		Check(!std::filesystem::exists(folder) && lastLog.find("no profile") != std::string::npos, "without a profile folder nothing is written");
+		Check(!StartSplashRotation() && !std::filesystem::exists(folder) &&
+			lastLog.find("no profile") != std::string::npos, "without a profile folder nothing is written");
 	}
 	outputPath = (addon.parent_path() / L"VRV").wstring() + L"\\";
 	std::filesystem::create_directories(outputPath, error);
 	const std::filesystem::path profileSplash = std::filesystem::path(outputPath) / L"addon" / L"Splash";
 	lastLog.clear();
 	{
-		SplashRotation rotation;
-		rotation.Finish();
-		Check(lastLog.compare(0, 27, "Splash: the next load shows") == 0, "the rotation's line is logged when it is done");
+		HANDLE lease = TrySplashLease(outputPath);
+		Check(lease && !StartSplashRotation(), "a second rotation skips a busy profile without waiting");
+		ReleaseSemaphore(lease, 1, nullptr);
+		CloseHandle(lease);
+		HANDLE worker = StartSplashRotation();
+		Check(worker && WaitForSingleObject(worker, 5000) == WAIT_OBJECT_0, "the background rotation completes");
+		CloseHandle(worker);
 		Check(ReadAll(profileSplash / L"intro.dds").size() == 148 + 8 * 16 &&
 			ReadAll(std::filesystem::path(outputPath) / L"addon" / L"VRV Splash" / L"intro.dds") == ReadAll(profileSplash / L"intro.dds"),
 			"the rotation puts intro.dds in the profile's addon folders");
-		lastLog.clear();
 	}
-	Check(lastLog.empty(), "a finished rotation logs once");
 	{
-		SplashRotation unfinished;
+		HANDLE lease = TrySplashLease(outputPath);
+		Check(lease != nullptr, "the background worker releases the profile for the next load");
+		ReleaseSemaphore(lease, 1, nullptr);
+		CloseHandle(lease);
 	}
-	Check(lastLog.compare(0, 27, "Splash: the next load shows") == 0, "a rotation left unfinished completes when it ends");
+	Check(lastLog.empty(), "the worker leaves game logging on the mission thread");
 	Check(!offThread, "no game function is called beside the mission");
 	outputPath.clear();
 	std::filesystem::remove_all(addon.parent_path(), error);

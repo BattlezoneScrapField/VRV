@@ -849,6 +849,32 @@ int main(int argc,char** argv) {
                 const auto read=[&](const std::string& name) {
                     return (name=="ivscout00.msh")?jetMesh+std::string(1,'\0'):std::string(); };
                 Check(ProjectJetHardpoints(craft,read)==1);
+                std::string mortarBody=record("HP_MORTAR_1")+record("HP_MORTAR_2")+record("HP_SPECIAL_1");
+                std::string mortarMesh("DOCB",4);
+                for(uint32_t v:{1u,1u,0u,0u,0u,0u,0u,0u,0u,0u,2105447111u,(uint32_t)mortarBody.size()}) mortarMesh.append((const char*)&v,4);
+                mortarMesh+=mortarBody;
+                const std::string bike=
+                    "[GameObjectClass]\nclassLabel=\"wingman\"\ngeometryName=\"ivbike00.fbx\"\n"
+                    "weaponHard1=\"HP_MORTAR_1\"\nweaponName1=\"gmortar\"\nweaponHard2=\"HP_SPECIAL_1\"\n"
+                    "[CraftClass]\nattackTask=\"MortarBikeAttack\"\n";
+                std::map<std::string,std::string> mortarCraft={{"ivbike.odf",bike}};
+                const auto readBike=[&](const std::string& name){
+                    return name=="ivbike00.msh" ? mortarMesh+std::string(1,'\0') : std::string();
+                };
+                Check(ProjectJetHardpoints(mortarCraft,readBike)==1);
+                const auto mounted=Lines(mortarCraft.at("ivbike.odf"));
+                Check(Get(mounted,"gameobjectclass","weaponname1")=="\"gmortar\"" &&
+                    Get(mounted,"gameobjectclass","weapongroup1").empty() &&
+                    Get(mounted,"gameobjectclass","weaponhard5")=="\"HP_MORTAR_2\"" &&
+                    Get(mounted,"gameobjectclass","weapongroup5")=="2");
+                auto assigned=Lines(bike);
+                Set(assigned,"gameobjectclass","weapongroup1","2");
+                mortarCraft={{"ivbike.odf",Join(assigned)}};
+                Check(ProjectJetHardpoints(mortarCraft,readBike)==1);
+                Check(Get(Lines(mortarCraft.at("ivbike.odf")),"gameobjectclass","weapongroup5")=="3");
+                Set(assigned,"gameobjectclass","weapongroup1","3");
+                mortarCraft={{"ivbike.odf",Join(assigned)}};
+                Check(ProjectJetHardpoints(mortarCraft,readBike)==0 && mortarCraft.at("ivbike.odf")==Join(assigned));
                 const auto scout=Lines(craft.at("ivscout.odf"));
                 // HP_ROCKET_2 is the one weapon node the ODF does not already use.
                 Check(Get(scout,"gameobjectclass","weaponhard5")=="\"HP_ROCKET_2\"" &&
@@ -1275,6 +1301,15 @@ int main(int argc,char** argv) {
             Check(current.count("packed_tank.odf")==1);
             const auto policy=Read(recipes/"vrv_ai_policy.ini");
             const auto ai=ProjectAi(current,policy);
+            const auto mortarAi=ProjectAi({
+                {"ivmbike.odf","[GameObjectClass]\nclassLabel=wingman\n[CraftClass]\nattackTask=MortarBikeAttack\n"},
+                {"ivmbike_vsr.odf","[GameObjectClass]\nclassLabel=ivmbike\n[CraftClass]\nUseSelectWeapon=false\n"},
+                {"ivmbike_alt.odf","[GameObjectClass]\nclassLabel=ivmbike\n[CraftClass]\nattackTask=HoverAttack\n"},
+                {"avbike.odf","[GameObjectClass]\nclassLabel=hover\n[CraftClass]\nsubAttackTask=\"MortarBikeSubAttack\"\n"}
+            },policy);
+            for(const auto* name:{"ivmbike.odf","ivmbike_vsr.odf","avbike.odf"})
+                Check(Get(Lines(mortarAi.at(name)),"craftclass","useselectweapon")=="true");
+            Check(Get(Lines(mortarAi.at("ivmbike_alt.odf")),"craftclass","useselectweapon")=="false");
             Check(ai.count("ivarchived_vsr.odf")==1);
             Check(Get(Lines(ai.at("packed_tank.odf")),"craftclass","gomsg")=="\"vrv_quiet.wav\"");
             Check(Get(Lines(ai.at("ivarchived_vsr.odf")),"craftclass","gomsg")=="\"vrv_quiet.wav\"");
@@ -1297,6 +1332,15 @@ int main(int argc,char** argv) {
             Check(roots.size()==3);
             const auto names=DiscoverOdfs(roots);
             Check(names.size()==1 && names.count("unit (new).odf"));
+            std::ofstream(dependency/"Example.AIP").put('\n');
+            std::ofstream(stock/"example.aip").put('\n');
+            std::ofstream(addon/"Start.BZN").put('\n');
+            std::filesystem::create_directories(addon/"directory.bzn");
+            const auto sources=DiscoverSources(roots,ObjectSources|PlanSources|MapSources);
+            Check(sources.objects==names && sources.plans==std::set<std::string>{"example.aip"} &&
+                sources.maps==std::set<std::string>{"start.bzn"});
+            const auto planOnly=DiscoverSources(roots,PlanSources);
+            Check(planOnly.objects.empty() && planOnly.maps.empty() && planOnly.plans==sources.plans);
             write("bzgame_keys.cfg",ProjectKeys(Read(originals/"bzgame_keys.cfg"),Read(recipes/"vrv_runtime_keys.cfg")));
             write("bzgame_command.cfg",ProjectCommand(Read(originals/"bzgame_command.cfg"),Read(recipes/"vrv_runtime_command.cfg")));
             write("bzescape.cfg",ProjectEscape(Read(originals/"bzescape.cfg"),false));
@@ -1388,6 +1432,63 @@ int main(int argc,char** argv) {
             }
             Reject([&]{ProjectMpiStatsRoll("",10,20);});
             Reject([&]{ProjectMpiDifficultyPage("CreateControl(\"Other\", \"WINDOW\")",false);});
+        }
+        // T-1022: GBD 2.0.185 -> 2.0.200 runtime ODF / CFG projections.
+        {
+            const std::map<std::string,std::string> stockOdfs{
+                {"rktbomb_a.odf","[OrdnanceClass]\ndamageValue(S) = 80 // stasis typo\n"},
+                {"gbolt_a.odf","[WeaponClass]\nwpnName = \"Lighting\"\n"},
+                {"apwrck.odf","[GameObjectClass]\nrequireName1 = \"ibarmo\"\n[PowerUpClass]\nbuildTime = 5.0\n"},
+                {"fbrecy.odf","[GameObjectClass]\nprovideNeme4 = \"fbrecy\"\n"},
+                {"ivturr.odf","[CraftClass]\nbraccelFactor = 0.05\n"},
+                {"fvcons.odf","[ConstructionRigClass]\nbuildItem1 = \"fbkiln\"\n"},
+                {"ibrecy.odf","[RecyclerClass]\nscrapHold = 40\n"},
+                {"ibgtoww1.odf","[CraftClass]\nrangeScan = 300.0\n"},
+                {"gpummel_c.odf","[Flash]\nrenderCount = 6\n"},
+                {"flame.odf","[OrdnanceClass]\nrenderName = \"flame.render\n[Render]\nrenderName = \"flame.render\n"},
+                {"unrelated.odf","[GameObjectClass]\nclassLabel = \"wingman\"\n"}
+            };
+            std::map<std::string,std::string> projected;
+            ProjectGbd200Fixes(stockOdfs,projected);
+            Check(projected.size()==10 && !projected.count("unrelated.odf"));
+            Check(projected.at("rktbomb_a.odf").find("damageValue(S) = 800")!=std::string::npos);
+            Check(projected.at("gbolt_a.odf").find("\"Lightning\"")!=std::string::npos);
+            Check(projected.at("apwrck.odf").find("requireText1 = \"Build Armory\"")!=std::string::npos);
+            Check(projected.at("fbrecy.odf").find("provideName4")!=std::string::npos && projected.at("fbrecy.odf").find("provideNeme4")==std::string::npos);
+            Check(projected.at("ivturr.odf").find("subAttackClass = \"ADS\"")!=std::string::npos);
+            Check(projected.at("fvcons.odf").find("stepSound = \"conswalk.wav\"")!=std::string::npos);
+            Check(projected.at("ibrecy.odf").find("deployedMsg = \"ivrecydeploy.wav\"")!=std::string::npos);
+            const auto wallTower=Lines(projected.at("ibgtoww1.odf"));
+            Check(Get(wallTower,"craftclass","canbailout")=="false");
+            Check(Get(wallTower,"gameobjectclass","canbailout").empty());
+            Check(projected.at("gpummel_c.odf").find("renderCount = 2")!=std::string::npos);
+            const auto flame=Lines(projected.at("flame.odf"));
+            Check(Get(flame,"ordnanceclass","rendername")=="\"flame.render\"");
+            Check(Get(flame,"render","rendername")=="\"flame.render");
+            // Idempotency: running twice yields no further change.
+            std::map<std::string,std::string> second;
+            ProjectGbd200Fixes(projected,second);
+            Check(second.empty());
+            const std::map<std::string,std::string> towerOverride{
+                {"ibgtoww1.odf","[GameObjectClass]\nCanBailout = false\n[CraftClass]\nCanBailout = true\n"}};
+            Check(ProjectGbd200Fixes(towerOverride,second)==0 && second.empty());
+            const std::map<std::string,std::string> recyclerOverride{
+                {"fbrecy.odf","[GameObjectClass]\nprovideName4 = \"CUSTOM_RECYCLER\"\nprovideNeme4 = \"VIRTUAL_CLASS_THUG_RECYCLER\"\n"}};
+            Check(ProjectGbd200Fixes(recyclerOverride,second)==1);
+            const auto customRecycler=Lines(second.at("fbrecy.odf"));
+            Check(Get(customRecycler,"gameobjectclass","providename4")=="\"CUSTOM_RECYCLER\"");
+            Check(Get(customRecycler,"gameobjectclass","provideneme4").empty());
+            // MP No-Pause recent chat readability (NOSELECTION) & Escape Load delete button (OUTLINE).
+            const std::string np="CreateControl(\"RecentChat\", \"LISTBOX\")\n{\n\tStyle(\"AUTOSCROLL\", \"VSLIDER\");\n}\n";
+            const auto npOut=ProjectNoPauseGame(np);
+            Check(npOut.find("NOSELECTION")!=std::string::npos && ProjectNoPauseGame(npOut)==npOut);
+            const std::string el="CreateControl(\"Delete\", \"BUTTON\")\n{\n\tStyle(\"ROLLOVER\");\n}\n";
+            const auto elOut=ProjectEscapeLoad(el);
+            Check(elOut.find("OUTLINE")!=std::string::npos && ProjectEscapeLoad(elOut)==elOut);
+            // Editor object list Fury MissileTank name fix.
+            const std::string ed="CreateControl(\"ObjectList1\", \"LISTBOX\")\n{\n\tAddTextItem(\"fvarch\", \"Fury_Archer\");\n}\n";
+            const auto edOut=ProjectEditorObjects(ed,"1|evtank|Hadean_Tank\n");
+            Check(edOut.find("Fury_MissileTank")!=std::string::npos && edOut.find("Fury_Archer")==std::string::npos);
         }
         std::cout<<"PASS: "<<checks<<" native runtime checks\n";
         return 0;

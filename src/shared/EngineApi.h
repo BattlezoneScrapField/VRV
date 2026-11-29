@@ -96,6 +96,8 @@ bool Vrv185GetEntityOdf(Handle,char*,size_t);
 // Local presentation: physical pixels from the native main-reticle draw.
 using VrvReticleDrawCallback=void (__cdecl*)();
 void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback);
+void Vrv185AddReticleDrawCallback(VrvReticleDrawCallback);
+void Vrv185RemoveReticleDrawCallback(VrvReticleDrawCallback);
 bool Vrv185GetReticleScreenPosition(float&,float&);
 bool Vrv185IFaceSetPosition(ConstName,int,int);
 bool Vrv185PlaceSatelliteButton();

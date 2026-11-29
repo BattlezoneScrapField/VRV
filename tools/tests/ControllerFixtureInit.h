@@ -19,6 +19,8 @@ inline void InitDefenseFixture(UnitDefense &defense) {
 	char *begin = (char*)&defense.m_NumTurrets;
 	char *end = (char*)&defense.m_SecureMode + sizeof(defense.m_SecureMode);
 	memset(begin, 0, end - begin);
+	defense.m_FallbackScanTurn = -1;
+	defense.m_FallbackScanAll.clear();
 }
 #endif
 #ifdef UNIT_ORDERS_H__

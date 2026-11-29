@@ -13,7 +13,12 @@
 #include "JetBoost.h"
 #include "AiJet.h"
 #include "PocketService.h"
+#include "ScrapRestore.h"
+#include "CombatEvents.h"
+#include "MdmState.h"
 #include "ShieldCore.h"
+#include "HostPolicy.h"
+#include "Untouchable.h"
 #include <map>
 #include "UnitDefense.h"
 #include "EditorKey.h"
@@ -420,6 +425,7 @@ private:
 		int podTeam=-1,podNext=0,podDone=0,podCheck=0,selected=0;
 	};
 	NetworkAutomation m_NetworkAuto[MAX_TEAMS]{};
+	int m_NetworkCapFullTurn[MAX_TEAMS]; // HNTZ: per-team AutoBuild cap wait turn (-1 none).
 	int m_AutomationTeam=0; // Temporary deterministic team context, never serialized.
 	void ExchangeAutomation(NetworkAutomation& State);
 	// Runtime state follows in HNT5/HNT6; menu observation fields stay local.
@@ -444,7 +450,7 @@ private:
 	AirRaidHandler m_AirRaidHandler=nullptr; // Local controller wiring, never saved.
 	void* m_AirRaidOwner=nullptr;
 	bool m_OptionsPrimed; // the menu shows m_Tail.settings
-	int m_PreferencesSeen[83]; // local only; never placed in a raw save block
+	int m_PreferencesSeen[98]; // local only; never placed in a raw save block
 	int m_SecureMode; // HNT7, separate from historical raw settings
 	Settings m_OptionsSeen;
 	int m_OptionsTurn;
@@ -520,7 +526,7 @@ private:
 	// T-917: the pocket service charge's key on VRV's Hotkeys page: a Bind in
 	// progress and the key the name shows (-1: none shown yet).
 	JetBoost::Bind m_PocketBind;
-	int m_PocketNamed;
+	int m_PocketNamed[3];
 	void PocketKey(bool Open);
 	// Shields (ShieldCore.h) of every craft, by its lockstep handle: whole
 	// until its first hit; saved (TransferShields, HNTH on). The
@@ -554,11 +560,21 @@ private:
 	int m_PocketHud, m_PspCharges, m_PspMode, m_PspFill;
 	bool m_PocketKeyDown;
 	bool m_PocketTailLoaded;
+	bool m_UntouchableTailLoaded;
+	bool m_ExtendedParityLoaded;
 	void PocketServicePods(int TPS);
+	void ApplyPocketAction(Handle Craft, bool LocalAudio);
+	void ApplyPocketNetAction(int Team);
+	void ApplyAutoPocketNetAction(int Team, int Sequence, int HpPercent, int AmmoPercent);
 	void PocketHud(void);
 	bool TransferPocket(bool Loading);
 	bool TransferMatchState(bool Loading);
 	void ConvertPocket(void);
+	bool TransferUntouchable(bool Loading, bool Legacy = false);
+	void ConvertUntouchable(void);
+	bool TransferExtendedRules(bool Loading, bool Legacy = false);
+	bool TransferAirRollRules(bool Loading, bool Legacy = false);
+	void ConvertExtendedRules(void);
 	// The ground scrap bonus (ScrapRestore.h, T-916, SRC-798; T-1013): while
 	// the pocket is empty, a ground scrap the player takes restores a tenth
 	// of what its hull and ammo are missing, once every 30 s and never

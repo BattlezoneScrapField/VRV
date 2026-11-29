@@ -271,5 +271,36 @@ int main() {
     bank.slots[1].mask = 0xffffffffu;
     CHECK(!FormatPresets(bank, untouched) && untouched == "preserve previous output");
 
+    // T-1025: runtime session sync + fallback + dependency cascades across all 20 flags.
+    ResetSession();
+    CHECK(!SessionActive() && SessionMask() == DefaultMask);
+    for(unsigned i = 0; i < FlagCount; ++i)
+        CHECK(SessionEffective(static_cast<Flag>(i)));
+    CHECK(SyncSession(false, Encode(0).c_str()) == CarrierStatus::Missing);
+    CHECK(!SessionActive() && SessionMask() == DefaultMask && SessionEffective(Jet));
+    CHECK(SyncSession(true, "") == CarrierStatus::Missing && SessionActive() && SessionMask() == DefaultMask);
+    CHECK(SyncSession(true, "foreign-map-value") == CarrierStatus::Foreign && SessionMask() == DefaultMask);
+    CHECK(SyncSession(true, "VRVHP2:00000000") == CarrierStatus::Invalid && SessionMask() == DefaultMask);
+    for(unsigned i = 0; i < FlagCount; ++i) {
+        const auto flag = static_cast<Flag>(i);
+        Mask oneOff = DefaultMask;
+        CHECK(Set(oneOff, flag, false));
+        CHECK(SyncSession(true, Encode(oneOff).c_str()) == CarrierStatus::Valid && SessionMask() == oneOff);
+        CHECK(!SessionEffective(flag));
+        if(flag == Jet) CHECK(!SessionEffective(JetEffects));
+        if(flag == Shields) CHECK(!SessionEffective(ShieldEffects));
+        if(flag == Wrecks) CHECK(!SessionEffective(WreckAudio));
+        for(unsigned j = 0; j < FlagCount; ++j) {
+            const auto other = static_cast<Flag>(j);
+            const bool dependent = (flag == Jet && other == JetEffects) ||
+                (flag == Shields && other == ShieldEffects) || (flag == Wrecks && other == WreckAudio);
+            if(j != i && !dependent) CHECK(SessionEffective(other));
+        }
+    }
+    SetSessionMask(0xffffffffu);
+    CHECK(SessionMask() == DefaultMask);
+    ResetSession();
+    CHECK(!SessionActive() && SessionMask() == DefaultMask);
+
     std::printf("PASS: %d host-policy carrier/catalogue/preset checks\n", checks);
 }

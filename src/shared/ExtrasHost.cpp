@@ -221,7 +221,7 @@ void Update()
 	ApplyRaceOverrides(eff);
 	bool any = false;
 	for(int i = 0; i < kSWITCH_COUNT; ++i) any = any || eff[i];
-	if(any && ++s.ticks % kRECHECK_TICKS == 0 && Taken() != s.taken)
+	if(any && IFace_IsActive("VrvEscapeExtras") && ++s.ticks % kRECHECK_TICKS == 0 && Taken() != s.taken)
 	{
 		const bool ok = Project(eff);
 		vrv::gameprefs::Refresh();

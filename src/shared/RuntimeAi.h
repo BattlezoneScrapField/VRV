@@ -77,6 +77,11 @@ inline void CompleteAiOriginals(std::map<std::string,std::string>& originals,
         pending.push_back(parent);
     }
 }
+inline bool IsMortarBikeTask(const std::string& value) {
+    const auto task=Lower(Unquote(value));
+    return task=="mortarbikeattack" || task=="mortarbikesubattack";
+}
+
 inline std::map<std::string,std::string> ProjectAi(const std::map<std::string,std::string>& originals,const std::string& policyText) {
     const auto policy=ParseIni(policyText,true);
     if(IniValue(policy,"vrvaipolicy","version")!="1") throw std::runtime_error("unsupported AI policy version");
@@ -133,6 +138,10 @@ inline std::map<std::string,std::string> ProjectAi(const std::map<std::string,st
                 if(select!=own.end()) craft[select->first]=select->second;
             }
         }
+        // MortarBikeAttack and its subtask need the native selected weapon to aim.
+        if(combat && (IsMortarBikeTask(InheritedIniValue(source,name,"craftclass","attacktask")) ||
+                      IsMortarBikeTask(InheritedIniValue(source,name,"craftclass","subattacktask"))))
+            craft["useselectweapon"]="true";
         if(combat) for(const auto* key:{"ainame","ainame2"}) {
             if(member("plainprocesses",Lower(Unquote(IniValue(ini,"gameobjectclass",key))))) object[key]="\"AttachWingman\"";
         }

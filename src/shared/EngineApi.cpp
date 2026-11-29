@@ -66,11 +66,14 @@ void __cdecl DamageEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
     auto* outcome=vrv::combat::DamageOutcomeHook();
     if((!preDamage && !outcome) || !registers) return;
+    const auto* image=Image();
+    const bool liveExe=image && image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     const auto* frame=reinterpret_cast<const unsigned char*>(registers->ebp);
     auto* native=reinterpret_cast<unsigned char*>(registers->esi);
-    if(!Readable(frame-8,sizeof(void*)) || !Readable(native,32)) return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(frame)<0x10000u || reinterpret_cast<std::uintptr_t>(native)<0x10000u)
+               : (!Readable(frame-8,sizeof(void*)) || !Readable(native,32))) return;
     const auto* actor=*reinterpret_cast<const unsigned char* const*>(frame-8);
-    if(!Readable(actor,0x2e4)) return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(actor)<0x10000u) : !Readable(actor,0x2e4)) return;
     const Handle handle=*reinterpret_cast<const Handle*>(actor+0x2e0);
     DAMAGE value;
     std::memcpy(&value.owner,native,24);
@@ -124,10 +127,12 @@ void TurnBullet(unsigned char* bullet,const Vector& velocity) {
 void __cdecl BulletEvent(const vrv::engine185::Registers* registers) {
     using vrv::messages::Readable;
     if((!postBullet && !bulletAim) || !registers) return;
+    const auto* image=Image();
+    const bool liveExe=image && image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
     auto* bullet=reinterpret_cast<unsigned char*>(registers->esi);
-    if(!Readable(bullet,0x438)) return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(bullet)<0x10000u) : !Readable(bullet,0x438)) return;
     const auto* kind=*reinterpret_cast<const unsigned char* const*>(bullet+0x41c);
-    if(!Readable(kind,0xa8)) return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(kind)<0x10000u) : !Readable(kind,0xa8)) return;
     // In every world: the one on screen has its own copy of the round.
     if(bulletAim) {
         Vector aimed;
@@ -210,17 +215,30 @@ void __cdecl ChatReceiveEvent(const vrv::engine185::Registers* registers) {
     chatSent(team,turn,message);
 }
 bool __fastcall BuildingCanSelect(const unsigned char* self) {
-    if(!vrv::messages::Readable(self,0x480)) return false;
+    const auto* image=Image();
+    const bool liveExe=image && image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(self)<0x10000u) : !vrv::messages::Readable(self,0x480)) return false;
     const unsigned flags=*reinterpret_cast<const unsigned*>(self+0x2e8);
     if(*reinterpret_cast<const unsigned*>(self+0x43c)!=0 || (flags&0x1000)==0) return false;
     if(*reinterpret_cast<const void* const*>(self+0x47c)!=nullptr) return true;
     const auto table=*reinterpret_cast<const void* const* const*>(self);
-    if(!vrv::messages::Readable(table,0xd4)) return false;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(table)<0x10000u) : !vrv::messages::Readable(table,0xd4)) return false;
     using Test=bool (__thiscall*)(const void*);
     return reinterpret_cast<Test>(table[0xd0/4])(self);
 }
 void PatchRecyclerCanSelect(unsigned char* recyObj,unsigned char* image) {
-    if(!vrv::messages::Readable(recyObj,0x480) || !image) return;
+    if(!recyObj || !image) return;
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe) {
+        if(reinterpret_cast<std::uintptr_t>(recyObj)<0x10000u) return;
+        auto** vtable=*reinterpret_cast<void***>(recyObj);
+        if(reinterpret_cast<std::uintptr_t>(vtable)>=0x10000u &&
+           vtable[0x1d4/4]==reinterpret_cast<void*>(&BuildingCanSelect)) {
+            auto* classPtr=*reinterpret_cast<unsigned char* const*>(recyObj+0x478);
+            if(reinterpret_cast<std::uintptr_t>(classPtr)>=0x10000u && classPtr[0x16e4]==1) return;
+        }
+    }
+    if(!vrv::messages::Readable(recyObj,0x480)) return;
     auto* classPtr=*reinterpret_cast<unsigned char* const*>(recyObj+0x478);
     if(vrv::messages::Readable(classPtr,0x16e8)) classPtr[0x16e4]=1;
     auto** vtable=*reinterpret_cast<void***>(recyObj);
@@ -253,21 +271,24 @@ void RestoreRecyclerCanSelect() {
     }
 }
 bool NavBeacon(const unsigned char* object) {
-    if(!vrv::messages::Readable(object,sizeof(void*))) return false;
+    const auto* image=Image();
+    const bool liveExe=image && image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(object)<0x10000u) : !vrv::messages::Readable(object,sizeof(void*))) return false;
     using Test=bool (__thiscall*)(const void*);
     const auto table=*reinterpret_cast<const void* const* const*>(object);
-    if(!vrv::messages::Readable(table,0xe0)) return false;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(table)<0x10000u) : !vrv::messages::Readable(table,0xe0)) return false;
     return reinterpret_cast<Test>(table[0xdc/4])(object);
 }
 void __cdecl ReticleDrawEvent(const vrv::engine185::Registers* registers) {
     auto* image=Image();
     if(!image) return;
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     auto& shown=vrv::engine185::reticlePresentation;
     shown.thirdPerson={};
     if(!vrv::engine185::ReadReticleView(image,shown.nativeWorld,shown.nativeMode)) {
         reticleAnchor={};vrv::engine185::NotifyReticleFollower();return;
     }
-    reticleAnchor.Read(registers,*reinterpret_cast<const unsigned*>(image+0x4b0e1c),GetTickCount64());
+    reticleAnchor.Read(registers,*reinterpret_cast<const unsigned*>(image+0x4b0e1c),GetTickCount64(),liveExe);
     vrv::engine185::NotifyReticleFollower();
 }
 void __cdecl ReticleEvent(const vrv::engine185::Registers*) {
@@ -276,16 +297,17 @@ void __cdecl ReticleEvent(const vrv::engine185::Registers*) {
     // current visual world too; MPI normally renders prediction worlds1/2.
     const int reticleWorld=GetCurWorld();
     if(!image || reticleWorld<0 || reticleWorld>2) return;
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     const int team=GetLocalPlayerTeamNumber();
     if(team<=0 || team>=MAX_TEAMS) return;
     const Handle recy=GetObjectByTeamSlot(team,DLL_TEAM_SLOT_RECYCLER);
     if(!recy) return;
     auto* recyObj=Object(recy);
-    if(!vrv::messages::Readable(recyObj,0x480)) return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(recyObj)<0x10000u) : !vrv::messages::Readable(recyObj,0x480)) return;
     // 0x80 admits allied selectables in native SelectAction; it is not the
     // Building type. Use the same type query as public IsBuilding (vtable+d0).
     const auto recyTable=*reinterpret_cast<const void* const* const*>(recyObj);
-    if(!vrv::messages::Readable(recyTable,0xd4)) return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(recyTable)<0x10000u) : !vrv::messages::Readable(recyTable,0xd4)) return;
     using IsBuildingType=bool (__thiscall*)(const void*);
     if(!reinterpret_cast<IsBuildingType>(recyTable[0xd0/4])(recyObj)) return;
     PatchRecyclerCanSelect(recyObj,image);
@@ -374,6 +396,12 @@ void Vrv185SetPostPickupPowerupCallback(PostPickupPowerupCallback callback) {pos
 void Vrv185SetReticleDrawCallback(VrvReticleDrawCallback callback) {
     reticleDrawCallback=callback;
 }
+void Vrv185AddReticleDrawCallback(VrvReticleDrawCallback callback) {
+    vrv::engine185::AddReticleFollower(callback);
+}
+void Vrv185RemoveReticleDrawCallback(VrvReticleDrawCallback callback) {
+    vrv::engine185::RemoveReticleFollower(callback);
+}
 bool Vrv185GetReticleScreenPosition(float& x,float& y) {
     auto& shown=vrv::engine185::reticlePresentation;
     int reticleWorld=-1,mode=-1;
@@ -417,7 +445,8 @@ bool Vrv185IFaceSetPosition(ConstName name,int x,int y) {
     if(!image || !owned || x<-32768 || y<-32768 || x>32768 || y>32768) return false;
     using Find=void* (__stdcall*)(const char*,void*);
     void* control=reinterpret_cast<Find>(image+0x326e78)(name,nullptr);
-    if(!control || !vrv::messages::Readable(control,0x154)) return false;
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(control)<0x10000u) : (!control || !vrv::messages::Readable(control,0x154))) return false;
     using SetPosition=void (__thiscall*)(void*,int,int);
     reinterpret_cast<SetPosition>(image+0x32033f)(control,x,y);
     return true;
@@ -462,7 +491,7 @@ bool Vrv185PlaceSatelliteButton() {
     return true;
 }
 bool Vrv185GetHudViewport(int& left,int& top,int& right,int& bottom) {
-    auto* image=Image();if(!image || !vrv::messages::Readable(image+0x5fc270,16))return false;
+    auto* image=Image();if(!image)return false;
     const auto* rect=reinterpret_cast<const int*>(image+0x5fc270);
     if(rect[0]<0 || rect[1]<0 || rect[2]<=rect[0] || rect[3]<=rect[1] || rect[2]>32768 || rect[3]>32768)return false;
     left=rect[0];top=rect[1];right=rect[2];bottom=rect[3];return true;
@@ -471,16 +500,15 @@ void Vrv185SetChatMessageSentCallback(ChatMessageSentCallback callback) {chatSen
 void Vrv185SetUnpilotedDeathCallback(VrvUnpilotedDeathCallback callback) {unpilotedDeath=callback;}
 void Vrv185SetRagdollDeathCallback(VrvRagdollDeathCallback callback) {ragdollDeath=callback;}
 bool Vrv185GetEntityOdf(Handle h,char* out,size_t capacity) {
-    using vrv::messages::Readable;
     if(!out || !capacity)return false;out[0]=0;
     auto* image=Image();if(!image || !h)return false;
     // Entity::GetEntity validates the full handle. GameObject::GetGameObject
     // (used by GetObjInfo) rejects bullets and explosions before reading ODF.
     using Resolve=const unsigned char* (__fastcall*)(Handle);
     const auto* entity=reinterpret_cast<Resolve>(image+0x1f0eb1)(h);
-    if(!Readable(entity,0x404))return false;
+    if(reinterpret_cast<std::uintptr_t>(entity)<0x10000u)return false;
     const auto* kind=*reinterpret_cast<const unsigned char* const*>(entity+0x400);
-    if(!Readable(kind,0xa8))return false;
+    if(reinterpret_cast<std::uintptr_t>(kind)<0x10000u)return false;
     const char* name=reinterpret_cast<const char*>(kind+0x68);
     const auto* end=static_cast<const char*>(std::memchr(name,0,64));
     if(!end || end==name || static_cast<size_t>(end-name)>=capacity)return false;
@@ -516,14 +544,13 @@ VrvVehicleControls Vrv185GetControls(Handle h) {
 // WeaponPanel at RVA 0x1b85ff). GetWeaponMask reads craft+0x820, which stays
 // on the ODF/AI mask when a human switches slots (T-1017).
 int Vrv185GetSelectedWeaponMask(Handle h) {
-    using vrv::messages::Readable;
     auto* object=Object(h);
-    if(object && Readable(object,0x4bc)) {
+    if(reinterpret_cast<std::uintptr_t>(object)>=0x10000u) {
         const auto table=*reinterpret_cast<const void* const* const*>(object);
         using Test=bool (__thiscall*)(const void*);
-        if(Readable(table,0xd8) && (Craft(object) || reinterpret_cast<Test>(table[0xd4/4])(object))) {
+        if(reinterpret_cast<std::uintptr_t>(table)>=0x10000u && (Craft(object) || reinterpret_cast<Test>(table[0xd4/4])(object))) {
             const auto* weapons=*reinterpret_cast<const unsigned char* const*>(object+0x4b8);
-            if(Readable(weapons,0xa0) && *reinterpret_cast<const unsigned*>(weapons+0x98)!=0)
+            if(reinterpret_cast<std::uintptr_t>(weapons)>=0x10000u && *reinterpret_cast<const unsigned*>(weapons+0x98)!=0)
                 return static_cast<int>(*reinterpret_cast<const unsigned*>(weapons+0x9c));
         }
     }
@@ -550,13 +577,18 @@ bool Vrv185IsUnDeploying(Handle h) {
 // [World] Gravity, 12.5 by default. Ordnance that arcs falls by it (T-668).
 float Vrv185GetGravity() {
     const auto* image=Image();
-    if(!image || !vrv::messages::Readable(image+0x465ce8,sizeof(float))) return 12.5f;
+    if(!image) return 12.5f;
+    static const unsigned char* verifiedGravity=nullptr;
+    if(verifiedGravity!=image) {
+        if(!vrv::messages::Readable(image+0x465ce8,sizeof(float))) return 12.5f;
+        verifiedGravity=image;
+    }
     const float gravity=*reinterpret_cast<const float*>(image+0x465ce8);
     return (gravity>0.0f && gravity<=1000.0f)?gravity:12.5f;
 }
 bool Vrv185GetDyingMotion(Handle h,Vector& velocity,Vector& omega) {
     const auto* object=Object(h);
-    if(!object || !vrv::messages::Readable(object+0x320,24)) return false;
+    if(reinterpret_cast<std::uintptr_t>(object)<0x10000u) return false;
     velocity=*reinterpret_cast<const Vector*>(object+0x320);
     omega=*reinterpret_cast<const Vector*>(object+0x32c);
     return true;

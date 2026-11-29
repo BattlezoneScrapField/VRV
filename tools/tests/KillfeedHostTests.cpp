@@ -22,12 +22,13 @@ struct Unit {std::string odf="ivtank",name="AI Tank",cls="CLASS_WINGMAN";bool hu
 static Unit units[16];static bool mockNetwork=false,validViewport=true,mountFails=false;static int world=0,checks=0,mounts=0,sets=0;
 static std::map<std::string,std::map<std::string,std::string>> nativeOdfs;
 static int definitionReads=0;
+static bool stockWarmup=false;
 static double mockTime=10;static fs::path testProfile;static std::string catalog,mounted;static std::map<std::string,int> integers;static std::map<std::string,std::string> strings;static std::set<std::string> active;
-static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false;static std::map<std::string,std::string> mountedFiles,everMounted;
+static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false,reticleStyleReady=true;static std::map<std::string,std::string> mountedFiles,everMounted;
 static std::map<std::string,std::pair<int,int>> positions;
 static float mockHudScale=1;
 namespace vrv {namespace crosshair {
-std::string ReticleStyle(){return std::to_string(selectedPack)+":"+std::to_string(selectedTint);}
+std::string ReticleStyle(){return reticleStyleReady?std::to_string(selectedPack)+":"+std::to_string(selectedTint):std::string();}
 bool ReticleSheet(const std::string&,Picture&out){++sheetReads;if(missingSheet)return false;out.w=out.h=selectedPack==1?512:256;out.rgba.assign(static_cast<size_t>(out.w)*out.h*4,static_cast<uint8_t>(selectedPack+selectedTint));return true;}
 }}
 int GetCurWorld(){return world;}double GetTime(){return mockTime;}bool IsNetworkOn(){return mockNetwork;}
@@ -46,7 +47,7 @@ bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,si
     else if(!strcmp(key,"unitName"))value="AI Tank";else if(!strcmp(key,"baseName"))value=odf;
     else if(!strcmp(key,"unitIcon")&&!strcmp(odf,"fvtank_vsr"))value="icon_fvtank.tga";
     strcpy_s(out,size,value.c_str());return !value.empty();}
-bool DoesFileExist(const char*name){const std::string n=name;return n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="broken.msh";}
+bool DoesFileExist(const char*name){const std::string n=name;return (stockWarmup&&(n=="ibrecy.odf"||n=="ibpgen.odf"))||n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="broken.msh";}
 static int meshReads=0;
 bool LoadFile(const char*name,void*out,size_t&size){if(!strcmp(name,"cbrecy00.msh")||!strcmp(name,"broken.msh")){const auto mesh=!strcmp(name,"broken.msh")?std::string(200,'x'):meshfixture::Sample();size=mesh.size();if(!out){++meshReads;return false;}memcpy(out,mesh.data(),size);return true;}
     const auto bytes=!strcmp(name,"sprite.stb")?TestSprites()+TestSprite("gmitsmin","ir_cann",0,64,32,32)+TestSprite("gproxmin","ir_cann",32,64,32,32)+TestSprite("gion","sr_cann",0,64,32,32):catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
@@ -217,8 +218,18 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Settings resetSaved;Check(Load(Read(S().folder/L"settings.txt"),resetSaved)&&!resetSaved.On(Enabled),"global reset persists across restart");
     S().settings.Set(Enabled,1);SaveNow();Entry loading;loading.event=Event(20);S().queue.Push(loading,S().settings);Begin();
     Check(S().settings.On(Enabled)&&S().queue.rows.empty()&&combat::Listening(),"actual load/reinitialize restores settings and clears ephemeral rows");
-    const int loadedReads=sheetReads;mockTime=19.9;Update();
-    Check(sheetReads>loadedReads&&S().queue.rows.empty(),"reticle sheets are prepared at mission start, before the first combat row");
+    const int loadedReads=sheetReads,loadedMounts=mounts;
+    reticleStyleReady=false;mockTime=19.8;Update();
+    Check(mounts==loadedMounts&&sheetReads==loadedReads,"empty killfeed does not mount before the reticle style is ready");
+    reticleStyleReady=true;stockWarmup=true;mockTime=19.85;Update();
+    Check(mounts==loadedMounts&&S().met.count("ibrecy")==1&&S().met.count("ibpgen")==0,
+        "the initial empty killfeed prepares one stock icon per tick");
+    mockTime=19.9;Update();
+    Check(mounts==loadedMounts&&S().met.count("ibpgen")==1,
+        "the next UI tick prepares the next stock icon without remounting");
+    stockWarmup=false;mockTime=19.95;Update();
+    Check(mounts==loadedMounts+1&&sheetReads>loadedReads&&S().queue.rows.empty(),
+        "the ready reticle style mounts once before the first combat row");
     const int warmReads=sheetReads;mockTime=20;Entry fitEntry;fitEntry.event=Event(1001);fitEntry.killer.name="Owner";fitEntry.victim.name="AI Tank";fitEntry.killer.reticle="gminigun";
     S().queue.Push(fitEntry,S().settings);mockTime=20.2;Update();const int firstFitMount=mounts,firstFitReads=sheetReads;
     const int fitCached=cachedExecutions;S().queue.rows[0].killer.name="Longer Owner Name";Update();

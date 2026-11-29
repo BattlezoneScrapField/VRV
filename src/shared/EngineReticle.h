@@ -12,11 +12,11 @@ struct ReticleAnchor {
     float x=0,y=0;
     ULONGLONG at=0;
     bool valid=false;
-    void Read(const Registers* registers,unsigned sprite,ULONGLONG now) {
+    void Read(const Registers* registers,unsigned sprite,ULONGLONG now,bool trustedStack=false) {
         valid=false;at=now;
         if(!registers || sprite>1023) return;
         const auto* stack=reinterpret_cast<const unsigned char*>(registers->esp+4);
-        if(!vrv::messages::Readable(stack,0x84)) return;
+        if(trustedStack ? (reinterpret_cast<std::uintptr_t>(stack)<0x10000u) : !vrv::messages::Readable(stack,0x84)) return;
         float depth=0;
         std::memcpy(&x,stack+0x78,4);std::memcpy(&y,stack+0x14,4);std::memcpy(&depth,stack+0x80,4);
         valid=std::isfinite(x)&&std::isfinite(y)&&std::isfinite(depth)&&depth>0 &&
@@ -32,17 +32,40 @@ struct ReticlePresentation {
     int nativeWorld=-1,nativeMode=-1,thirdWorld=-1,thirdMode=-1;
     unsigned thirdFrame=0;
     void (*callback)()=nullptr;
+    static constexpr size_t MaxExtraCallbacks=4;
+    void (*extraCallbacks[MaxExtraCallbacks])()={};
 };
 inline ReticlePresentation reticlePresentation;
 inline bool ReadReticleView(const unsigned char* image,int& world,int& mode) {
-    if(!image || !messages::Readable(image+0x45d730,sizeof(int))) return false;
+    if(!image) return false;
+    static const unsigned char* verifiedLive=nullptr;
+    const auto* liveExe=reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if(image==liveExe && image==verifiedLive) {
+        world=*reinterpret_cast<const int*>(image+0x45d730);
+        if(world<0 || world>2) return false;
+        mode=reinterpret_cast<const int*>(image+0xa87b730)[world];
+        return mode>=0;
+    }
+    if(!messages::Readable(image+0x45d730,sizeof(int))) return false;
     world=*reinterpret_cast<const int*>(image+0x45d730);
     if(world<0 || world>2 || !messages::Readable(image+0xa87b730+world*sizeof(int),sizeof(int))) return false;
+    if(image==liveExe && messages::Readable(image+0xa87b730,3*sizeof(int))) verifiedLive=image;
     mode=reinterpret_cast<const int*>(image+0xa87b730)[world];
     return mode>=0;
 }
+inline void AddReticleFollower(void (*fn)()) {
+    if(!fn) return;
+    auto& extras=reticlePresentation.extraCallbacks;
+    for(auto* existing:extras) if(existing==fn) return;
+    for(auto& slot:extras) if(!slot) {slot=fn;return;}
+}
+inline void RemoveReticleFollower(void (*fn)()) {
+    if(!fn) return;
+    for(auto& slot:reticlePresentation.extraCallbacks) if(slot==fn) slot=nullptr;
+}
 inline void NotifyReticleFollower() {
     if(reticlePresentation.callback) reticlePresentation.callback();
+    for(auto* fn:reticlePresentation.extraCallbacks) if(fn) fn();
 }
 inline void PublishThirdPersonReticle(float x,float y,int world,int viewMode,unsigned frame,ULONGLONG now) {
     auto& shown=reticlePresentation;

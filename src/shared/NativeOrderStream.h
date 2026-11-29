@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace vrv { namespace orders {
-constexpr int OptionCount=83;
+constexpr int OptionCount=98;
 struct RuleState {int ready=0;std::array<int,OptionCount> values{};};
 inline RuleState rules;
 // IFace variables and keyboard input belong to the process, while the engine
@@ -27,6 +27,7 @@ inline int nextMenuRevision=0; // Local process lifetime; not prediction/save st
 enum class OptionScope { Personal, Team, Commander, Host };
 inline OptionScope ScopeOf(int index) {
 	if(index==80) return OptionScope::Host; // AI Jet is a shared simulation rule.
+	if(index==79 || index==82) return OptionScope::Commander; // AutoBuild cap delay & min scavengers.
 	if(index>=74 && index<78) return OptionScope::Team;
     if(index==5 || (index>=25 && index<48) || (index>=53 && index<56) || index>=72)
         return OptionScope::Personal;

@@ -20,6 +20,7 @@ struct alignas(16) Vector {float x=0,y=0,z=0,padding=0;};
 struct Matrix {Vector right,up,front,posit;};
 static bool IsNetworkOn();
 static Handle GetPlayerHandle(){return 7;}
+static bool IsPlayer(Handle h){return h==7 || h==8;}
 static float GetTime(){return 0;}
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
@@ -220,6 +221,22 @@ int main() {
             Check(!memcmp(&elevation,&aim,sizeof(Matrix)) && std::fabs(ray.x)<1e-5f &&
                 std::fabs(ray.y-.6f)<1e-5f && std::fabs(ray.z-.8f)<1e-5f,
                 "the barrel inherits stabilization from its parent exactly once");
+            // T-1025: MPI stabilizes both local and remote player tracked craft deterministically
+            // from synchronized chassis heading alone, leaving AI tracked craft untouched.
+            yaw={{1,0,0},{0,1,0},{0,0,1},{}};
+            elevation=aim;
+            *reinterpret_cast<Handle*>(craft+0x2e0)=8; // remote human player craft
+            networkOn=true;
+            vrv::stabilizedarmament::AfterUpdate(&regs);
+            const auto mpiRay=Rotate(hull,Rotate(yaw,elevation.front));
+            Check(std::fabs(mpiRay.x)<1e-5f && std::fabs(mpiRay.y-.6f)<1e-5f && std::fabs(mpiRay.z-.8f)<1e-5f,
+                "MPI stabilizes remote human tracked craft deterministically from chassis heading");
+            yaw={{1,0,0},{0,1,0},{0,0,1},{}};
+            elevation=aim;
+            *reinterpret_cast<Handle*>(craft+0x2e0)=99; // AI craft
+            vrv::stabilizedarmament::AfterUpdate(&regs);
+            Check(yaw.right.x==1.f && yaw.up.y==1.f && yaw.front.z==1.f,
+                "MPI leaves non-player tracked craft untouched");
         }
         float nozzle[16]={1,0,0,0,0,1,0,0,0,0.6f,0.8f,0,7,8,9,1};
         vrv::engine185::Registers before{};

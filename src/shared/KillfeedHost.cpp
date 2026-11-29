@@ -7,6 +7,7 @@
 #include <tuple>
 #include "KillfeedHost.h"
 #include "KillfeedUi.h"
+#include "HostPolicy.h"
 #include "CrosshairHost.h"
 #include "CrosshairSize.h"
 #include "GamePrefsHost.h"
@@ -49,6 +50,7 @@ struct State {
     // child controls Render has shown (T-639: rows toggle only those).
     Geometry geometry;int builtRows=0;std::array<std::vector<std::string>,10> shown;
     fs::path folder;bool started=false,made=false,open=false,ready=false,dirty=true,buildFailed=false;
+    size_t nextStockIcon=0;
     bool keys[9]={};int section=0,row=0,generation=0,trace=400;
     uint64_t synthetic=0;double last=-1;Layout layout;std::string signature,status="Killfeed OFF. Choose a preset, load it, then enable.";
 };
@@ -329,7 +331,7 @@ void MeetKind(int h){State&s=S();if(GetCurWorld()!=0||!s.started||IsNetworkOn()|
     GetObjInfo(h,Get_GOClass,cls);if(hitmarker::KillTarget(hitmarker::TargetOf(IsPerson(h)!=0,IsBuilding(h)!=0,IsCraftButNotPerson(h)!=0,cls),cls)==hitmarker::kOTHER)return;
     const auto icons=s.icons.entries.size();auto snapshot=Capture(h);DrawKind(snapshot);if(s.icons.entries.size()!=icons)s.metAt=GetTime();}
 void OnObject(int h,bool added){S().attribution.Forget(h,added);if(added)MeetKind(h);}
-void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCurWorld()!=0||!s.started||NonCombat(victim))return;
+void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCurWorld()!=0||!s.started||!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Killfeed)||NonCombat(victim))return;
     combat::Kill k=event;{char cls[64]={};GetObjInfo(victim,Get_GOClass,cls);k.target=hitmarker::KillTarget(k.target,cls);}
     // T-745: the local player's hot combo, counted before the event filters:
     // a hidden row still says the next visible one is 3x. A death clears it.
@@ -546,13 +548,35 @@ bool Build(const Layout&frame,Viewport vp,Viewport reserved){return BuildHud(fra
 // The crosshair pack loads after the mission starts: a style that changes
 // while the feed is empty rebuilds here too, not at the first kill.
 void Prepare(){State&s=S();
-    const auto style=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon)?crosshair::ReticleStyle():std::string();
+    const bool usesReticles=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
+    const auto style=usesReticles?crosshair::ReticleStyle():std::string();
+    // The first UI tick may precede Crosshairs loading its profile. The
+    // empty feed has nothing to display yet, so wait for the real style
+    // instead of exporting and mounting a layout we immediately replace.
+    if(usesReticles&&style.empty())return;
     if(style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}
     if((s.ready&&!s.dirty)||(s.buildFailed&&!s.dirty)||IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu"))return;
     Viewport vp,reserved;Layout frame;if(!Frame(vp,reserved,frame))return;
+    // Cache common building and mine icons before preparing the empty HUD.
+    // Decode at most one model on a UI tick so a cold profile can present
+    // frames between icons. An actual kill can still display immediately.
+    if(!IsNetworkOn()&&s.settings.On(Enabled)){
+        static const char*const stockKinds[]={
+            "ibrecy","ibpgen","ibfact","ibarmo","ibcbun","ibsbay","ibtrain","ibtcen","ibbomb","igprox",
+            "fbrecy","fbkiln","fbforg","fbdowe","fblung","fbover","fbstro","fbantm"
+        };
+        while(s.nextStockIcon < sizeof(stockKinds)/sizeof(stockKinds[0])){
+            const char* odf=stockKinds[s.nextStockIcon++];
+            if(!DoesFileExist((std::string(odf)+".odf").c_str()))continue;
+            if(!s.met.insert(odf).second)continue;
+            KindIcon(odf,true);
+            return;
+        }
+    }
     if(!s.ready||s.dirty)s.palette=ReadPalette();
     Build(frame,vp,reserved);}
 void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.preview;
+    if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Killfeed)&&s.preview.rows.empty()){HideRows();return;}
     if(queue.rows.empty()){HideRows();if(s.ready&&!s.buildFailed&&s.icons.entries.size()!=s.builtIcons&&GetTime()-s.metAt>=kMET_SETTLE)s.dirty=true;Prepare();return;}
     if(IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu")){HideRows();return;}
     const auto style=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon)?crosshair::ReticleStyle():std::string();
@@ -644,7 +668,7 @@ bool Shown(){return S().made&&S().open&&IFace_IsActive(Panel+1);}
 void Hide(){if(S().made)IFace_Deactivate(Panel);S().open=false;}
 void Update(){State&s=S();if(!s.started||GetCurWorld()!=0)return;const double now=GetTime();if(s.last>=0&&now<s.last)Reset();s.last=now;
     if(Shown()){const int code=IFace_GetInteger("vrv.kf.press");if(code){IFace_SetInteger("vrv.kf.press",0);Pressed(code);}}
-    if(!s.settings.On(Enabled)&&s.preview.rows.empty()){HideRows();return;}WarmSheets();s.queue.Tick(now,s.settings);s.preview.Tick(now,s.settings);Render();}
+    if(!s.settings.On(Enabled)&&s.preview.rows.empty()){HideRows();return;}s.queue.Tick(now,s.settings);s.preview.Tick(now,s.settings);Render();}
 void Keyboard(const hudtune::Keys&k){const bool down[]={k.up,k.down,k.left,k.right,k.enter,k.pageUp,k.pageDown,k.back,k.toggle};for(int i=0;i<9;++i){if(down[i]&&!S().keys[i]){
     if(i<2){const int n=static_cast<int>(PanelRows().size());S().row=(S().row+n+(i?1:-1))%n;Refresh();}else if(i<5)Action(S().row,i==2?-1:1);else if(i<7){S().section=(S().section+PageCount+(i==5?-1:1))%PageCount;S().row=0;Refresh();}else Hide();}S().keys[i]=down[i];}}
 void Click(int x,int y,int width,int height){const float scale=RuntimeHudScale();if(width<=0||height<=0||!(scale>0))return;float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,xx,yy);

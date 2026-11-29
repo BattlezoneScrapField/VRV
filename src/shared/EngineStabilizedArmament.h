@@ -41,11 +41,15 @@ inline const unsigned char* Parent(const unsigned char* node) {
 inline void __cdecl AfterUpdate(const engine185::Registers* registers) {
     // ESI is the tracked craft. The whole turret tree has its native local
     // transforms now. A nested elevation joint inherits the stabilized turntable.
-    if(IsNetworkOn()) return;
-    const Handle player=GetPlayerHandle();
-    if(!player) return;
     const auto* hull = reinterpret_cast<const unsigned char*>(registers->esi);
-    if(player != *reinterpret_cast<const Handle*>(hull + 0x2e0)) return;
+    const Handle craftHandle = *reinterpret_cast<const Handle*>(hull + 0x2e0);
+    const bool network = IsNetworkOn();
+    const Handle player = GetPlayerHandle();
+    if(network) {
+        if(!craftHandle || !IsPlayer(craftHandle)) return;
+    } else {
+        if(!player || player != craftHandle) return;
+    }
     const int count=*reinterpret_cast<const int*>(hull+0x524);
     if(count<1 || count>8)return;
     const auto* const* controllers=reinterpret_cast<const unsigned char* const*>(hull+0x9f0);
@@ -54,20 +58,37 @@ inline void __cdecl AfterUpdate(const engine185::Registers* registers) {
         if(controllers[i])nodes[i]=*reinterpret_cast<unsigned char* const*>(controllers[i]+0x10);
     const auto& chassis=*reinterpret_cast<const Matrix*>(hull+0x50);
     const float horizontal=std::hypot(chassis.front.x,chassis.front.z);
+    const bool isLocal = (player != 0) && (player == craftHandle);
     int world=-1,mode=-1;
-    const bool readView=engine185::ReadReticleView(engineImage,world,mode);
+    const bool readView=isLocal && engine185::ReadReticleView(engineImage,world,mode);
     const bool stabilizedView=readView && (mode==1 || mode==2 || (mode==0 && trackedturret::cockpitCameraReady));
     if(readView && !stabilizedView) trackedturret::aim[world]={};
     const bool haveHeading=horizontal>.1f && std::isfinite(horizontal);
-    if(!haveHeading && (!stabilizedView || trackedturret::aim[world].craft!=hull)) return;
-    float x=haveHeading ? chassis.front.x/horizontal : trackedturret::aim[world].x;
-    float z=haveHeading ? chassis.front.z/horizontal : trackedturret::aim[world].z;
-    if(stabilizedView) {
-        auto& aim=trackedturret::aim[world];
-        const auto now=GetTime();
-        aim.Update(hull,now,x,z);
-        x=aim.x;
-        z=aim.z;
+    float x = 0.0f, z = 1.0f;
+    if(network) {
+        // Lockstep MPI determinism: every peer stabilizes every human-piloted tracked craft
+        // using strictly the synchronized chassis heading (zero local camera mode or
+        // per-peer trackedturret::aim feedback into simulation transforms).
+        if(!haveHeading) return;
+        x = chassis.front.x / horizontal;
+        z = chassis.front.z / horizontal;
+        if(stabilizedView) {
+            auto& aim = trackedturret::aim[world];
+            aim.craft = hull;
+            aim.x = x;
+            aim.z = z;
+        }
+    } else {
+        if(!haveHeading && (!stabilizedView || trackedturret::aim[world].craft!=hull)) return;
+        x=haveHeading ? chassis.front.x/horizontal : trackedturret::aim[world].x;
+        z=haveHeading ? chassis.front.z/horizontal : trackedturret::aim[world].z;
+        if(stabilizedView) {
+            auto& aim=trackedturret::aim[world];
+            const auto now=GetTime();
+            aim.Update(hull,now,x,z);
+            x=aim.x;
+            z=aim.z;
+        }
     }
     const unsigned char* primary=nullptr;
     int primaryDepth=-1;

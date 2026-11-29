@@ -17,7 +17,7 @@ public:
     EventHook()=default;
     EventHook(const EventHook&)=delete;
     EventHook& operator=(const EventHook&)=delete;
-    bool Install(HMODULE module,DWORD rva,const unsigned char* original,size_t size,Observer observer) {
+    bool Install(HMODULE module,DWORD rva,const unsigned char* original,size_t size,Observer observer,const unsigned char* fastGate=nullptr) {
         using vrv::messages::Readable;
         if(size<5 || size>sizeof(saved_) || !original || !observer) return false;
         auto* image=vrv::messages::VerifiedImage(module);
@@ -36,10 +36,19 @@ public:
             0x0f,0xae,0x0c,0x24,0x8b,0xe5,0x61,0x9d};
         auto* code=static_cast<unsigned char*>(VirtualAlloc(nullptr,128,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
         if(!code) return false;
-        std::memcpy(code,observe,sizeof(observe));
-        const auto callback=reinterpret_cast<std::uintptr_t>(observer);std::memcpy(code+19,&callback,4);
-        std::memcpy(code+sizeof(observe),original,size);
-        vrv::messages::Jump(code+sizeof(observe)+size,entry+size);
+        size_t prefix=0;
+        if(fastGate) {
+            const unsigned char bypass[]={0x9c,0x80,0x3d,0,0,0,0,0,0x75,6,0x9d,0xe9,0,0,0,0,0x9d};
+            std::memcpy(code,bypass,sizeof(bypass));
+            const auto flag=reinterpret_cast<std::uintptr_t>(fastGate);
+            std::memcpy(code+3,&flag,4);
+            prefix=sizeof(bypass);
+            vrv::messages::Jump(code+11,code+prefix+sizeof(observe));
+        }
+        std::memcpy(code+prefix,observe,sizeof(observe));
+        const auto callback=reinterpret_cast<std::uintptr_t>(observer);std::memcpy(code+prefix+19,&callback,4);
+        std::memcpy(code+prefix+sizeof(observe),original,size);
+        vrv::messages::Jump(code+prefix+sizeof(observe)+size,entry+size);
         DWORD old=0;
         if(!VirtualProtect(code,128,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),code,128)) {
             VirtualFree(code,0,MEM_RELEASE);return false;

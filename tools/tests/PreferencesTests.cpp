@@ -62,7 +62,7 @@ inline int hp = 100, ammo = 100;
 inline int HpPercent() { return hp; }
 inline int AmmoPercent() { return ammo; }
 }
-namespace aijet {inline bool localEnabled=true;static std::vector<Saved> captured;inline std::vector<Saved> Capture(){return captured;} }
+namespace aijet {inline bool localEnabled=true;static std::vector<Saved> captured;inline std::vector<Saved> Capture(){return captured;} inline void ClearScanCache() {} }
 namespace gameprefs { inline float LiveValue(const char*) { return 0.0f; } }
 namespace satfog {
 static int updates=0;
@@ -82,6 +82,8 @@ inline void DescribeNativeSelection(char *out,size_t size){if(out&&size) out[0]=
 }
 }
 static std::set<std::string> activeControls;
+static float fixtureTime = 100.0f;
+float GetTime() { return fixtureTime; }
 bool IsNetworkOn() { return network; }
 static bool CanUseTacticalInput() { return !network || (server && players==1); }
 void UnitOrders::PollNetworkOptions() {} // Native transport is exercised by CommandUiTests.
@@ -763,8 +765,14 @@ int main(int argc,char **argv) {
         const auto matchBytes=bytes.size();
         bytes.clear(); Check(source.m_Heal.TransferTruckModes(false),"measure appended HNTY truck modes before corrupting a free-bay clock");
         const auto truckModeBytes=bytes.size();
+        bytes.clear(); Check(source.TransferUntouchable(false),"measure appended HNU1 untouchable state before corrupting a free-bay clock");
+        const auto untouchableBytes=bytes.size();
+        bytes.clear(); Check(source.TransferExtendedRules(false),"measure appended HNU1 extended rules before corrupting a free-bay clock");
+        const auto extRulesBytes=bytes.size();
+        bytes.clear(); Check(source.TransferAirRollRules(false),"measure appended Air Roll state before corrupting a free-bay clock");
+        const auto rollBytes=bytes.size();
         {
-            bytes=save;int invalid=-1;memcpy(bytes.data()+bytes.size()-truckModeBytes-matchBytes-pocketBytes-sizeof(invalid),&invalid,sizeof(invalid));
+            bytes=save;int invalid=-1;memcpy(bytes.data()+bytes.size()-rollBytes-extRulesBytes-untouchableBytes-truckModeBytes-matchBytes-pocketBytes-sizeof(invalid),&invalid,sizeof(invalid));
             cursor=0;UnitOrders badClock;
             Check(!badClock.LoadTail(false),"negative free-bay cooldown in HNTV is rejected");
         }
@@ -825,9 +833,23 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==kTAIL_TAG38,"HNU3 announces Air Roll rules after the complete HNU1 prefix");
+        if(originalTag==kTAIL_TAG38) {
+            historical.resize(historical.size()-rollBytes);
+            originalTag=0x31554E48;memcpy(historical.data(),&originalTag,4);
+        }
+        Check(originalTag==0x31554E48,"HNU1 announces exact Untouchable state and extended MPI rules");
+        if(originalTag==0x31554E48) {
+            bytes=historical;int badPolicy=-1;memcpy(bytes.data()+bytes.size()-sizeof(badPolicy),&badPolicy,sizeof(badPolicy));
+            cursor=0;UnitOrders invalidParity;Check(!invalidParity.LoadTail(false),"invalid HostPolicy mask in HNU1 is rejected");
+            historical.resize(historical.size()-extRulesBytes-untouchableBytes);
+            originalTag=0x59544E48;memcpy(historical.data(),&originalTag,4);bytes=historical;cursor=0;
+            Check(restored.LoadTail(false)&&cursor==bytes.size()&&!restored.m_UntouchableTailLoaded,
+                "HNTY consumes exactly its old bytes without reading the newer extensions");
+        }
         Check(originalTag==0x59544E48 && restored.m_Heal.m_TruckMode[1]==HealAll::MODE_DEFEND,"HNTY announces and restores per-truck Heal All modes");
         if(originalTag==0x59544E48) {
-            bytes=save;int badMode=9;memcpy(bytes.data()+bytes.size()-sizeof(badMode),&badMode,sizeof(badMode));
+            bytes=historical;int badMode=9;memcpy(bytes.data()+bytes.size()-sizeof(badMode),&badMode,sizeof(badMode));
             cursor=0;UnitOrders invalidHnty;Check(!invalidHnty.LoadTail(false),"out-of-range truck mode in HNTY is rejected");
             bytes.clear();Check(restored.m_Heal.TransferTruckModes(false),"measure appended HNTY truck modes");
             historical.resize(historical.size()-bytes.size());
@@ -1107,6 +1129,26 @@ int main(int argc,char **argv) {
     network=false; int global[VrvPreferences::COUNT]; VrvPreferences::Load(global);
     Check(global[6]==17 && global[VrvPreferences::ORDERS+1]==30,"network sessions never write local simulation preferences");
     wchar_t path[1100]; VrvPreferences::Path(path,_countof(path)); FILE *f=NULL; _wfopen_s(&f,path,L"w");
+    fputs("VRV-preferences 3\nvrv.pocket.key 81\n",f);fclose(f);
+    bool upgrade=false;
+    Check(VrvPreferences::Load(global,nullptr,&upgrade) && upgrade && global[VrvPreferences::POCKET_KEY]==20 &&
+        global[VrvPreferences::ROLL_LEFT]==81 && global[VrvPreferences::ROLL_RIGHT]==69,
+        "the old Q Pod default migrates to CapsLock and Q/E belong to Air Roll");
+    _wfopen_s(&f,path,L"w");fputs("VRV-preferences 3\nvrv.pocket.key 80\n",f);fclose(f);
+    VrvPreferences::Load(global);
+    Check(global[VrvPreferences::POCKET_KEY]==80,"migration preserves a custom Pod binding");
+    global[VrvPreferences::POCKET_KEY]=81;
+    global[VrvPreferences::ROLL_LEFT]=65;
+    global[VrvPreferences::ROLL_ACCELERATION]=1200;
+    global[VrvPreferences::ROLL_ENABLED]=0;
+    global[VrvPreferences::ROLL_START_HEIGHT]=12;
+    global[VrvPreferences::ROLL_RESPONSE]=260;
+    Check(VrvPreferences::Store(global) && VrvPreferences::Load(global,nullptr,&upgrade) && !upgrade &&
+        global[VrvPreferences::POCKET_KEY]==81 && global[VrvPreferences::ROLL_LEFT]==65 &&
+        global[VrvPreferences::ROLL_ACCELERATION]==1200 &&
+        global[VrvPreferences::ROLL_ENABLED]==0 && global[VrvPreferences::ROLL_START_HEIGHT]==12 &&
+        global[VrvPreferences::ROLL_RESPONSE]==260,"current profiles persist keys, roll mode and response without migration");
+    _wfopen_s(&f,path,L"w");
     fputs("VRV-preferences 1\noptions.instant.bool28 18\nvrv.orders.repairpercent 10\n",f);fclose(f);
     VrvPreferences::Load(global);
     Check(global[VrvPreferences::BUILD_FACTORY]==8&&global[VrvPreferences::BUILD_RECYCLER]==1&&global[VrvPreferences::BUILD_PRIORITY]==2,
@@ -1289,6 +1331,21 @@ int main(int argc,char **argv) {
         Check(adopted[VrvPreferences::MIN_SCAVENGERS]==4,"adopted minimum scavengers value persists in profile");
         menu["vrv.orders.minscavengers"]=1; menu[VrvPreferences::kMENU_SHOWN]=1;
         Check(VrvPreferences::AdoptMenu()==1,"minimum scavengers restores default");
+
+        Check(adopted[VrvPreferences::POCKET_AUTO]==0 && adopted[VrvPreferences::POCKET_AUTO_HP]==50 &&
+            adopted[VrvPreferences::POCKET_AUTO_AMMO]==25,"automatic pod first-use defaults are Off, 50 HP and 25 ammo");
+        menu["vrv.orders.portablepod"]=1;
+        menu["vrv.orders.portablepodhp"]=40;
+        menu["vrv.orders.portablepodammo"]=15;
+        menu[VrvPreferences::kMENU_SHOWN]=1;
+        Check(VrvPreferences::AdoptMenu()==3,"the main menu accepts the pod switch and both thresholds independently");
+        VrvPreferences::Load(adopted);
+        Check(adopted[VrvPreferences::POCKET_AUTO]==1 && adopted[VrvPreferences::POCKET_AUTO_HP]==40 &&
+            adopted[VrvPreferences::POCKET_AUTO_AMMO]==15,"the profile remembers all three automatic pod settings");
+        for(int i=VrvPreferences::POCKET_AUTO; i<=VrvPreferences::POCKET_AUTO_AMMO; ++i)
+            menu[VrvPreferences::options[i].name]=VrvPreferences::options[i].initial;
+        menu[VrvPreferences::kMENU_SHOWN]=1;
+        Check(VrvPreferences::AdoptMenu()==3,"the three pod settings can be restored to defaults");
     }
     // The game's colour limit: VRV's own addon\LocalPrefs.ini, never the player's.
     {
@@ -1372,7 +1429,12 @@ int main(int argc,char **argv) {
         const auto matchTailBytes=bytes.size();
         bytes.clear();Check(nav.m_Heal.TransferTruckModes(false),"measure the HNTY truck-mode extension before legacy corruption checks");
         const auto truckModeTailBytes=bytes.size();
-        const auto laserBytes=3*sizeof(int)+jetBytes+armoryBytes+freeBayBytes+pocketTailBytes+matchTailBytes+truckModeTailBytes; // cap wait, DoubleStats, Armory, free-bay clocks, pocket charges, HNTX match state and HNTY truck modes
+        bytes.clear();Check(nav.TransferUntouchable(false),"measure the HNU1 untouchable extension before legacy corruption checks");
+        const auto untouchableTailBytes=bytes.size();
+        bytes.clear();Check(nav.TransferExtendedRules(false),"measure the HNU1 extended-rules extension before legacy corruption checks");
+        const auto extRulesTailBytes=bytes.size();
+        bytes.clear();Check(nav.TransferAirRollRules(false),"measure the HNU2 Air Roll extension before legacy corruption checks");
+        const auto laserBytes=3*sizeof(int)+jetBytes+armoryBytes+freeBayBytes+pocketTailBytes+matchTailBytes+truckModeTailBytes+untouchableTailBytes+extRulesTailBytes+bytes.size();
         bytes=saved;bytes[bytes.size()-laserBytes-waypointBytes-scoutBytes-1]=2;cursor=0;UnitOrders corrupt;
         Check(!corrupt.LoadTail(false),"invalid Nav options in the extended tail are rejected");
         bytes=saved;cursor=0;UnitOrders validAgain;Check(validAgain.LoadTail(false),"restore shared rules after the deliberately invalid load");
@@ -1443,6 +1505,150 @@ int main(int argc,char **argv) {
         Check(vrv::orders::ScopeOf(VrvPreferences::AI_JET)==vrv::orders::OptionScope::Host &&
             !vrv::orders::CanEdit(VrvPreferences::AI_JET,false,true) &&
             vrv::orders::CanEdit(VrvPreferences::AI_JET,true,false),"AI Jet is controlled by the MPI host and travels over shared rules");
+    }
+    {
+        // T-1018: Experimental write failures must report -1 from AdoptMenu and
+        // false from PollExperimental instead of silently swallowing disk errors.
+        network=false;ClearFile();menu.clear();
+        const std::wstring expPath=vrv::experimental::FilePath(vrv::profile::Folder());
+        _wremove(expPath.c_str());
+        CreateDirectoryW(expPath.c_str(),nullptr);
+        menu[VrvPreferences::kMENU_SHOWN]=1;
+        menu[vrv::experimental::kRAGDOLL_VAR]=1;
+        menu[vrv::experimental::kRADAR_VAR]=0;
+        Check(VrvPreferences::AdoptMenu()==-1,"AdoptMenu reports -1 when VRV-experimental.txt cannot be written");
+        VrvPreferences::ExperimentalPrimed()=false;
+        VrvPreferences::ApplyExperimental();
+        menu[vrv::experimental::kRADAR_VAR]=1;
+        Check(!VrvPreferences::PollExperimental(),"PollExperimental reports false when VRV-experimental.txt cannot be written");
+        RemoveDirectoryW(expPath.c_str());
+        menu[vrv::experimental::kRADAR_VAR]=0;
+        Check(VrvPreferences::PollExperimental(),"PollExperimental succeeds once VRV-experimental.txt is writable again");
+        menu[VrvPreferences::kMENU_SHOWN]=1;
+        menu[vrv::experimental::kRAGDOLL_VAR]=1;
+        Check(VrvPreferences::AdoptMenu()==1,"AdoptMenu returns changed count once VRV-experimental.txt is writable");
+        _wremove(expPath.c_str());
+    }
+    {
+        // T-1025: HNU1 transfers Untouchable states, extended synced MPI rules
+        // (79 BUILD_DELAY, 80 AI_JET, 82 MIN_SCAVENGERS) per-team & shared, and HostPolicy mask.
+        network=true;vrv::orders::teamRules={};
+        VrvPreferences::Defaults(vrv::orders::rules.values.data());
+        vrv::orders::rules.ready=1;
+        vrv::orders::rules.values[VrvPreferences::BUILD_DELAY]=15;
+        vrv::orders::rules.values[VrvPreferences::AI_JET]=0;
+        vrv::orders::rules.values[VrvPreferences::MIN_SCAVENGERS]=4;
+        vrv::orders::teamRules[1].ready=1;
+        VrvPreferences::Defaults(vrv::orders::teamRules[1].values.data());
+        vrv::orders::teamRules[1].values[VrvPreferences::BUILD_DELAY]=27;
+        vrv::orders::teamRules[1].values[VrvPreferences::MIN_SCAVENGERS]=6;
+        vrv::hostpolicy::Mask mask=vrv::hostpolicy::DefaultMask;
+        vrv::hostpolicy::Set(mask,vrv::hostpolicy::AutoPods,false);
+        vrv::hostpolicy::Set(mask,vrv::hostpolicy::HitSounds,false);
+        vrv::hostpolicy::SyncSession(true,vrv::hostpolicy::Encode(mask).c_str());
+        UnitOrders out;bytes.clear();
+        out.m_NetworkCapFullTurn[1]=420;
+        out.m_NetworkCapFullTurn[2]=990;
+        vrv::untouchable::Reset();
+        auto &u = vrv::untouchable::States()[77];
+        u.moveSeconds=120.0;u.hasPos=true;u.x=5.0f;u.y=2.0f;u.z=-3.0f;u.lastAppliedBonus=0.10f;
+        vrv::scrap::Reset();
+        const double cooldown=17.25 + 1.0 / 30.0;
+        vrv::scrap::Of(88).cooldown=cooldown;
+        fixtureTime=200.0f;
+        vrv::combat::Reset();
+        const double hitTime=188.5 + 1.0 / 30.0;
+        vrv::combat::NoteHit(55, 88, 40.0f, hitTime);
+        vrv::combat::NoteHit(55, 99, 40.0f, 100.0); // >35s old: pruned on save
+        vrv::mdm::Reset();
+        vrv::mdm::Bomb bomb; bomb.handle=66; bomb.team=5; bomb.ticks=14; bomb.closestDist=22.5f; bomb.lastPos=Vector(10.0f,2.0f,-5.0f); bomb.isAi=true;
+        vrv::mdm::ActiveBombs().push_back(bomb);
+        const AirRollValues roll1{280, 1150, 50, 1, 0, 1, 1, 9, 20, 250},
+            roll2{180, 780, 45, 0, 1, 0, 0, 12, 25, 130};
+        s_RollRules[1]=roll1; s_RollRules[2]=roll2;
+        Check(out.SaveTail(false),"HNU3 full tail saves cleanly");
+        const auto saved=bytes;
+        // Reset live globals to prove LoadTail + PostLoadTail restore everything
+        // and that Reset() between LoadTail and PostLoadTail preserves Pending buffers.
+        VrvPreferences::Defaults(vrv::orders::rules.values.data());
+        vrv::orders::teamRules={};
+        vrv::hostpolicy::SetSessionMask(vrv::hostpolicy::DefaultMask);
+        vrv::untouchable::Reset();
+        vrv::scrap::Reset();
+        vrv::combat::Reset();
+        vrv::mdm::Reset();
+        cursor=0;UnitOrders in;
+        Check(in.LoadTail(false)&&cursor==bytes.size(),"HNU3 full tail loads completely");
+        Check(s_RollRules[1]==roll1 && s_RollRules[2]==roll2,"different players' Air Roll settings survive a join independently");
+        vrv::untouchable::Reset();
+        vrv::scrap::Reset();
+        vrv::combat::Reset();
+        vrv::mdm::Reset();
+        Check(vrv::orders::rules.values[VrvPreferences::BUILD_DELAY]==15 &&
+            vrv::orders::rules.values[VrvPreferences::AI_JET]==0 &&
+            vrv::orders::rules.values[VrvPreferences::MIN_SCAVENGERS]==4,
+            "shared extended MPI rules (79/80/82) survive HNU1 save/join");
+        Check(vrv::orders::teamRules[1].values[VrvPreferences::BUILD_DELAY]==27 &&
+            vrv::orders::teamRules[1].values[VrvPreferences::MIN_SCAVENGERS]==6,
+            "per-team commander extended MPI rules (79/82) survive HNU1 save/join");
+        Check(in.m_NetworkCapFullTurn[1]==420 && in.m_NetworkCapFullTurn[2]==990 && in.m_NetworkCapFullTurn[3]==-1,
+            "per-team AutoBuild cap wait turns survive HNU1 save/join independently");
+        Check(vrv::hostpolicy::SessionMask()==mask &&
+            !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoPods) &&
+            !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::HitSounds) &&
+            vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Jet),
+            "authoritative HostPolicy mask survives HNU1 save/join");
+        Check(in.PostLoadTail(false) && vrv::untouchable::States().count(77)==1 &&
+            vrv::untouchable::States().at(77).moveSeconds==120.0 &&
+            vrv::untouchable::States().at(77).lastAppliedBonus==0.10f,
+            "Untouchable state survives full HNU1 SaveTail/LoadTail/PostLoadTail round-trip exactly after Reset()");
+        Check(vrv::scrap::States().count(88)==1 && vrv::scrap::States().at(88).cooldown==cooldown,
+            "ScrapRestore cooldown survives HNU1 save/join exactly after Reset()");
+        Check(vrv::combat::LastHits().count(88)==1 && vrv::combat::LastHits().at(88).owner==55 &&
+            vrv::combat::LastHits().at(88).at==hitTime && vrv::combat::LastHits().count(99)==0,
+            "recent combat hit time survives HNU1 save/join exactly and stale entries prune cleanly");
+        Check(vrv::mdm::ActiveBombs().size()==1 && vrv::mdm::ActiveBombs()[0].handle==66 &&
+            vrv::mdm::ActiveBombs()[0].team==5 && vrv::mdm::ActiveBombs()[0].ticks==14 &&
+            std::fabs(vrv::mdm::ActiveBombs()[0].closestDist-22.5f)<1e-4f && vrv::mdm::ActiveBombs()[0].isAi,
+            "in-flight AI MDM bombs survive HNU1 save/join even with intervening Reset()");
+        bytes=saved;bytes.pop_back();cursor=0;UnitOrders truncated;
+        Check(!truncated.LoadTail(false),"truncated HNU3 tail refuses");
+        bytes.clear();Check(out.TransferAirRollRules(false),"measure HNU3 suffix for legacy load");
+        const auto airRollTailBytes=bytes.size();
+        bytes=saved;bytes.resize(bytes.size()-airRollTailBytes);
+        std::memcpy(bytes.data(),&kTAIL_TAG37,sizeof(kTAIL_TAG37));
+        s_RollRules[1]=roll1; s_RollRules[2]=roll2;
+        Check(out.TransferAirRollRules(false,true),"write the archived HNU2 layout");
+        cursor=0;UnitOrders legacyRoll;
+        Check(legacyRoll.LoadTail(false) && cursor==bytes.size() &&
+            s_RollRules[1]==AirRollValues{280,1150,50,1,0,1,1,8,15,140} &&
+            s_RollRules[2]==AirRollValues{180,780,45,0,1,1,1,8,15,140},
+            "HNU2 loads the old per-player values with new Air Roll defaults");
+        bytes=saved;bytes.resize(bytes.size()-airRollTailBytes);
+        std::memcpy(bytes.data(),&kTAIL_TAG36,sizeof(kTAIL_TAG36));
+        cursor=0;UnitOrders legacy;
+        Check(legacy.LoadTail(false)&&cursor==bytes.size() && s_RollRules[1]==AirRollValues{},
+            "the full HNU1 record loads with default Air Roll settings");
+        vrv::hostpolicy::ResetSession();
+        vrv::untouchable::Reset();
+        vrv::scrap::Reset();
+        vrv::combat::Reset();
+        vrv::mdm::Reset();
+        // T-1025: MPI startup loads personal POCKET_KEY & LOD from profile without modifying simulation rules.
+        ClearFile();
+        int personal[VrvPreferences::COUNT]; VrvPreferences::Defaults(personal);
+        personal[VrvPreferences::POCKET_KEY]='G';
+        personal[VrvPreferences::LOD]=0;
+        personal[VrvPreferences::BUILD_FACTORY]=9; // Commander/sim rule: must not overwrite MPI defaults
+        network=false; VrvPreferences::Store(personal);
+        menu.clear();
+        network=true;
+        UnitOrders mpiLocal;
+        Check(menu[VrvPreferences::options[VrvPreferences::POCKET_KEY].name]=='G' &&
+            menu[VrvPreferences::options[VrvPreferences::LOD].name]==0 &&
+            menu[VrvPreferences::options[VrvPreferences::BUILD_FACTORY].name]!=9,
+            "MPI startup applies local personal POCKET_KEY and LOD without leaking simulation preferences");
+        network=false;
     }
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

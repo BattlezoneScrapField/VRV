@@ -359,6 +359,138 @@ inline int ProjectDeployZone(const std::map<std::string,std::string>& originals,
     }
     return files;
 }
+// GBD BZCC 2.0.200 deterministic ODF fixes projected cleanly onto stock/installed ODFs.
+// Identical on every peer in SP and MPI; only repairs verified stock typos/omissions.
+inline int ProjectGbd200Fixes(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected) {
+    int files=0;
+    auto editFile=[&](const char* targetLower,const std::function<bool(std::vector<std::string>&)>& fn) {
+        for(const auto& source:originals) {
+            if(Lower(source.first)!=targetLower) continue;
+            const auto at=projected.find(source.first);
+            auto lines=Lines(at!=projected.end()?at->second:source.second);
+            if(fn(lines)) {
+                projected[source.first]=Join(lines);
+                ++files;
+            }
+            break;
+        }
+    };
+    // 1. Assault Rocket Bomb (rktbomb_a.odf): typo damageValue(S) = 80 -> 800.
+    editFile("rktbomb_a.odf",[](std::vector<std::string>& lines) {
+        std::string cur;
+        bool changed=false;
+        for(auto& line:lines) {
+            const auto sec=Section(line);
+            if(!sec.empty()) { cur=sec; continue; }
+            if(cur!="ordnanceclass") continue;
+            const auto eq=line.find('=');
+            if(eq==line.npos) continue;
+            if(Lower(Trim(line.substr(0,eq)))=="damagevalue(s)" && Value(line)=="80") {
+                line="damageValue(S) = 800 // VRV";
+                changed=true;
+            }
+        }
+        return changed;
+    });
+    // 2. Assault Lightning (gbolt_a.odf): typo wpnName = "Lighting" -> "Lightning".
+    editFile("gbolt_a.odf",[](std::vector<std::string>& lines) {
+        if(TrimQuotes(Get(lines,"weaponclass","wpnname"))!="lighting") return false;
+        Set(lines,"WeaponClass","wpnName","\"Lightning\"");
+        return true;
+    });
+    // 3. Day Wrecker powerup (apwrck.odf): missing requireText1 = "Build Armory".
+    editFile("apwrck.odf",[](std::vector<std::string>& lines) {
+        if(TrimQuotes(Get(lines,"gameobjectclass","requirename1"))!="ibarmo" ||
+           !Get(lines,"gameobjectclass","requiretext1").empty()) return false;
+        Set(lines,"GameObjectClass","requireText1","\"Build Armory\"");
+        return true;
+    });
+    // 4. Scion Recycler building (fbrecy.odf): typo provideNeme4 -> provideName4.
+    editFile("fbrecy.odf",[](std::vector<std::string>& lines) {
+        const auto misspelled=Get(lines,"gameobjectclass","provideneme4");
+        if(misspelled.empty()) return false;
+        const bool alreadyCorrected=!Get(lines,"gameobjectclass","providename4").empty();
+        std::string cur;
+        lines.erase(std::remove_if(lines.begin(),lines.end(),[&](const std::string& line) {
+            const auto sec=Section(line);
+            if(!sec.empty()) cur=sec;
+            return cur=="gameobjectclass" && Key(line)=="provideneme4";
+        }),lines.end());
+        if(!alreadyCorrected) Set(lines,"GameObjectClass","provideName4",misspelled);
+        return true;
+    });
+    // 5. ISDF Turret (ivturr.odf): missing subAttackClass = "ADS" (matching fvturr.odf).
+    editFile("ivturr.odf",[](std::vector<std::string>& lines) {
+        if(!Get(lines,"craftclass","subattackclass").empty()) return false;
+        Set(lines,"CraftClass","subAttackClass","\"ADS\"");
+        return true;
+    });
+    // 6. Scion Constructor (fvcons.odf): missing stepSound = "conswalk.wav" (matching ivcons.odf).
+    editFile("fvcons.odf",[](std::vector<std::string>& lines) {
+        if(!Get(lines,"constructionrigclass","stepsound").empty()) return false;
+        Set(lines,"ConstructionRigClass","stepSound","\"conswalk.wav\"");
+        return true;
+    });
+    // 7. ISDF Recycler building (ibrecy.odf): missing deployedMsg VO (matching fbrecy.odf).
+    editFile("ibrecy.odf",[](std::vector<std::string>& lines) {
+        if(!Get(lines,"factoryclass","deployedmsg").empty()) return false;
+        Set(lines,"FactoryClass","deployedMsg","\"ivrecydeploy.wav\"");
+        return true;
+    });
+    // 8. ISDF Wall Gun Tower (ibgtoww1.odf): CanBailout = false (matching ibgtow.odf, fixes FlagFort).
+    editFile("ibgtoww1.odf",[](std::vector<std::string>& lines) {
+        if(!Get(lines,"craftclass","canbailout").empty()) return false;
+        Set(lines,"CraftClass","CanBailout","false");
+        return true;
+    });
+    // 9. Pummel flash FX (gpummel_c.odf): renderCount = 6 with only 2 renderName entries -> 2.
+    editFile("gpummel_c.odf",[](std::vector<std::string>& lines) {
+        if(Get(lines,"flash","rendercount")!="6" || !Get(lines,"flash","rendername3").empty()) return false;
+        Set(lines,"Flash","renderCount","2");
+        return true;
+    });
+    // 10. Flamethrower ordnance (flame.odf): missing closing quote on renderName = "flame.render.
+    editFile("flame.odf",[](std::vector<std::string>& lines) {
+        if(Get(lines,"ordnanceclass","rendername")!="\"flame.render") return false;
+        Set(lines,"OrdnanceClass","renderName","\"flame.render\"");
+        return true;
+    });
+    return files;
+}
+inline size_t ClosingBrace(const std::string& text, size_t open);
+
+// GBD 2.0.200 UI CFG fixes: MP Escape RecentChat readability (NOSELECTION) & Load Delete OUTLINE.
+inline std::string ProjectNoPauseGame(const std::string& original) {
+    auto text=Join(Lines(original));
+    const auto chat=text.find("CreateControl(\"RecentChat\", \"LISTBOX\")");
+    if(chat==text.npos) return Bounded(std::move(text));
+    const auto open=text.find('{',chat);
+    if(open==text.npos) return Bounded(std::move(text));
+    const auto close=ClosingBrace(text,open);
+    const std::string block=text.substr(open,close-open);
+    if(block.find("NOSELECTION")!=std::string::npos) return Bounded(std::move(text));
+    const std::string style="Style(\"AUTOSCROLL\", \"VSLIDER\");";
+    const auto pos=text.find(style,open);
+    if(pos!=text.npos && pos<close)
+        text.replace(pos,style.size(),"Style(\"AUTOSCROLL\", \"VSLIDER\", \"NOSELECTION\"); // VRV");
+    return Bounded(std::move(text));
+}
+inline std::string ProjectEscapeLoad(const std::string& original) {
+    auto text=Join(Lines(original));
+    const auto del=text.find("CreateControl(\"Delete\", \"BUTTON\")");
+    if(del==text.npos) return Bounded(std::move(text));
+    const auto open=text.find('{',del);
+    if(open==text.npos) return Bounded(std::move(text));
+    const auto close=ClosingBrace(text,open);
+    const std::string block=text.substr(open,close-open);
+    if(block.find("OUTLINE")!=std::string::npos) return Bounded(std::move(text));
+    const std::string style="Style(\"ROLLOVER\");";
+    const auto pos=text.find(style,open);
+    if(pos!=text.npos && pos<close)
+        text.replace(pos,style.size(),"Style(\"ROLLOVER\", \"OUTLINE\"); // VRV");
+    return Bounded(std::move(text));
+}
 inline std::string RecipeSource(const std::string& recipe) {
     const auto source=Get(Lines(recipe),"vrvrecipe","source");
     if (!SafeName(source,".odf")) throw std::runtime_error("invalid recipe source");
@@ -716,6 +848,12 @@ inline std::string ProjectEditorObjects(const std::string& original, const std::
     }
     if(inserts.empty()) throw std::runtime_error("no editor objects");
     auto text=Join(kept);
+    // GBD 2.0.200: Scion Lancer was listed as "Fury_Archer" -> "Fury_MissileTank".
+    {
+        const std::string oldItem="AddTextItem(\"fvarch\", \"Fury_Archer\");";
+        const auto at=text.find(oldItem);
+        if(at!=text.npos) text.replace(at,oldItem.size(),"AddTextItem(\"fvarch\", \"Fury_MissileTank\");");
+    }
     // Last list first: an insert leaves the earlier positions where they are.
     for(auto it=inserts.rbegin();it!=inserts.rend();++it) {
         const std::regex control("CreateControl\\(\\s*\"ObjectList"+std::to_string(it->first)+"\"\\s*,\\s*\"LISTBOX\"\\s*\\)\\s*\\{");

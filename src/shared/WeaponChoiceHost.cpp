@@ -8,7 +8,7 @@
 #include "EngineApi.h"
 
 #include <AiCmds.h>
-#include <map>
+#include <unordered_map>
 #include <string>
 #include <vector>
 #include <math.h>
@@ -46,10 +46,10 @@ struct Seen {
     float mineSpacing = 0.f;
 };
 
-std::map<std::string, Weapon> s_Weapons;
-std::map<std::string, Body> s_Bodies;
-std::map<std::string, bool> s_Arcing;
-std::map<std::string, float> s_MineSpacing;
+std::unordered_map<std::string, Weapon> s_Weapons;
+std::unordered_map<std::string, Body> s_Bodies;
+std::unordered_map<std::string, bool> s_Arcing;
+std::unordered_map<std::string, float> s_MineSpacing;
 int s_Logged = 0, s_LoggedLobs = 0, s_LoggedAims = 0, s_LoggedBlocked = 0;
 
 void Lower(char *text) { for (; *text; ++text) if (*text >= 'A' && *text <= 'Z') *text = (char)(*text - 'A' + 'a'); }
@@ -245,17 +245,28 @@ bool Collect(std::vector<Seen> &seen) {
 }
 
 // The craft's weapons and the hardpoints it may fire.
-int Armed(const Seen &me, const Body &body, Weapon (&weapon)[kSLOTS], CapFn Cap, void *Context) {
+int ReadWeapons(Handle craft, Weapon (&weapon)[kSLOTS]) {
+    int installed = 0;
     for (int slot = 0; slot < kSLOTS; ++slot) {
         char config[64];
-        WeaponConfig(me.h, slot, config);
+        WeaponConfig(craft, slot, config);
         if (!config[0]) continue;
         weapon[slot] = WeaponOf(config);
-        weapon[slot].group=body.groups[slot];
+        installed |= 1 << slot;
     }
-    int allowed = AllowedSlots(weapon, body.odfMask);
-    if (Cap) allowed &= Cap(Context, me.h);
-    return allowed;
+    return installed;
+}
+
+int AllowedWeapons(Handle craft, const Body &body, const Weapon (&weapon)[kSLOTS], CapFn Cap, void *Context) {
+    const int allowed = AllowedSlots(weapon, body.odfMask);
+    return Cap ? allowed & Cap(Context, craft) : allowed;
+}
+
+int Armed(const Seen &me, const Body &body, Weapon (&weapon)[kSLOTS], CapFn Cap, void *Context) {
+    const int installed = ReadWeapons(me.h, weapon);
+    for (int slot = 0; slot < kSLOTS; ++slot)
+        if (installed & (1 << slot)) weapon[slot].group = body.groups[slot];
+    return AllowedWeapons(me.h, body, weapon, Cap, Context);
 }
 
 // What the craft fights: its target, or what it was ordered to attack while
@@ -298,6 +309,7 @@ int SpaceMines(const Seen& me,const std::vector<Seen>& seen,const Weapon (&weapo
         bool clear=chosen<0 && UsefulMineSite(me,seen);
         const float maximum=static_cast<float>(GetMaxAmmo(me.h));
         if(maximum>0 && GetCurAmmo(me.h)-weapon.ammoCost<kRESERVE*maximum) clear=false;
+        if(!clear) {mask&=~(1<<slot);continue;}
         for(const Seen& other:seen) {
             if(other.h==me.h || fabsf(other.pos.y-me.pos.y)>12.f) continue;
             if(other.mineSpacing>0 && Ground(other.pos,me.pos)<More(weapon.mineSpacing,other.mineSpacing)) {clear=false;break;}
@@ -449,13 +461,16 @@ void Update(CapFn Cap, void *Context) {
 // Mine control runs every simulation turn, independent of the slower weapon
 // scoring pass. A newly placed mine closes that area before the next shot.
 void GateMines(CapFn Cap,void* Context) {
-    std::vector<Seen> seen;if(!Collect(seen)) return;
+    static std::vector<Seen> seen;
+    if(!Collect(seen)) return;
     for(const Seen& me:seen) {
         if(!me.craft || me.team==0 || IsPlayer(me.h)) continue;
-        Weapon weapons[kSLOTS];const int allowed=Armed(me,BodyOf(me.h),weapons,Cap,Context);
+        Weapon weapons[kSLOTS];
+        ReadWeapons(me.h,weapons);
         int mineMask=0;
         for(int slot=0;slot<kSLOTS;++slot) if(weapons[slot].mineSpacing>0) mineMask|=1<<slot;
         if(!mineMask) continue;
+        const int allowed=AllowedWeapons(me.h,BodyOf(me.h),weapons,Cap,Context);
         const int current=static_cast<int>(GetWeaponMask(me.h));
         const int policy=SpaceMines(me,seen,weapons,allowed&mineMask,Cap,Context);
         const int mask=(current&~mineMask)|(policy&mineMask);

@@ -1,4 +1,5 @@
 #include "DamageDirection.h"
+#include "HostPolicy.h"
 #include "GamePrefs.h"
 #include <filesystem>
 #include <fstream>
@@ -13,8 +14,9 @@ namespace vrv {namespace profile {static std::wstring profileFolder;static std::
 using namespace vrv::damagedirection;
 static int checks=0,fixtureWorld=0,player=10,fadeCalls=0,mounts=0;
 static double clockNow=1;
+static LONGLONG renderMicros=1000000;
 static float hudScale=2;
-static int viewportRight=1970,viewportBottom=1100;
+static int viewportLeft=50,viewportTop=20,viewportRight=1970,viewportBottom=1100;
 static bool mountOk=true,alive=true,satellite=false,positionOk=true;
 static unsigned char* fixtureImage=nullptr;
 static std::map<std::string,int> values={{"vrv.view.hitflash",70},{"vrv.view.hittime",6},{"vrv.view.hitred",255}};
@@ -40,14 +42,30 @@ static bool MountDamageDirectionFiles(const std::map<std::string,std::string>& f
     ++mounts;if(!mountOk)return false;mounted=files;return true;
 }
 static bool Vrv185IFaceSetPosition(const char* key,int x,int y){positions[key]={x,y};return positionOk;}
-static bool Vrv185GetHudViewport(int& l,int& t,int& r,int& b){l=50;t=20;r=viewportRight;b=viewportBottom;return true;}
+static bool Vrv185GetHudViewport(int& l,int& t,int& r,int& b){l=viewportLeft;t=viewportTop;r=viewportRight;b=viewportBottom;return true;}
 static float fixtureReticleX=960,fixtureReticleY=540;static bool reticleOk=true;
 static bool Vrv185GetReticleScreenPosition(float& x,float& y){if(!reticleOk)return false;x=fixtureReticleX;y=fixtureReticleY;return true;}
+using VrvReticleDrawCallback=void (__cdecl*)();
+static VrvReticleDrawCallback fixtureReticleCb=nullptr;
+static void Vrv185AddReticleDrawCallback(VrvReticleDrawCallback cb){fixtureReticleCb=cb;}
+static void Vrv185RemoveReticleDrawCallback(VrvReticleDrawCallback cb){if(fixtureReticleCb==cb)fixtureReticleCb=nullptr;}
+namespace vrv {namespace combat {
+using RenderObserver=void (*)();
+static RenderObserver fixtureRenderCb=nullptr;
+static void AddRenderObserver(RenderObserver fn){fixtureRenderCb=fn;}
+static void RemoveRenderObserver(RenderObserver fn){if(fixtureRenderCb==fn)fixtureRenderCb=nullptr;}
+}}
 static void VrvLog(const char*,...){}
 namespace vrv {namespace satrts {static bool IsSatelliteActive(){return satellite;}}}
 static HMODULE FixtureModule(const wchar_t*){return reinterpret_cast<HMODULE>(fixtureImage);}
+static BOOL FixtureCounter(LARGE_INTEGER* value){value->QuadPart=renderMicros;return TRUE;}
+static BOOL FixtureFrequency(LARGE_INTEGER* value){value->QuadPart=1000000;return TRUE;}
 #define GetModuleHandleW FixtureModule
+#define QueryPerformanceCounter FixtureCounter
+#define QueryPerformanceFrequency FixtureFrequency
 #include "damage_host_impl.inc"
+#undef QueryPerformanceFrequency
+#undef QueryPerformanceCounter
 #undef GetModuleHandleW
 static void Check(bool ok,int line,const char* expression){++checks;if(!ok){std::fprintf(stderr,"FAIL line %d: %s\n",line,expression);std::exit(1);}}
 #define CHECK(x) Check(bool(x),__LINE__,#x)
@@ -121,15 +139,36 @@ int main() {
     CHECK(!adapter.Remove());CHECK(fixtureImage[FadeSites[0].rva]==0xcc);
     CHECK(!std::memcmp(fixtureImage+FadeSites[1].rva,FadeSites[1].call.data(),5));
     std::memcpy(fixtureImage+FadeSites[0].rva,FadeSites[0].call.data(),5);CHECK(adapter.Remove());
-    Begin();Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==97);CHECK(!Lit(Top));
+    Begin();CHECK(fixtureReticleCb!=nullptr&&vrv::combat::fixtureRenderCb!=nullptr);
+    Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==static_cast<size_t>(1+3*EdgeCount*FadeLevels));CHECK(!Lit(Top));
     CheckStrength();
     Hit();CHECK(Lit(Top)&&!Lit(Right)&&!Lit(Bottom)&&!Lit(Left));
     CHECK(AimLit(Top)&&!AimLit(Right)&&!AimLit(Bottom)&&!AimLit(Left));
     CHECK(positions.at(S().root+"T")==std::make_pair(946,36));
     CHECK(positions.at(S().aimRoot+"T")==std::make_pair(926,422));
-    CHECK(visible.count(S().root+"T.F7"));
-    CHECK(visible.count(S().aimRoot+"T.F7"));
-    clockNow=1.3;Update();CHECK(visible.count(S().aimRoot+"T.F3"));
+    CHECK(visible.count(S().root+"T.F"+std::to_string(FadeLevels-1)));
+    CHECK(visible.count(S().aimRoot+"T.F"+std::to_string(FadeLevels-1)));
+    // Reticle follower moves aim arrows immediately on render frames without calling Update().
+    fixtureReticleX=1200;fixtureReticleY=600;
+    fixtureReticleCb();
+    CHECK(positions.at(S().aimRoot+"T")==std::make_pair(1166,482));
+    fixtureReticleX=960;fixtureReticleY=540;
+    fixtureReticleCb();
+    CHECK(positions.at(S().aimRoot+"T")==std::make_pair(926,422));
+    // Render frames advance all three fades at a fixed simulation tick.
+    const int full=FadeLevels-1;
+    renderMicros+=60000;
+    vrv::combat::fixtureRenderCb();
+    CHECK(S().shown[Top]>=0&&S().shown[Top]<full);
+    CHECK(S().maskShown[Top]>=0&&S().maskShown[Top]<full);
+    CHECK(S().aimShown[Top]>=0&&S().aimShown[Top]<full);
+    const auto edgePosition=positions.at(S().root+"T"),maskPosition=positions.at(S().maskRoot+"T");
+    viewportLeft+=20;viewportRight+=20;viewportTop+=15;viewportBottom+=15;
+    vrv::combat::fixtureRenderCb();
+    CHECK(positions.at(S().root+"T")==std::make_pair(edgePosition.first+20,edgePosition.second+15));
+    CHECK(positions.at(S().maskRoot+"T")==std::make_pair(maskPosition.first+20,maskPosition.second+15));
+    viewportLeft-=20;viewportRight-=20;viewportTop-=15;viewportBottom-=15;
+    clockNow=1.3;vrv::combat::fixtureRenderCb();CHECK(visible.count(S().aimRoot+"T.F"+std::to_string(FadeLevels/2-1)));
     clockNow=1.61;Update();CHECK(!AimLit(Top)&&!Lit(Top));
     clockNow=1.7;reticleOk=false;Hit();CHECK(Lit(Top)&&!AimLit(Top));
     reticleOk=true;fixtureReticleX=1600;Update();CHECK(AimLit(Top));
@@ -162,7 +201,7 @@ int main() {
     CHECK(ReplacesNativeFlash());values["vrv.view.hitflash"]=70;Update();
     alive=false;Update();CHECK(!Lit(Top));alive=true;
     hudScale=3;Update();CHECK(S().scale==3);hudScale=0;Update();CHECK(!Lit(Top));hudScale=2;
-    Release();CHECK(!ReplacesNativeFlash());CallFade(0);CallFade(1);CHECK(fadeCalls==6);
+    Release();CHECK(!ReplacesNativeFlash()&&fixtureReticleCb==nullptr&&vrv::combat::fixtureRenderCb==nullptr);CallFade(0);CallFade(1);CHECK(fadeCalls==6);
     mountOk=false;Begin();Update();CHECK(!ReplacesNativeFlash());CHECK(S().failed);CallFade(0);CHECK(fadeCalls==7);
     mountOk=true;Begin();fixtureImage[FadeSites[1].rva]=0xcc;Update();CHECK(!ReplacesNativeFlash());CHECK(S().failed);
     CHECK(fixtureImage[FadeSites[0].rva]==0xe8);fixtureImage[FadeSites[1].rva]=0xe8;Release();
@@ -178,7 +217,7 @@ int main() {
     CHECK(!Lit(Top)&&visible.count(S().maskRoot+"T")!=0);
     const int beforeResize=mounts;viewportRight=1330;viewportBottom=740;Update();
     CHECK(mounts==beforeResize+1&&S().viewportWidth==1280&&S().viewportHeight==720);
-    CHECK(mounted.size()==97&&mounted.count("VrvDamageAim"+std::to_string(S().generation)+"T_0.dds")==1);
+    CHECK(mounted.size()==static_cast<size_t>(1+3*EdgeCount*FadeLevels)&&mounted.count("VrvDamageAim"+std::to_string(S().generation)+"T_0.dds")==1);
     CHECK(mounted.at("vrv_damage_direction"+std::to_string(S().generation)+".cfg").find("Size(640,90)")!=std::string::npos);
     viewportRight=1970;viewportBottom=1100;
     // Every switch independently owns its layer, including the aim-only case.
@@ -206,7 +245,19 @@ int main() {
         {"damage.aim",0.f},{"damage.aimsize",135.f},{"damage.aimshiftx",-22.f},{"damage.aimalpha",61.f},{"damage.aimtime",14.f}});}
     Begin();CHECK(!CurrentSettings().icons&&CurrentSettings().maskStrength==42&&CurrentSettings().maskTime==19&&CurrentSettings().shiftX==27);
     CHECK(!CurrentSettings().aim&&CurrentSettings().aimSize==135&&CurrentSettings().aimShiftX==-22&&CurrentSettings().aimAlpha==61&&CurrentSettings().aimTime==14);
-    Release();CHECK(std::filesystem::remove(profile/L"VRV-prefs.txt"));CHECK(std::filesystem::remove(profile));vrv::profile::profileFolder.clear();
+    Release();
+    CHECK(std::filesystem::remove(profile/L"VRV-prefs.txt"));CHECK(std::filesystem::remove(profile));vrv::profile::profileFolder.clear();
+    // T-1025: HostPolicy ScreenEffects off suppresses incoming-damage HUD and restores stock flash.
+    {
+        Begin();Update();CHECK(ReplacesNativeFlash());Hit();CHECK(Lit(Top));
+        vrv::hostpolicy::Mask mask=vrv::hostpolicy::DefaultMask;
+        vrv::hostpolicy::Set(mask,vrv::hostpolicy::ScreenEffects,false);
+        vrv::hostpolicy::SyncSession(true,vrv::hostpolicy::Encode(mask).c_str());
+        Update();CHECK(!Lit(Top)&&!ReplacesNativeFlash());
+        Hit();CHECK(!Lit(Top));
+        vrv::hostpolicy::ResetSession();
+        Release();
+    }
     CHECK(VirtualFree(fixtureImage,0,MEM_RELEASE));
     std::printf("PASS: %d production incoming-damage host/native checks\n",checks);
 }

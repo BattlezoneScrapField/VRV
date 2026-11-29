@@ -4,6 +4,7 @@
 #include "CrosshairSize.h"
 #include "DamageDirection.h"
 #include "GamePrefsHost.h"
+#include "ExperimentalPrefs.h"
 #include "IFaceText.h"
 #include <atomic>
 #include <mutex>
@@ -65,6 +66,15 @@ static void IFace_SetString(const char *k,const char *v){strings[k]=v;}
 static void IFace_Activate(const char *k){active.insert(Strip(k));}
 static void IFace_Deactivate(const char *k){active.erase(Strip(k));}
 static bool IFace_IsActive(const char *k){return active.count(Strip(k))!=0;}
+#ifdef VRV_HAS_SHARED_RADAR_SWITCH
+static bool networkGame=false;
+static bool IsNetworkOn(){return networkGame;}
+namespace VrvPreferences {
+static int experimentalSaves=0;
+static bool ExperimentalPrimed(){return true;}
+static bool PollExperimental(){++experimentalSaves;return true;}
+}
+#endif
 static float RuntimeHudScale(){return 1;}
 static void VrvLog(const char*,...){}
 namespace vrv {namespace video {[[maybe_unused]] static void Open(float){} }}
@@ -329,6 +339,24 @@ int main(int argc,char **argv){
     Reset(s,strength);Check(integers["vrv.view.hitflash"]==70&&screenSaves>screenBefore,"shared Screen row resets and persists its actual default");
     Check(!s.mine.count("vrv.view.hitflash"),"Screen values never acquire a second conflicting VRV-prefs owner");
     s.mine.erase("damage.mask");
+#ifdef VRV_HAS_SHARED_RADAR_SWITCH
+    // Both settings surfaces read and change the same live native switch.
+    const int master=LineOf(vrv::experimental::kRADAR_PREF);
+    const char* const playRadar=vrv::experimental::kRADAR_VAR;
+    IFace_SetInteger(playRadar,1);
+    Check(LiveValue(vrv::experimental::kRADAR_PREF)==1,"Play enables the Tactical Radar panel's actual live value");
+    Press(s,master,0);
+    Check(!IFace_GetInteger(playRadar)&&!LiveValue(vrv::experimental::kRADAR_PREF)&&VrvPreferences::experimentalSaves==1,
+        "Tactical Radar Off disables the Play switch and requests a profile save");
+    Press(s,master,1);
+    Check(IFace_GetInteger(playRadar)==1&&!s.mine.count(vrv::experimental::kRADAR_PREF)&&LiveValue("avionics.cms")==0,
+        "master enable keeps one preference owner and leaves ECM off");
+    Reset(s,master);
+    Check(!IFace_GetInteger(playRadar)&&!LiveValue(vrv::experimental::kRADAR_PREF),"master reset turns both surfaces off");
+    networkGame=true;
+    Check(!UsesExperimentalRadar(kLINES[master]),"the experimental Play switch is never read in network games");
+    networkGame=false;
+#endif
     // Actual radar adapter: its files and live native variables, independent
     // from the camera, HUD palette, reticle and cursor preferences.
     s.mine.clear();s.page=8;s.radarError.clear();

@@ -69,13 +69,16 @@ template<size_t V,size_t I> inline bool Submit(const MeshStorage<V,I>& mesh,int 
 }
 inline bool Draw(const float* color,const Point* point,float radius) {
     using messages::Readable;
-    if(!markerImage || !groundHeight || !cameraPosition || selectedSlot<1 || selectedSlot>10 || !Readable(color,16) || !Readable(point,12)) return false;
+    if(!markerImage || !groundHeight || !cameraPosition || selectedSlot<1 || selectedSlot>10) return false;
+    const bool liveExe=markerImage==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(color)<0x10000u || reinterpret_cast<std::uintptr_t>(point)<0x10000u)
+               : (!Readable(color,16) || !Readable(point,12))) return false;
     const int count=*reinterpret_cast<const int*>(markerImage+0xa8b2ecc);
     if(count<=0 || count>1024) return false;
     if(whiteSprite<0) whiteSprite=reinterpret_cast<int(__fastcall*)(const char*)>(backend.findSprite)("square.1");
     if(whiteSprite<0 || whiteSprite>=count) return false;
     const auto* sprite=markerImage+0xa8b5ed0+whiteSprite*48;
-    if(!Readable(sprite,48)) return false;
+    if(!liveExe && !Readable(sprite,48)) return false;
     const float u=(*reinterpret_cast<const float*>(sprite+4)+*reinterpret_cast<const float*>(sprite+20))*0.5f;
     const float v=(*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*0.5f;
     if(!std::isfinite(u) || !std::isfinite(v)) return false;
@@ -88,8 +91,9 @@ inline bool __cdecl DrawCaptured(const engine185::Registers* registers) {
     // PUSHAD records ESP after PUSHFD. Recover the original caller's stack:
     // return address, RGBA pointer, point pointer, radius, two scratch words.
     const auto* args=reinterpret_cast<const std::uint32_t*>(registers->esp+4);
+    const bool liveExe=markerImage && markerImage==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     bool drawn=false;
-    if(messages::Readable(args,16)) {
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(args)>=0x10000u) : messages::Readable(args,16)) {
         float radius=0;std::memcpy(&radius,args+3,4);
         drawn=Draw(reinterpret_cast<const float*>(args[1]),reinterpret_cast<const Point*>(args[2]),radius);
     }
@@ -97,6 +101,12 @@ inline bool __cdecl DrawCaptured(const engine185::Registers* registers) {
 }
 __declspec(naked) inline void TerrainProxy() {
     __asm {
+        pushfd
+        cmp dword ptr [selectedSlot], 1
+        jl fast_stock
+        cmp dword ptr [selectedSlot], 10
+        jg fast_stock
+        popfd
         pushfd
         pushad
         mov ebp,esp
@@ -117,6 +127,9 @@ __declspec(naked) inline void TerrainProxy() {
         fxrstor [esp]
         mov esp,ebp
         popad
+        popfd
+        jmp dword ptr [originalTerrain]
+    fast_stock:
         popfd
         jmp dword ptr [originalTerrain]
     }

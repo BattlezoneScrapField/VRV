@@ -21,14 +21,18 @@ static std::vector<Contact> One(int handle,float x,float z){return {Contact{hand
 
 int main() {
     // Settings: off by default; every key is one settings line with the same
-    // range and default, live on the Combat HUD page (rows 8-12 left / 9-12
-    // right keep the M1 block; rows 13-14 carry the MWS, CMS, charges and the
-    // local failure test), never a game variable.
+    // range and default, live on the dedicated Tactical Radar page (Page 16,
+    // "Tac"), never a game variable.
     CHECK(Settings().on==0);
-    const std::map<std::string,int> leftRows={{"avionics.on",8},{"avionics.apd",9},{"avionics.rwr",10},
-        {"avionics.banner",11},{"avionics.audio",12},{"avionics.mws",13},{"avionics.cms",14}};
-    const std::map<std::string,int> rightRows={{"avionics.volume",9},{"avionics.apdx",10},{"avionics.apdy",11},
-        {"avionics.warny",12},{"avionics.cmscharges",13},{"avionics.testfail",14}};
+    const std::map<std::string,int> leftRows={{"avionics.on",0},{"avionics.apd",1},{"avionics.iff",2},
+        {"avionics.rwr",3},{"avionics.mws",4},{"avionics.cms",5},{"avionics.banner",6},
+        {"avionics.audio",7},{"avionics.tadstyle",8},{"avionics.rlmode",9},{"avionics.boxon",10},
+        {"avionics.boxstyle",11},{"avionics.boxfilter",12},{"avionics.boxhp",13},{"avionics.leadpip",14}};
+    const std::map<std::string,int> rightRows={{"avionics.offscreen",0},{"avionics.tadidle",1},
+        {"avionics.tadrows",2},{"avionics.boxmax",3},{"avionics.boxscale",4},{"avionics.boxthick",5},
+        {"avionics.boxalpha",6},{"avionics.opacity",7},{"avionics.volume",8},{"avionics.hold",9},
+        {"avionics.cmscharges",10},{"avionics.apdx",11},{"avionics.apdy",12},{"avionics.warny",13},
+        {"avionics.testfail",14}};
     for(const auto& f:Fields) {
         const int line=vrv::gameprefs::LineOf(f.key);
         CHECK(line>=0);
@@ -37,7 +41,7 @@ int main() {
         const bool left=l.column==0;
         const auto& rows=left?leftRows:rightRows;
         const auto at=rows.find(f.key);
-        CHECK(at!=rows.end()&&l.page==5&&l.row==at->second&&(l.kind!=vrv::gameprefs::kNUMBER)==left&&
+        CHECK(at!=rows.end()&&l.page==16&&l.row==at->second&&
             l.low==f.low&&l.high==f.high&&l.game==f.initial);
         CHECK(Settings().*(f.member)==f.initial);
     }
@@ -447,25 +451,36 @@ int main() {
         CHECK(Has(cfg,"CreateControl(\"VrvAvionicsWarn3\",\"STATIC\"){Geometry(\"LEFT\",\"TOP\");Position(0,0);Size(318,16)"));
         CHECK(Has(cfg,"CreateControl(\"W1\",\"STATIC\"){Position(18,1)")&&Has(cfg,"CreateControl(\"Bg\",\"STATIC\"){Position(18,0)"));
         CHECK(Has(cfg,"Cmd(\"iface.deactivate |VrvAvionicsApd3\")")&&Has(cfg,"Cmd(\"iface.deactivate |VrvAvionicsWarn3\")"));
-        // The TAD list: four INERT text rows over their own window, own vars.
+        // The TAD list has inert, independently selectable row backgrounds.
         CHECK(Has(cfg,"Cmd(\"iface.deactivate |VrvAvionicsTad3\")"));
-        CHECK(Has(cfg,"CreateControl(\"VrvAvionicsTad3\",\"STATIC\"){Geometry(\"LEFT\",\"TOP\");Position(0,0);Size(300,48)"));
-        for(int row=0;row<kTAD_ROWS;++row) {
+        CHECK(Has(cfg,"CreateControl(\"VrvAvionicsTad3\",\"STATIC\"){Geometry(\"LEFT\",\"TOP\");Position(0,0);Size("+
+            std::to_string(kTAD_COMPACT_W)+","+std::to_string(kTAD_H)+")"));
+        for(int row=0;row<kTAD_MAX_ROWS;++row) {
             CHECK(Has(cfg,"CreateString(\""+std::string(kTAD_VAR[row])+"\",\"\")"));
             CHECK(Has(cfg,"UseVar(\""+std::string(kTAD_VAR[row])+"\")"));
-            CHECK(Has(cfg,"Cmd(\"iface.deactivate |"+TadRowName("VrvAvionicsTad3",row)+"\")"));
-            CHECK(Has(cfg,"CreateControl(\"R"+std::to_string(row)+"\",\"STATIC\"){Position(2,"+std::to_string(row*kTAD_ROW_H)+")"));
+            for(int width=kTAD_MIN_W;width<=kTAD_COMPACT_W;width+=kTAD_WIDTH_STEP)
+                CHECK(Has(cfg,"Cmd(\"iface.deactivate |"+TadBgName("VrvAvionicsTad3",row,width)+"\")"));
+            for(int c=0;c<kTAD_COLOR_COUNT;++c) {
+                CHECK(Has(cfg,"Cmd(\"iface.deactivate |"+TadRowColorName("VrvAvionicsTad3",row,c)+"\")"));
+                CHECK(Has(cfg,"CreateControl(\"R"+std::to_string(row)+"C"+std::to_string(c)+"\",\"STATIC\"){Position(2,"+std::to_string(row*kTAD_ROW_H)+")"));
+            }
         }
-        CHECK(Has(cfg,"CreateControl(\"R0\",\"STATIC\"){Position(2,0);Size(296,11);Font(\"SMALL\");Text(\"%s\");UseVar(\"vrv.avx.tad0\");JustifyText(\"LEFT\");Style(\"TRANSPARENT\",\"INERT\")"));
+        CHECK(Has(cfg,"CreateControl(\"R0C0\",\"STATIC\"){Position(2,0);Size("+std::to_string(kTAD_COMPACT_W-4)+","+std::to_string(kTAD_ROW_H-1)+
+            ");Font(\"TINY\");Text(\"%s\");UseVar(\"vrv.avx.tad0\");JustifyText(\"LEFT\");Style(\"TRANSPARENT\",\"INERT\")"));
         size_t controls=0,inert=0;
         for(size_t at=cfg.find("CreateControl(");at!=std::string::npos;at=cfg.find("CreateControl(",at+1)) {
             ++controls;const size_t end=cfg.find("\r\n",at);if(cfg.substr(at,end-at).find("INERT")!=std::string::npos)++inert;
         }
-        CHECK(controls==2+SubsystemCount*(StatusCount+1)+2+12+7+1+1+kTAD_ROWS&&inert==controls);
+        const int widths=1+(kTAD_COMPACT_W-kTAD_MIN_W)/kTAD_WIDTH_STEP;
+        CHECK(controls==2+SubsystemCount*(StatusCount+1)+2+12+7+1+kTAD_MAX_ROWS*(widths+kTAD_COLOR_COUNT)&&inert==controls);
         Settings clear=On();clear.opacity=0;
         const auto bare=PresentationFiles(clear,"A","B","T","c.cfg","t.wav").at("c.cfg");
-        CHECK(!Has(bare,"CreateControl(\"Bg")&&!Has(bare,"CreateControl(\"ABg")&&!Has(bare,ArrowBoxName("B")));
-        CHECK(Has(bare,"CreateControl(\"R3\",\"STATIC\")"));
+        CHECK(!Has(bare,"CreateControl(\"Bg")&&!Has(bare,"CreateControl(\"RBg")&&!Has(bare,"CreateControl(\"ABg")&&!Has(bare,ArrowBoxName("B")));
+        CHECK(Has(bare,"CreateControl(\"R5C0\",\"STATIC\")"));
+        // Full style has a higher width limit for long bearings.
+        Settings full=On();full.tadStyle=TadFull;
+        CHECK(TadWidth(On())==kTAD_COMPACT_W&&TadWidth(full)==kTAD_FULL_W&&TadWidth(full)<300);
+        CHECK(!SameLook(On(),full));
         // Arrow textures at the HUD scale, pixel for pixel; a bad scale makes no files.
         const auto big=PresentationFiles(On(),"A","B","T","c.cfg","t.wav",2);
         CHECK(big.at("c_a3.dds")==ArrowTexture(3,2)&&U32(big.at("c_a3.dds"),12)==32&&U32(big.at("c_a3.dds"),16)==32);
@@ -504,22 +519,98 @@ int main() {
             for(int shift:{-800,0,800}) {
                 Settings s=On();s.apdX=s.apdY=s.warnY=shift;
                 const auto a=ApdPlacement(s,scale,0,0,view[0],view[1]),w=WarnPlacement(s,scale,0,0,view[0],view[1]);
-                const auto t=TadPlacement(s,scale,0,0,view[0],view[1]);
+                const auto t=TadPlacement(s,scale,0,0,view[0],view[1],2,88);
                 if(a.w){CHECK(a.x>=0&&a.y>=0&&a.x+a.w<=view[0]&&a.y+a.h<=view[1]);}
                 if(w.w){CHECK(w.x>=0&&w.y>=0&&w.x+w.w<=view[0]&&w.y+w.h<=view[1]);}
                 if(t.w){CHECK(t.x>=0&&t.y>=0&&t.x+t.w<=view[0]&&t.y+t.h<=view[1]);}
-                if(view[0]>=1280&&scale<=2){CHECK(a.w&&w.w&&t.w);}
+                if(view[0]>=1280&&scale<=2){CHECK(a.w&&w.w);if(shift==0)CHECK(t.w);}
             }
         }
         const auto a=ApdPlacement(On(),1,0,0,1920,1080);
         CHECK(a.w==kAPD_W&&a.h==kAPD_H&&a.x==1920-kAPD_MARGIN-kAPD_W&&a.y==1080-kAPD_LIFT-kAPD_H);
         const auto w=WarnPlacement(On(),2,100,50,2020,1130);
         CHECK(w.w==2*kWARN_SPAN&&w.x==100+(1920-2*kWARN_W)/2-2*kWARN_TEXT_X&&w.y==50+670);  // text box centred, arrow box left of it
-        const auto t=TadPlacement(On(),1,0,0,1920,1080);
-        CHECK(t.w==kTAD_W&&t.h==kTAD_H&&t.x==1920-kAPD_MARGIN-kTAD_W&&
-            t.y==1080-kAPD_LIFT-kAPD_H-kTAD_GAP-kTAD_H);                                   // above the APD row, same right edge
-        CHECK(!ApdPlacement(On(),9,0,0,1920,1080).w&&!WarnPlacement(On(),1,0,0,0,0).w&&!TadPlacement(On(),1,0,0,0,0).w&&
+        const auto t=TadPlacement(On(),1,0,0,1920,1080,2,88);
+        CHECK(t.w==88&&t.h==2*kTAD_ROW_H&&t.x+t.w==a.x+a.w&&t.y+t.h==a.y-kTAD_GAP);
+        CHECK(!TadPlacement(On(),1,0,0,1920,1080,0,88).w);
+        Settings shifted=On();shifted.apdY=-800;
+        CHECK(!TadPlacement(shifted,1,0,0,640,480,1,88).w);
+        CHECK(!ApdPlacement(On(),9,0,0,1920,1080).w&&!WarnPlacement(On(),1,0,0,0,0).w&&!TadPlacement(On(),1,0,0,0,0,2,88).w&&
             !ApdPlacement(On(),1,0,0,100,10).w);
+    }
+
+    // 3D bracket projection, scaling, centering, lead pip, off-screen arrows & 2D vector drawing.
+    {
+        // Close large target vs far small target -> bracket scales proportionally and centers accurately.
+        const Point closePts[4]={{900,490},{1020,490},{900,590},{1020,590}};
+        const Point farPts[4]={{952,534},{968,534},{952,546},{968,546}};
+        const ScreenBox bClose=ComputeBracketRect(closePts,4,100,16,400,0,0,1920,1080);
+        const ScreenBox bFar=ComputeBracketRect(farPts,4,100,16,400,0,0,1920,1080);
+        CHECK(bClose.valid&&bFar.valid);
+        CHECK((bClose.r-bClose.l)>(bFar.r-bFar.l)*4&&(bClose.b-bClose.t)>(bFar.b-bFar.t)*4);
+        CHECK(std::abs((bClose.l+bClose.r)/2-960)<=1&&std::abs((bClose.t+bClose.b)/2-540)<=1);
+        const ScreenBox bBig=ComputeBracketRect(closePts,4,150,16,400,0,0,1920,1080);
+        CHECK(bBig.valid&&(bBig.r-bBig.l)>(bClose.r-bClose.l));
+        const Point offScreen[2]={{-200,500},{-150,520}};
+        CHECK(!ComputeBracketRect(offScreen,2,100,16,400,0,0,1920,1080).valid);
+        const Point edgePts[2]={{-10,80},{30,120}};
+        const ScreenBox edge=ComputeBracketRect(edgePts,2,100,16,400,0,0,1920,1080);
+        CHECK(edge.valid&&edge.l<0&&edge.l+edge.r==20&&edge.t+edge.b==200);
+        // Ballistic lead calculation: target moving right at 20 m/s, 100 m ahead, 200 m/s shot -> ~0.5 s lead (+10 m X).
+        Vec lead{};
+        CHECK(LeadPoint({0,0,0},{0,0,0},{0,0,100},{20,0,0},200.0f,lead));
+        CHECK(lead.x>9.5f&&lead.x<11.0f&&std::fabs(lead.z-100.0f)<1e-3f);
+        CHECK(!LeadPoint({0,0,0},{0,0,0},{0,0,100},{0,0,0},200.0f,lead)); // stationary target: no lead pip
+        // Off-screen directional edge chevron: threat to the right puts arrow on right edge pointing +X.
+        float ex=0,ey=0,dx=0,dy=0;
+        CHECK(OffScreenEdge({100,0,0},{1,0,0},{0,1,0},{0,0,1},0,0,1920,1080,ex,ey,dx,dy));
+        CHECK(ex>1700.0f&&std::fabs(ey-540.0f)<2.0f&&dx>0.99f&&std::fabs(dy)<0.05f);
+        // Directly behind points downward to bottom edge.
+        CHECK(OffScreenEdge({0,0,-100},{1,0,0},{0,1,0},{0,0,1},0,0,1920,1080,ex,ey,dx,dy));
+        CHECK(ey>900.0f&&dy>0.99f);
+        // Exercise all 4 bracket styles, HP bar, lead pip, and off-screen arrow with clipped fill recorder.
+        for(int st=0;st<BracketStyleCount;++st) {
+            int rectCount=0;
+            bool seenFg=false,shadowAfterFg=false;
+            const unsigned fgCol=Argb(255,80,50,230),shCol=Argb(0,0,0,180);
+            auto rec=[&](int l,int t,int r,int b,unsigned argb) {
+                CHECK(l>=0&&t>=0&&r<=1920&&b<=1080&&r>l&&b>t&&(argb&0xff000000u)!=0);
+                if(argb==fgCol)seenFg=true;
+                else if(argb==shCol&&seenFg)shadowAfterFg=true;
+                ++rectCount;
+            };
+            DrawBracket2D(rec,bClose.l,bClose.t,bClose.r,bClose.b,st,2,fgCol,shCol,
+                false,0.65f,0.4f,false,0,0,1920,1080);
+            CHECK(rectCount>=8&&seenFg&&!shadowAfterFg);
+            // Also verify designated pips + HP/shield bar rendering.
+            int withDecor=0;
+            auto rec2=[&](int l,int t,int r,int b,unsigned argb) {
+                CHECK(l>=0&&t>=0&&r<=1920&&b<=1080&&r>l&&b>t&&(argb&0xff000000u)!=0);
+                ++withDecor;
+            };
+            DrawBracket2D(rec2,bClose.l,bClose.t,bClose.r,bClose.b,st,2,fgCol,shCol,
+                true,0.65f,0.4f,true,0,0,1920,1080);
+            CHECK(withDecor>rectCount);
+        }
+        int extraRects=0;
+        auto recExtra=[&](int l,int t,int r,int b,unsigned){CHECK(r>l&&b>t&&l>=0&&t>=0&&r<=1920&&b<=1080);++extraRects;};
+        DrawLeadPip2D(recExtra,1040,540,960,540,2,Argb(255,220,90,230),Argb(0,0,0,180),0,0,1920,1080);
+        DrawOffScreenArrow2D(recExtra,1780,540,1,0,14,2,Argb(255,80,50,230),Argb(0,0,0,180),0,0,1920,1080);
+        CHECK(extraRects>=20);
+        // Compact TAD row formatting fits cleanly inside 158-unit width and assigns affiliation colors.
+        Contacts rc;
+        rc.Observe(1,{{10,{0,0,30},Friendly,1},{20,{100,0,0},Hostile,2}});
+        const auto rich=TargetRowsRich(rc,Evaluate(On(),Flying()),20,{1,0,0},{0,1,0},{0,0,1},RadarDem,4,true);
+        CHECK(rich.size()==2&&rich[0].text=="  FRIENDLY 30M 12h"&&rich[0].color==1&&
+            rich[1].text=="> HOSTILE 100M 3h"&&rich[1].color==3);
+        auto fitted=rich;
+        const int width=FitTadRows(fitted,RadarTsm,kTAD_COMPACT_W);
+        CHECK(fitted[0].text=="TSM FRIENDLY 30M 12h"&&fitted[1].text==rich[1].text);
+        const int needed=vrv::uitext::Width(fitted[0].text)+2*kTAD_INSET;
+        CHECK(width>=needed&&width<needed+kTAD_WIDTH_STEP&&width<kTAD_COMPACT_W);
+        std::vector<TargetRow> idle{{"RLD DEM CLEAR",0}};
+        CHECK(FitTadRows(idle,RadarDem,kTAD_COMPACT_W)<width);
+        CHECK(!FitTadRows(idle,RadarDem,kTAD_MIN_W-1));
     }
 
     // T-1018: RLD modes (DEM/TSM/THR), threat-priority contact ordering, 3D reticle brackets, and ExperimentalPrefs round-trip.

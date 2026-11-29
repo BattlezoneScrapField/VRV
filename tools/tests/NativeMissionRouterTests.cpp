@@ -4,12 +4,19 @@
 #include <iostream>
 #include <stdexcept>
 static int checks=0,kind=0,seenWorld=-1,seenInitial=0,seenCommand=0,seenChat=0,seenPostRun=0;
+static int preparedHostPolicy=0,hostPolicyAtLoad=0;
 static int cosmeticWorld=0;
 static int GetCurWorld(){return cosmeticWorld;}
 static void Check(bool ok,const char* text) {++checks;if(!ok) throw std::runtime_error(text);}
 static void Reset() {routeRecords.clear();routeCursor=0;writeLimit=10000;network=false;kind=0;seenWorld=-1;seenInitial=0;seenCommand=0;seenChat=0;seenPostRun=0;}
 struct FakeInstant: DLLBase {
-    bool Load(bool missionSave) override {kind=2;if(missionSave)return true;int payload=0;return Read(&payload,1)&&payload==222;}
+    bool Load(bool missionSave) override {
+        kind=2;
+        hostPolicyAtLoad=preparedHostPolicy;
+        if(missionSave) return true;
+        int payload=0;
+        return Read(&payload,1)&&payload==222;
+    }
     bool Save(bool missionSave) override {if(missionSave)return true;int payload=222;return Write(&payload,1);}
     void SetWorld(int w) override {seenWorld=w;}
     void InitialSetup() override {++seenInitial;}
@@ -20,8 +27,19 @@ struct FakeInstant: DLLBase {
     void PostRun() override {seenPostRun=2;}
 };
 struct FakeStrategy: DLLBase {
-    bool LoadWithStartKitCount(int count) {kind=1;int payload=0;return Read(&payload,1)&&payload==1000+count;}
-    bool Load(bool missionSave) override {kind=1;if(missionSave)return true;int count=0;return Read(&count,1)&&LoadWithStartKitCount(count);}
+    bool LoadWithStartKitCount(int count) {
+        kind=1;
+        hostPolicyAtLoad=preparedHostPolicy;
+        int payload=0;
+        return Read(&payload,1)&&payload==1000+count;
+    }
+    bool Load(bool missionSave) override {
+        kind=1;
+        hostPolicyAtLoad=preparedHostPolicy;
+        if(missionSave) return true;
+        int count=0;
+        return Read(&count,1)&&LoadWithStartKitCount(count);
+    }
     bool Save(bool missionSave) override {if(missionSave)return true;int count=2,payload=1002;return Write(&count,1)&&Write(&payload,1);}
     void SetWorld(int w) override {seenWorld=w;}
     void InitialSetup() override {++seenInitial;}
@@ -58,10 +76,12 @@ static void PrepareNativeWorldMotion() {}
 static void PrepareNativeGroupCapacity() {}
 static void PrepareNativeBuildQueue() {}
 static void PrepareDyndataGuard() {}
+static void PrepareHostPolicy() {++preparedHostPolicy;}
 static void PreparePilotFallingPhysics() {}
 static bool PreparePilotSteering() {++preparedPilotSteering;return pilotAdapterReady;}
 static void PrepareLaserRocket() {++preparedLaserRockets;}
 static void PrepareCrosshairSharp() {++preparedCrosshairSharp;}
+static void PrepareRuntimeBoost() {}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }
@@ -125,7 +145,10 @@ int main() {
             const int priorCrosshairSharp=preparedCrosshairSharp;
             const int priorMarkers=preparedMarkers;
             const int priorPilotSteering=preparedPilotSteering;
+            const int priorHostPolicy=preparedHostPolicy;
             Check(::Load(true)&&botKillMessages,"new mission did not subscribe to AI death callbacks");
+            Check(preparedHostPolicy==priorHostPolicy+1&&hostPolicyAtLoad==preparedHostPolicy,
+                "new mission Load must prepare host policy once before its delegate");
             Check(preparedMarkers==priorMarkers+1,"Load without InitialSetup did not prepare the local command marker");
             Check(preparedOrderStreams==priorStreams+1,"Load without InitialSetup did not prepare native MPI command history");
             Check(preparedLaserRockets==priorLaserRockets+1,"Load without InitialSetup did not prepare the laser rocket adapter");
@@ -145,6 +168,8 @@ int main() {
             delete Mission;Mission=nullptr;botKillMessages=false;wreckDead=0;routeCursor=0;
             registeredDamage=nullptr;registeredBullet=nullptr;registeredPickup=nullptr;registeredChat=nullptr;
             Check(::Load(false)&&botKillMessages&&kind==(instant?2:1),"restored mission lost AI death callbacks");
+            Check(preparedHostPolicy==priorHostPolicy+2&&hostPolicyAtLoad==preparedHostPolicy,
+                "restored mission Load must prepare host policy once before its delegate");
             Check(missionStart.open==0,"Load left its start timing open");
             Check(registeredDamage&&registeredBullet&&registeredPickup&&registeredChat,"saved or network Load without InitialSetup lost extended callbacks");
             DAMAGE damage;registeredDamage(0,1,"test",damage);registeredChat(2,10,"message");

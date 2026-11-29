@@ -2,6 +2,7 @@
 #define CPU_TACTICS_H__
 
 #include <ScriptUtils.h>
+#include <vector>
 
 // The computer teams' own tactics, on top of what their AIP plans do
 // (docs/AI_TACTICS.md):
@@ -217,10 +218,13 @@ private:
 	// A hurt construction rig with no job goes to a repair pod on its own.
 	// Building always wins: a rig with an order is never pulled off the site.
 	void RepairIdleRigs(void);
-	// T-911 (PocketService.h, owner SRC-794): on its own repair trip a craft
-	// spends a pocket charge instead when it was not hit in 15 s, and an AI
-	// craft serviced at a bay with hull and ammo whole stocks both back.
-	bool AiPocketService(int Team, Handle h);
+	// T-911 (PocketService.h, owner SRC-794), T-1030 (SRC-903): on its own
+	// repair/rearm trip a craft spends pocket charges throughout the trip back
+	// to base whenever it has charges and was not hit in 15 s (skipping
+	// immediately if 0 charges remain), and stocks both back at a bay.
+	bool AiPocketService(int Team, Handle h, bool OnTrip = false);
+	void TrackServiceTrip(Handle h);
+	void AiPocketTrips(void);
 	void PocketStock(void);
 	int ServiceUnits(Op &O);
 	// The recycler builds its own service pod when none stands by the base.
@@ -248,6 +252,7 @@ private:
 	int m_ScanTurn;
 	float m_MinX, m_MaxX, m_MinZ, m_MaxZ;
 	TeamView m_View[MAX_TEAMS];
+	std::vector<Handle> m_ServiceTrips;
 };
 
 #endif // CPU_TACTICS_H__

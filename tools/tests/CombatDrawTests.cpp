@@ -26,6 +26,11 @@ static int GetPlayerHandle(){return 0;}
 static double GetTime(){return 2;}
 static void VrvLog(const char*,...){}
 
+namespace vrv { namespace meshpose {
+struct ReadableRegions {
+    bool operator()(const void* address,size_t bytes) const {return vrv::messages::Readable(address,bytes);}
+};
+} }
 namespace vrv { namespace thirdperson {
 inline void* viewTransform=reinterpret_cast<void*>(1);
 inline unsigned char view[0x200]{};
@@ -38,7 +43,7 @@ namespace vrv { namespace combatvisuals {
 inline unsigned char* image=nullptr;
 inline bool started=true;
 inline int atlasState=1,metalState=1,decalState=1;
-inline unsigned atlasFrames=0,metalFrames=0,metalShown=0,clippedDecals=0;
+inline unsigned atlasFrames=0,metalFrames=0,metalShown=0,clippedDecals=0,lastVisited=0;
 inline bool HoleSurface(Handle h){const auto at=objects.find(h);if(at==objects.end())return false;++at->second.checks;return at->second.visible;}
 inline const unsigned char* Entity(Handle){return nullptr;}
 inline Point World(Point p,const Matrix& m,bool direction=false){
@@ -48,6 +53,7 @@ inline Point World(Point p,const Matrix& m,bool direction=false){
 }
 struct SkinFrame {Handle handle=0;};
 inline SkinFrame ReadSkinFrame(Handle h){++skinReads;return {h};}
+inline SkinFrame ReadSkinFrame(Handle h,meshpose::ReadableRegions&){return ReadSkinFrame(h);}
 inline bool SkinPoint(const Mark& mark,const SkinFrame& frame,Point& point,Point& normal){
     ++skinPoints;if(!objects.at(frame.handle).posed)return false;
     point=World(mark.localPoint,objects.at(frame.handle).body);normal=mark.localNormal;return true;
@@ -178,6 +184,23 @@ int main(){
     Check(!skinReads && geometry.empty(),"a whole hull outside the current view is culled before its bones");
     objects[1].body.posit={15,0,10,1};ResetCounters();Draw();
     Check(skinReads==1 && !geometry.empty(),"a hull bound intersecting the view edge remains visible");
+    // T-1028: whole-cell frustum culling skips offscreen terrain marks in O(1)
+    // while keeping every terrain mark inside or straddling the view edge.
+    state.marks.Clear();groundGeometry.Clear();clippedDecals=0;
+    for(int i=0;i<2048;++i){
+        Mark behind;behind.born=1;behind.point={float((i%32)*4-64),0.f,-80.f-float((i/32)*4)};
+        behind.normal={0,1,0};behind.radius=1.f;behind.seed=static_cast<unsigned>(i+1);behind.decal=kSCORCH_MARK;behind.grid=true;
+        Check(state.marks.Push(behind,4096),"populate offscreen terrain marks behind camera");
+    }
+    ResetCounters();Draw();
+    Check(geometry.empty() && lastVisited==0 && clippedDecals==2048 && groundGeometry.builds==0,
+          "offscreen terrain cells are frustum-culled before visiting or building any mark");
+    Mark edgeMark;edgeMark.born=1;edgeMark.point={10.5f,0.f,10.f};edgeMark.normal={0,1,0};
+    edgeMark.radius=1.5f;edgeMark.seed=777;edgeMark.decal=kSCORCH_MARK;edgeMark.grid=false;
+    Check(state.marks.Push(edgeMark,4096),"add terrain mark straddling frustum edge");
+    clippedDecals=0;ResetCounters();Draw();
+    Check(!geometry.empty() && lastVisited==1 && clippedDecals==2048 && groundGeometry.builds==1,
+          "terrain mark straddling frustum edge still draws while behind-camera cells stay culled");
     std::memset(vrv::thirdperson::view,0,sizeof(vrv::thirdperson::view));
     mockFocal=0;mockBounds=false;
     state.numbers.Observe(1,100,100,10,{},true,1,state.settings);state.numbers.Resolve(1,90,1,state.settings);

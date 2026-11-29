@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstring>
 #include <unordered_map>
+#include <vector>
 
 // T-1016 (SRC-889): Cumulative "Untouchable" mobility buff for all mobile
 // units (combat and service). While a unit has not been damaged and is
@@ -22,6 +23,7 @@ static constexpr float kMAX_STEP_SPEED = 250.0f;  // m/s: ignores teleports/spaw
 static constexpr int kHOVER_FIELDS = 18;
 static constexpr int kTRACKED_FIELDS = 6;
 static constexpr int kHUD_SEGMENTS = 10;
+static constexpr int kMAX_SAVED = 2048;
 
 enum class UnitKind { None, Hover, Tracked, Other };
 
@@ -95,6 +97,15 @@ struct State
 	bool hasTracked = false;
 	float trackedBase[kTRACKED_FIELDS] = {};
 	float trackedLast[kTRACKED_FIELDS] = {};
+	float lastAppliedBonus = -1.0f;
+	float loadedAppliedBonus = 0.0f;
+	bool lastDeployed = false;
+};
+
+struct SavedState
+{
+	int handle = 0;
+	State state;
 };
 
 inline double Charge(const State &s)
@@ -156,9 +167,21 @@ inline void ApplyHover(State &s, float *fields)
 	static constexpr int kScaled[] = { 1, 3, 4, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
 	if(!s.hasHover)
 	{
+		// After a save/join load, the native engine already serialized the boosted
+		// hover parameters. Recover the true unboosted baseline before applying
+		// Bonus(s) so repeated saves/joins never double-compound physics floats.
+		const float denom = (std::isfinite(s.loadedAppliedBonus) && (s.loadedAppliedBonus > 0.0f) && (s.loadedAppliedBonus <= kMAX_BONUS + 1e-4f))
+			? (1.0f + s.loadedAppliedBonus) : 1.0f;
 		for(int i = 0; i < kHOVER_FIELDS; ++i)
 			s.hoverBase[i] = s.hoverLast[i] = fields[i];
+		if(denom > 1.0f)
+		{
+			for(int idx : kScaled)
+				if(std::isfinite(fields[idx]))
+					s.hoverBase[idx] = fields[idx] / denom;
+		}
 		s.hasHover = true;
+		s.loadedAppliedBonus = 0.0f;
 	}
 	const float mult = 1.0f + Bonus(s);
 	for(int idx : kScaled)
@@ -181,9 +204,15 @@ inline void ApplyTracked(State &s, float *fields)
 	// 0:omegaSpin, 1:omegaTurn, 2:alphaSteer, 3:velocForward, 4:velocReverse, 5:accelThrust.
 	if(!s.hasTracked)
 	{
+		const float denom = (std::isfinite(s.loadedAppliedBonus) && (s.loadedAppliedBonus > 0.0f) && (s.loadedAppliedBonus <= kMAX_BONUS + 1e-4f))
+			? (1.0f + s.loadedAppliedBonus) : 1.0f;
 		for(int i = 0; i < kTRACKED_FIELDS; ++i)
-			s.trackedBase[i] = s.trackedLast[i] = fields[i];
+		{
+			s.trackedLast[i] = fields[i];
+			s.trackedBase[i] = ((denom > 1.0f) && std::isfinite(fields[i])) ? (fields[i] / denom) : fields[i];
+		}
 		s.hasTracked = true;
+		s.loadedAppliedBonus = 0.0f;
 	}
 	const float mult = 1.0f + Bonus(s);
 	for(int idx = 0; idx < kTRACKED_FIELDS; ++idx)
@@ -223,10 +252,47 @@ inline std::unordered_map<int, State> &States()
 	return states;
 }
 
+inline std::unordered_map<int, int> &SeqHandles()
+{
+	static std::unordered_map<int, int> seqHandles;
+	return seqHandles;
+}
+
+inline std::vector<SavedState> &Pending()
+{
+	static std::vector<SavedState> pending;
+	return pending;
+}
+
+inline void IndexHandle(int handle)
+{
+	if(!handle)
+		return;
+	SeqHandles()[handle & 0xfffff] = handle;
+}
+
+inline const State *FindState(int handle)
+{
+	if(!handle)
+		return nullptr;
+	const auto &states = States();
+	auto it = states.find(handle);
+	if(it != states.end())
+		return &it->second;
+	// Prediction worlds 1/2 carry distinct upper world bits with the same
+	// low-20-bit object sequence as world 0.
+	const auto seqIt = SeqHandles().find(handle & 0xfffff);
+	if(seqIt == SeqHandles().end())
+		return nullptr;
+	it = states.find(seqIt->second);
+	return (it != states.end()) ? &it->second : nullptr;
+}
+
 inline void NoteDamage(int handle)
 {
 	if(!handle)
 		return;
+	IndexHandle(handle);
 	NoteDamage(States()[handle]);
 }
 
@@ -234,41 +300,37 @@ inline void Forget(int handle)
 {
 	if(!handle)
 		return;
+	auto &seq = SeqHandles();
+	const auto seqIt = seq.find(handle & 0xfffff);
+	if(seqIt != seq.end() && seqIt->second == handle)
+		seq.erase(seqIt);
 	States().erase(handle);
 }
 
 inline void Reset()
 {
 	States().clear();
+	SeqHandles().clear();
 }
 
 inline float BonusOf(int handle)
 {
-	if(!handle)
-		return 0.0f;
-	const auto &states = States();
-	const auto it = states.find(handle);
-	return (it != states.end()) ? Bonus(it->second) : 0.0f;
+	const State *st = FindState(handle);
+	return st ? Bonus(*st) : 0.0f;
 }
 
 inline UnitKind KindOf(int handle)
 {
-	if(!handle)
-		return UnitKind::None;
-	const auto &states = States();
-	const auto it = states.find(handle);
-	return (it != states.end()) ? it->second.kind : UnitKind::None;
+	const State *st = FindState(handle);
+	return st ? st->kind : UnitKind::None;
 }
 
 inline bool ReadState(int handle, State &out)
 {
-	if(!handle)
+	const State *st = FindState(handle);
+	if(!st)
 		return false;
-	const auto &states = States();
-	const auto it = states.find(handle);
-	if(it == states.end())
-		return false;
-	out = it->second;
+	out = *st;
 	return true;
 }
 

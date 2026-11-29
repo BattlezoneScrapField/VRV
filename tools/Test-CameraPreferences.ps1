@@ -23,8 +23,12 @@ function Extract([string]$Path,[string[]]$Required,[string[]]$Optional,[string]$
     [IO.File]::WriteAllText((Join-Path $work $Target),$out,[Text.UTF8Encoding]::new($false))
 }
 try {
-    Extract $PrefsHostSource @('struct State','State &Current(','bool WriteAll(','float GameOf(','float Kept(','void Put(',
-        'int AdoptMenu(') @() 'camera_prefs_state.inc'
+    $prefsText=[IO.File]::ReadAllText($PrefsHostSource)
+    $radarSwitch=$prefsText.Contains('bool UsesExperimentalRadar(')
+    $prefsFunctions=@('struct State','State &Current(','bool WriteAll(','float GameOf(')
+    if($radarSwitch){$prefsFunctions+='bool UsesExperimentalRadar('}
+    $prefsFunctions+=@('float Kept(','void Put(','int AdoptMenu(')
+    Extract $PrefsHostSource $prefsFunctions @() 'camera_prefs_state.inc'
     $store=if([IO.File]::ReadAllText($PrefsHostSource).Contains('bool Store(')){'bool Store('}else{'void Store('}
     Extract $PrefsHostSource @($store) @('void ViewEdited(','void EndSlider(','void Slide(') 'camera_prefs_store.inc'
     Extract $PrefsHostSource @('std::string ReadAll(','std::string RadarSpriteSource(',
@@ -36,6 +40,7 @@ try {
     Extract $CursorSource @('struct Click','struct State','State &Shared(','unsigned ButtonOf(',
         'LRESULT CALLBACK MouseHook(','bool TakeClick(','void Stop(') @('bool HeldPointer(') 'camera_cursor.inc'
     $features=''
+    if($radarSwitch){$features+="#define VRV_HAS_SHARED_RADAR_SWITCH 1`n"}
     if([IO.File]::ReadAllText($PrefsHostSource).Contains('void Drag(')){$features+="#define VRV_HAS_PREF_DRAG 1`n"}
     if([IO.File]::ReadAllText($CursorSource).Contains('bool HeldPointer(')){$features+="#define VRV_HAS_HELD_POINTER 1`n"}
     [IO.File]::WriteAllText((Join-Path $work 'camera_features.inc'),$features,[Text.Encoding]::ASCII)

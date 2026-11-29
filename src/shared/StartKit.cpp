@@ -48,7 +48,8 @@ namespace StartKit
 		if(s_Count == 0)
 		{
 			char list[64] = "";
-			IFace_GetString("options.instant.string3", list, sizeof(list));
+			if(!IsNetworkOn())
+				IFace_GetString("options.instant.string3", list, sizeof(list));
 			if((list[0] == '\0') && DoesFileExist("stratstartingvsr.odf"))
 				strcpy_s(list, "stratstartingvsr.odf");
 			if((list[0] == '\0') && DoesFileExist("stratstarting.odf"))

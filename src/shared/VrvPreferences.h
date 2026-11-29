@@ -29,7 +29,11 @@ namespace VrvPreferences
 // VRV's Defaults button leaves them alone.
 enum { SECURE_SHARE = 8, HEAL_RECYCLER = 10, DEFEND_DEEPNESS = 17, HEAL_FACTORY = 11, HEAL_BUILDINGS = 12, BUILD_RECYCLER = 18, BUILD_FACTORY = 19, BUILD_PRIORITY = 20, DEFEND_SHARE = 21, NEW_TURRETS = 24, INPUT_PITCH = 25, INPUT_STEER = 26, TAUNTS = 27, SCREEN = 28, HIT_FLASH = 28, POD_FLASH = 32, AMMO_FLASH = 37, HIT_TIME = 42, SHIELD_FLASH = 43, SCREEN_END = 48,
 	JET = 48, JET_KEY = 53, JET_END = 55, ORDERS = 56, GRAPHICS = 72, FOV = 72, ANISOTROPY = 73,
-	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, AI_JET = 80, POCKET_KEY = 81, MIN_SCAVENGERS = 82, COUNT = 83 };
+	SECURE_NAV = 74, LOD = 78, BUILD_DELAY = 79, AI_JET = 80, POCKET_KEY = 81, MIN_SCAVENGERS = 82,
+	POCKET_AUTO = 83, POCKET_AUTO_HP = 84, POCKET_AUTO_AMMO = 85,
+	ROLL_LEFT = 86, ROLL_RIGHT = 87, ROLL_RATE = 88, ROLL_ACCELERATION = 89, ROLL_BANK = 90,
+	ROLL_CONTINUOUS = 91, ROLL_LEVEL = 92, ROLL_ENABLED = 93, ROLL_PROGRESSIVE = 94,
+	ROLL_START_HEIGHT = 95, ROLL_RAMP_HEIGHT = 96, ROLL_RESPONSE = 97, COUNT = 98 };
 struct Option { const char *name; int min, max, initial; };
 static const Option options[COUNT] = {
 	{ "options.instant.bool20", 0, 1, 0 },
@@ -138,12 +142,26 @@ static const Option options[COUNT] = {
 	{ "vrv.orders.builddelay", 0, 60, 0 },
 	{ "vrv.jet.ai", 0, 1, 1 },
 	// T-917: the pocket service charge's key (PocketService.h), a Windows key
-	// code the player binds on VRV's Hotkeys page (UnitOrders::PocketKey), Q
-	// by default and 0 none. Personal: every player's own key.
-	{ "vrv.pocket.key", 0, 255, 81 }, // VK_Q, 0 none
+	// code the player binds on VRV's Hotkeys page (UnitOrders::PocketKey).
+	{ "vrv.pocket.key", 0, 255, 20 }, // CapsLock
 	// T-990: the minimum number of scavengers AutoBuild builds at the opening
 	// regardless of the normal rules. 1 keeps the earlier behaviour.
-	{ "vrv.orders.minscavengers", 0, 10, 1 }
+	{ "vrv.orders.minscavengers", 0, 10, 1 },
+	{ "vrv.orders.portablepod", 0, 1, 0 },
+	{ "vrv.orders.portablepodhp", 0, 100, 50 },
+	{ "vrv.orders.portablepodammo", 0, 100, 25 },
+	{ "vrv.airroll.left", 0, 255, 81 }, // Q
+	{ "vrv.airroll.right", 0, 255, 69 }, // E
+	{ "vrv.airroll.rate", 30, 360, 200 },
+	{ "vrv.airroll.acceleration", 90, 1800, 900 },
+	{ "vrv.airroll.bank", 15, 85, 55 },
+	{ "vrv.airroll.continuous", 0, 1, 0 },
+	{ "vrv.airroll.level", 0, 1, 1 },
+	{ "vrv.airroll.enabled", 0, 1, 1 },
+	{ "vrv.airroll.progressive", 0, 1, 1 },
+	{ "vrv.airroll.startheight", 2, 30, 8 },
+	{ "vrv.airroll.rampheight", 2, 50, 15 },
+	{ "vrv.airroll.response", 40, 320, 140 }
 };
 // Presentation only: retain the two legacy flags in profiles, saves and MPI.
 // The UI exposes one choice: Off=0, Far first=1, Near first=2. Its last
@@ -191,9 +209,10 @@ inline bool Path(wchar_t *path, size_t capacity)
 	return ProfileFile(path, capacity, L"VRV-preferences.txt");
 }
 // Seen (optional): which settings the file holds.
-inline bool Load(int *values, bool *Seen = NULL)
+inline bool Load(int *values, bool *Seen = NULL, bool *NeedsProfileUpgrade = NULL)
 {
 	Defaults(values);
+	if(NeedsProfileUpgrade) *NeedsProfileUpgrade = false;
 	bool seen[COUNT] = {};
 	if(Seen) memset(Seen, 0, sizeof(bool) * COUNT);
 	wchar_t path[1100];
@@ -204,11 +223,12 @@ inline bool Load(int *values, bool *Seen = NULL)
 	// Version 1 files are from before the base-call defaults of 0.3.12,
 	// version 2 from before the faint screen defaults of 0.3.14.
 	if(!fgets(line, sizeof(line), file) || (strcmp(line, "VRV-preferences 1\n") && strcmp(line, "VRV-preferences 2\n") &&
-		strcmp(line, "VRV-preferences 3\n")))
+		strcmp(line, "VRV-preferences 3\n") && strcmp(line, "VRV-preferences 4\n")))
 	{
 		fclose(file);
 		return false;
 	}
+	const bool beforeAirRoll = strcmp(line, "VRV-preferences 4\n") != 0;
 	const bool before312 = strcmp(line, "VRV-preferences 1\n") == 0;
 	const bool before314 = before312 || (strcmp(line, "VRV-preferences 2\n") == 0);
 	while(fgets(line, sizeof(line), file))
@@ -245,13 +265,15 @@ inline bool Load(int *values, bool *Seen = NULL)
 	if(!seen[HIT_TIME] && values[POD_FLASH]==60) values[POD_FLASH]=options[POD_FLASH].initial;
 	if(!seen[HIT_TIME] && values[AMMO_FLASH]==60) values[AMMO_FLASH]=options[AMMO_FLASH].initial;
 	// The same one-time migration covers the 0.3.12 default values.
-	// The stored profile is version 3 after this read.
+	// Old profiles stored the Pod's Q default even if it was never edited.
+	if(beforeAirRoll && values[POCKET_KEY] == 'Q') values[POCKET_KEY] = options[POCKET_KEY].initial;
 	if(before314 && values[HIT_FLASH]==25) values[HIT_FLASH]=options[HIT_FLASH].initial;
 	if(before314 && values[POD_FLASH]==10) values[POD_FLASH]=options[POD_FLASH].initial;
 	if(before314 && values[POD_FLASH + 1]==2) values[POD_FLASH + 1]=options[POD_FLASH + 1].initial;
 	const bool ok = !ferror(file);
 	fclose(file);
 	if(Seen) memcpy(Seen, seen, sizeof(seen));
+	if(NeedsProfileUpgrade) *NeedsProfileUpgrade = ok && beforeAirRoll;
 	return ok;
 }
 // The main menu's Options run no mission DLL. VRV's pages there (the game's
@@ -267,6 +289,7 @@ static const char kMENU_SHOWN[] = "vrv.menu.shown";
 static const char *const kJET_KEY_NAMES[2] = { "vrv.jet.name1", "vrv.jet.name2" };
 // T-917: the pocket service charge's key name on VRV's Hotkeys page.
 static const char kPOCKET_KEY_NAME[] = "vrv.pocket.name";
+static constexpr const char *kROLL_KEY_NAMES[] = { "vrv.airroll.leftname", "vrv.airroll.rightname" };
 // A key's name in ASCII, without spaces or quotes (the main menu's values
 // file sets it with Cmd, in single quotes): VRV's own for letters, digits, the mouse and the keys Windows
 // names by the keyboard layout's language, else Windows' name when it is
@@ -309,7 +332,8 @@ inline bool MenuSetting(int i)
 {
 	// The game's own input scales are not on VRV's pages, and outside a
 	// mission the game reports them as 0.
-	return ((i >= 0) && (i < ORDERS) && (i != INPUT_PITCH) && (i != INPUT_STEER)) || (i == MIN_SCAVENGERS);
+	return ((i >= 0) && (i < ORDERS) && (i != INPUT_PITCH) && (i != INPUT_STEER)) ||
+		(i == MIN_SCAVENGERS) || ((i >= POCKET_AUTO) && (i < COUNT));
 }
 inline bool MenuFolder(wchar_t *path, size_t capacity)
 {
@@ -345,7 +369,14 @@ inline bool StoreMenu(const int *values)
 		ok = (fprintf(file, "Cmd(\"%s '%s'\");\n", kPOCKET_KEY_NAME, name) >= 0) && ok;
 	}
 	{
-		const std::string expCmds = vrv::experimental::MenuCommands(vrv::experimental::LoadFromFolder(vrv::profile::Folder()));
+		for(int k = 0; k < 2; ++k)
+		{
+			char name[48];
+			const int index = ROLL_LEFT + k;
+			KeyName(Valid(index, values[index]) ? values[index] : options[index].initial, name, sizeof(name));
+			ok = (fprintf(file, "Cmd(\"%s '%s'\");\n", kROLL_KEY_NAMES[k], name) >= 0) && ok;
+		}
+        const std::string expCmds = vrv::experimental::MenuCommands(vrv::experimental::LoadFromFolder(vrv::profile::Folder()));
 		if(!expCmds.empty()) ok = (fputs(expCmds.c_str(), file) >= 0) && ok;
 	}
 	if(fclose(file) != 0) ok = false;
@@ -360,7 +391,7 @@ inline bool Store(const int *values,bool PersonalOnly=false)
 	if(!Path(path, _countof(path)) || (swprintf_s(temporary, L"%s.tmp", path) < 0)) return false;
 	FILE *file = NULL;
 	if(_wfopen_s(&file, temporary, L"w") != 0) return false;
-	bool ok = fputs("VRV-preferences 3\n", file) >= 0;
+	bool ok = fputs("VRV-preferences 4\n", file) >= 0;
 	for(int i = 0; i < COUNT; ++i)
 		ok = (fprintf(file, "%s %d\n", options[i].name, Valid(i, values[i]) ? values[i] : options[i].initial) >= 0) && ok;
 	if(fclose(file) != 0) ok = false;
@@ -377,6 +408,7 @@ inline int AdoptMenu(void)
 	if(IsNetworkOn() || (IFace_GetInteger(kMENU_SHOWN) != 1)) return 0;
 	IFace_SetInteger(kMENU_SHOWN, 0);
 	int expChanged = 0;
+	bool expWriteFailed = false;
 	{
 		using namespace vrv::experimental;
 		const std::wstring folder = vrv::profile::Folder();
@@ -384,8 +416,13 @@ inline int AdoptMenu(void)
 		Settings fromMenu;
 		fromMenu.ragdoll = IFace_GetInteger(kRAGDOLL_VAR) == 1 ? 1 : 0;
 		fromMenu.radar = IFace_GetInteger(kRADAR_VAR) == 1 ? 1 : 0;
-		if(fromMenu != cur && StoreToFolder(folder, fromMenu))
-			expChanged = (fromMenu.ragdoll != cur.ragdoll ? 1 : 0) + (fromMenu.radar != cur.radar ? 1 : 0);
+		if(fromMenu != cur)
+		{
+			if(StoreToFolder(folder, fromMenu))
+				expChanged = (fromMenu.ragdoll != cur.ragdoll ? 1 : 0) + (fromMenu.radar != cur.radar ? 1 : 0);
+			else
+				expWriteFailed = true;
+		}
 	}
 	int profile[COUNT];
 	Load(profile);
@@ -396,9 +433,10 @@ inline int AdoptMenu(void)
 		const int value = IFace_GetInteger(options[i].name);
 		if(Valid(i, value) && (value != profile[i])) { profile[i] = value; ++changed; }
 	}
-	if(changed) return Store(profile) ? (changed + expChanged) : -1;
-	if(expChanged) StoreMenu(profile);
-	return expChanged;
+	if(changed) return (Store(profile) && !expWriteFailed) ? (changed + expChanged) : -1;
+	if(expWriteFailed) return -1;
+	if(expChanged) return StoreMenu(profile) ? expChanged : -1;
+	return 0;
 }
 inline vrv::experimental::Settings &ExperimentalSeen(void)
 {
@@ -427,20 +465,20 @@ inline void ApplyExperimental(void)
 	ExperimentalSeen() = cur;
 	ExperimentalPrimed() = true;
 }
-inline void PollExperimental(void)
+inline bool PollExperimental(void)
 {
 	using namespace vrv::experimental;
-	if(IsNetworkOn()) return;
-	if(!ExperimentalPrimed()) { ApplyExperimental(); return; }
+	if(IsNetworkOn()) return true;
+	if(!ExperimentalPrimed()) { ApplyExperimental(); return true; }
 	Settings now;
 	now.ragdoll = IFace_GetInteger(kRAGDOLL_VAR) == 1 ? 1 : 0;
 	now.radar = IFace_GetInteger(kRADAR_VAR) == 1 ? 1 : 0;
-	if(now == ExperimentalSeen()) return;
+	if(now == ExperimentalSeen()) return true;
 	ExperimentalSeen() = now;
-	StoreToFolder(vrv::profile::Folder(), now);
+	if(!StoreToFolder(vrv::profile::Folder(), now)) return false;
 	int profile[COUNT];
 	Load(profile);
-	StoreMenu(profile);
+	return StoreMenu(profile);
 }
 inline void Capture(int *values, int first, int end)
 {

@@ -89,6 +89,19 @@ public:
 	bool StartDefend(Handle h);
 	bool StartBaseReturn(Handle h);
 	bool ReturningToBase(Handle h) const;
+	// T-1030 (SRC-903): true while a defended unit or turret is actively on a
+	// repair/rearm trip back to base or a service pod.
+	bool OnRepairTrip(Handle h) const
+	{
+		if(!h) return false;
+		for(int u = 0; u < m_NumUnits; ++u)
+			if((m_Unit[u].h == h) && m_Unit[u].job && ((m_Unit[u].repairSpot != 0) || (m_Unit[u].state == 3)))
+				return true;
+		for(int t = 0; t < m_NumTurrets; ++t)
+			if((m_Turret[t].h == h) && m_Turret[t].job && (m_Turret[t].repairSpot != 0))
+				return true;
+		return false;
+	}
 	// Perimeter job uses the existing saved turret record; slot stores its
 	// depth limit so loaded jobs retain the order's own setting. Computer
 	// turrets take it too when Computer is set (AiDispatch hands them over).
@@ -136,6 +149,13 @@ public:
 	Handle NearestEnemy(int Team, const Vector &Where) const;
 	// an enemy recycler or factory within Range of Where;
 	bool NearEnemyBase(int Team, const Vector &Where, float Range) const;
+	// The nearest deployed enemy extractor/scavenger within Range of Where; 0
+	// if none. Economy objects are not craft foes, so a pool or a post in
+	// front of one never saw it (T-1036, SRC-907).
+	Handle SoftEnemyNear(int Team, const Vector &Where, float Range) const;
+	// The engine's own Defend for a turret craft that has no VRV post: hold
+	// and fire where it stands instead of standing idle (T-1034, SRC-905).
+	bool HoldTurretDefend(Handle h);
 	// the nearest service/ammo pod within Range of Where with no enemy near it,
 	// else the service bay of Team or an ally (Depot true); 0 if none;
 	Handle RepairSpot(int Team, const Vector &Where, bool &Depot, float Range, bool NeedHealth = true, bool NeedAmmo = false) const;
@@ -370,6 +390,7 @@ private:
 	void ResumeDefend(int u);
 	void ResumeTurretDefend(int t);
 	void UpdateTurret(int t, int TPS);
+	Handle RetaliationTarget(int t, int TPS);
 	bool UnitGotoIsJobs(const Unit &U) const;
 	bool TurretGotoIsJobs(const Turret &T) const;
 	// Shot on its way to a post: dig in where it stands (T-161).
@@ -397,6 +418,17 @@ private:
 	int m_NumUnits;
 	std::vector<Turret> m_Turret;
 	int m_NumTurrets;
+	// DEF5 sidecar, indexed by turret slot. Keep the historical Turret layout.
+	struct TurretThreat { Handle h; int hitTurn; float pressure; };
+	struct TurretRetaliation
+	{
+		float health = -1.0f;
+		float shot = 0.0f;
+		Handle target = 0;
+		int targetSince = 0;
+		TurretThreat threats[8] = {};
+	};
+	std::vector<TurretRetaliation> m_TurretRetaliation;
 	Foe m_Foe[MAX_FOES];
 	int m_NumFoes;
 	ScavEntry m_ScavEntry[MAX_SCAV_ENTRIES];
@@ -440,6 +472,8 @@ private:
 	int m_SecureNav[MAX_TEAMS][4]; // Team options; outside the historical DEF records.
 	Handle m_BaseNav[MAX_TEAMS]; // Automatic Base markers are not player rally points.
 	int m_SecureMode[MAX_TEAMS]; // Restored by the owning UnitOrders settings, not the historical DEF2 block.
+	mutable int m_FallbackScanTurn = -1; // Per-world fallback object snapshot cache; never serialized.
+	mutable std::vector<Handle> m_FallbackScanAll;
 };
 
 #endif // UNIT_DEFENSE_H__

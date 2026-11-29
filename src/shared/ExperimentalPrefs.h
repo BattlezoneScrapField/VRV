@@ -13,6 +13,7 @@ namespace vrv { namespace experimental {
 
 inline constexpr const char kRAGDOLL_VAR[] = "vrv.exp.ragdoll";
 inline constexpr const char kRADAR_VAR[] = "vrv.exp.radar";
+inline constexpr const char kRADAR_PREF[] = "avionics.on";
 inline constexpr const char kFILE_HEAD[] = "VRV-experimental 1";
 inline constexpr const wchar_t kFILE_NAME[] = L"VRV-experimental.txt";
 

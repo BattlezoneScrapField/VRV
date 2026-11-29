@@ -10,7 +10,13 @@
 enum { DLL_TEAM_SLOT_RECYCLER,DLL_TEAM_SLOT_FACTORY,DLL_TEAM_SLOT_SERVICE,Get_GOClass,Get_CFG };
 enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY,CMD_BUILD };
 struct Object { bool alive=true,busy=false,powered=true,deployed=false;int cmd=0,group=0,team=1,hp=100;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
-struct CachedODFInfo { bool exists=true,isBuilding=false,isScout=false;int scrapCost=5;char baseClassLabel[32]="wingman";char buildItems[11][64]={}; };
+struct CachedODFInfo {
+    bool exists=true,isBuilding=false,isScout=false;
+    int scrapCost=5;
+    char baseClassLabel[32]="wingman";
+    char buildItems[11][64]={};
+    char upgradedBuildItems[11][64]={};
+};
 static Object objects[24];static int bases[3]={1,0,0},basesB[3]={4,5,0};
 static int extraObjectCount=0;
 static bool pairedAutomation=false;
@@ -227,6 +233,24 @@ int main() {
     Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;
     strcpy_s(factory.buildItems[3],"fvscout_vsr");immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"fvscout_vsr"),"AutoBuild queues the configured ODF name itself, so the built craft keeps its weapon modifications");
+    for(bool atCap : {false, true}) {
+        Reset(immediate);bases[1]=2;scrap=atCap?50:19;tank.scrapCost=15;heavyTank.scrapCost=20;
+        strcpy_s(factory.buildItems[6],"tank");
+        strcpy_s(factory.upgradedBuildItems[6],"heavytank");
+        immediate.m_AutoFactoryItem=6;
+        immediate.m_ImmediateBuild[1]=atCap?0:1;
+        immediate.AutoBuildStep(10);
+        if(!atCap) {
+            Check(buildCalls==0,"immediate AutoBuild waits for the upgraded submenu item's cost");
+            scrap=20;immediate.AutoBuildStep(10);
+        }
+        Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"heavytank"),"both AutoBuild modes queue the upgraded submenu ODF");
+    }
+    Reset(immediate);bases[1]=2;tank.scrapCost=15;heavyTank.scrapCost=20;midTank.scrapCost=16;
+    strcpy_s(factory.buildItems[6],"tank");strcpy_s(factory.upgradedBuildItems[6],"heavytank");
+    strcpy_s(factory.buildItems[3],"midtank");lockedODF="heavytank";immediate.m_AutoFactoryItem=6;
+    immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&!strcmp(builtODF,"midtank"),"a locked upgrade chooses the ranked fallback instead of building the standard version of its group");
     Reset(immediate);scrap=10;scout.scrapCost=10;immediate.m_Build.producer=UnitOrders::AUTOBUILD_OFF;
     immediate.m_ImmediateBuild[0]=1;immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"Recycler immediate AutoBuild is independent of Cap mode and missing Factory");

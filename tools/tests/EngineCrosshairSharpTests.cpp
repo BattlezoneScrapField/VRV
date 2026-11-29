@@ -1,4 +1,14 @@
+#include <Windows.h>
+
+static unsigned materialMemoryQueries = 0;
+static SIZE_T WINAPI CountMemoryQuery(LPCVOID address, PMEMORY_BASIC_INFORMATION result, SIZE_T size) {
+    ++materialMemoryQueries;
+    return VirtualQuery(address, result, size);
+}
+
+#define VirtualQuery CountMemoryQuery
 #include "EngineCrosshairSharp.h"
+#undef VirtualQuery
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -480,6 +490,23 @@ int main(int argc, char** argv) {
     runDraw(worldItem);
     runDraw(worldItem);
     Check(context.psSetSamplersCalls == callsSteady, "steady non-reticle draws have zero PSSetSamplers overhead");
+    constexpr unsigned worldDraws = 100000;
+    const unsigned queriesBefore = materialMemoryQueries;
+    LARGE_INTEGER frequency{}, began{}, ended{};
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&began);
+    unsigned lastCookie = 0;
+    for(unsigned i = 0; i < worldDraws; ++i) {
+        InvokeSetMaterial(worldItem.data(), image + SetMaterialStateRva);
+        lastCookie = InvokeFlushExit(image + FlushStatesExitRva);
+    }
+    QueryPerformanceCounter(&ended);
+    const unsigned drawQueries = materialMemoryQueries - queriesBefore;
+    printf("World materials: %u draws, %u memory queries, %.2f ms\n", worldDraws, drawQueries,
+        (ended.QuadPart - began.QuadPart) * 1000.0 / frequency.QuadPart);
+    Check(drawQueries == 0, "ordinary world materials issue no VirtualQuery calls after warmup");
+    Check(lastCookie == 0x51a2b3c4 && context.psSetSamplersCalls == callsSteady && context.boundSlot0 == &linearSampler,
+          "ordinary world material batch preserves the native sampler and stack cookie");
 
     // 4. Active cursor bitmap binds POINT/CLAMP/MaxLOD=0 sampler.
     runDraw(cursorItem);

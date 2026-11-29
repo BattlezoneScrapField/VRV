@@ -71,6 +71,7 @@ struct State
 	std::string radarError;
 	std::string gridError;
 	std::string stickError; // the map radar's heading stick (T-837)
+	std::string experimentalError; // T-1018: write-failure reporting for VRV-experimental.txt
 	int avionicsGridOverride = 0; // T-1018: RLD mode density override (0 = player setting)
 };
 State &Current() { static State state; return state; }
@@ -121,15 +122,31 @@ void Load(Values &values)
 }
 
 float GameOf(const State &s, int line) { return kLINES[line].target == kLIVE ? s.game[line] : kLINES[line].game; }
+bool UsesExperimentalRadar(const Line &line)
+{
+	return std::strcmp(line.key, experimental::kRADAR_PREF) == 0 && VrvPreferences::ExperimentalPrimed() &&
+		!IsNetworkOn() && DoesFileExist("vrv_heal_vars.cfg");
+}
 // A line's value as the player has it: their own, else the game's.
 float Kept(const State &s, int line)
 {
+    if(UsesExperimentalRadar(kLINES[line])) return static_cast<float>(IFace_GetInteger(experimental::kRADAR_VAR));
     if(kLINES[line].target==kSCREEN)return static_cast<float>(IFace_GetInteger(kLINES[line].key));
 	const auto found = s.mine.find(ValueKey(s.mine, kLINES[line].key));
 	return found != s.mine.end() ? found->second : GameOf(s, line);
 }
 void Put(State &s, int line, float value)
 {
+    if(UsesExperimentalRadar(kLINES[line])) {
+        const int next = value != 0.0f ? 1 : 0;
+        if(IFace_GetInteger(experimental::kRADAR_VAR) != next) IFace_SetInteger(experimental::kRADAR_VAR, next);
+        s.experimentalError = VrvPreferences::PollExperimental() ? std::string() :
+            "Tactical Radar changed this mission; VRV-experimental.txt could not be saved.";
+        if(!s.experimentalError.empty())
+            VrvLog("Experimental settings: could not write VRV-experimental.txt");
+        s.mine.erase(experimental::kRADAR_PREF);
+        return;
+    }
     if(kLINES[line].target==kSCREEN){IFace_SetInteger(kLINES[line].key,static_cast<int>(std::lround(value)));return;}
 	if(kLINES[line].target==kRADAR)
 	{
@@ -806,6 +823,7 @@ void WriteColours(State &s)
 float Now(const State &s, int line)
 {
 	const Line &l = kLINES[line];
+	if(UsesExperimentalRadar(l)) return Kept(s, line);
 	if(l.target==kSCREEN)return static_cast<float>(IFace_GetInteger(l.key));
 	if(l.target == kLIVE && !IsVrvLive(l)) return IFace_GetFloat(l.key);
 	return ValueOf(s.mine, line);
@@ -1045,7 +1063,7 @@ void Press(State &s, int line, int button)
 	}
 	else if(l.target == kLIVE)
 	{
-		const float cur = IsVrvLive(l) ? ValueOf(s.mine, line) : IFace_GetFloat(l.key);
+		const float cur = Now(s, line);
 		const float v = Pressed(l, cur, button);
 		// T-842: a decal editor line keeps its value (Put drops one equal to the
 		// line's default), so the picked profile takes it, whatever it is.
@@ -1064,7 +1082,7 @@ void Press(State &s, int line, int button)
 		}
 		else if(!IsSat(l) && !IsChunk(l) && !IsAvionics(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
-		status = LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
+		status = (UsesExperimentalRadar(l) && !s.experimentalError.empty()) ? s.experimentalError : LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
 		if(IsDecalEdit(l))
 		{
 			const int source = vrv::decals::Picked(s.mine, vrv::decals::kEDIT_SOURCE, vrv::decals::Sources);
@@ -1132,6 +1150,7 @@ void Reset(State &s, int only)
 	{
 		const Line &l = kLINES[i];
 		if(only >= 0 ? i != only : (only == -1 && l.page != s.page)) continue;
+		if(UsesExperimentalRadar(l)) Put(s, i, l.game);
 		s.mine.erase(ValueKey(s.mine, l.key));
 		if(l.target == kRADAR)
 		{
@@ -1367,6 +1386,22 @@ void Restore()
 	if(s.restored) return;
 	s.restored = true;
 	Load(s.mine);
+	const int radarLine = LineOf(experimental::kRADAR_PREF);
+	if(radarLine >= 0 && UsesExperimentalRadar(kLINES[radarLine])) {
+		const auto legacy = s.mine.find(experimental::kRADAR_PREF);
+		if(legacy != s.mine.end()) {
+			// Import the previous enable bit once. Write the destination before
+			// removing the old preference, so a failed write cannot lose it.
+			auto switches = VrvPreferences::ExperimentalSeen();
+			const bool enable = legacy->second >= 0.5f && !switches.radar;
+			switches.radar = 1;
+			if(!enable || experimental::StoreToFolder(vrv::profile::Folder(), switches)) {
+				if(enable) Put(s, radarLine, 1.0f);
+				s.mine.erase(experimental::kRADAR_PREF);
+				Store(s.mine);
+			}
+		}
+	}
 	AdoptLegacyRadar(s);
 	NormalizeCameraValues(s.mine);
 	Values game;
@@ -1620,6 +1655,7 @@ float LiveValue(const char *key)
 	const int idx = LineOf(key);
 	if(idx < 0) return 0.0f;
 	const State &s = Current();
+	if(UsesExperimentalRadar(kLINES[idx])) return Kept(s, idx);
 	if(!s.restored) return kLINES[idx].game;
 	return ValueOf(s.mine, idx);
 }

@@ -22,6 +22,7 @@ try {
     $ordersPath=if($OrdersSource) {(Resolve-Path -LiteralPath $OrdersSource).Path} else {Join-Path $repo 'src/shared/UnitOrders.cpp'}
     $orders=[IO.File]::ReadAllText($ordersPath)
     $impl=([regex]::Matches($orders.Substring(0,$orders.IndexOf('UnitOrders::UnitOrders')), '(?ms)^static const .*?;') | ForEach-Object Value) -join "`n"
+    if($orders.Contains('static const char *AutoBuildItem(')) { $impl+="`n"+(Method $orders 'static const char *AutoBuildItem(') }
     foreach($signature in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'Handle UnitOrders::BuildProducer(',
         'int UnitOrders::CountScavengers(',
         'static bool ProductionMenuWait(', 'static bool ProducerIdle(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',

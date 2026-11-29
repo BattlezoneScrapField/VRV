@@ -21,6 +21,10 @@ inline constexpr UiSite UiSites[]={
     {0x31d98b,{0x01,0x8c,0x24,0xdc,0,0,0,0x01,0x8c,0x24,0xe4,0,0,0},14}
 };
 inline unsigned char* VerifiedUiImage(HMODULE module) {
+    if(!module) return nullptr;
+    static HMODULE verifiedLive=nullptr;
+    if(module==verifiedLive && module==GetModuleHandleW(nullptr))
+        return reinterpret_cast<unsigned char*>(module);
     auto* image=messages::VerifiedImage(module);
     if(!image) return nullptr;
     for(const auto& site:UiSites) {
@@ -30,6 +34,7 @@ inline unsigned char* VerifiedUiImage(HMODULE module) {
         if(!VirtualQuery(image+site.rva,&region,sizeof(region)) || !(region.Protect&
             (PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return nullptr;
     }
+    if(module==GetModuleHandleW(nullptr)) verifiedLive=module;
     return image;
 }
 
@@ -62,8 +67,8 @@ class Ui {
         snprintf(path,sizeof(path),"|CommandPanel.Command%d.Item%s",key,text?".Text":"");
         return reinterpret_cast<Lookup>(image_+0x326e78)(path,nullptr);
     }
-    static bool PaintRect(const void* paint) {
-        if(!messages::Readable(paint,0xec)) return false;
+    static bool PaintRect(const void* paint,bool trustedLive=false) {
+        if(trustedLive ? (reinterpret_cast<std::uintptr_t>(paint)<0x10000u) : !messages::Readable(paint,0xec)) return false;
         const auto* rect=reinterpret_cast<const int*>(static_cast<const unsigned char*>(paint)+0xc4);
         // A malformed rectangle must never overflow the fractional-width
         // arithmetic. Normal window-relative coordinates are much smaller.
@@ -89,9 +94,10 @@ class Ui {
     }
     static void __fastcall Render(void* self,void*,void* paint) {
         auto* owner=owner_;
+        const bool liveExe=owner && owner->image_ && owner->image_==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
         if(owner) for(auto& row:owner->rows_) {
             if(self==row.item.address) {
-                row.painted=PaintRect(paint);
+                row.painted=PaintRect(paint,liveExe);
                 if(row.painted) std::memcpy(row.paint.data(),paint,sizeof(row.paint));
                 reinterpret_cast<Draw>(row.item.original[1])(self,paint);
                 return;
@@ -109,6 +115,9 @@ class Ui {
         if(nativeDraw_) nativeDraw_(self,paint);
     }
     bool Hook(Control& target,void* current) {
+        if(!current) return false;
+        const bool liveExe=image_ && image_==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+        if(liveExe && current==target.address && *caption::RenderSlot(current)==target.table+1) return true;
         if(!messages::Readable(current,0x2bc)) return false;
         auto*** slot=caption::RenderSlot(current);
         auto** table=*slot;

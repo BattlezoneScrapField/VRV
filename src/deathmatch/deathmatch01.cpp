@@ -1103,10 +1103,7 @@ void Deathmatch01::Init(void)
 		OpenODF(mapTrnFile);
 		GetODFBool(mapTrnFile, "DLL", "RespawnAtLowAltitude", &m_RespawnAtLowAltitude, false);
 		GetODFFloat(mapTrnFile, "DLL", "CheckpointRadius", &m_RaceCheckpointRadius, 35.0f);
-		// VSR: maps can tune the "safe" spawnpoint distances.
-		GetODFFloat(mapTrnFile, "DLL", "FriendlySpawnpointMaxAllyRange", &m_FriendlySpawnMaxAlly, FRIENDLY_SPAWNPOINT_MAX_ALLY);
-		GetODFFloat(mapTrnFile, "DLL", "FriendlySpawnpointMinEnemyRange", &m_FriendlySpawnMinEnemy, FRIENDLY_SPAWNPOINT_MIN_ENEMY);
-		GetODFFloat(mapTrnFile, "DLL", "RandomSpawnpointMinEnemyRange", &m_RandomSpawnMinEnemy, RANDOM_SPAWNPOINT_MIN_ENEMY);
+		ReadSpawnpointRanges(mapTrnFile, m_FriendlySpawnMaxAlly, m_FriendlySpawnMinEnemy, m_RandomSpawnMinEnemy);
 		CloseODF(mapTrnFile);
 	}
 	TRNAllies::SetupTRNAllies(GetMapTRNFilename());
@@ -1306,12 +1303,17 @@ void Deathmatch01::ExecuteRabbit(void)
 
 		m_RabbitMissingTurns = 0;
 		// Account for human hopping out of craft (which would keep the
-		// rabbit designation, while the pilot is the true rabbit)
-		if((m_RabbitWasHuman) && (RabbitH != GetPlayerHandle(m_RabbitTeam)))
+		// rabbit designation, while the pilot is the true rabbit).
+		// GBD 2.0.200: transfer quietly without spamming reset/season messages.
+		if(m_RabbitWasHuman)
 		{
-			// Unobjectify the old craft.
-			//				SetObjectiveOff(RabbitH);
-			SetNewRabbit(GetPlayerHandle(m_RabbitTeam));
+			Handle curPlayer = GetPlayerHandle(m_RabbitTeam);
+			if(curPlayer && IsAround(curPlayer) && (RabbitH != curPlayer))
+			{
+				SetObjectiveOff(RabbitH);
+				m_RabbitTargetHandle = curPlayer;
+				ObjectifyRabbit();
+			}
 		}
 	}
 	else
@@ -1329,6 +1331,7 @@ void Deathmatch01::ExecuteRabbit(void)
 
 	if(m_RabbitMissingTurns > 1)
 	{
+		const Handle previousRabbit = m_RabbitTargetHandle;
 		// Do the in-depth search for a new target
 		RabbitH = m_RabbitTargetHandle;
 		if(!IsAround(RabbitH))
@@ -1337,7 +1340,9 @@ void Deathmatch01::ExecuteRabbit(void)
 			if((m_RabbitWasHuman) && (m_RabbitTeam != m_ForbidRabbitTeam))
 			{
 				// Move to current vehicle on that team.
-				SetNewRabbit(GetPlayerHandle(m_RabbitTeam));
+				Handle curPlayer = GetPlayerHandle(m_RabbitTeam);
+				if(curPlayer && IsAround(curPlayer))
+					SetNewRabbit(curPlayer);
 			}
 		}
 
@@ -1386,9 +1391,12 @@ void Deathmatch01::ExecuteRabbit(void)
 					} // i loop over MAX_AI_UNITS
 				} // Still hadn't found a human player to be the rabbit
 
-
-				AddToMessagesBox("Reset the rabbit... it's hunting season!");
-				Trace(("Reset the rabbit... it's hunting season!"));
+				// GBD 2.0.200: do not spam reset messages when solo or no rabbit changed.
+				if(foundNewRabbit && (m_RabbitTargetHandle != previousRabbit) && ((CountPlayers() > 1) || (m_NumAIUnits > 0)))
+				{
+					AddToMessagesBox("Reset the rabbit... it's hunting season!");
+					Trace(("Reset the rabbit... it's hunting season!"));
+				}
 			}
 		}
 	}
@@ -1690,6 +1698,9 @@ void Deathmatch01::ExecuteTrackPlayers(void)
 					lastp = m_LastPlayerCraftHandle[i];
 					if(!IsAliveAndPilot(lastp))
 					{
+						// GBD 2.0.200: clear CTF flag carrier objective highlight when pilot hops out.
+						if(IsTeamplayOn() && (m_MissionType == DMSubtype_CTF))
+							SetObjectiveOff(lastp);
 						if(m_ShipOnlyMode)
 						{
 							SelfDamage(m_LastPlayerCraftHandle[i], 1e+20f);
@@ -1706,11 +1717,26 @@ void Deathmatch01::ExecuteTrackPlayers(void)
 			} // p is currently a pilot.
 			else
 			{
-				// Must be in a craft. Store it.
-				m_LastPlayerCraftHandle[i] = p;
+				// GBD 2.0.200: never count Gun Towers (CLASS_TURRET, e.g. CTF:FlagFort walls)
+				// as empty player ships so hopping out of them does not delete the tower.
+				char objClass[64] = "";
+				GetObjInfo(p, Get_GOClass, objClass);
+				if(_stricmp(objClass, "CLASS_TURRET") != 0)
+					m_LastPlayerCraftHandle[i] = p;
 			}
 		} // p valid (i.e. human is playing on that team)
 	} // i loop over MAX_TEAMS
+
+	// GBD 2.0.200: Craft-Only mode also kills AI bot pilots if any eject or spawn on foot.
+	if(m_ShipOnlyMode)
+	{
+		for(i = 0; i < m_NumAIUnits; i++)
+		{
+			Handle bot = m_AICraftHandles[i];
+			if(bot && IsAround(bot) && IsPerson(bot))
+				SelfDamage(bot, 1e+20f);
+		}
+	}
 #endif // #ifndef EDITOR
 } // ExecuteTrackPlayers
 
@@ -2210,6 +2236,12 @@ EjectKillRetCodes Deathmatch01::DeadObject(int DeadObjectHandle, int KillersHand
 	GetObjInfo(DeadObjectHandle, Get_CFG, ODFName);
 	//			Trace(("DeadObject(%08X...), odf %s\n", DeadObjectHandle, ODFName));
 
+	// Get team number of who got waxed.
+	// GBD 2.0.200: neutral Team 0 objects must not trigger negative Rabbit scoring.
+	int DeadTeam = GetTeamNum(DeadObjectHandle);
+	if(DeadTeam == 0)
+		return DoEjectPilot; // Someone on neutral team always gets default behavior
+
 	// Rabbit mode, for non-rabbit players, special scoring. Normal
 	// scoring for the rabbit below, as in other modes.
 	bool KilledRabbit = false;
@@ -2243,8 +2275,6 @@ EjectKillRetCodes Deathmatch01::DeadObject(int DeadObjectHandle, int KillersHand
 		}
 	} // Rabbit mode tweaks
 
-	// Get team number of who got waxed.
-	int DeadTeam = GetTeamNum(DeadObjectHandle);
 	bool IsSpawnKill = false;
 	// Flip scoring if this is a spawn kill.
 	int SpawnKillMultiplier = 1;
@@ -2477,6 +2507,13 @@ EjectKillRetCodes Deathmatch01::ObjectSniped(int DeadObjectHandle, int KillersHa
 	{
 		return DoRespawnSafest;
 	}
+
+	// GBD 2.0.200: clear CTF flag carrier highlight when sniped.
+	if(IsTeamplayOn() && (m_MissionType == DMSubtype_CTF))
+		SetObjectiveOff(DeadObjectHandle);
+	// GBD 2.0.200: 1-shot kill mode destroys sniped AI bot hulls too.
+	if(m_WeenieMode && WasDeadAI && !IsPerson(DeadObjectHandle) && IsAround(DeadObjectHandle))
+		SelfDamage(DeadObjectHandle, 1e+20f);
 
 	// Dead person means we must always respawn a new person
 	return DeadObject(DeadObjectHandle, KillersHandle, true, WasDeadAI);

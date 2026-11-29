@@ -12,6 +12,7 @@
 #include "UnitOrders.h"
 #undef private
 #include "ControllerFixtureInit.h"
+#include "HostPolicy.h"
 
 enum {CMD_NONE=0,CMD_GO=3,CMD_ATTACK=4,CMD_DEFEND=5,CMD_HUNT=9,CMD_GET_REPAIR=12,CMD_GET_RELOAD=13};
 enum {Get_GOClass};

@@ -25,6 +25,7 @@
 #include "IFaceText.h"
 #include "MapUtils.h"
 #include "HitmarkerHost.h"
+#include "HostPolicy.h"
 #include "CombatEvents.h"
 #include "Untouchable.h"
 #include "LocalSoundPool.h"
@@ -134,7 +135,9 @@ void Show()
 {
 	State &s = S();
 	int frame = 0;
-	if(!s.ready || (s.previewPinned && s.stale) || !(s.settings.enabled || s.previewing) || IFace_GetInteger("options.entered") != 0 || vrv::satrts::IsSatelliteActive() ||
+	if(!s.ready || (s.previewPinned && s.stale) || !(s.settings.enabled || s.previewing) ||
+		(!s.previewing && !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Hitmarkers)) ||
+		IFace_GetInteger("options.entered") != 0 || vrv::satrts::IsSatelliteActive() ||
 		!FrameAt(s.timeline, GetTime(), s.presented, frame))
 	{
 		// Retain the last trigger's motion phase through the short invisible
@@ -219,7 +222,8 @@ void Play(Kind Which)
 	State &s = S();
 	if(Which<kNORMAL||Which>kKILL)return;
 	s.soundError.clear();
-	if(!s.settings.sounds || (s.settings.volume <= 0)) return;
+	if(!s.settings.sounds || (s.settings.volume <= 0) ||
+		(!s.previewing && !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::HitSounds))) return;
 	const double now = GetTime();
 	// A rapid-fire stream of hits is one stream of marks: a lower mark's
 	// sound does not cut a better one just heard, and a hit right after a
@@ -273,7 +277,11 @@ bool Hostile(int Owner, int Victim)
 	if(!Owner || !Victim || (Owner == Victim)) return false;
 	const int mine = GetTeamNum(Owner), theirs = GetTeamNum(Victim);
 	if(!mine || !theirs || (mine == theirs)) return false;
-	return !IsTeamAllied(mine, theirs);
+	if(IsTeamAllied(mine, theirs)) return false;
+	// MPI fog-of-war contract: never confirm hits against enemies out of sight.
+	if(IsNetworkOn() && (!IsAround(Victim) || !IsVisibleTo(Victim, GetLocalPlayerTeamNumber())))
+		return false;
+	return true;
 }
 bool TargetEnabled(int Victim)
 {
@@ -282,17 +290,17 @@ bool TargetEnabled(int Victim)
 	return S().settings.targets[TargetOf(IsPerson(Victim),IsBuilding(Victim),IsCraftButNotPerson(Victim),cls)];
 }
 
-// The marks are local presentation only, and the settings keep them off in
-// a network game: a mark would confirm damage the player cannot see (an
-// enemy behind a hill, a hit past the fog). Local IA and local MPI (not
-// networked) keep them.
+// Local presentation only: in MPI, governed by the host policy flags (Hitmarkers
+// and HitSounds) and strictly restricted to visible targets in Hostile().
 bool Allowed()
 {
 	State &s = S();
 	if(IsNetworkOn())
 	{
-		if(!s.suppressed) { s.suppressed = true; VrvLog("Hitmarker: a network game: marks stay off (they would confirm damage out of sight)"); }
-		return false;
+		const bool allowed = vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Hitmarkers) ||
+			vrv::hostpolicy::SessionEffective(vrv::hostpolicy::HitSounds);
+		if(!allowed && !s.suppressed) { s.suppressed = true; VrvLog("Hitmarker: disabled by host policy"); }
+		return allowed;
 	}
 	return true;
 }

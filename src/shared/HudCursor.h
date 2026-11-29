@@ -35,4 +35,10 @@ bool HeldPointer(int &x, int &y, int &width, int &height);
 // The mission's end.
 void Stop();
 
+// Local 2D pixel-space HUD overlay painter drawn during the native IFace paint
+// pass (1:1 screen pixels, full render FPS). Presentation only.
+using FillRectFn = void (*)(int l, int t, int r, int b, unsigned argb);
+using HudOverlayFn = void (*)(FillRectFn fill);
+bool SetHudOverlay(HudOverlayFn fn);
+
 } }

@@ -36,6 +36,7 @@
 #include <objbase.h>
 #include <algorithm>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <memory>
 #include <vector>
@@ -188,28 +189,27 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
     const auto attrs=GetFileAttributesW(cache.c_str());
     if(error || attrs==INVALID_FILE_ATTRIBUTES || !(attrs&FILE_ATTRIBUTE_DIRECTORY) || (attrs&FILE_ATTRIBUTE_REPARSE_POINT))
         throw std::runtime_error("map runtime is not a plain directory");
-    RuntimeSession::Collect(cache);
+    if(fallback) RuntimeSession::Collect(cache);
     // /fast, /mpi-fast (AutoStart.h): the menu built after this mission
-    // starts the prepared game by itself, under the start's cover, in both
-    // of the startup's mounts (the second rewrites the first's copy).
+    // starts the prepared game by itself, under the start's cover.
     static const auto start=vrv::autostart::Parse(GetCommandLineW());
     const bool fast=!trip && start!=vrv::autostart::Mode::None;
-    projected.emplace(vrv::autostart::kENTRY,fast?vrv::autostart::Entry(vrv::autostart::Page::Start,start):
+    if(fallback) projected.emplace(vrv::autostart::kENTRY,fast?vrv::autostart::Entry(vrv::autostart::Page::Start,start):
         vrv::autostart::Entry(trip?vrv::autostart::Page::MapReturn:vrv::autostart::Page::Main));
-    if(fast && fallback && !projected.count("vrv_playnow_roll.cfg")) {
+    if(fast && fallback) {
         VrvLog("Map preparation: %s requested on the command line",start==vrv::autostart::Mode::MpiNow?"/mpi-fast":"/fast");
         // The start uses the presets as the menu has them now.
         try {
             if(start==vrv::autostart::Mode::PlayNow && DoesFileExist("vrv_playnow_maps.txt") && vrv::playnow::MenuReady()) {
                 const auto saved=vrv::playnow::Persist();
-                projected.emplace("vrv_playnow_roll.cfg",vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play)));
+                projected["vrv_playnow_roll.cfg"]=vrv::playroll::RollFile(vrv::playnow::DrawNext(saved.play));
             }
         } catch(const std::exception& error) {VrvLog("Map preparation: /fast draws from the last roll (%s)",error.what());}
     }
     // Startup and menu/editor trips have no GamePrefsHost. They also select
     // base again, so project the persisted palette into this same overlay.
     // RefreshSessions below updates the first indexed copy on every return.
-    {
+    if(fallback) {
         vrv::gameprefs::Values prefs;
         std::ifstream in(std::filesystem::path(folder)/L"VRV-prefs.txt",std::ios::binary);
         if(in) vrv::gameprefs::Parse(std::string(std::istreambuf_iterator<char>(in),{}),prefs);
@@ -306,13 +306,20 @@ void Mount(std::map<std::string,std::string> projected,bool fallback=false) {
             }
         }
     }
-    std::ifstream extrasSettings(std::filesystem::path(vrv::profile::Folder())/L"VRV-extras.txt",std::ios::binary);
-    vrv::uistyle::ProjectFiles(projected,DoesFileExist("vrv_ui_files.list")?Resource("vrv_ui_files.list"):std::string(),
-        [](const std::string& name){return vrv::uistyle::ReadOptional(name,[](const char* file,char* bytes,size_t& count){return LoadFile(file,bytes,count);});},
-        std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
+    if(fallback) {
+        std::ifstream extrasSettings(std::filesystem::path(folder)/L"VRV-extras.txt",std::ios::binary);
+        vrv::uistyle::ProjectFiles(projected,DoesFileExist("vrv_ui_files.list")?Resource("vrv_ui_files.list"):std::string(),
+            [](const std::string& name){return vrv::uistyle::ReadOptional(name,[](const char* file,char* bytes,size_t& count){return LoadFile(file,bytes,count);});},
+            std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
+    } else {
+        // The shell already owns the colours, fonts, cursor and wallpaper.
+        // Only style the new CFGs shipped with the gameplay overlay.
+        for(auto& file:projected)
+            if(std::filesystem::path(file.first).extension()==".cfg") file.second=vrv::uistyle::Project(std::move(file.second));
+    }
     std::vector<std::string> outputs;for(const auto& file:projected) outputs.push_back(file.first);
     auto pending=std::make_unique<RuntimeSession>(cache,outputs);
-    for(const auto& file:projected) Write(pending->Path()/file.first,file.second);
+    StageRuntimeFiles(*pending,projected,Write);
     const auto config=pending->Path().filename().string()+".cfg";
     Write(cache/config,"ConfigureFileSystem() { ConfigureStream(\""+std::string(fallback?"vrv_map_overlay":"vrv_map_ready")+"\") { AddDirRecurse(\"@mydocsdir\\MapRuntime\\"+
         pending->Path().filename().string()+"\"); } SetActiveStream(\"base\"); }\n");
@@ -626,6 +633,41 @@ unsigned LoadBarColour() {
         return 0xff000000u|(static_cast<unsigned>(colour.r)<<16)|(static_cast<unsigned>(colour.g)<<8)|static_cast<unsigned>(colour.b);
     } catch(...) {return 0;}
 }
+std::map<std::string,std::string> StartupShellFiles() {
+    using namespace vrv::runtime;
+    std::map<std::string,std::string> projected;
+    // The menu's PLAY NOW roll and last map as they are, in this session
+    // from the start: a game later rewrites mounted copies
+    // (RefreshSessions), and a profile file first written after the
+    // start is not in the game's file list (a first PLAY NOW in a fresh
+    // profile played the packaged roll again after its game).
+    for(const char* menu:{"vrv_playnow_roll.cfg","vrv_last_map.cfg"})
+        if(DoesFileExist(menu)) {
+            auto text=Resource(menu);
+            if(std::string(menu)=="vrv_playnow_roll.cfg") text=vrv::playroll::UpgradeRoll(std::move(text));
+            projected.emplace(menu,std::move(text));
+        }
+    // Map Creator's My maps (MyMaps.h) from the first menu on: every
+    // later trip and game rewrites this mounted copy.
+    try {projected.emplace(vrv::mymaps::kLIST,vrv::mymaps::Publish());}
+    catch(const std::exception& error) {VrvLog("Map Creator: My maps not listed: %s",error.what());}
+    // The Instant Action screen as last launched (InstantMemory.h, T-836),
+    // from the first menu on: an Instant Action game rewrites this copy.
+    projected.emplace(vrv::instantmemory::kFILE,InstantValues());
+    // Options and the Ctrl+. settings from the very first menu. A file
+    // first written into addon during a mission is not indexed until the
+    // next process; this existing startup mount makes it available now.
+    if(DoesFileExist("vrv_shell_options.cfg") && DoesFileExist(vrv::gameprefs::kMENU_FILE)) {
+        auto options=ProjectShellOptions(Resource("bzshell_option.cfg"),DoesFileExist("vrv_menu_values.cfg"));
+        const auto colours=std::filesystem::path(vrv::profile::Folder())/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
+        std::error_code error;
+        std::filesystem::create_directories(colours,error);
+        if(std::filesystem::is_directory(colours,error))
+            options=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+options;
+        projected["bzshell_option.cfg"]=std::move(options);
+    }
+    return projected;
+}
 void DLLAPI Setup() {
     using namespace vrv::runtime;
     // The startup mission runs before the first game: fill a profile that has
@@ -653,15 +695,12 @@ void DLLAPI Setup() {
         if(mission && *mission && _strnicmp(mission,"vrv_prepare",11)) {editorHost=true;VrvLog("Editor host: %s",mission);return;}
     }
     try {
-        // Establish a one-pass return before conversion. A bad optional map
-        // must not cause a startup loop that repeatedly relaunches this mission.
-        Mount({},true);
-        // Before the menu first reads the profile's presets.
+        // Set up the shell, its preferences and the one-pass return before
+        // opening map or scene files. The later overlay supplies gameplay data.
         vrv::playnow::MigrateStoredPresets();
+        Mount(StartupShellFiles(),true);
         if(vrv::maps::ResetPreparationCampaignRoute(GetModuleHandleW(nullptr)))
             VrvLog("Map preparation: temporary campaign route cleared before mission initialization");
-        // The next load's picture, made beside the preparation (SplashScreen.h).
-        SplashRotation splash;
         HMODULE module=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) throw std::runtime_error("map preparation module identity unavailable");
@@ -670,14 +709,14 @@ void DLLAPI Setup() {
         if(profile.empty()) throw std::runtime_error("map preparation profile unavailable");
         const auto roots=AiSourceRoots(Resource("vrv_ai_roots.list",MaxFileBytes),
             {WorkshopRoot(ModulePath(module)),WorkshopRoot(executable)},executable.parent_path()/"bz2r_res",profile/"addon");
-        std::set<std::string> names;
-        for(const auto& root:roots) for(const auto& entry:std::filesystem::recursive_directory_iterator(root)) {
-            if(!entry.is_regular_file() || Lower(entry.path().extension().u8string())!=".bzn") continue;
-            const auto name=Lower(entry.path().filename().u8string());
-            if(SafeName(name,".bzn")) names.insert(name);
-            if(names.size()>4096) throw std::runtime_error("too many source maps");
-        }
+        const auto scan=[&roots] {return DiscoverSources(roots,ObjectSources|MapSources);};
+        std::future<SourceNames> discovery;
+        try {discovery=std::async(std::launch::async,scan);}
+        catch(const std::system_error&) {} // A machine unable to start a worker can still load.
         std::map<std::string,std::string> projected;
+        // This uses the engine's VFS while the worker walks physical folders.
+        if(const auto editor=EditorObjects(); !editor.empty()) projected.emplace("bzeditor_object1.cfg",editor);
+        const auto names=discovery.valid()?discovery.get():scan();
         // Scene saves need generated object classes before their mission DLL.
         // The startup overlay has this lifetime already; never mount ordinary
         // balance/UI projections here or rewrite a player's saved file.
@@ -686,7 +725,7 @@ void DLLAPI Setup() {
             const auto textResource=[](const std::string& name) {
                 auto text=Resource(name,MaxFileBytes);if(!text.empty()&&text.back()=='\0')text.pop_back();return text;
             };
-            for(const auto& name:DiscoverOdfs(roots)) {
+            for(const auto& name:names.objects) {
                 auto text=textResource(name);sourceBytes+=text.size();
                 if(sourceBytes>64U*1024U*1024U)throw std::runtime_error("scene source definitions exceed64MiB");
                 originals.emplace(name,std::move(text));
@@ -704,7 +743,7 @@ void DLLAPI Setup() {
             VrvLog("Scene save assets: %d generated definitions/models prepared before object loading",static_cast<int>(assets.size()));
         }
         size_t converted=0,aliases=0,total=0;
-        for(const auto& name:names) {
+        for(const auto& name:names.maps) {
             // The VFS owns priority, including addons and map listing markers.
             const auto original=Resource(name);
             const auto result=vrv::maps::Convert(original);
@@ -750,43 +789,6 @@ void DLLAPI Setup() {
             const std::string name="bzshell_multi_"+std::string(client?"client_":"")+layout+".cfg";
             if(DoesFileExist(name.c_str())) projected.emplace(name,ProjectMpiDifficultyPage(Resource(name),client));
         }
-        // The editor's Object tool with the Hadean, Cerberi and VSR objects in its
-        // own lists, for every map of this process, Map Creator's among them.
-        if(const auto editor=EditorObjects(); !editor.empty()) projected.emplace("bzeditor_object1.cfg",editor);
-        // Returning to the shell must select this completed initializer once;
-        // only the process's private overlay can outrank the startup recipe
-        // (Mount adds it).
-        // The menu's PLAY NOW roll and last map as they are, in this session
-        // from the start: a game later rewrites mounted copies
-        // (RefreshSessions), and a profile file first written after the
-        // start is not in the game's file list (a first PLAY NOW in a fresh
-        // profile played the packaged roll again after its game).
-        for(const char* menu:{"vrv_playnow_roll.cfg","vrv_last_map.cfg"})
-            if(DoesFileExist(menu)) {
-                auto text=Resource(menu);
-                if(std::string(menu)=="vrv_playnow_roll.cfg") text=vrv::playroll::UpgradeRoll(std::move(text));
-                projected.emplace(menu,std::move(text));
-            }
-        // Map Creator's My maps (MyMaps.h) from the first menu on: every
-        // later trip and game rewrites this mounted copy.
-        try {projected.emplace(vrv::mymaps::kLIST,vrv::mymaps::Publish());}
-        catch(const std::exception& error) {VrvLog("Map Creator: My maps not listed: %s",error.what());}
-        // The Instant Action screen as last launched (InstantMemory.h, T-836),
-        // from the first menu on: an Instant Action game rewrites this copy.
-        projected.emplace(vrv::instantmemory::kFILE,InstantValues());
-        // Options and the Ctrl+. settings from the very first menu. A file
-        // first written into addon during a mission is not indexed until the
-        // next process; this existing startup mount makes it available now.
-        if(DoesFileExist("vrv_shell_options.cfg") && DoesFileExist(vrv::gameprefs::kMENU_FILE)) {
-            auto options=ProjectShellOptions(Resource("bzshell_option.cfg"),DoesFileExist("vrv_menu_values.cfg"));
-            const auto colours=std::filesystem::path(vrv::profile::Folder())/L"Runtime"/vrv::gameprefs::kCOLOUR_FOLDER;
-            std::error_code error;
-            std::filesystem::create_directories(colours,error);
-            if(std::filesystem::is_directory(colours,error))
-                options=std::string(vrv::gameprefs::kCOLOUR_STREAM)+" // VRV\r\n"+options;
-            projected["bzshell_option.cfg"]=std::move(options);
-            projected[vrv::gameprefs::kMENU_FILE]=Resource(vrv::gameprefs::kMENU_FILE);
-        }
         // Chillzone's own kinds (Chillzone.h, T-493): made here from the
         // installed VSR files, before any map loads, so the map's units are
         // made from them too. Their names are the map's own.
@@ -811,10 +813,13 @@ void DLLAPI Setup() {
         for(const auto& file:projected) {total+=file.second.size();if(total>128U*1024U*1024U) throw std::runtime_error("map projection exceeds 128 MiB");}
         Mount(std::move(projected));
         VrvLog("Map preparation: ready; %d source names, %d converted, %d aliases (%d bytes)",
-            static_cast<int>(names.size()),static_cast<int>(converted),static_cast<int>(aliases),static_cast<int>(total));
+            static_cast<int>(names.maps.size()),static_cast<int>(converted),static_cast<int>(aliases),static_cast<int>(total));
     } catch(const std::exception& error) {
         VrvLog("Map preparation FAILED: %s",error.what());
+        if(!shellReady) try {Mount({},true);}
+        catch(const std::exception& fallbackError) {VrvLog("Map preparation: shell recovery failed: %s",fallbackError.what());}
     }
+    if(shellReady) QueueSplashRotation();
 }
 // Turns before the trip asks again to end (about a second).
 const int kABORT_RETRY_TURNS=10;

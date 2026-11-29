@@ -22,7 +22,7 @@ CreateControl("VrvLastMap", "WINDOW")
 		Geometry("LEFT", "TOP");
 		Position(115, 0);
 		Size(40, 40);
-		Image("vsrrapemas.bmp");
+		Image("HeatedBZCC.bmp");
 	}
 	CreateControl("Name", "STATIC")
 	{
@@ -33,6 +33,6 @@ CreateControl("VrvLastMap", "WINDOW")
 		Style("TRANSPARENT");
 		Font("TINY");
 		JustifyText("LEFT");
-		Text("[VRV] VSR: Rapemas");
+		Text("[VRV] VSR: Heated Strat");
 	}
 }

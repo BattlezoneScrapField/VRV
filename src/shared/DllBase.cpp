@@ -1,4 +1,5 @@
 #include "DllBase.h"
+#include "HostPolicy.h"
 #include "SplashScreen.h"
 #include "ClassicWrecks.h"
 #include "EngineMessages.h"
@@ -32,6 +33,7 @@
 #include "EngineMortarBike.h"
 #include "EngineLaserRocket.h"
 #include "EngineCrosshairSharp.h"
+#include "EngineRuntimeBoost.h"
 #include "EngineThirdPerson.h"
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
@@ -55,7 +57,7 @@ static DLLBase *Missions[3];
 DLLBase *Mission = NULL;
 
 namespace {
-// The engine's command dispatch must see this callback as an observation only:
+// This callback only uses the input state published by the mission:
 // no mission pointer, no IFace call, no panel update and no engine helper. A
 // nested CalcCRC or a log write inside the dispatch was enough to break the
 // engine's own command handling (Tab stopped closing the command panel while
@@ -83,11 +85,9 @@ bool NativeCommandInput(unsigned long crc)
 	for(int i=0;i<7;++i)
 	{
 		if(crc!=commandCRC[i]) continue;
-		// The engine keeps its own command path in every case: a taken key left
-		// the command menu open, and the open menu then swallowed Tab, Space and
-		// the remaining digits (T-327 report: only 6 answered).
-		vrv::input::QueueKey(commandKeys[i]);
-		break;
+		const int key=commandKeys[i];
+		const bool queued=vrv::input::QueueKey(key);
+		return queued && (vrv::input::CoveredMorphRows() & vrv::input::KeyBit(key)) != 0;
 	}
 	return false;
 }
@@ -127,7 +127,9 @@ vrv::betty::Preferences &bettyPreferences=vrv::betty::Current();
 bool bettyReady=false;
 void RefreshBettyText()
 {
-	if(!DoesFileExist("vrv_heal_vars.cfg")) return;
+	static int hasHealVars = -1;
+	if(hasHealVars < 0) hasHealVars = DoesFileExist("vrv_heal_vars.cfg") ? 1 : 0;
+	if(!hasHealVars) return;
 	if(!bettyReady) {
 		IFace_Exec("vrv_heal_vars.cfg");
 		bettyPreferences.Load(vrv::profile::Folder());
@@ -213,8 +215,21 @@ bool PreparePilotSteering()
 		"active (64x turn headroom, native mouse gain)":"FAILED (mission rejected: engine signature or patch conflict)");
 	return active;
 }
+void PrepareHostPolicy()
+{
+	const auto status = vrv::hostpolicy::SyncSession(IsNetworkOn(), GetVarItemStr(vrv::hostpolicy::CarrierVar));
+	if(IsNetworkOn())
+		VrvLog("Host policy: %s (mask 0x%08x, status %d)",
+			vrv::hostpolicy::Encode(vrv::hostpolicy::SessionMask()).c_str(),
+			static_cast<unsigned>(vrv::hostpolicy::SessionMask()), static_cast<int>(status));
+}
 void PreparePilotFallingPhysics()
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::PilotDescent)) {
+		vrv::physics::pilotFalling.Remove();
+		VrvLog("Pilot falling physics: disabled by host policy");
+		return;
+	}
 	VrvLog("Pilot falling physics: %s",vrv::physics::pilotFalling.Install(GetModuleHandleW(nullptr))?
 		"active (WASD descent slowdown decoupled)":"unavailable (engine version/signature or patch conflict)");
 }
@@ -227,6 +242,13 @@ void PrepareCrosshairSharp()
 {
 	VrvLog("Crosshair sharp sampler: %s",vrv::crosshairsharp::adapter.Install(GetModuleHandleW(nullptr))?
 		"active (POINT/CLAMP/MaxLOD=0 + integer reticle snap)":"unavailable (engine version/signature or patch conflict)");
+}
+void PrepareRuntimeBoost()
+{
+	const auto status=vrv::perf::runtimeBoost.Start();
+	VrvLog("Runtime boost: timer1ms=%d ecoQosOff=%d(mask=0x%lx) procBoost=%d mmcss=%d threadBoost=%d execState=%d",
+		status.timer1ms?1:0,status.ecoQosDisabled?1:0,status.throttlingMask,
+		status.priorityClassBoosted?1:0,status.mmcssGames?1:0,status.threadBoosted?1:0,status.executionStateActive?1:0);
 }
 void PrepareNativeGroupCapacity()
 {
@@ -265,7 +287,7 @@ void PrepareNativeCommandMarker()
 	vrv::video::Install();
 	VrvLog("Third person views: %s",vrv::thirdperson::Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
 	VrvLog("Engine exhaust: %s",vrv::exhaust::Install(GetModuleHandleW(nullptr))?"short plume active":"native plume (engine signature)");
-	VrvLog("Tracked armament stabilization: %s",vrv::stabilizedarmament::Install(GetModuleHandleW(nullptr))?"active in local games":"unavailable (engine signature)");
+	VrvLog("Tracked armament stabilization: %s",vrv::stabilizedarmament::Install(GetModuleHandleW(nullptr))?"active (SP + deterministic MPI)":"unavailable (engine signature)");
 	VrvLog("Combat visuals: %s",vrv::combatvisuals::Install(GetModuleHandleW(nullptr))?"native drawing and impact observer active":"unavailable (engine signature or patch conflict)");
 }
 }
@@ -613,7 +635,6 @@ struct MissionStart
 	ULONGLONG begun=0,mark=0,objectTime=0;
 	unsigned objects=0;
 	std::string timing;
-	std::unique_ptr<SplashRotation> splash;
 
 	void Begin()
 	{
@@ -622,7 +643,7 @@ struct MissionStart
 		begun=mark=GetTickCount64();
 		objectTime=0;objects=0;
 		timing.clear();
-		splash=std::make_unique<SplashRotation>();
+		QueueSplashRotation();
 	}
 	bool Timing() const { return open && begun!=0; }
 	// The engine's time since the last mark (the DLL's AddObject calls
@@ -654,14 +675,12 @@ struct MissionStart
 	void FirstTurn()
 	{
 		if(!Timing()) return;
-		if(splash) {splash->Finish();splash.reset();}
 		Enter("engine");
 		VrvLog("Mission start timing (ms): %s; %u objects added; total %llu",timing.c_str(),objects,GetTickCount64()-begun);
 		begun=0;
 	}
 	void End()
 	{
-		if(splash) {splash->Finish();splash.reset();}
 		open=false;begun=0;
 	}
 } missionStart;
@@ -680,6 +699,7 @@ void DLLAPI InitialSetup(void)
 	missionStart.Begin();
 	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
+	PrepareHostPolicy();
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
 	PrepareChunkBounce();
@@ -695,6 +715,7 @@ void DLLAPI InitialSetup(void)
 	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
 	PrepareCrosshairSharp();
+	PrepareRuntimeBoost();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -745,6 +766,7 @@ bool DLLAPI Load(bool misnSave)
 	missionStart.Begin();
 	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
+	PrepareHostPolicy();
 	FilterAmmoText();
 	PrepareClassicWreckCrash();
 	PrepareChunkBounce();
@@ -757,9 +779,9 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
-	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
 	PrepareCrosshairSharp();
+	PrepareRuntimeBoost();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -772,6 +794,9 @@ bool DLLAPI Load(bool misnSave)
 	// InitialSetup; PostRun removed the previous subscriptions.
 	SubscribeMissionCallbacks();
 	const bool loaded=Mission->Load(misnSave);
+	// The mission tail restores the authoritative HostPolicy mask inside Mission->Load();
+	// configure PilotDescent only once the loaded policy is available.
+	if(loaded) PreparePilotFallingPhysics();
 	missionStart.Leave("load",entered);
 	return loaded;
 }
@@ -899,6 +924,7 @@ void DLLAPI Update(void)
 void DLLAPI PostRun(void)
 {
 	missionStart.End();
+	vrv::hostpolicy::ResetSession();
 	vrv::doublestats::Reset();
 	vrv::campod::Reset();
 	vrv::video::End();
@@ -911,6 +937,7 @@ void DLLAPI PostRun(void)
 	vrv::hopaim::Clear(s_HopAim);
 	if(!vrv::laserrocket::Remove()) VrvLog("Laser rocket adapter: restore unavailable");
 	if(!vrv::crosshairsharp::adapter.Remove()) VrvLog("Crosshair sharp sampler: restore unavailable");
+	vrv::perf::runtimeBoost.Stop();
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
 #if defined(VRV_PUBLIC_185)

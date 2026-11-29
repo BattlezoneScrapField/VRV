@@ -159,21 +159,36 @@ int main() {
     const int originalDispatches=nativeCalls;
     invoke(commandContextCRC[0]);invoke(commandCRC[1]);
     Check(nativeCalls==originalDispatches+2&&TakeQueuedKeys()==0,"the native trampoline passes tilde and member 6 through without an old tactical request");
-    // T-327: an observer that answers "handled" skips the engine's own
-    // dispatcher, and the command menu that stays open then swallows Tab,
-    // Space and the rest of the digits. The production observer must answer
-    // no for every name the engine dispatches, and every digit must still
-    // reach the native dispatch behind it.
+    // T-327: ordinary keys must retain native dispatch so Tab, Space and
+    // the other digits can continue to close and navigate the native menu.
     {
         bool neverClaims=true;
         for(int i=0;i<8;++i) neverClaims = neverClaims && !NativeCommandInput(commandContextCRC[i]);
         for(int i=0;i<5;++i) neverClaims = neverClaims && !NativeCommandInput(commandCRC[i]);
         neverClaims = neverClaims && !NativeCommandInput(0x5a5a5a5aUL);
-        Check(neverClaims,"the production observer never claims a key: the engine keeps its own dispatch (T-327)");
+        Check(neverClaims,"without a covered morph row, the engine keeps its own dispatch (T-327)");
         const int before=nativeCalls;
         for(int i=0;i<5;++i) invoke(commandCRC[i]);
         Check(nativeCalls==before+5,"every tactical digit still reaches the native dispatcher");
         Check(TakeQueuedKeys()==(RowMask()&(KEY6|KEY7|KEY8)),"only the drawn rows are queued for the mission");
+    }
+    {
+        PublishRows(KEY6|KEY7|KEY8,true,KEY6|KEY7|KEY8);
+        const auto morphEpoch=PanelEpoch();
+        const int before=nativeCalls;
+        invoke(commandCRC[2]);invoke(commandCRC[3]);
+        Check(nativeCalls==before && TakeQueuedKeys()==(KEY7|KEY8),"the real trampoline queues 7/8 and skips the covered native morph commands");
+        Check(PanelEpoch()==morphEpoch,"covered morph keys leave the panel epoch available for the mission to close");
+        invoke(commandCRC[1]);invoke(commandCRC[4]);invoke(commandCRC[0]);
+        Check(nativeCalls==before+3 && TakeQueuedKeys()==KEY6,"Hunt, Bailout and Recycle still reach native dispatch");
+        invoke(commandContextCRC[6]);invoke(commandCRC[2]);invoke(commandCRC[3]);
+        Check(nativeCalls==before+6 && TakeQueuedKeys()==0,"native Tab retires both morph exclusions immediately");
+        PublishRows(KEY7|KEY8,false,KEY7|KEY8);
+        invoke(commandCRC[2]);invoke(commandCRC[3]);
+        Check(nativeCalls==before+8 && TakeQueuedKeys()==0,"without tactical authority both morph keys remain native");
+        PublishRows(KEY7|KEY8,true,KEY7|KEY8);
+        invoke(commandContextCRC[0]);invoke(commandCRC[2]);invoke(commandCRC[3]);
+        Check(nativeCalls==before+11 && TakeQueuedKeys()==0,"tilde and the native squad digits pass through after a morph overlay");
     }
     Check(production.Remove(),"restore after production observer integration test");
     {

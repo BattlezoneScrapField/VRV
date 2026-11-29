@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WorkshopOutputRetention.ps1')
 $repo = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -LiteralPath (Join-Path $repo 'VERSION') -TotalCount 1).Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Release requires a numeric VERSION.' }
+if ($version -cnotmatch '^\d+\.\d+\.\d+[a-z]?$') { throw 'Invalid Workshop release VERSION.' }
 $name = 'VRV'
 $dist = [IO.Path]::GetFullPath((Join-Path $repo 'dist'))
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
@@ -64,7 +64,7 @@ foreach ($file in @('title.txt','description.en.bbcode','description.ru.bbcode',
 Copy-Item -LiteralPath (Join-Path $repo "docs/releases/v$version.md") -Destination (Join-Path $kit 'RELEASE.md')
 foreach($guide in @('UPDATE.md','FRESH_INSTALL_TEST.ru.md')) {
     $text=[IO.File]::ReadAllText((Join-Path $repo "workshop/$guide"))
-    $guideVersion=[regex]::Match($text,'\b\d+\.\d+\.\d+\b').Value
+    $guideVersion=[regex]::Match($text,'\b\d+\.\d+\.\d+[a-z]?\b').Value
     if($guideVersion) {$text=$text.Replace($guideVersion,$version)}
     [IO.File]::WriteAllText((Join-Path $kit $guide),$text,[Text.UTF8Encoding]::new($false))
 }

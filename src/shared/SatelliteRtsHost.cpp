@@ -605,14 +605,15 @@ void NativeApplySelection(unsigned char *image, const int *newHandles, int newCo
 
 bool CameraCursorOverUi(unsigned char *image) {
     if (!image) return true;
+    const bool live = image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
     // Public185's UI tick (0x316689) hit-tests the desktop and publishes the
     // hovered control independently of CurUser's currently selected command.
     // Mouse dispatch (0x31538a) gives capture and modal controls precedence.
     // Match its weak-reference generation check (0x16fb9), without mutating it.
-    const auto controlAt = [image](DWORD rva) -> const void * {
+    const auto controlAt = [image, live](DWORD rva) -> const void * {
         const auto *ref = image + rva;
         const auto *generation = *reinterpret_cast<const unsigned *const *>(ref + 4);
-        if (!generation || !vrv::messages::Readable(generation, sizeof(*generation)) ||
+        if (!generation || (live ? (reinterpret_cast<std::uintptr_t>(generation) < 0x10000u) : !vrv::messages::Readable(generation, sizeof(*generation))) ||
             *generation != *reinterpret_cast<const unsigned *>(ref)) return nullptr;
         return *reinterpret_cast<const void *const *>(ref + 8);
     };
@@ -678,10 +679,11 @@ bool ReadCursorGroundOrTarget(unsigned char *image, Vec3 &outGround, int &outHan
         return true;
     }
     if (CachedCursorHit(image, outGround)) return true;
+    const bool live = image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
     const auto *curUser = *reinterpret_cast<const unsigned char *const *>(image + kRvaCurUser);
-    const float *hp = curUser && vrv::messages::Readable(curUser, 0x84)
+    const float *hp = curUser && (live ? (reinterpret_cast<std::uintptr_t>(curUser) >= 0x10000u) : vrv::messages::Readable(curUser, 0x84))
         ? *reinterpret_cast<const float *const *>(curUser + 0x7c) : nullptr;
-    if (hp && vrv::messages::Readable(hp, 12)) {
+    if (hp && (live ? (reinterpret_cast<std::uintptr_t>(hp) >= 0x10000u) : vrv::messages::Readable(hp, 12))) {
         outGround = { hp[0], hp[1], hp[2] };
         return true;
     }
@@ -1017,8 +1019,9 @@ void ApplyViewPreferences(RuntimeHostState &h, unsigned char *image, const Setti
 }
 
 float CameraFrameDt(unsigned char *image) {
+    const bool live = image && image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
     const auto *clock = *reinterpret_cast<const unsigned char *const *>(image + kRvaSimClockPtr);
-    if (clock && vrv::messages::Readable(clock, 0xb0)) {
+    if (clock && (live ? (reinterpret_cast<std::uintptr_t>(clock) >= 0x10000u) : vrv::messages::Readable(clock, 0xb0))) {
         const float dt = *reinterpret_cast<const float *>(clock + 0xa8);
         if (std::isfinite(dt) && dt >= 0.0f && dt <= 0.5f) return dt;
     }
@@ -1093,7 +1096,8 @@ struct NativeCameraScope {
                 savedLimits[i] = value; value = values[i];
             }
             auto *owner = *reinterpret_cast<unsigned char **>(image + kRvaCameraOwner);
-            if (owner && vrv::messages::Readable(owner, 0xd17)) {
+            const bool liveOwner = image && image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+            if (owner && (liveOwner ? (reinterpret_cast<std::uintptr_t>(owner) >= 0x10000u) : vrv::messages::Readable(owner, 0xd17))) {
                 fov = owner + 0xd16; savedFov = *fov;
                 *fov = static_cast<unsigned char>(cfg.baseFovDeg);
             }
@@ -1654,7 +1658,8 @@ void __cdecl RenderWaypointOverlays() {
     }
     if (vrv::marker::whiteSprite < 0 || vrv::marker::whiteSprite >= spriteCount) return;
     const auto *sprite = vrv::marker::markerImage + 0xa8b5ed0 + vrv::marker::whiteSprite * 48;
-    if (!vrv::messages::Readable(sprite, 48)) return;
+    const bool liveMarker = vrv::marker::markerImage == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    if (!liveMarker && !vrv::messages::Readable(sprite, 48)) return;
     const float u = (*reinterpret_cast<const float *>(sprite + 4) + *reinterpret_cast<const float *>(sprite + 20)) * 0.5f;
     const float v = (*reinterpret_cast<const float *>(sprite + 12) + *reinterpret_cast<const float *>(sprite + 28)) * 0.5f;
     if (!std::isfinite(u) || !std::isfinite(v)) return;

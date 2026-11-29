@@ -79,7 +79,7 @@ inline JointRole BoneRole(std::string_view name, bool walker) {
         if(name == "hip" || name == "pelvis" || name == "cube1") return JointRole::Core;
         if(name == "torso" || name == "head") return JointRole::Brace;
         if(name == "larm" || name == "rarm" || name == "lthigh" || name == "rthigh" ||
-           name == "jnt26_1" || name == "jnt24_1") return JointRole::Limb;
+           name == "jnt26_1" || name == "jnt24_1" || name == "jnt23_1" || name == "jnt19_1") return JointRole::Limb;
         if(name == "lknee" || name == "rknee" || name == "lcalf" || name == "rcalf" ||
            name == "jnt26_2" || name == "jnt24_2") return JointRole::Knee;
         if(name == "lfarm" || name == "rfarm" || name == "jnt23_2" || name == "jnt19_2") return JointRole::Elbow;
@@ -121,14 +121,17 @@ private:
     unsigned quietSteps_ = 0;
     // T-960: a corpse that has been slow and supported for a moment is put
     // to sleep even if constraint noise keeps resetting the quiet counter.
-    float supportedAt_ = 0;
+    float supportedAt_ = -1.0f;
+    // T-1026: fallback sleep timer for a limp corpse wedged on steep terrain
+    // where trunkNormal stays near the lying cutoff despite zero movement.
+    float stuckAt_ = -1.0f;
     std::array<float, MaxJoints> flex_{};
     // T-960: a pilot is a pelvis and a chest joined by a flexible spine, not
     // one welded brick. Cones keep each segment inside its anatomical range
     // (measured in the pelvis frame); bends keep knees and elbows folding
     // only the way a human joint folds.
-    struct Cone { int a, b; Vector axis; float cosine; };
-    struct Bend { int upper, joint, lower; Vector side; };
+    struct Cone { int a, b; Vector axis; float cosine; bool upper = false; };
+    struct Bend { int upper, joint, lower; Vector side; bool upperFrame = false; };
     std::vector<Cone> cones_;
     std::vector<Bend> bends_;
     bool pilot_ = false;
@@ -147,14 +150,23 @@ private:
             Frame(Sub(x.point, body.point), Sub(y.point, body.point));
     }
 
+    Matrix ChestFrame(bool rest = false) const {
+        if(upper_ < 0 || upperA_ < 0 || upperB_ < 0 || core_ < 0) return PelvisFrame(rest);
+        const auto& a = joints_[upperA_];
+        const auto& b = joints_[upperB_];
+        const auto& body = joints_[core_];
+        return rest ? Frame(Sub(b.rest, a.rest), Sub(Scale(Add(a.rest, b.rest), 0.5f), body.rest)) :
+            Frame(Sub(b.point, a.point), Sub(Scale(Add(a.point, b.point), 0.5f), body.point));
+    }
+
     void LinkRange(int a, int b, float shortest, float longest) {
         const float length = Length(Sub(joints_[a].point, joints_[b].point));
         links_.push_back({a, b, length * shortest, length * longest});
     }
 
-    void AddCone(int a, int b, Vector axis, float angle) {
-        const auto frame = PelvisFrame(true);
-        cones_.push_back({a, b, wreck::Unrotate(frame, Unit(axis, frame.up)), std::cos(angle)});
+    void AddCone(int a, int b, Vector axis, float angle, bool upper = false) {
+        const auto frame = upper ? ChestFrame(true) : PelvisFrame(true);
+        cones_.push_back({a, b, wreck::Unrotate(frame, Unit(axis, frame.up)), std::cos(angle), upper});
     }
 
     void SolveCone(const Cone& cone, const Matrix& frame) {
@@ -200,19 +212,30 @@ private:
         const float wrong = Dot(offset, side);
         if(wrong >= 0) return;
         // T-966: the same cap as a cone. A knee far on the wrong side used to
-        // be teleported back in one pass; the jump became velocity.
-        const Vector push = Scale(side, (std::min)(0.004f * scale_ - wrong, 0.02f * scale_));
-        joint.point = Add(joint.point, push);
+        // be teleported back in one pass; the jump became velocity. Distribute
+        // softly across the hinge and its two neighbours so floor clamps never fight it.
+        const float mag = (std::min)((0.004f * scale_ - wrong) * 0.45f, 0.02f * scale_);
+        const Vector push = Scale(side, mag);
+        joint.point = Add(joint.point, Scale(push, 0.70f));
+        upper.point = Sub(upper.point, Scale(push, 0.15f));
+        lower.point = Sub(lower.point, Scale(push, 0.15f));
     }
 
     static void Aim(Matrix& pose, Vector from, Vector to) {
+        if(!Finite(from) || !Finite(to)) return;
         const float cosine = (std::clamp)(Dot(from, to), -1.0f, 1.0f);
         Vector axis = Cross(from, to);
         if(cosine < -0.999f) axis = Cross(from, std::fabs(from.y) < 0.9f ? Vector(0, 1, 0) : Vector(1, 0, 0));
         const auto turn = Scale(Unit(axis, Vector(0, 1, 0)), std::acos(cosine));
-        pose.right = wreck::Turn(pose.right, turn, 1);
-        pose.up = wreck::Turn(pose.up, turn, 1);
-        pose.front = wreck::Turn(pose.front, turn, 1);
+        if(!Finite(turn)) return;
+        const Vector r = wreck::Turn(pose.right, turn, 1);
+        const Vector u = wreck::Turn(pose.up, turn, 1);
+        const Vector f = wreck::Turn(pose.front, turn, 1);
+        if(Finite(r) && Finite(u) && Finite(f)) {
+            pose.right = r;
+            pose.up = u;
+            pose.front = f;
+        }
     }
 
     void SolveLength(const Link& link) {
@@ -397,7 +420,8 @@ public:
             if(std::isfinite(diagonal)) scale_ = (std::clamp)(diagonal / 1.95f, 0.05f, 3.0f);
         }
         quietSteps_ = 0;
-        supportedAt_ = 0;
+        supportedAt_ = -1.0f;
+        stuckAt_ = -1.0f;
         limp_ = false;
         const bool hasChassis = walker && core_ >= 0 && chassis && Finite(*chassis);
         const Vector origin = hasChassis ? *chassis : pose[core_ >= 0 ? core_ : 0].posit;
@@ -460,7 +484,8 @@ public:
                 const int id = static_cast<int>(joints_.size());
                 auto rest = pose[core_];
                 rest.posit = Add(origin, offset);
-                joints_.push_back({rest, rest.posit, rest.posit, Add(velocity, Cross(spin, offset)), core_, -1,
+                joints_.push_back({rest, rest.posit, rest.posit,
+                    Limit(Add(velocity, Cross(spin, offset)), walker ? 20.0f : 34.0f), core_, -1,
                     walker ? 0.55f : pilot_ ? 0.08f * scale_ : 0.13f, hasChassis ? 0.12f : 0.7f, JointRole::Brace});
                 braces.push_back(id);
                 simulated_.push_back(id);
@@ -494,6 +519,7 @@ public:
                     }
                 }
             }
+            if(upperB_ < 0) upperA_ = -1;
             for(size_t c = 0; c < members.size(); ++c) {
                 const auto& group = members[c];
                 for(size_t i = 0; i < group.size(); ++i)
@@ -501,35 +527,28 @@ public:
                 if(!c) continue;
                 const int torso = group.front();
                 LinkLength(core_, torso);
-                for(int id : group) if(id != torso) LinkRange(core_, id, 0.93f, 1.04f);
+                // T-1026: allow realistic spine bend/slump when limp instead of
+                // locking shoulders into a rigid 7% plank relative to the pelvis.
+                for(int id : group) if(id != torso) LinkRange(core_, id, 0.72f, 1.12f);
                 // T-960: the spine limit applies to the chest itself. A limb
                 // never gets a pelvis-relative cone: dragging a leg with the
                 // torso flipped a standing corpse over its own feet.
                 const auto reach = Sub(joints_[torso].rest, joints_[core_].rest);
-                if(Length(reach) > 0.06f * scale_) AddCone(core_, torso, reach, 0.55f);
+                if(Length(reach) > 0.06f * scale_) AddCone(core_, torso, reach, 0.55f, false);
             }
-            // A hip swings well forward, less back; a shoulder is nearly a
-            // hemisphere around its rest direction.
-            for(int i : simulated_) {
-                const auto& joint = joints_[i];
-                if(joint.role != JointRole::Limb || joint.parent < 0) continue;
-                const auto& parent = joints_[joint.parent];
-                if(parent.role != JointRole::Core && parent.role != JointRole::Brace) continue;
-                const auto reach = Sub(joints_[i].rest, joints_[joint.parent].rest);
-                if(Length(reach) > 0.03f * scale_)
-                    AddCone(joint.parent, i, reach, parent.role == JointRole::Core ? 1.1f : 1.75f);
-            }
+            // Only add cones for joints not already welded inside a rigid cluster;
+            // head/neck cones evaluate in the chest frame so spine bending never fights them.
             for(size_t i = 0; i < pose.size(); ++i) {
                 const auto& joint = joints_[i];
                 if(joint.role != JointRole::Brace || joint.parent < 0 || joints_[joint.parent].role != JointRole::Brace) continue;
                 LinkLength(joint.parent, static_cast<int>(i));
                 const auto neck = Sub(joint.rest, joints_[joint.parent].rest);
-                if(Length(neck) > 0.03f * scale_) AddCone(joint.parent, static_cast<int>(i), neck, 0.95f);
+                if(Length(neck) > 0.03f * scale_)
+                    AddCone(joint.parent, static_cast<int>(i), neck, 0.95f, cluster[joint.parent] > 0);
                 if(cluster[joint.parent] > 0)
                     for(int id : members[cluster[joint.parent]])
                         if(id != joint.parent) LinkRange(static_cast<int>(i), id, 0.85f, 1.1f);
             }
-            if(upperB_ < 0) upperA_ = -1;
         }
         unsigned movingLinks = 0;
         for(int i : simulated_) {
@@ -580,13 +599,14 @@ public:
                     // nearly a hemisphere around the rest direction.
                     const auto rest = Unit(Sub(joint.rest, parent.rest), frame.up);
                     const bool leg = cluster[joint.parent] == 0;
+                    const bool upperBody = cluster[joint.parent] > 0;
                     Vector axis = rest;
                     if(leg && facingKnown) {
                         const auto ahead = Sub(forward, Scale(rest, Dot(forward, rest)));
                         if(Length(ahead) > 0.1f) axis = Add(Scale(rest, 0.94f), Scale(Unit(ahead, forward), 0.34f));
                     }
                     if(Length(Sub(joint.rest, parent.rest)) > 0.03f * scale_)
-                        AddCone(joint.parent, i, axis, leg ? 1.1f : 1.75f);
+                        AddCone(joint.parent, i, axis, leg ? 1.1f : 1.75f, upperBody);
                 }
                 if((joint.role != JointRole::Knee && joint.role != JointRole::Elbow) || joint.child < 0) continue;
                 const auto& lower = joints_[joint.child];
@@ -601,7 +621,9 @@ public:
                 if(Length(offset) > 0.015f * scale_) side = Unit(offset, forward);
                 else if(facingKnown) side = joint.role == JointRole::Knee ? forward : Scale(forward, -1);
                 else continue;
-                bends_.push_back({joint.parent, i, joint.child, wreck::Unrotate(frame, side)});
+                const bool upperBody = joint.role == JointRole::Elbow && upper_ >= 0 && upperB_ >= 0;
+                const auto bendFrame = upperBody ? ChestFrame(true) : frame;
+                bends_.push_back({joint.parent, i, joint.child, wreck::Unrotate(bendFrame, side), upperBody});
                 if(joint.role == JointRole::Knee) {
                     // A dead trooper's knees give way instead of locking.
                     auto& knee = joints_[i];
@@ -639,10 +661,12 @@ public:
             joint.velocity = Limit(Add(joint.velocity, Scale(push, speed * share)), 34.0f);
         }
         quietSteps_ = 0;
+        supportedAt_ = -1.0f;
+        stuckAt_ = -1.0f;
     }
 
     void Impulse(Vector center, Vector direction, float speed, float radius) {
-        if(!(speed > 0 && radius > 0)) return;
+        if(!(speed > 0 && radius > 0) || !Finite(center) || !Finite(direction)) return;
         for(int i : simulated_) {
             auto& joint = joints_[i];
             const auto offset = Sub(joint.point, center);
@@ -653,6 +677,8 @@ public:
             kick.y = (std::min)(kick.y, 2.5f);
             joint.velocity = Limit(Add(joint.velocity, kick), walker_ ? 20.0f : 34.0f);
             quietSteps_ = 0;
+            supportedAt_ = -1.0f;
+            stuckAt_ = -1.0f;
         }
     }
 
@@ -673,7 +699,20 @@ public:
         while(now - time_ >= step) {
             Vector before[MaxJoints];
             Vector momentum[MaxJoints];
-            float lift[MaxJoints]{}, ground[MaxJoints];
+            float ground[MaxJoints];
+            Vector slopeNormal(0, 1, 0);
+            if(pilot_ && core_ >= 0) {
+                const Vector cp = joints_[core_].point;
+                constexpr float d = 0.25f;
+                const float hx1 = floor(cp.x + d, cp.z), hx0 = floor(cp.x - d, cp.z);
+                const float hz1 = floor(cp.x, cp.z + d), hz0 = floor(cp.x, cp.z - d);
+                if(std::isfinite(hx1) && std::isfinite(hx0) && std::isfinite(hz1) && std::isfinite(hz0)) {
+                    const float gx = (hx1 - hx0) / (2.0f * d);
+                    const float gz = (hz1 - hz0) / (2.0f * d);
+                    slopeNormal = Unit(Vector(-gx, 1.0f, -gz), Vector(0, 1, 0));
+                }
+            }
+            const float radiusScale = pilot_ ? 1.0f / (std::max)(0.65f, slopeNormal.y) : 1.0f;
             for(int i : simulated_) {
                 auto& joint = joints_[i];
                 before[i] = joint.point;
@@ -685,23 +724,21 @@ public:
             for(int pass = 0; pass < 12; ++pass) {
                 for(const Link& link : links_) SolveLength(link);
                 if(pilot_) {
-                    const auto frame = PelvisFrame();
-                    for(const Cone& cone : cones_) SolveCone(cone, frame);
-                    for(const Bend& bend : bends_) SolveBend(bend, frame);
+                    const auto pelvisFrame = PelvisFrame();
+                    const auto chestFrame = ChestFrame();
+                    for(const Cone& cone : cones_) SolveCone(cone, cone.upper ? chestFrame : pelvisFrame);
+                    for(const Bend& bend : bends_) SolveBend(bend, bend.upperFrame ? chestFrame : pelvisFrame);
                 }
                 // Link projections also move joints horizontally. Sample the
                 // floor at each corrected position, including on a ridge.
                 for(int i : simulated_) {
                     auto& point = joints_[i].point;
-                    ground[i] = floor(point.x, point.z) + joints_[i].radius;
+                    ground[i] = floor(point.x, point.z) + joints_[i].radius * radiusScale;
                     if(!std::isfinite(ground[i])) continue;
                     const float depth = ground[i] - before[i].y;
                     const float support = (joints_[i].recovering || depth > burialDepth) && depth > recovery
                         ? before[i].y + recovery : ground[i];
-                    if(point.y < support) {
-                        lift[i] += support - point.y;
-                        point.y = support;
-                    }
+                    if(point.y < support) point.y = support;
                 }
             }
             bool supported = false, quiet = true;
@@ -717,8 +754,13 @@ public:
                 if(contact) {
                     supported = true;
                     if(joint.leg >= 0 && joint.role != JointRole::Limb) planted[joint.leg] = true;
-                    joint.velocity.x *= 0.68f;
-                    joint.velocity.z *= 0.68f;
+                    const float planar2 = joint.velocity.x * joint.velocity.x + joint.velocity.z * joint.velocity.z;
+                    // Real static/Coulomb friction on terrain: once a limp corpse slows down,
+                    // dirt/rock grips joints instead of letting 35-45 deg slopes ratchet forever.
+                    const float friction = !limp_ ? 0.68f : planar2 < 0.04f ? 0.12f : planar2 < 0.36f ? 0.35f : 0.62f;
+                    joint.velocity.x *= friction;
+                    joint.velocity.z *= friction;
+                    if(limp_ && planar2 < 0.0025f) { joint.velocity.x = 0.0f; joint.velocity.z = 0.0f; }
                     // Only impact speed can cause a rebound. Constraint
                     // projection and burial recovery carry no impact energy.
                     joint.velocity.y = !buried && incoming < -1.6f ? -incoming * 0.03f : 0.0f;
@@ -743,27 +785,50 @@ public:
             // T-966: a corpse may only be put to sleep lying down. An upright
             // or kneeling pose had been frozen just because its centre was
             // slow: the pilot corpse stopped mid-fall, balanced on its head.
-            float trunkRatio = 0;
+            // Measure spine alignment and pelvis clearance against the local
+            // terrain normal so a corpse lying flat along a steep 35-45 deg
+            // hillside settles cleanly instead of sliding forever.
+            float trunkNormal = 0;
             bool hasTrunk = false;
             if(pilot_ && upper_ >= 0 && core_ >= 0) {
                 const Vector trunk = Sub(joints_[upper_].point, joints_[core_].point);
                 const float reach = Length(trunk);
                 if(reach > 0.08f) {
-                    trunkRatio = trunk.y / reach;
+                    trunkNormal = std::fabs(Dot(trunk, slopeNormal)) / reach;
                     hasTrunk = true;
                 }
             }
             const bool coreDown = core_ < 0 || !std::isfinite(ground[core_]) ||
-                joints_[core_].point.y <= ground[core_] + 0.30f * scale_;
-            const bool lying = !hasTrunk || (std::fabs(trunkRatio) < 0.45f && coreDown);
+                (joints_[core_].point.y - ground[core_]) * slopeNormal.y <= 0.32f * scale_;
+            const bool lying = !hasTrunk || (coreDown && trunkNormal < 0.45f);
             quietSteps_ = supported && quiet && lying ? quietSteps_ + 1 : 0;
             const float coreSpeed = Length(joints_[core_ >= 0 ? core_ : 0].velocity);
+            const float upperSpeed = pilot_ && upper_ >= 0 ? Length(joints_[upper_].velocity) : 0.0f;
+            const float trunkSpeed = (std::max)(coreSpeed, upperSpeed);
             if(supported && pilot_ && coreSpeed < 0.8f) limp_ = true;
-            if(supported && lying && coreSpeed < 0.25f) {
-                if(supportedAt_ == 0) supportedAt_ = now;
-                if(now - supportedAt_ > 2.0f) quietSteps_ = SettleSteps;
+            // T-1026: if a limp corpse stalls propped/balanced upright, tip its
+            // chest gently downhill (or forward on flat ground) instead of
+            // letting it freeze balanced on its head or heels.
+            if(limp_ && supported && hasTrunk && trunkNormal >= 0.45f && trunkSpeed < 0.25f) {
+                Vector tipDir(slopeNormal.x, 0.0f, slopeNormal.z);
+                if(Length(tipDir) < 0.05f) {
+                    const auto pf = PelvisFrame();
+                    tipDir = Vector(pf.front.x, 0.0f, pf.front.z);
+                }
+                tipDir = Unit(tipDir, Vector(1, 0, 0));
+                joints_[upper_].velocity = Limit(Add(joints_[upper_].velocity, Scale(tipDir, 2.2f * step)), maxSpeed);
+            }
+            if(supported && lying && trunkSpeed < (limp_ ? 0.45f : 0.25f)) {
+                if(supportedAt_ < 0.0f) supportedAt_ = time_;
+                if(time_ - supportedAt_ > 2.0f) quietSteps_ = SettleSteps;
             } else {
-                supportedAt_ = 0;
+                supportedAt_ = -1.0f;
+            }
+            if(limp_ && supported && (!hasTrunk || trunkNormal < 0.65f) && trunkSpeed < 0.10f) {
+                if(stuckAt_ < 0.0f) stuckAt_ = time_;
+                if(time_ - stuckAt_ > 4.0f) quietSteps_ = SettleSteps;
+            } else {
+                stuckAt_ = -1.0f;
             }
             if(quietSteps_ == SettleSteps) {
                 for(int i : simulated_) joints_[i].velocity = Vector(0, 0, 0);
@@ -833,7 +898,8 @@ private:
     // which read in game as twitching.
     bool frozen_ = false;
     unsigned settleQuiet_ = 0;
-    float restAt_ = 0;
+    float restAt_ = -1.0f;
+    float stuckAt_ = -1.0f;
     Vector settlePosition_{0, 0, 0};
     float settleSag_ = 0, settleTwist_ = 0, settleDroop_ = 0, settleFlex_ = 0;
     // SRC-843: the resting angle is measured against the ground the corpse
@@ -860,8 +926,9 @@ public:
         const auto core = std::find(roles.begin(), roles.end(), JointRole::Core);
         center_ = core == roles.end() ? 0 : static_cast<size_t>(std::distance(roles.begin(), core));
         for(const auto& joint : pose)
-            if(Dot(joint.right, joint.right) < 1e-5f || Dot(joint.up, joint.up) < 1e-5f ||
-               Dot(joint.front, joint.front) < 1e-5f) return false;
+            if(!Finite(joint.posit) || Dot(joint.right, joint.right) < 1e-5f ||
+               Dot(joint.up, joint.up) < 1e-5f || Dot(joint.front, joint.front) < 1e-5f) return false;
+        if(!Finite(velocity)) velocity = Vector(0, 0, 0);
         const auto chassis = meshCenter.value_or(pose[center_].posit);
         auto centerPose = pose[center_];
         centerPose.posit = chassis;
@@ -1008,11 +1075,13 @@ public:
         settleQuiet_ = 0;
         settleSag_ = settleTwist_ = settleDroop_ = settleFlex_ = 0;
         grounded_ = legSupport_ = rollResting_ = measuredRest_ = false;
-        restAt_ = 0;
+        restAt_ = -1.0f;
+        stuckAt_ = -1.0f;
         return true;
     }
 
     void Impulse(Vector center, float speed, float radius) {
+        if(!(speed > 0 && radius > 0) || !Finite(center)) return;
         const auto delta = Sub(position_, center);
         const float strength = speed * (std::max)(0.0f, 1 - Length(delta) / radius);
         if(!(strength > 0)) return;
@@ -1022,6 +1091,8 @@ public:
         frozen_ = false;
         settleQuiet_ = 0;
         stillFrames_ = 0;
+        restAt_ = -1.0f;
+        stuckAt_ = -1.0f;
         // The blast tips the hull away from itself.
         const auto tip = Unit(Cross(Vector(0, 1, 0), Vector(delta.x, 0, delta.z)), rollAxis_);
         omega_ = Limit(Add(omega_, Scale(tip, 0.12f * strength)), 1.4f);
@@ -1053,18 +1124,23 @@ public:
                 const float rate = loaded ? 2.4f : 0.75f;
                 leg.flex = (std::min)(leg.flex + rate * step, 1.0f);
                 if(rollResting_) {
-                    // A hanging leg settles until it meets the terrain; a leg
-                    // already below the surface backs off. Clearance is
-                    // floor minus the lowest point, so hanging is negative.
-                    const float settle = leg.ground.clearance < -0.06f ? 0.85f :
-                        leg.ground.clearance > 0.02f ? -2.2f : 0.0f;
+                    // A hanging leg settles smoothly until it meets the terrain;
+                    // proportional damping near the deadband [-0.06, 0.02] stops 20Hz jitter.
+                    const float settle = leg.ground.clearance < -0.06f ?
+                        (std::min)(0.85f, (-0.06f - leg.ground.clearance) * 3.0f) :
+                        leg.ground.clearance > 0.02f ?
+                        -(std::min)(1.2f, (leg.ground.clearance - 0.02f) * 4.0f) : 0.0f;
                     if(settle != 0.0f) leg.sag = (std::clamp)(leg.sag + settle * step, 0.0f, 1.0f);
                 }
                 if(measuredRest_) {
-                    if(loaded || Tilt() > 0.55f) {
-                        const float travel = (loaded ? 1.65f : 1.1f) * step;
+                    if(loaded || Tilt() > 0.55f || rollResting_) {
+                        const float travel = (loaded || rollResting_ ? 1.65f : 1.1f) * step;
                         leg.twist += (std::clamp)(leg.restTwist - leg.twist, -travel, travel);
                     }
+                    continue;
+                }
+                if(rollResting_) {
+                    leg.twistSpeed *= 0.85f;
                     continue;
                 }
                 if(loaded && leg.twistDirection == 0 && std::fabs(leg.twistTorque) > 0.02f)
@@ -1076,11 +1152,18 @@ public:
                 if(turn != leg.twist) leg.twistSpeed = 0;
             }
             for(size_t c = 0; c < droop_.size(); ++c) {
-                // Hysteresis: a limb on the terrain lifts clear, then only
-                // sags again once it hangs well above the ground.
-                if(chainContact_[c] > -0.05f) lifting_[c] = true;
-                else if(chainContact_[c] < -0.3f) lifting_[c] = false;
-                droop_[c] = lifting_[c] ? (std::max)(0.0f, droop_[c] - 2.5f * step) : (std::min)(1.0f, droop_[c] + 0.9f * step);
+                // Deadband [-0.08, 0.02]: hanging manipulators/heads droop until
+                // just clear of terrain, penetrating ones lift gently, resting ones hold still.
+                if(chainContact_[c] > 0.02f) {
+                    lifting_[c] = true;
+                    const float rate = (std::min)(1.8f, (chainContact_[c] - 0.02f) * 5.0f + 0.35f);
+                    droop_[c] = (std::max)(0.0f, droop_[c] - rate * step);
+                } else if(chainContact_[c] < -0.08f) {
+                    lifting_[c] = false;
+                    droop_[c] = (std::min)(1.0f, droop_[c] + 0.9f * step);
+                } else {
+                    lifting_[c] = false;
+                }
             }
             if(grounded_ && !rollResting_) {
                 // A dead actuator cannot catch the chassis and push it
@@ -1128,37 +1211,42 @@ public:
             }
             time_ += step;
         }
-        // T-960: once the hull rests, the passive joints finish their move
-        // and the whole corpse freezes. Without this, the leg settle and the
-        // droop loop kept re-probing the terrain and the corpse twitched.
+        // T-1026: a walker wedged at an intermediate tilt on terrain/slopes
+        // with near-zero linear & angular velocity cannot oscillate forever;
+        // once held still for 3.5 s with its hull down, let it settle & freeze.
+        if(grounded_ && !rollResting_ && chassisClearance_ < 1.5f &&
+           Length(velocity_) < 0.08f && Length(omega_) < 0.06f) {
+            if(stuckAt_ < 0.0f) stuckAt_ = now;
+            if(now - stuckAt_ > 3.5f) {
+                omega_ = Vector(0, 0, 0);
+                rollResting_ = true;
+            }
+        } else {
+            stuckAt_ = -1.0f;
+        }
+        // T-960 / T-1026: once the hull rests, let passive joints finish easing
+        // smoothly (no discontinuous flex/twist/droop snaps) and then freeze.
         if(rollResting_) {
-            if(!measuredRest_ && chainContact_.size() == droop_.size()) {
-                for(size_t c = 0; c < droop_.size(); ++c)
-                    droop_[c] = chainContact_[c] > -0.3f ? 0.0f : 1.0f;
-            }
-            for(auto& leg : legs_) {
-                leg.flex = 1.0f;
-                if(measuredRest_) leg.twist = leg.restTwist;
-                leg.twistSpeed = 0;
-            }
-            float sag = 0, twist = 0, droop = 0;
-            for(const auto& leg : legs_) { sag += leg.sag; twist += leg.twist; }
+            float sag = 0, twist = 0, droop = 0, flex = 0;
+            for(const auto& leg : legs_) { sag += leg.sag; twist += leg.twist; flex += leg.flex; }
             for(float value : droop_) droop += value;
             const Vector move = Sub(position_, settlePosition_);
             const bool quiet = Dot(move, move) < 1e-8f && std::fabs(sag - settleSag_) < 1e-3f &&
-                std::fabs(twist - settleTwist_) < 1e-3f && std::fabs(droop - settleDroop_) < 1e-3f;
+                std::fabs(twist - settleTwist_) < 1e-3f && std::fabs(droop - settleDroop_) < 1e-3f &&
+                std::fabs(flex - settleFlex_) < 1e-3f;
             settleQuiet_ = quiet ? settleQuiet_ + 1 : 0;
             settlePosition_ = position_;
             settleSag_ = sag;
             settleTwist_ = twist;
             settleDroop_ = droop;
+            settleFlex_ = flex;
             // The contact lift can keep nudging the hull by a fraction of a
-            // millimetre forever; the corpse still has to stop. Three seconds
-            // after the hull lies down, the pose is final whatever the noise.
-            if(restAt_ == 0) restAt_ = now;
-            if(settleQuiet_ >= 40 || now - restAt_ > 1.2f) frozen_ = true;
+            // millimetre forever; the corpse still has to stop cleanly once
+            // limbs finish settling (or after 1.8 s resting).
+            if(restAt_ < 0.0f) restAt_ = now;
+            if(settleQuiet_ >= 30 || now - restAt_ > 1.8f) frozen_ = true;
         } else {
-            restAt_ = 0;
+            restAt_ = -1.0f;
         }
     }
 
@@ -1308,6 +1396,7 @@ public:
         } else {
             rollResting_ = false;
             stillFrames_ = 0;
+            stuckAt_ = -1.0f;
             normal_ = Vector(0, 1, 0);
         }
         // Only stop falling when the hull is close to the ground, not

@@ -11,6 +11,7 @@
 #include "../shared/FontToolHost.h"
 #include "../shared/KillfeedHost.h"
 #include "../shared/HudCursor.h"
+#include "../shared/SatelliteRtsHost.h"
 #include "../shared/ServiceRefresh.h"
 
 void Strategy02::ProcessCommand(unsigned long CRC)
@@ -41,6 +42,7 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 #endif
 #include "../shared/MapUtils.h"
 #include "../shared/VrvLog.h"
+#include "../shared/StrategyScoring.h"
 #include "../shared/VrvTestHooks.h"
 #include "../shared/ChillzoneHost.h"
 
@@ -53,7 +55,6 @@ void Strategy02::ChatMessageSent(int Sender, long SentTurn, const char *Message)
 #define VEHICLE_SPACING_DISTANCE (20.0f)
 
 // ---------- Scoring Values-- these are delta scores, added to current score --------
-const int ScoreDecrementForSpawnKill = 500;
 const int ScoreForWinning = 100;
 
 // Fixed spawn-kill scoring window in seconds, converted to simulation turns
@@ -395,7 +396,8 @@ const char *Strategy02::GetInitialRecyclerODF(char Race)
 	else
 	{
 		char instantRecy[64] = "";
-		IFace_GetString("options.instant.string1", instantRecy, sizeof(instantRecy));
+		if(!IsNetworkOn())
+			IFace_GetString("options.instant.string1", instantRecy, sizeof(instantRecy));
 		if(instantRecy[0] != '\0' && DoesODFExist(instantRecy))
 			strcpy_s(TempODFName, instantRecy);
 		else if(DoesODFExist("ivrecy_vsr"))
@@ -855,10 +857,7 @@ void Strategy02::Init(void)
 			strcat_s(mapTrnFile, ".trn");
 			OpenODF(mapTrnFile);
 			GetODFBool(mapTrnFile, "DLL", "RespawnAtLowAltitude", &m_RespawnAtLowAltitude, false);
-			// VSR: maps can tune the "safe" spawnpoint distances.
-			GetODFFloat(mapTrnFile, "DLL", "FriendlySpawnpointMaxAllyRange", &m_FriendlySpawnMaxAlly, FRIENDLY_SPAWNPOINT_MAX_ALLY);
-			GetODFFloat(mapTrnFile, "DLL", "FriendlySpawnpointMinEnemyRange", &m_FriendlySpawnMinEnemy, FRIENDLY_SPAWNPOINT_MIN_ENEMY);
-			GetODFFloat(mapTrnFile, "DLL", "RandomSpawnpointMinEnemyRange", &m_RandomSpawnMinEnemy, RANDOM_SPAWNPOINT_MIN_ENEMY);
+			ReadSpawnpointRanges(mapTrnFile, m_FriendlySpawnMaxAlly, m_FriendlySpawnMinEnemy, m_RandomSpawnMinEnemy);
 			CloseODF(mapTrnFile);
 		}
 	}
@@ -1943,7 +1942,9 @@ void Strategy02::SetupCpuTeams(void)
 	static char spRecyODF[64] = "";
 	if(s.RecyclerODF[0] == '\0')
 	{
-		IFace_GetString("options.instant.string1", spRecyODF, sizeof(spRecyODF));
+		spRecyODF[0] = '\0';
+		if(!IsNetworkOn())
+			IFace_GetString("options.instant.string1", spRecyODF, sizeof(spRecyODF));
 		if(spRecyODF[0] != '\0' && DoesODFExist(spRecyODF))
 			s.RecyclerODF = spRecyODF;
 		else if(DoesODFExist("ivrecycpu"))
@@ -1955,7 +1956,9 @@ void Strategy02::SetupCpuTeams(void)
 	static char spAIPBase[64] = "";
 	if(s.AIPBase[0] == '\0')
 	{
-		IFace_GetString("options.instant.string0", spAIPBase, sizeof(spAIPBase));
+		spAIPBase[0] = '\0';
+		if(!IsNetworkOn())
+			IFace_GetString("options.instant.string0", spAIPBase, sizeof(spAIPBase));
 		if(spAIPBase[0] != '\0')
 			s.AIPBase = spAIPBase;
 		else
@@ -2545,24 +2548,6 @@ EjectKillRetCodes Strategy02::RespawnPilot(Handle DeadObjectHandle, int Team)
 #endif // #ifndef EDITOR
 }
 
-// Unpriced kinds can expose INT_MAX as the native prototype's scrap cost.
-// Negating it produces the reported -2147483647 allied-kill score. Both SDK
-// cost getters read the same field in the current engine, so use the existing
-// inherited ODF cache as fallback, or no points when no valid cost exists.
-static int ScoringScrapCost(Handle h)
-{
-	const int native = GetActualScrapCost(h);
-	if(native >= 0 && native < INT_MAX) return native;
-	char cfg[64] = "";
-	GetObjInfo(h, Get_CFG, cfg);
-	const CachedODFInfo *info = GetCachedODFInfo(cfg);
-	const int fallback = info && info->exists ? info->scrapCost : 0;
-	const int cost = fallback >= 0 && fallback < INT_MAX ? fallback : 0;
-	VrvLog("Score cost: unit %d (%s), invalid SDK cost %d; ODF cost %d, using %d",
-		h, cfg, native, fallback, cost);
-	return cost;
-}
-
 // Helper function for ObjectKilled/Sniped
 EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle, bool isDeadPerson, bool isDeadAI)
 {
@@ -2572,73 +2557,9 @@ EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle
 	// Get team number of the dead object
 	const int deadObjectTeam = GetTeamNum(DeadObjectHandle);
 
-	// An object is a player if it's a local or remotely-controlled player
-	// (i.e. not AI)
-	const bool deadObjectIsPlayer = IsPlayer(DeadObjectHandle);
-	const bool killerObjectIsPlayer = IsPlayer(KillersHandle);
 
-	const TEAMRELATIONSHIP relationship = GetTeamRelationship(DeadObjectHandle, KillersHandle);
-
-	const int deadObjectScrapCost = ScoringScrapCost(DeadObjectHandle);
-
-	// If the dead unit is directly controlled by a player (i.e. not
-	// one of their AI units)
-	if(deadObjectIsPlayer)
-	{
-		// Score goes down by the scrap cost of unit that died
-		AddScore(DeadObjectHandle, -deadObjectScrapCost);
-
-		// Scoring: One death for players if they die as a pilot.
-		if(isDeadPerson)
-		{
-			AddDeaths(DeadObjectHandle, 1);
-		}
-	}
-	else
-	{
-		if(m_KillForAIKill)
-			AddDeaths(DeadObjectHandle, 1);
-		if(m_PointsForAIKill)
-			AddScore(DeadObjectHandle, -deadObjectScrapCost);
-	}
-
-	// If the killer was a human (directly, not via their AI units), then
-	// they get a kill and some score points.
-	if(killerObjectIsPlayer)
-	{
-		if((relationship == TEAMRELATIONSHIP_SAMETEAM) || 
-		   (relationship == TEAMRELATIONSHIP_ALLIEDTEAM))
-		{
-			// Being a jerk to same or allied team loses a kill
-			AddKills(KillersHandle, -1);
-			// And killer loses score
-			AddScore(KillersHandle, -deadObjectScrapCost);
-		}
-		else
-		{
-			AddKills(KillersHandle, 1);
-			// And, bump their score by the scrap cost of what they just killed
-			AddScore(KillersHandle, deadObjectScrapCost);
-		}
-	}
-	else
-	{
-		if((relationship == TEAMRELATIONSHIP_SAMETEAM) || 
-		   (relationship == TEAMRELATIONSHIP_ALLIEDTEAM))
-		{
-			if(m_KillForAIKill)
-				AddKills(KillersHandle, -1);
-			if(m_PointsForAIKill)
-				AddScore(KillersHandle, -deadObjectScrapCost);
-		}
-		else
-		{
-			if(m_KillForAIKill)
-				AddKills(KillersHandle, 1);
-			if(m_PointsForAIKill)
-				AddScore(KillersHandle, deadObjectScrapCost);
-		}
-	}
+	vrv::strategyscore::ScoreDeath(DeadObjectHandle, KillersHandle, isDeadPerson,
+		m_KillForAIKill, m_PointsForAIKill);
 
 	// Was this a spawn kill?
 	// Spawnkill is a non-suicide, on a human by another human.  Added
@@ -2653,12 +2574,7 @@ EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle
 
 	// If this was a spawnkill, register that on the killers score
 	if(isSpawnKill)
-	{
-		sprintf_s(TempMsgString, "Spawn kill by %s on %s\n", 
-				  GetPlayerName(KillersHandle), GetPlayerName(DeadObjectHandle));
-		AddToMessagesBox(TempMsgString);
-		AddScore(KillersHandle, -ScoreDecrementForSpawnKill);
-	}
+		vrv::strategyscore::ScoreSpawnKill(DeadObjectHandle, KillersHandle);
 
 	// Check to see if we have a m_KillLimit winner
 	if((m_KillLimit) && (GetKills(KillersHandle) >= m_KillLimit))
@@ -2687,7 +2603,12 @@ EjectKillRetCodes Strategy02::DeadObject(int DeadObjectHandle, int KillersHandle
 		// craft. [This is strat, nobody gets a craft for free when they
 		// lose one.]
 		if(isDeadPerson)
+		{
+			// GBD 2.0.200: exit stuck Satellite view if the local pilot died while logged in.
+			if((deadObjectTeam == GetLocalPlayerTeamNumber()) && vrv::satrts::IsSatelliteActive())
+				vrv::satrts::ExitSatellite();
 			return RespawnPilot(DeadObjectHandle, deadObjectTeam);
+		}
 		else 
 			return DoEjectPilot;
 	}
@@ -2703,16 +2624,7 @@ EjectKillRetCodes Strategy02::PlayerEjected(Handle DeadObjectHandle)
 	if(deadObjectTeam==0)
 		return DLLHandled; // Invalid team. Do nothing
 
-	// Tweaked scoring - if a player bails out, no deaths/kills are
-	// registered.  But, their score should go down by the scrap cost
-	// of the vehicle they just left. Bailing out of a camera pod (a comm
-	// vehicle) costs nothing (VSR).
-	char ObjClass[64] = "";
-	GetObjInfo(DeadObjectHandle, Get_GOClass, ObjClass);
-	if(IsPlayer(DeadObjectHandle) && (_strnicmp(ObjClass, "CLASS_COMMVEHICLE", 17) != 0))
-	{
-		AddScore(DeadObjectHandle, -ScoringScrapCost(DeadObjectHandle));
-	}
+	vrv::strategyscore::ScoreEjection(DeadObjectHandle);
 
 	return DoEjectPilot; // Tell main code to allow the ejection
 #endif // #ifndef EDITOR
@@ -2866,10 +2778,36 @@ bool Strategy02::LoadData(bool missionSave, const int *PrefetchedCount)
 	return ret;
 }
 
+void Strategy02::PreloadLocalStart()
+{
+#ifndef EDITOR
+	// A fresh Workshop skirmish can load an existing BZN mission record.
+	// Preload in both load routes when the first turn still has to spawn a base.
+	if(GetCurWorld() != 0 || IsNetworkOn() || EditingSession() ||
+		!DoesFileExist("vrv_runtime.list") || vrv::chillzone::LoadedMap())
+		return;
+	const int localTeam = GetLocalPlayerTeamNumber();
+	const int team = localTeam < 1 ? 1 : localTeam;
+	if(team >= MAX_TEAMS || GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER))
+		return;
+	char recycler[64];
+	strcpy_s(recycler, GetInitialRecyclerODF(GetTeamRaceSafe(team)));
+	if(!DoesODFExist(recycler))
+		return;
+	const auto started = vrv::motion::Trace::Now();
+	PreloadODF(recycler);
+	VrvLog("Skirmish preload: %s (%llu ms)", recycler,
+		static_cast<unsigned long long>((vrv::motion::Trace::Now()-started)/1000));
+#endif
+}
+
 bool Strategy02::PostLoad(bool missionSave)
 {
 	if (missionSave)
+	{
+		PreloadLocalStart();
 		return true;
+	}
 
 	// PostLoad for FFA Thug helpers. -GBD
 	for (std::vector<ThugScavengerClass>::iterator iter = ThugScavengerList.begin(); iter != ThugScavengerList.end(); ++iter)
@@ -2893,6 +2831,8 @@ bool Strategy02::PostLoad(bool missionSave)
 	if(ret && m_MpiMode) m_Cpu.ApplyInstantTeamColors();
 	// Older MPI saves recorded the old local-only automation switch as off.
 	m_Cpu.SetReactiveGoto(true);
+	if(ret && !m_DidInit)
+		PreloadLocalStart();
 	return ret;
 }
 
@@ -2942,15 +2882,6 @@ bool Strategy02::Save(bool missionSave)
 
 void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
-	// The hitmarker's evidence (Hitmarker.h): the hull as the engine is about
-	// to apply the damage; the next turn measures what it lost. World 0 only,
-	// as the kills are (ObjectKilled's own sanity check).
-	if(curWorld == 0)
-		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value,dmg.source);
-#ifdef VRV_TEST_HOOKS
-	if(curWorld == 0) VrvTestNoteDamage(h, dmg.owner, dmg.value);
-#endif
-
 	const int victimTeam = GetTeamNum(h);
 
 	// A freshly respawned pilot (ivar120).
@@ -2959,6 +2890,8 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 		if(m_ElapsedGameTime < m_InvulnerableUntil[victimTeam])
 		{
 			dmg.value = 0.0f;
+			if(curWorld == 0)
+				vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), 0.0f, dmg.source);
 			return;
 		}
 		m_InvulnerablePilot[victimTeam] = 0;
@@ -2972,6 +2905,8 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 		if((m_ElapsedGameTime < m_EmptyShipUntil[i]) && !HasPilot(h) && !IsPlayer(h))
 		{
 			dmg.value = 0.0f;
+			if(curWorld == 0)
+				vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), 0.0f, dmg.source);
 			return;
 		}
 		m_EmptyShip[i] = 0;
@@ -2992,6 +2927,14 @@ void Strategy02::PreDamage(const int curWorld, Handle h, const char* pContext, D
 		dmg.value=vrv::difficulty::Apply(vrv::orders::mpiDifficulty,h,dmg.owner,dmg.value,
 			[](int team){return GetPlayerHandle(team);},[](int unit){return IsPlayer(unit);},
 			[](int a,int b){return static_cast<int>(GetTeamRelationship(a,b));});
+	// The hitmarker's evidence (Hitmarker.h), combat LastHits, and Untouchable
+	// hit reset observe effective post-rule damage so blocked friendly fire or
+	// invulnerability never produces false hit-locks or resets (T-1025).
+	if(curWorld == 0)
+		vrv::hitmarker::ObserveDamage(dmg.owner, h, GetCurHealth(h), GetMaxHealth(h), dmg.value, dmg.source);
+#ifdef VRV_TEST_HOOKS
+	if(curWorld == 0) VrvTestNoteDamage(h, dmg.owner, dmg.value);
+#endif
 	vrv::damagedirection::ObserveDamage(curWorld,h,dmg.owner,dmg.source,dmg.value);
 	const float beforeShield=dmg.value;
 	dmg.value = m_Cpu.ShieldDamage(curWorld, h, dmg.value, dmg.damageType == DAMAGE_TYPE_SCRIPT);

@@ -379,6 +379,11 @@ foreach ($name in @($index.Keys | Sort-Object)) {
 		elseif ($isTurret) { $changes["UseSelectWeapon"] = $TurretProfile["CraftClass"]["UseSelectWeapon"] }
 	}
 	if ($isCombat) {
+		$mortarTasks = @('MortarBikeAttack', 'MortarBikeSubAttack')
+		if ((Get-InheritedValue $name 'CraftClass' 'attackTask') -in $mortarTasks -or
+			(Get-InheritedValue $name 'CraftClass' 'subAttackTask') -in $mortarTasks) {
+			$changes['UseSelectWeapon'] = 'true'
+		}
 		foreach ($k in @("aiName", "aiName2")) {
 			$v = Get-OdfValue $lines "GameObjectClass" $k
 			if ($v -and ($PlainProcesses -contains $v.ToLowerInvariant())) { $gameObject[$k] = "`"AttachWingman`"" }

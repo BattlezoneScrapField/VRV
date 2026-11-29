@@ -208,6 +208,7 @@ private:
 	void AddScav(int k, Handle scavHandle);
 	enum PlanResult { PLAN_SET, PLAN_MISSING, PLAN_BLOCKED };
 	PlanResult TryPlan(int k, AIPType Type);
+	bool ApplyLateGamePlan(int k);
 	Vector BaseFront(int Team, const Vector &Home) const;
 	bool PrepareBaseLayout(int k, const char *AIPFile);
 	bool FirstSwitch(void);

@@ -45,7 +45,7 @@ $kSUITE = @(
     'Test-NativeCatalogue.ps1', 'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1', 'Test-ServiceRefresh.ps1',
     'Test-SplashScreen.ps1', 'Test-MapCreator.ps1', 'Test-MenuKeys.ps1', 'Test-LoadBar.ps1', 'Test-EditorEnvironment.ps1', 'Test-EditorSave.ps1', 'Test-EngineCheats.ps1', 'Test-MapHeading.ps1', 'Test-ShellPages.ps1', 'Test-MyMaps.ps1', 'Test-InstantMemory.ps1', 'Test-SoundPoints.ps1',
     'Test-EditorObjects.ps1', 'Test-EditorPath.ps1', 'Test-Terrain.ps1', 'Test-Hitmarker.ps1', 'Test-CombatVisuals.ps1', 'Test-CombatDraw.ps1', 'Test-HudTuner.ps1', 'Test-GamePrefs.ps1',
-    'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-EngineCrosshairSharp.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
+    'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-EngineCrosshairSharp.ps1', 'Test-EngineRuntimeBoost.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
     'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-PilotLanding.ps1', 'Test-PilotRetreat.ps1', 'Test-LaserRocket.ps1',
     'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1',
     'Test-ScrapAbsorb.ps1', 'Test-MdmDetonator.ps1'
@@ -231,18 +231,29 @@ try {
             -RedirectStandardOutput $out -RedirectStandardError $err
         [pscustomobject]@{ Entry = $entry; Process = $p; Handle = $p.Handle; Out = $out; Err = $err; Watch = [Diagnostics.Stopwatch]::StartNew() }
     }
+    function Read-SuiteOutput([string]$File) {
+        for ($attempt = 0; ; ++$attempt) {
+            try { return [IO.File]::ReadAllText($File).TrimEnd() }
+            catch {
+                $failure = $_.Exception.GetBaseException()
+                if ($failure -isnot [IO.IOException] -or ($failure.HResult -band 0xffff) -notin @(32, 33) -or $attempt -ge 40) { throw }
+                # A redirected handle can remain open briefly after the test process exits.
+                Start-Sleep -Milliseconds 50
+            }
+        }
+    }
     function Show-Result($r, [bool]$full) {
         Write-Host ('--- {0}: {1} in {2:n1} s' -f $r.Entry.Id, $(if ($r.Exit) { "FAIL (exit $($r.Exit))" } else { 'PASS' }), $r.Seconds)
         foreach ($file in @($r.Out, $r.Err)) {
             if (-not (Test-Path -LiteralPath $file)) { continue }
-            $text = [IO.File]::ReadAllText($file).TrimEnd()
+            $text = Read-SuiteOutput $file
             if ($text) { Write-Host $text }
         }
     }
 
     while ($pending.Count -or $running.Count) {
         # Start what may start.
-        if (-not $failed) {
+        if (-not $failed -or $NoFailFast) {
             for ($i = 0; $i -lt $pending.Count -and $running.Count -lt $Jobs; ) {
                 $e = $pending[$i]
                 $g = if ($groupOf.ContainsKey($e.Script)) { $groupOf[$e.Script] } else { -1 }

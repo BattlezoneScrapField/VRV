@@ -1,6 +1,7 @@
 // Run the production observation/resolution bodies against an observable
 // health boundary, also executable against the T-553 source preimage.
 #include "Hitmarker.h"
+#include "HostPolicy.h"
 #include "CombatEvents.h"
 #include "Untouchable.h"
 #include "LocalSoundPool.h"
@@ -323,5 +324,27 @@ int main() {
         Check(activeFrames.size()==1,"cached style switch displays exactly one current frame");
     }
     Check(rebuilds==warmedBuilds,"100 alternating gun/rocket hits generate and mount no files");
+    // T-1025: HostPolicy Hitmarkers and HitSounds gate visual marks and hit audio independently.
+    {
+        Reset();
+        vrv::hostpolicy::Mask m = vrv::hostpolicy::DefaultMask;
+        vrv::hostpolicy::Set(m, vrv::hostpolicy::Hitmarkers, false);
+        vrv::hostpolicy::SyncSession(true, vrv::hostpolicy::Encode(m).c_str());
+        Trigger(state.timeline, kNORMAL, fixtureTime);
+        Show();
+        Check(state.shown.empty(), "HostPolicy Hitmarkers off hides visual hitmarkers in MPI");
+        state.settings.sounds = true;
+        audioFiles.insert("hit_mark.wav");
+        audioPlayed.clear();
+        ProductionPlay(kNORMAL);
+        Check(!audioPlayed.empty(), "HostPolicy HitSounds stays active when only visual Hitmarkers are disabled");
+        vrv::hostpolicy::Set(m, vrv::hostpolicy::HitSounds, false);
+        vrv::hostpolicy::SyncSession(true, vrv::hostpolicy::Encode(m).c_str());
+        fixtureTime += 1.0;
+        audioPlayed.clear();
+        ProductionPlay(kNORMAL);
+        Check(audioPlayed.empty(), "HostPolicy HitSounds off silences hitmarker audio in MPI");
+        vrv::hostpolicy::ResetSession();
+    }
     printf("PASS: %d production hitmarker host checks.\n",checks);
 }

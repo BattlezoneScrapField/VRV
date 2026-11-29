@@ -1,5 +1,5 @@
 // VRV writes this file: Instant Action as the player last launched it (T-836).
-Cmd("shell.instant.name 'stable.bzn'");
+Cmd("shell.instant.name 'vsrhard.bzn'");
 cmd("shell.instant.loadDataSelChanged");
 Cmd("shell.instant.difficulty 2");
 Cmd("shell.instant.computerforce 2");

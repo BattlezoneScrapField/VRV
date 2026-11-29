@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "SatelliteRts.h"
+#include "HostPolicy.h"
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -127,5 +128,15 @@ int main(){
  Check(Logged("stayed idle")&&!idle.m_Waypoints.HasActiveQueue(1),"a craft that never takes the order is dropped and logged");
  logLines.clear();Scene();UnitOrders native;Order(native,WP_MOVE,{1000,0,0});Tick(native,1);units[1].cmd=CMD_FOLLOW;Tick(native,20);
  Check(Logged("another order took it")&&Logged("command 5, sent 3"),"a native order taking the craft is logged with both commands");
+ // T-1025: HostPolicy SatelliteOrders off blocks both packet application and stepping in MPI.
+ {
+  Scene();network=true;
+  vrv::hostpolicy::Mask m=vrv::hostpolicy::DefaultMask;
+  vrv::hostpolicy::Set(m,vrv::hostpolicy::SatelliteOrders,false);
+  vrv::hostpolicy::SyncSession(true,vrv::hostpolicy::Encode(m).c_str());
+  UnitOrders gated;Order(gated,WP_MOVE,{1000,0,0});Tick(gated,1);
+  Check(!gated.m_Waypoints.HasActiveQueue(1)&&calls.empty(),"HostPolicy SatelliteOrders off blocks Satellite waypoint packets and stepping in MPI");
+  vrv::hostpolicy::ResetSession();network=false;
+ }
  std::printf("PASS: %d production Satellite order checks.\n",checks);
 }

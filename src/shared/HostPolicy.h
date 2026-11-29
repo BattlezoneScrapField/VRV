@@ -218,4 +218,39 @@ inline bool ParsePresets(const std::string& text, Presets& result) {
     return true;
 }
 
+// Runtime session policy synchronized from the host carrier (network.session.svar15)
+// on mission start/load and persisted across late joins via UnitOrders' tail.
+// Local games (!active) always keep all features effective; missing/foreign/invalid
+// carriers fail safe to DefaultMask so legacy maps never lock out VRV features.
+struct SessionState {
+    bool active = false;
+    Mask mask = DefaultMask;
+};
+inline SessionState& Session() {
+    static SessionState state;
+    return state;
+}
+inline Mask SessionMask() { return Session().mask; }
+inline bool SessionActive() { return Session().active; }
+inline void ResetSession() { Session() = SessionState{}; }
+inline void SetSessionMask(Mask mask) {
+    Session().mask = Valid(mask) ? mask : DefaultMask;
+}
+inline CarrierStatus SyncSession(bool network, const char* rawCarrier) {
+    auto& state = Session();
+    state.active = network;
+    if(!network) {
+        state.mask = DefaultMask;
+        return CarrierStatus::Missing;
+    }
+    Mask parsed = DefaultMask;
+    const auto status = Decode(rawCarrier ? std::string(rawCarrier) : std::string(), parsed);
+    state.mask = (status == CarrierStatus::Valid) ? parsed : DefaultMask;
+    return status;
+}
+inline bool SessionEffective(Flag flag) {
+    const auto& state = Session();
+    return !state.active || Effective(state.mask, flag);
+}
+
 }} // namespace vrv::hostpolicy

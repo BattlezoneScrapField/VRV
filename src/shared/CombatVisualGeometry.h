@@ -195,24 +195,42 @@ inline float LinearByteRgb(unsigned char srgb) {
 // colorMode: 0 = custom RGB, 1 = team colour, 2 = race colour (default).
 inline void BloodTone(int colorMode,int team,const unsigned char* customRgb,float brightness,float* tone,const float* customColor=nullptr,unsigned char race=0) {
     const float bright=std::isfinite(brightness)?(std::clamp)(brightness,0.f,4.f):1.f;
-    float base[3]={customColor?LinearRgb(customColor[0]):LinearByteRgb(80),
-                   customColor?LinearRgb(customColor[1]):LinearByteRgb(10),
-                   customColor?LinearRgb(customColor[2]):LinearByteRgb(8)};
+    float base[3];
+    bool resolved=false;
     if(colorMode==1) {
         if(customRgb && (customRgb[0] || customRgb[1] || customRgb[2])) {
             base[0]=LinearByteRgb(customRgb[0])*.55f;
             base[1]=LinearByteRgb(customRgb[1])*.55f;
             base[2]=LinearByteRgb(customRgb[2])*.55f;
+            resolved=true;
         } else if(team>0 && team<16) {
             base[0]=LinearByteRgb(kBLOOD_TEAM_RGB[team][0])*.55f;
             base[1]=LinearByteRgb(kBLOOD_TEAM_RGB[team][1])*.55f;
             base[2]=LinearByteRgb(kBLOOD_TEAM_RGB[team][2])*.55f;
+            resolved=true;
         }
     } else if(colorMode==2) {
         if(const unsigned char* raceRgb=BloodRaceRgb(race)) {
             base[0]=LinearByteRgb(raceRgb[0]);
             base[1]=LinearByteRgb(raceRgb[1]);
             base[2]=LinearByteRgb(raceRgb[2]);
+            resolved=true;
+        }
+    }
+    if(!resolved) {
+        if(customColor) {
+            static thread_local bool cached=false;
+            static thread_local float inRgb[3]={-1.f,-1.f,-1.f},outRgb[3]={0.f,0.f,0.f};
+            if(!cached || inRgb[0]!=customColor[0] || inRgb[1]!=customColor[1] || inRgb[2]!=customColor[2]) {
+                inRgb[0]=customColor[0];inRgb[1]=customColor[1];inRgb[2]=customColor[2];
+                outRgb[0]=LinearRgb(customColor[0]);outRgb[1]=LinearRgb(customColor[1]);outRgb[2]=LinearRgb(customColor[2]);
+                cached=true;
+            }
+            base[0]=outRgb[0];base[1]=outRgb[1];base[2]=outRgb[2];
+        } else {
+            base[0]=LinearByteRgb(80);
+            base[1]=LinearByteRgb(10);
+            base[2]=LinearByteRgb(8);
         }
     }
     for(int c=0;c<3;++c)tone[c]=(std::clamp)(base[c]*bright,0.f,1.f);
@@ -256,6 +274,23 @@ struct DecalClip {
             // including large map coordinates and a bound touching a plane.
             const double slack=1e-4+1e-5*(std::fabs(x)+std::fabs(y)+std::fabs(z)+std::fabs(p.w));
             if(x+y+z+p.w < -static_cast<double>(radius)*p.length-slack)return true;
+        }
+        return false;
+    }
+    // Conservative 3D AABB test against the same 5 frustum planes (T-1028):
+    // tests the p-vertex (most-positive corner) per plane so a cell touching or
+    // straddling any plane is never culled, while completely offscreen cells
+    // skip all contained terrain marks in O(1).
+    bool OutsideBox(float x0,float y0,float z0,float x1,float y1,float z1)const {
+        if(!valid || !std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(z0) ||
+           !std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(z1) ||
+           x0>x1 || y0>y1 || z0>z1)return false;
+        for(const auto& p:planes) {
+            const double px=p.x*(p.x>=0?x1:x0);
+            const double py=p.y*(p.y>=0?y1:y0);
+            const double pz=p.z*(p.z>=0?z1:z0);
+            const double slack=1e-4+1e-5*(std::fabs(px)+std::fabs(py)+std::fabs(pz)+std::fabs(p.w));
+            if(px+py+pz+p.w < -slack)return true;
         }
         return false;
     }

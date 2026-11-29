@@ -76,6 +76,7 @@ float GetTime() {return now;}
 void EnableHighTPS(int& rate) {rate=tps;}
 void WantBotKillMessages() {}
 static void PrepareNativeJetAttachment() {}
+static void PrepareHostPolicy() {}
 static void PrepareClassicWreckCrash() {}
 static void PrepareChunkBounce() {}
 static void PrepareNativeWorldMotion() {}
@@ -86,6 +87,7 @@ static void PreparePilotFallingPhysics() {}
 static bool PreparePilotSteering() {return true;}
 static void PrepareLaserRocket() {}
 static void PrepareCrosshairSharp() {}
+static void PrepareRuntimeBoost() {}
 static void PrepareNativeCommands() {}
 static void PrepareNativeCommandMarker() {}
 static void PrepareNativeOrderStream() {}
@@ -324,8 +326,10 @@ int main() {
             "unsafe parent ordering preserves stock rendering");
         Check(BoneRole("hip",false)==JointRole::Core && BoneRole("torso",false)==JointRole::Brace &&
             BoneRole("lthigh",false)==JointRole::Limb && BoneRole("rnkle",false)==JointRole::Hinge &&
-            BoneRole("lwrist",false)==JointRole::End && BoneRole("lowerarm",false)==JointRole::Attachment,
-            "pilot bones keep their joint roles");
+            BoneRole("lwrist",false)==JointRole::End && BoneRole("lowerarm",false)==JointRole::Attachment &&
+            BoneRole("jnt23_1",false)==JointRole::Limb && BoneRole("jnt19_1",false)==JointRole::Limb &&
+            BoneRole("jnt23_2",false)==JointRole::Elbow && BoneRole("jnt19_2",false)==JointRole::Elbow,
+            "pilot bones keep their joint roles including Hadean Maya upper arms");
         Check(BoneRole("main_body",true)==JointRole::Core && BoneRole("lquad",true)==JointRole::Limb &&
             BoneRole("rcalf",true)==JointRole::Hinge && BoneRole("rfoot",true)==JointRole::End &&
             BoneRole("leg_l_tip",true)==JointRole::End && BoneRole("lquad",false)==JointRole::Attachment,
@@ -617,6 +621,66 @@ int main() {
         Check(std::fabs(trunk.y)<0.45f*vrv::ragdoll::Length(trunk),
             "a standing corpse finishes lying down, not balanced upright");
         Check(standingBody.Asleep(),"a corpse that has lain down is put to sleep");
+        // Natural collapse with live facing + HitUpper: knees buckle forward cleanly,
+        // and a corpse lying flat along a steep 40-deg hillside still settles asleep!
+        {
+            vrv::ragdoll::Body shotStanding;
+            Check(shotStanding.Start(standing,standingParents,Vector(0,0,0),Vector(0,0,0),false,0,standingRoles,{},Vector(0,0,1)),
+                "standing pilot with facing starts with anatomical bends");
+            shotStanding.HitUpper(Vector(0,0,-1),2.1f);
+            float peakY=0;
+            for(int frame=1;frame<=1000;++frame) {
+                shotStanding.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+                for(size_t i=0;i<standing.size();++i) {
+                    const Matrix p=shotStanding.Pose(i);
+                    Check(vrv::ragdoll::Finite(p.posit)&&vrv::ragdoll::Finite(p.right)&&vrv::ragdoll::Finite(p.up)&&vrv::ragdoll::Finite(p.front),
+                        "shot pilot poses stay finite every frame");
+                    peakY=(std::max)(peakY,p.posit.y);
+                }
+            }
+            Check(peakY<2.05f,"HitUpper collapse never launches pilot upward");
+            Check(shotStanding.Asleep(),"shot standing pilot settles cleanly asleep");
+            // Steep 40-degree slope (tan 40 deg ~ 0.84): lying flat along the slope has
+            // |trunk.y/reach| ~ 0.64 > 0.45, yet must still settle asleep without sliding forever.
+            const auto steepSlope=[](float x,float){return 0.84f*x;};
+            std::vector<Matrix> onSteep=standing;
+            for(auto& m:onSteep) m.posit.y+=steepSlope(m.posit.x,m.posit.z);
+            vrv::ragdoll::Body steepPilot;
+            Check(steepPilot.Start(onSteep,standingParents,Vector(0.5f,0,0),Vector(0,0,0),false,0,standingRoles,{},Vector(1,0,0)),
+                "pilot starts on steep 40-degree hillside");
+            steepPilot.HitUpper(Vector(1,0,0),1.8f);
+            for(int frame=1;frame<=1200;++frame) {
+                steepPilot.Advance(static_cast<float>(frame)/120.0f,12.5f,steepSlope);
+            }
+            Check(steepPilot.Asleep(),"pilot lying on steep 40-degree hillside settles asleep instead of twitching forever");
+            for(size_t i=0;i<onSteep.size();++i) {
+                const auto pt=steepPilot.Pose(i).posit;
+                Check(vrv::ragdoll::Finite(pt)&&pt.y>=steepSlope(pt.x,pt.z)+0.03f,
+                    "steep-slope resting pilot stays above terrain at every joint");
+            }
+            // T-1026: a moderate grazing impulse waking a sleeping pilot must
+            // reset supportedAt_/stuckAt_ rather than re-freezing on frame 1.
+            const Vector beforeNudge=shotStanding.Pose(0).posit;
+            shotStanding.Impulse(vrv::ragdoll::Sub(beforeNudge,Vector(0.5f,0.1f,0)),Vector(1,0,0),0.40f,4.0f);
+            shotStanding.Advance(10.0f+1.0f/120.0f,12.5f,floor);
+            Check(!shotStanding.Asleep(),"T-1026: moderate grazing blast wakes sleeping pilot without frame-1 re-freeze");
+            for(int frame=1202;frame<=1800;++frame)
+                shotStanding.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            Check(shotStanding.Asleep(),"T-1026: woken pilot settles cleanly back asleep");
+            // T-1026: non-finite blast impulses must be ignored without corrupting poses.
+            shotStanding.Impulse(Vector(std::nanf(""),0,0),Vector(1,0,0),5.0f,5.0f);
+            shotStanding.Advance(16.0f,12.5f,floor);
+            Check(vrv::ragdoll::Finite(shotStanding.Pose(0).posit),"T-1026: non-finite pilot blast impulse stays finite");
+            // T-1026: a pilot killed perfectly upright with zero velocity and zero kick
+            // must topple naturally and NEVER freeze upright via stuckAt_.
+            vrv::ragdoll::Body zeroKick;
+            Check(zeroKick.Start(standing,standingParents,Vector(0,0,0),Vector(0,0,0),false,0,standingRoles,{},Vector(0,0,1)),
+                "T-1026: zero-kick upright pilot starts");
+            for(int frame=1;frame<=1440;++frame)
+                zeroKick.Advance(static_cast<float>(frame)/120.0f,12.5f,floor);
+            Check(zeroKick.Asleep() && std::fabs(zeroKick.Upright())<0.45f,
+                "T-1026: zero-kick upright pilot topples flat instead of freezing upright");
+        }
         vrv::ragdoll::WalkerFall settle;
         std::vector<Matrix> walker(7, vrv::wreck::Identity());
         walker[0].posit=Vector(0,4.05f,0);
@@ -776,6 +840,73 @@ int main() {
             }
             fprintf(stderr,"rest twitch after settle: %.6f\n",twitch);
             Check(twitch==0.0f,"a frozen corpse never twitches again");
+            // T-1026: a walker wedged at mid-tilt with near-zero spin/velocity
+            // on a slope must still settle and freeze via the stuckAt_ fallback
+            // rather than never freezing.
+            vrv::ragdoll::WalkerFall wedged;
+            Check(wedged.Start(walker,walkerParents,walkerRoles,Vector(0,0,0),Vector(0,0,1),0),
+                "T-1026: wedged walker starts");
+            for(int frame=1;frame<=960;++frame) {
+                wedged.Advance(static_cast<float>(frame)/120.0f,12.5f);
+                Matrix posed[7];
+                wedged.Solve(walkerParents,posed);
+                // Hold the walker wedged at an intermediate angle where support
+                // sits directly under chassis center (zero torque, mid-tilt).
+                Vector support=wedged.ChassisCenter(posed);
+                support.y-=0.5f;
+                SetWalkerNormal(wedged,Vector(0,1,0));
+                ApplyWalkerGround(wedged,0.0f,posed,support);
+            }
+            Check(wedged.HullResting()&&wedged.Frozen(),
+                "T-1026: wedged mid-tilt walker settles and freezes cleanly without infinite jitter");
+            // T-1026: walker with manipulator arm/head must ease droop smoothly at
+            // 20 TPS with zero discontinuous 0/1 snap when rollResting_ engages,
+            // and never bob inside the contact deadband.
+            std::vector<Matrix> armed=walker;
+            armed.resize(9, vrv::wreck::Identity());
+            armed[7].posit=Vector(0.8f,4.1f,0.4f); // arm_l
+            armed[8].posit=Vector(1.4f,3.7f,0.8f); // forearm_l
+            const std::vector<int> armedParents{-1,0,0,1,2,3,4,0,7};
+            const std::vector<vrv::ragdoll::JointRole> armedRoles{vrv::ragdoll::JointRole::Core,
+                vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Limb,vrv::ragdoll::JointRole::Hinge,
+                vrv::ragdoll::JointRole::Hinge,vrv::ragdoll::JointRole::End,vrv::ragdoll::JointRole::End,
+                vrv::ragdoll::JointRole::Arm,vrv::ragdoll::JointRole::ArmEnd};
+            vrv::ragdoll::WalkerFall armedFall;
+            Check(armedFall.Start(armed,armedParents,armedRoles,Vector(0,0,0),Vector(0,0,1),0),
+                "T-1026: walker with manipulator arm starts");
+            Matrix prevArmed[9]{};
+            armedFall.Solve(armedParents,prevArmed);
+            float maxArmJumpAfterRest=0.0f;
+            bool wasResting=false;
+            for(int tick=1;tick<=240;++tick) { // 20 TPS (0.05s steps, 12 seconds)
+                armedFall.Advance(static_cast<float>(tick)*0.05f,12.5f);
+                Matrix cur[9]{};
+                armedFall.Solve(armedParents,cur);
+                std::array<vrv::ragdoll::WalkerFall::Contact,vrv::ragdoll::Body::MaxJoints> c{};
+                for(auto& item:c) item.clearance=-1e30f;
+                const float hullClr=1.2f-cur[0].posit.y;
+                c[0]={hullClr,cur[0].posit};
+                // Arm hovers gently in the contact band (-0.04 m) once drooping.
+                c[8]={-cur[8].posit.y,cur[8].posit};
+                Vector sup=cur[0].posit; sup.y-=1.2f; sup.x+=1.0f;
+                armedFall.GroundContacts(c,cur,0);
+                SetWalkerNormal(armedFall,Vector(0,1,0));
+                ApplyWalkerGround(armedFall,hullClr,cur,sup);
+                if(wasResting) {
+                    const float jump=vrv::ragdoll::Length(vrv::ragdoll::Sub(cur[8].posit,prevArmed[8].posit));
+                    maxArmJumpAfterRest=(std::max)(maxArmJumpAfterRest,jump);
+                }
+                if(armedFall.HullResting()) wasResting=true;
+                for(int k=0;k<9;++k) prevArmed[k]=cur[k];
+            }
+            Check(armedFall.Frozen(),"T-1026: armed walker settles and freezes cleanly at 20 TPS");
+            Check(maxArmJumpAfterRest<0.35f,"T-1026: manipulator arm never snaps discontinuously when hull rests");
+            // Non-finite inputs must be rejected safely.
+            std::vector<Matrix> badWalker=walker;
+            badWalker[0].posit.y=std::nanf("");
+            vrv::ragdoll::WalkerFall badFall;
+            Check(!badFall.Start(badWalker,walkerParents,walkerRoles,Vector(0,0,0),Vector(0,0,1),0),
+                "T-1026: WalkerFall rejects non-finite joint poses");
         }
 
         walker[5].posit.z=0.5f;

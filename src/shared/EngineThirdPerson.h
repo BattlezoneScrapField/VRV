@@ -80,8 +80,9 @@ inline bool StabilizeCockpit(void* camera,const float* native,float* next) {
     const auto* player=*reinterpret_cast<const unsigned char* const*>(image+0x48d8c8);
     const auto* aim=trackedturret::aim[world].Direction(player);
     auto& follow=cockpit[world];
-    if(!aim || !messages::Readable(player,0x148)){follow={};return false;}
-    if(!messages::Readable(native,64) || !FinitePose(native))return false;
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(!aim || (liveExe ? (reinterpret_cast<std::uintptr_t>(player)<0x10000u) : !messages::Readable(player,0x148))){follow={};return false;}
+    if((liveExe ? (reinterpret_cast<std::uintptr_t>(native)<0x10000u) : !messages::Readable(native,64)) || !FinitePose(native))return false;
     float body[16];
     RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body,true);
     if(!FinitePose(body))return false;
@@ -146,10 +147,11 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
     if(!registers || !engine185::ReadReticleView(image,world,mode))return;
     const int view=Index(mode);
     if(view<0)return;
+    const bool liveExe=image && image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
     auto* pose=reinterpret_cast<float*>(registers->esp+4+0x50);
-    if(!messages::Readable(pose,64))return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(pose)<0x10000u) : !messages::Readable(pose,64))return;
     const auto* player=*reinterpret_cast<const unsigned char* const*>(image+0x48d8c8);
-    if(!messages::Readable(player,0x148))return;
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(player)<0x10000u) : !messages::Readable(player,0x148))return;
     const float* turretAim=trackedturret::aim[world].Direction(player);
     const auto* tracked=turretAim?player:nullptr;
     if(trackedCameraCraft[view]!=tracked) {
@@ -196,16 +198,27 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
 inline unsigned char* ViewCamera() {
     if(!image || !viewTransform || !screenProject)return nullptr;
     auto* camera=*reinterpret_cast<unsigned char* const*>(image+0x5fc298);
+    if(!camera)return nullptr;
+    if(image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))) {
+        static unsigned char* verifiedCam=nullptr;
+        if(camera==verifiedCam)return camera;
+        if(!messages::Readable(camera,0x400))return nullptr;
+        verifiedCam=camera;
+        return camera;
+    }
     return messages::Readable(camera,0x400)?camera:nullptr;
 }
-inline bool ProjectWith(unsigned char* camera,marker::Point point,marker::Point& pixel) {
+inline bool ProjectUnclippedWith(unsigned char* camera,marker::Point point,marker::Point& pixel) {
     if(!camera)return false;
     marker::Point view{};
     reinterpret_cast<void(__thiscall*)(void*,marker::Point*,const marker::Point*)>(viewTransform)(camera+0x1a0,&view,&point);
     const float w=view.z*(*reinterpret_cast<const float*>(camera+0x18c))+*reinterpret_cast<const float*>(camera+0x19c);
     if(!std::isfinite(w) || w<.01f)return false;
     reinterpret_cast<void(__thiscall*)(void*,marker::Point*,const marker::Point*)>(screenProject)(camera,&pixel,&view);
-    return std::isfinite(pixel.x) && std::isfinite(pixel.y) && pixel.x>=0 && pixel.y>=0 && pixel.x<32768 && pixel.y<32768;
+    return std::isfinite(pixel.x) && std::isfinite(pixel.y);
+}
+inline bool ProjectWith(unsigned char* camera,marker::Point point,marker::Point& pixel) {
+    return ProjectUnclippedWith(camera,point,pixel) && pixel.x>=0 && pixel.y>=0 && pixel.x<32768 && pixel.y<32768;
 }
 inline bool Project(marker::Point point,marker::Point& pixel){return ProjectWith(ViewCamera(),point,pixel);}
 

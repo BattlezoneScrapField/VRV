@@ -88,7 +88,15 @@ static bool foreground=true;
 static int JetKeyState(int key) { return (key > 0 && key < 256) ? fixtureKeys[key] : 0; }
 static bool GameWindowForeground() { return foreground; }
 static const char *row3 = "";
+static const char *row7 = "", *row8 = "";
+static const char *GetBZCCLocalizedString(const char *Prefix, const char *Key) {
+	if(strcmp(Prefix,"CommandPanel")) return nullptr;
+	if(!strcmp(Key,"MODE_MORPH_SETDEPLOYED")) return "Morphen erzwingen";
+	if(!strcmp(Key,"MODE_MORPH_SETUNDEPLOYED")) return "EntMorphen erzwingen";
+	return nullptr;
+}
 static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:
+	!strcmp(Name,"control.command.item7.text")?row7:!strcmp(Name,"control.command.item8.text")?row8:
 	!strcmp(Name,"control.command.item3.text")?row3:row2, _TRUNCATE); }
 static bool IsNetworkOn() { return network; }
 bool Read(void*,int) {return false;} // Runtime-load failure still retires old UI requests.
@@ -137,6 +145,12 @@ bool UnitOrders::UpdateFighterFight(int,int,int) {return false;}
 Handle HealAll::FieldMedic(Handle) const {return 0;}
 static void SetCommand(Handle h, int command, int priority) {
 	if(command==CMD_DEPLOY) {Check(priority==0,"AutoDeploy uses manual priority");deployOrders.push_back(h);ObjectFor(h).command=command;return;}
+	if(command==CMD_DEFEND) {
+		Check(priority==kPLAYER_PRIORITY && !strcmp(ObjectFor(h).cls,"CLASS_TURRETTANK"),
+			"native Defend fallback targets a turret at player priority");
+		ObjectFor(h).command=command;
+		return;
+	}
 	const bool scavenger=!strcmp(ObjectFor(h).cls,"CLASS_SCAVENGER") || !strcmp(ObjectFor(h).cls,"CLASS_SCAVENGERH");
 	Check((command == CMD_HUNT || (scavenger && command == CMD_SCAVENGE)) && priority == 0,
 		"new scavengers Scavenge and other role orders enter Hunt at player priority");
@@ -241,9 +255,25 @@ static int PanelRole(Handle h)
 	return 0;
 }
 static unsigned HuntRoleBit(int Role) { return Role==3?1u:Role==11?2u:Role==16?4u:Role==32?8u:16u; }
+static bool IsPerson(Handle) { return false; }
+static bool autoPocketAvailable = true;
+static std::vector<int> autoPocketThresholds;
+static bool AutoPocketReady(Handle craft, int hp, int ammo)
+{
+	autoPocketThresholds={craft,hp,ammo};
+	return autoPocketAvailable;
+}
 #include "mpi_ui_impl.inc"
 #include "native_commands_impl.inc"
 void UnitOrders::ApplyWaypointNetPacket(int, const vrv::satrts::WaypointPlanner::NetPacket &) {}
+static std::vector<int> pocketNetTeams;
+void UnitOrders::ApplyPocketNetAction(int team) { pocketNetTeams.push_back(team); }
+static std::vector<Handle> autoPocketUses;
+void UnitOrders::ApplyPocketAction(Handle craft, bool localAudio)
+{
+	Check(!localAudio,"a synced remote Portable Service Pod stays local to its owner");
+	autoPocketUses.push_back(craft);
+}
 static int runtimeReleases,killfeedReleases;
 static bool cosmeticReleaseOrder=true;
 static void ReleaseWorkshopRuntimeData() {cosmeticReleaseOrder=cosmeticReleaseOrder&&killfeedReleases>runtimeReleases;++runtimeReleases;}
@@ -423,17 +453,51 @@ int main()
 	for(int i = 0; i < 100; ++i) ui.UpdateCommandPanel();
 	Check(activations == previousActivations, "stable selection never toggles rows on later simulation ticks");
 	objects[0].cls = "CLASS_MORPHTANK";
+	ui.m_HealVars = true;
+	row7 = "Force Morph";
+	row8 = "Force UnMorph";
 	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = true;
 	active["|CommandPanel.Command7.Item.Text"] = active["|CommandPanel.Command8.Item.Text"] = true;
 	CheckRows(ui, 3, "Scion combat units get the tactical rows even when native morph rows are visible");
 	Check(!active["|CommandPanel.Command7.Item.Text"] && !active["|CommandPanel.Command8.Item.Text"],
 		"Force Morph and Unmorph captions cannot overlap Defend and Secure Pools");
+	{
+		const int beforeDefend=defended, beforeSecure=securedUnits;
+		Check(NativeCommandInput(commandCRC[2]),"Defend consumes the native Force Morph trigger");
+		ui.ApplyTacticalInput(10);
+		Check(defended==beforeDefend+1 && commands.back()=="control.command.cancel","physical Defend runs and closes its own panel");
+		row7="Unlock Morph";
+		ui.UpdateCommandPanel();
+		Check(NativeCommandInput(commandCRC[2]),"Defend also consumes the native Unlock Morph trigger");
+		Check(NativeCommandInput(commandCRC[3]),"Secure Pools consumes the native Force UnMorph trigger");
+		ui.ApplyTacticalInput(10);
+		Check(defended==beforeDefend+2 && securedUnits==beforeSecure+1,"both Scion tactical orders reach world zero");
+		defended=beforeDefend;
+		securedUnits=beforeSecure;
+		row7="Morphen erzwingen";row8="EntMorphen erzwingen";
+		ui.UpdateCommandPanel();
+		Check(NativeCommandInput(commandCRC[2]) && NativeCommandInput(commandCRC[3]),"localized Scion morph captions have the same exclusion");
+		vrv::input::TakeQueuedKeys();
+		row7="Native order";row8="Another native order";
+		ui.UpdateCommandPanel();
+		Check(!NativeCommandInput(commandCRC[2]) && !NativeCommandInput(commandCRC[3]),"unrelated native captions under tactical rows pass through");
+		vrv::input::TakeQueuedKeys();
+		row7="Force Morph";row8="Force UnMorph";
+	}
 	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = false;
+	ui.UpdateCommandPanel();
+	Check(!NativeCommandInput(commandCRC[2]) && !NativeCommandInput(commandCRC[3]),"stale hidden morph captions do not block native dispatch");
+	vrv::input::TakeQueuedKeys();
 	row2 = "Nav Bravo";
 	CheckRows(ui, 0, "nav submenu remains accessible");
 	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = true;ui.UpdateCommandPanel();
 	Check(active["|CommandPanel.Command7.Item.Text"] && active["|CommandPanel.Command8.Item.Text"],
 		"native navigation rows restore both captions when tactical ownership ends");
+	Check(!NativeCommandInput(commandCRC[2]) && !NativeCommandInput(commandCRC[3]) && vrv::input::TakeQueuedKeys()==0,
+		"visible nav digits retain native dispatch even if old morph captions linger");
+	row7=row8="";
+	ui.ClearTacticalInput();
+	ui.m_HealVars = false;
 	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = false;
 	ui.PanelKey(8, 10);
 	Check(commands.back() == "control.command.item8.trigger", "nav entry 8 remains a native command");
@@ -733,9 +797,13 @@ int main()
 	Check(ui.StartSecureOrder(2,remote,UnitDefense::SECURE_AGGRESSIVE,40)==200 && securedTurrets==oldTurrets+200,
 		"shared Secure accepts all200 turrets beyond old32 capture and96 registry limits");
 	Check(ui.StartDefendOrder(2,remote,80)==200,"turrets also accept the base-perimeter Defend role");
-	const int cancelledBeforeRefusal=cancelledHunts;
+	const int cancelledBeforeFallback=cancelledHunts;
 	turretPlacementAvailable=false;
-	Check(ui.StartDefendOrder(2,remote,80)==0 && cancelledHunts==cancelledBeforeRefusal,"a valid turret selection with no reachable Defend post preserves its previous Hunt orders");
+	Check(ui.StartDefendOrder(2,remote,80)==static_cast<int>(remote.size()) &&
+		cancelledHunts==cancelledBeforeFallback+static_cast<int>(remote.size()),
+		"turrets with no reachable post take native Defend and leave their previous Hunt jobs");
+	Check(std::all_of(objects.begin(),objects.end(),[](const Object& object){return object.command==CMD_DEFEND;}),
+		"every selected turret holds and defends in place when post assignment fails");
 	turretPlacementAvailable=true;
 	Check(localTeamReads==localReads&&selectionReads==selectedReads&&commands.size()==commandCount,
 		"all shared tactical entry points remain independent of local team, selection and UI commands");
@@ -996,10 +1064,39 @@ int main()
 	ui.UpdateCommandPanel();
 	Check(active["VrvCommand0On"]&&!active["VrvCommand0Off"],"producer On caption follows the immediate switch");
 	visible["|CommandPanel.Command0"]=true;
+	ui.ClearTacticalInput();
 	ui.UpdateCommandPanel();
-	Check(!active["VrvCommand0Off"]&&!active["VrvCommand0On"]&&!active["VrvCommandFOff"]&&!active["VrvCommandFOn"],
-		"non-Hadean AutoBuild row hides when a native 10th production item owns Command0");
-	Check(!ui.NativeCommandKey(0),"key 0 stays native when Command0 is occupied by a production item");
+	Check(active["VrvCommandFOn"]&&!active["VrvCommandFOff"]&&!active["VrvCommand0Off"]&&!active["VrvCommand0On"],
+		"T-1033: a native 10th production item moves the active AutoBuild row to slot 11 (F)");
+	Check(!ui.NativeCommandKey(0)&&AutoBuildToggleRequest()==0,
+		"T-1033: the moved row leaves the native key 0 alone and requests nothing from it");
+	Check(ui.m_AutoBuildUseKeyF&&ui.ToggleImmediateBuild()&&AutoBuildToggleRequest()==2&&values["vrv.orders.immediatefactory"]==0,
+		"T-1033: the slot 11 (F) row still toggles factory AutoBuild");
+	ui.ClearTacticalInput();
+	values["vrv.orders.immediatefactory"]=0;
+	ui.UpdateCommandPanel();
+	visible["|CommandPanel.Command0"]=false;
+	objects={{1,"CLASS_FACTORY",true},{1,"CLASS_NAVBEACON",true}};
+	objects[0].cfg="fbfact_vsr";
+	values["vrv.orders.immediatefactory"]=0;
+	ui.UpdateCommandPanel();
+	const auto forge=CapturePanelCommand(0,1,2,0,0,0,false);
+	Check(active["VrvCommand0Off"] && forge.sequences.size()==1 && GetHandle(forge.sequences[0])==GetHandle(1),
+		"Forge AutoBuild remains visible and captures only the factory when its drop-off is also selected");
+	objects[1].cls="CLASS_RECYCLER";
+	ui.UpdateCommandPanel();
+	Check(!active["VrvCommand0Off"] && CapturePanelCommand(0,1,2,0,0,0,false).sequences.empty(),
+		"two selected producers leave AutoBuild ambiguous");
+	objects={{1,"CLASS_TURRETTANK",true},{1,"CLASS_NAVBEACON",true}};
+	const auto guardian=CapturePanelCommand(8,1,0,0,100,0,false);
+	Check(guardian.sequences.size()==1 && GetHandle(guardian.sequences[0])==GetHandle(1),
+		"Secure Pools carries the selected Guardian without the accompanying nav object");
+	objects={{1,"CLASS_WINGMAN",true},{1,"CLASS_WINGMAN",true},{1,"CLASS_NAVBEACON",true}};
+	const auto warriors=CapturePanelCommand(8,1,1,0,100,0,false);
+	Check(warriors.sequences.size()==2 && GetHandle(warriors.sequences[0])==GetHandle(1) &&
+		GetHandle(warriors.sequences[1])==GetHandle(2),
+		"Secure Pools keeps the whole Warrior squad when a nav object shares its selection");
+	visible["|CommandPanel.Command0"]=true;
 	// T-993: Hadean producers keep AutoBuild on slot 11 (key F), leaving key 0 native for Krahanos.
 	ui.ClearTacticalInput();
 	objects={{1,"CLASS_FACTORY",true}};objects[0].cfg="ebfact2_vsr";
@@ -1703,6 +1800,42 @@ int main()
 		medicUi.UpdateCommandPanel();
 		Check(!active["VrvCommand5Medic"] && !active["VrvCommand7Medic"] && !vrv::input::RowListed(5),
 			"combat craft never show medic rows or claim key 5");
+		// T-1025: Portable Service Pod packet {7} travels through native history and
+		// BUILD_DELAY (79) / MIN_SCAVENGERS (82) are Commander-scoped MPI options.
+		pocketNetTeams.clear();
+		network=true;world=0;
+		deliver(medicUi,historyA,{7},nativeTurn++);
+		Check(pocketNetTeams.size()==1 && pocketNetTeams[0]==2,"MPI packet {7} delivers Portable Service Pod action for authenticated team");
+		autoPocketThresholds.clear();autoPocketUses.clear();
+		deliver(medicUi,historyA,{7,34,50,25},nativeTurn++);
+		deliver(medicUi,historyA,{7,1,101,25},nativeTurn++);
+		Check(autoPocketThresholds.empty() && autoPocketUses.empty(),"automatic pod rejects stale craft and invalid thresholds");
+		autoPocketAvailable=false;
+		deliver(medicUi,historyA,{7,1,50,25},nativeTurn++);
+		Check(autoPocketThresholds==std::vector<int>({HandleFor(1),50,25}) && autoPocketUses.empty(),
+			"automatic pod rechecks readiness and both thresholds on receipt");
+		autoPocketAvailable=true;
+		deliver(medicUi,historyA,{7,1,50,25},nativeTurn++);
+		Check(autoPocketUses==std::vector<Handle>({HandleFor(1)}) && pocketNetTeams.size()==1,
+			"a ready automatic pod spends one charge for the authenticated remote pilot");
+		s_RollRules={};
+		deliver(medicUi,historyA,{8,280,1100,44,1,0},nativeTurn++);
+		Check(s_RollRules[2]==AirRollValues{280,1100,44,1,0,1,1,8,15,140} && s_RollRules[1]==AirRollValues{},
+			"Air Roll settings apply only to the authenticated sender's craft");
+		deliver(medicUi,historyA,{8,250,1000,41,0,1,0,1,7,20,160},nativeTurn++);
+		const AirRollValues incoming{250,1000,41,0,1,0,1,7,20,160};
+		Check(s_RollRules[2]==incoming && s_RollRules[1]==AirRollValues{},
+			"the sender alone receives the new switch, height ramp and smoothing");
+		deliver(medicUi,historyA,{8,280,1100,44,1},nativeTurn++);
+		deliver(medicUi,historyA,{8,361,1100,44,0,1},nativeTurn++);
+		deliver(medicUi,historyA,{8,250,1000,41,0,1,0,1,7,20,321},nativeTurn++);
+		Check(s_RollRules[2]==incoming,
+			"truncated and out-of-range Air Roll settings preserve the last accepted tuning");
+		Check(vrv::orders::ScopeOf(VrvPreferences::BUILD_DELAY)==vrv::orders::OptionScope::Commander &&
+			vrv::orders::ScopeOf(VrvPreferences::MIN_SCAVENGERS)==vrv::orders::OptionScope::Commander &&
+			vrv::orders::CanEdit(VrvPreferences::BUILD_DELAY,false,true) &&
+			!vrv::orders::CanEdit(VrvPreferences::MIN_SCAVENGERS,false,false),
+			"AutoBuild delay and minimum scavengers are Commander-scoped in MPI");
 		medicUi.ClearTacticalInput();vrv::orders::stream.Clear();
 	}
 	printf("PASS: %d executed slider-boundary, native MPI and command-panel transition checks.\n", checks);

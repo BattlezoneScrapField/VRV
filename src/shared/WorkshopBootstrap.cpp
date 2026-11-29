@@ -44,6 +44,7 @@
 #include "EngineMessages.h"
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -248,7 +249,12 @@ bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<st
         return false;
     }
 #endif
-    if(!VrvPreferences::LodModels()) {
+    const bool wantLods=VrvPreferences::LodModels();
+    const bool network=IsNetworkOn();
+    // MPI parity: keep [Lod1]/[Lod2] ODF projection uniform across all network
+    // peers so local graphics settings never cause asset checksum kicks; toggle
+    // local LOD rendering via the engine's client-only LOD gate instead.
+    if(!wantLods && !network) {
         VrvLog("LOD models: off in the player's settings");
         return false;
     }
@@ -284,7 +290,8 @@ bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<st
         if(store.changed && !WriteStoreFile(listPath,vrv::meshlod::StoreText(store))) VrvLog("LOD models: the list could not be kept");
         bool open=false;
         if(auto* image=vrv::messages::VerifiedImage(GetModuleHandleW(nullptr))) {
-            open=vrv::lodgate::Open(image,[](unsigned char* at,unsigned char value) {
+            const unsigned char targetLimit=wantLods?vrv::lodgate::kOpen:vrv::lodgate::kStock[vrv::lodgate::kLimitAt];
+            open=vrv::lodgate::SetLimit(image,targetLimit,[](unsigned char* at,unsigned char value) {
                 DWORD old=0;
                 if(!VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old)) return false;
                 *at=value;
@@ -296,7 +303,7 @@ bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<st
         }
         VrvLog("LOD models: %d classes, %d models (%d made now, %d refused; triangles %u -> %u, %u; %u MB written), %s",
             stats.odfs,stats.models,stats.made,stats.refused,static_cast<unsigned>(stats.triangles),static_cast<unsigned>(stats.lod1),static_cast<unsigned>(stats.lod2),
-            static_cast<unsigned>(stats.bytes/(1024*1024)),open?"drawn at every detail setting":"the engine's switch not found: drawn below High only");
+            static_cast<unsigned>(stats.bytes/(1024*1024)),!wantLods?"uniform MPI ODFs kept, stock local detail gate":(open?"drawn at every detail setting":"the engine's switch not found: drawn below High only"));
         return true;
     } catch(const std::exception& error) {
         VrvLog("LOD models: the game's own full models (%s)",error.what());
@@ -315,13 +322,12 @@ std::vector<std::filesystem::path> CurrentSourceRoots()
     return AiSourceRoots(ReadResource("vrv_ai_roots.list"),{WorkshopRoot(ownModule),WorkshopRoot(executable)},
         executable.parent_path()/"bz2r_res",std::filesystem::path(profile)/"addon");
 }
-std::map<std::string,std::string> CurrentAiOriginals()
+std::map<std::string,std::string> CurrentAiOriginals(const std::set<std::string>& names)
 {
     using namespace vrv::runtime;
-    const auto roots=CurrentSourceRoots();
     std::map<std::string,std::string> originals;
     size_t bytes=0;
-    for(const auto& name:DiscoverOdfs(roots)) {
+    for(const auto& name:names) {
         // Filesystem traversal supplies names only. The clean VFS chooses the
         // actual bytes so addon/dependency search priority remains the engine's.
         auto text=ReadResource(name);
@@ -406,6 +412,13 @@ void PreloadLocalObjects()
 	// The first free pod is built during a simulation turn, not mission setup.
 	// Warm its projected object class before that first minute-boundary build.
 	if(DoesFileExist("vrv_free_servicepod.odf")) PreloadODF("vrv_free_servicepod");
+	// GBD 2.0.200: preload Factory Dropoff and Flag Stands to prevent late-loading hiccups in MP.
+	for(const char* common : {"ibdrop","fbdrop","ebdrop","cbdrop","ioflag01","foflag01"})
+	{
+		char odfFile[48];
+		sprintf_s(odfFile, "%s.odf", common);
+		if(DoesFileExist(odfFile)) PreloadODF(common);
+	}
 }
 
 void PreloadAssets()
@@ -916,7 +929,46 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
         return false;
     }
 }
-bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(hitmarkers,"hitmarkers",files,cfg,generation,true);}
+// Accumulating cosmetic streams (Killfeed, Hitmarkers) retain earlier generated
+// textures/CFGs across generations. Reuse ONE RuntimeSession folder and ONE flat
+// VFS stream (vrv_<family> -> vrv_runtime) instead of stacking 12+ chained streams
+// and Session-* folders per match (T-1028).
+static bool MountAccumulatingFiles(HitmarkerStream& owner,const char* family,const std::map<std::string,std::string>& Files,const std::string& Cfg)
+{
+    if(!activeRuntimeSession) return false;
+    try {
+        const std::string stream=std::string("vrv_")+family;
+        std::vector<std::string> names;
+        names.reserve(Files.size());
+        for(const auto& file:Files) names.push_back(file.first);
+        if(owner.sessions.empty()) {
+            owner.sessions.push_back(std::make_unique<vrv::runtime::RuntimeSession>(activeRuntimeSession->Path().parent_path(),names));
+            owner.sessions.front()->RetainFiles();
+            auto& session=*owner.sessions.front();
+            for(const auto& file:Files) WriteFile(session.Path()/file.first,file.second);
+        } else {
+            auto& session=*owner.sessions.front();
+            std::set<std::string> preexisting;
+            for(const auto& file:Files) if(session.OwnsFile(file.first)) preexisting.insert(file.first);
+            session.AdoptFiles(names);
+            for(const auto& file:Files) {
+                const auto path=session.Path()/file.first;
+                if(preexisting.count(file.first) && std::filesystem::exists(path)) RewriteOwnedFile(path,file.second);
+                else WriteFile(path,file.second);
+            }
+        }
+        auto& session=*owner.sessions.front();
+        ExecMount(PresentationMount(stream,session.Path().filename().string(),owner.stream,false));
+        owner.stream=stream;
+        if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new presentation file is not found");
+        IFace_ExecScaled(Cfg.c_str(),false);
+        return true;
+    } catch(const std::exception& error) {
+        VrvLog("Presentation (%s): the files could not be mounted (%s)",family,error.what());
+        return false;
+    }
+}
+bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int){return MountAccumulatingFiles(hitmarkers,"hitmarkers",files,cfg);}
 bool MountHitmarkerSound(const std::string& bytes,std::string& name)
 {
     if(!activeRuntimeSession||bytes.empty()||hitmarkerSoundCount>=2048||bytes.size()>64*1024*1024-hitmarkerSoundBytes)return false;
@@ -947,7 +999,7 @@ bool UseKillfeedFiles(const std::string& cfg)
         IFace_ExecScaled(cfg.c_str(),false);return true;
     }catch(const std::exception& error){VrvLog("Killfeed cached layout unavailable (%s)",error.what());return false;}
 }
-bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(killfeedFiles,"killfeed",files,cfg,generation,true);}
+bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int){return MountAccumulatingFiles(killfeedFiles,"killfeed",files,cfg);}
 bool MountDamageDirectionFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(damageDirectionFiles,"damage_direction",files,cfg,generation);}
 bool MountAvionicsFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(avionicsFiles,"avionics",files,cfg,generation);}
 // The track tone sits in the avionics stream. Make it the active stream again
@@ -1000,12 +1052,23 @@ bool PrepareWorkshopRuntimeData()
         // Release only after the engine has stopped resolving this projection.
         if(activeRuntimeSession) activeRuntimeSession->RemoveFilesOnRelease();
         activeRuntimeSession.reset();
+        const bool hasAiPolicy=DoesFileExist("vrv_ai_policy.ini");
+        const auto discovered=DiscoverSources(CurrentSourceRoots(),PlanSources|(hasAiPolicy?ObjectSources:0u));
+        std::map<std::string,std::string> aips;
+        for(const auto& name:discovered.plans) aips.emplace(name,ReadResource(name));
+        // VFS reads stay on this thread. The worker only transforms the
+        // immutable plan texts while ODFs, models, audio and UI are prepared.
+        const auto projectPlans=[&aips] {return vrv::layout::ProjectAips(aips);};
+        std::future<std::map<std::string,std::string>> plans;
+        try {plans=std::async(std::launch::async,projectPlans);}
+        catch(const std::system_error&) {} // If a worker cannot start, project at the usual mount boundary.
+        lap("source scan/AIP read");
         std::map<std::string,std::string> projected;
         // Every ODF the game has, for the weapon effects after the death effects.
         std::map<std::string,std::string> sourceOdfs;
         size_t total=0;
-        if(DoesFileExist("vrv_ai_policy.ini")) {
-            sourceOdfs=CurrentAiOriginals();
+        if(hasAiPolicy) {
+            sourceOdfs=CurrentAiOriginals(discovered.objects);
             const auto& originals=sourceOdfs;
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
             const auto readGame=[](const std::string& name) {
@@ -1023,6 +1086,7 @@ bool PrepareWorkshopRuntimeData()
                 return readGame(name);
             };
             VrvLog("Deploy zones: %d deployable/constructor ODF(s) no longer run extra build-zone rejection",ProjectDeployZone(originals,projected));
+            VrvLog("GBD 2.0.200 ODF fixes: %d stock definition(s) patched deterministically",ProjectGbd200Fixes(originals,projected));
             VrvLog("Weapon audio: %d file(s) projected from the engine's current VFS",ProjectWeaponAudio(originals,projected,readAudio));
             // Classic wrecks in place of the engine's crash models (ClassicWrecks.h).
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
@@ -1170,20 +1234,6 @@ bool PrepareWorkshopRuntimeData()
         // (buildItem10) native. Keep Hadean [FactoryClass] buildItem1..10 intact so
         // VRV Orders and AutoBuild see every factory unit.
         VrvLog("Hadean factory build items kept native (AutoBuild uses slot 11 F)");
-        std::map<std::string,std::string> aips;
-        for(const auto &name:DiscoverAips(CurrentSourceRoots())) aips.emplace(name,ReadResource(name));
-        auto layouts=vrv::layout::ProjectAips(aips);
-        for(auto &file:layouts) {
-            projected.emplace(file.first,std::move(file.second));
-            // AIP Lua callbacks are keyed by the exact AIP basename.
-            const auto split=file.first.find('_',9);
-            const auto source=file.first.substr(split+1);
-            const auto sourceLua=source.substr(0,source.size()-4)+".lua";
-            if(DoesFileExist(sourceLua.c_str()))
-                projected.emplace(file.first.substr(0,file.first.size()-4)+".lua",ReadResource(sourceLua));
-        }
-        lap("aip");
-        VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
         projected.emplace("bzgame_keys.cfg",ProjectKeys(ReadResource("bzgame_keys.cfg"),ReadResource("vrv_runtime_keys.cfg")));
         projected.emplace("vrv_nativejet_keys.cfg","// Native Jet bindings are selected by the local player's controls.\r\n");
         const auto commandSource=ReadResource("bzgame_command.cfg"), commandRows=ReadResource("vrv_runtime_command.cfg");
@@ -1200,6 +1250,8 @@ bool PrepareWorkshopRuntimeData()
         projected.emplace("bzescape.cfg",ProjectEscape(ReadResource("bzescape.cfg"),false));
         projected.emplace("bznopause.cfg",ProjectEscape(ReadResource("bznopause.cfg"),true));
         if(DoesFileExist("bzescape_play.cfg")) projected.emplace("bzescape_play.cfg",ProjectPlayPage(ReadResource("bzescape_play.cfg")));
+        if(DoesFileExist("bznopause_game.cfg")) projected.emplace("bznopause_game.cfg",ProjectNoPauseGame(ReadResource("bznopause_game.cfg")));
+        if(DoesFileExist("bzescape_load.cfg")) projected.emplace("bzescape_load.cfg",ProjectEscapeLoad(ReadResource("bzescape_load.cfg")));
         // The jet's and shield's bands along the hull and ammo gauge
         // (GaugeHud.h) and the target's bars along its camera view, for this
         // window and the player's view settings (TargetHud.h), at the HUD
@@ -1261,6 +1313,18 @@ bool PrepareWorkshopRuntimeData()
             std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         lap("ui");
+        auto layouts=plans.valid()?plans.get():projectPlans();
+        for(auto& file:layouts) {
+            projected.emplace(file.first,std::move(file.second));
+            // AIP Lua callbacks are keyed by the exact AIP basename.
+            const auto split=file.first.find('_',9);
+            const auto source=file.first.substr(split+1);
+            const auto sourceLua=source.substr(0,source.size()-4)+".lua";
+            if(DoesFileExist(sourceLua.c_str()))
+                projected.emplace(file.first.substr(0,file.first.size()-4)+".lua",ReadResource(sourceLua));
+        }
+        lap("AIP wait/aliases");
+        VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
         // Read every original before mounting output. Refreshing the same game
         // session can never read back its own silenced ODFs as source data.
         total=0;
@@ -1277,7 +1341,7 @@ bool PrepareWorkshopRuntimeData()
         for(const auto& file:projected) outputs.push_back(file.first);
         pendingSession=std::make_unique<RuntimeSession>(runtime,outputs);
         const auto& session=pendingSession->Path();
-        for(const auto& file:projected) WriteFile(session/file.first,file.second);
+        StageRuntimeFiles(*pendingSession,projected,[](const auto& path,const auto& data) {WriteFile(path,data);});
         lap("write");
         const auto leafAscii=session.filename().string();
         const auto configName=leafAscii+".cfg";

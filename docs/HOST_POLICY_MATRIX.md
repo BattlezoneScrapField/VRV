@@ -7,26 +7,26 @@ Wiring status is derived from carrier reads in `vrv/src` outside the header defi
 
 | id | label | scope | carrier bit | named producer/consumer | wiring |
 | --- | --- | --- | --- | --- | --- |
-| jet | Craft jet | Gameplay | Bit(Jet) | UnitOrders.cpp/EngineJet.h | UNWIRED |
-| shields | Craft shields | Gameplay | Bit(Shields) | UnitOrders.cpp/ShieldCore.h | UNWIRED |
-| orders | VRV tactical commands | Gameplay | Bit(TacticalOrders) | UnitOrders.cpp | UNWIRED |
-| autobuild | Automatic production | Gameplay | Bit(AutoBuild) | UnitOrders.cpp | UNWIRED |
-| autopods | Automatic repair pods | Gameplay | Bit(AutoPods) | UnitOrders.cpp | UNWIRED |
-| repair | Automatic repair trips | Gameplay | Bit(AutoRepair) | UnitOrders.cpp/HuntTactics.cpp/UnitDefense.cpp | UNWIRED |
-| cpu | VRV computer tactics | Gameplay | Bit(CpuTactics) | CpuDirector.cpp/CpuTactics.h | UNWIRED |
-| aces | Hover aces | Gameplay | Bit(HoverAces) | UnitOrders.cpp/NativeHover.h | UNWIRED |
-| wrecks | VRV wreck motion | Gameplay | Bit(Wrecks) | ClassicWrecks.cpp | UNWIRED |
-| satorders | Satellite order queues | Gameplay | Bit(SatelliteOrders) | UnitOrders.cpp/SatelliteRtsHost.cpp | UNWIRED |
-| descent | Pilot descent correction | Gameplay | Bit(PilotDescent) | PilotFallingPhysics.h | UNWIRED |
-| hitmarkers | Hitmarkers | Presentation | Bit(Hitmarkers) | HitmarkerHost.cpp | UNWIRED |
-| hitsounds | Hit sounds | Presentation | Bit(HitSounds) | HitmarkerHost.cpp | UNWIRED |
-| announcer | Announcer | Presentation | Bit(Announcer) | AnnouncerHost.cpp | UNWIRED |
-| killfeed | Killfeed | Presentation | Bit(Killfeed) | KillfeedHost.cpp | UNWIRED |
-| targethud | VRV target information | Presentation | Bit(TargetHud) | UnitOrders.cpp/TargetHud.h | UNWIRED |
-| screenfx | VRV screen effects | Presentation | Bit(ScreenEffects) | UnitOrders.cpp | UNWIRED |
-| jetfx | VRV jet effects | Presentation | Bit(JetEffects) | UnitOrders.cpp | UNWIRED |
-| shieldfx | Shield effects | Presentation | Bit(ShieldEffects) | UnitOrders.cpp | UNWIRED |
-| wreckaudio | VRV wreck audio | Presentation | Bit(WreckAudio) | ClassicWrecks.cpp | UNWIRED |
+| jet | Craft jet | Gameplay | Bit(Jet) | UnitOrders.cpp/EngineJet.h | WIRED (T-1025) |
+| shields | Craft shields | Gameplay | Bit(Shields) | UnitOrders.cpp/ShieldCore.h | WIRED (T-1025) |
+| orders | VRV tactical commands | Gameplay | Bit(TacticalOrders) | UnitOrders.cpp | WIRED (T-1025) |
+| autobuild | Automatic production | Gameplay | Bit(AutoBuild) | UnitOrders.cpp | WIRED (T-1025) |
+| autopods | Automatic repair pods | Gameplay | Bit(AutoPods) | UnitOrders.cpp | WIRED (T-1025) |
+| repair | Automatic repair trips | Gameplay | Bit(AutoRepair) | UnitOrders.cpp/HuntTactics.cpp/UnitDefense.cpp | WIRED (T-1025) |
+| cpu | VRV computer tactics | Gameplay | Bit(CpuTactics) | CpuDirector.cpp/CpuTactics.h | WIRED (T-1025) |
+| aces | Hover aces | Gameplay | Bit(HoverAces) | CpuDirector.cpp/HoverAces.cpp/NativeHover.h | WIRED (T-1025) |
+| wrecks | VRV wreck motion | Gameplay | Bit(Wrecks) | ClassicWrecks.cpp | WIRED (T-1025) |
+| satorders | Satellite order queues | Gameplay | Bit(SatelliteOrders) | UnitOrders.cpp/SatelliteRtsHost.cpp | WIRED (T-1025) |
+| descent | Pilot descent correction | Gameplay | Bit(PilotDescent) | DllBase.cpp/PilotFallingPhysics.h | WIRED (T-1025) |
+| hitmarkers | Hitmarkers | Presentation | Bit(Hitmarkers) | HitmarkerHost.cpp | WIRED (T-1025) |
+| hitsounds | Hit sounds | Presentation | Bit(HitSounds) | HitmarkerHost.cpp | WIRED (T-1025) |
+| announcer | Announcer | Presentation | Bit(Announcer) | AnnouncerHost.cpp | WIRED (T-1025) |
+| killfeed | Killfeed | Presentation | Bit(Killfeed) | KillfeedHost.cpp | WIRED (T-1025) |
+| targethud | VRV target information | Presentation | Bit(TargetHud) | UnitOrders.cpp/TargetHud.h | WIRED (T-1025) |
+| screenfx | VRV screen effects | Presentation | Bit(ScreenEffects) | UnitOrders.cpp/DamageDirectionHost.cpp | WIRED (T-1025) |
+| jetfx | VRV jet effects | Presentation | Bit(JetEffects) | UnitOrders.cpp | WIRED (T-1025) |
+| shieldfx | Shield effects | Presentation | Bit(ShieldEffects) | UnitOrders.cpp | WIRED (T-1025) |
+| wreckaudio | VRV wreck audio | Presentation | Bit(WreckAudio) | ClassicWrecks.cpp | WIRED (T-1025) |
 | camera | Camera and input preferences | Local | — | GamePrefs.h/SatelliteViewSettings.h | N/A (non-bit classification) |
 | theme | Themes and crosshairs | Local | — | GamePrefs.h/CrosshairHost.cpp | N/A (non-bit classification) |
 | audiofiles | Local sound packs | Local | — | Extras.h/Prepare-LocalCombatSounds.ps1 | N/A (non-bit classification) |
@@ -53,12 +53,10 @@ Wiring status is derived from carrier reads in `vrv/src` outside the header defi
 
 ## Current authority status
 
-- Foundation gates PASS: `Test-HostPolicy.ps1` (985 checks), `Test-EngineHostCommands.ps1` (663 checks).
-- No source consumer reads the `VRVHP1` carrier; `HostPolicyMenu.h` awaits a native backend; no launch adapter is wired.
-- Therefore no switch is advertised as host-enforced yet. All 20 bit-bearing switches remain UNWIRED at their producers/consumers.
-- Closing the audit with this matrix does NOT claim any gameplay switch is implemented, synchronized or accepted.
+- Runtime consumers read `vrv::hostpolicy::SessionEffective(...)`. `PrepareHostPolicy` reads the `VRVHP1` carrier from `network.session.svar15`. `UnitOrders::TransferExtendedRules` restores the saved policy on load and MPI late join from `HNTZ` and `HNU1` saves. The native lobby publisher and paired acceptance are tracked by T-979.
+- Explicitly excluded from MPI (IA-only by policy): Death Ragdoll (`WorkshopBootstrap.cpp`, `DeathRagdollHost.h`) and VRV Tactical Radar (`AvionicsHost.cpp`).
+- `HostPolicyMenu.h` remains decoupled pending a native lobby UI backend.
 
 ## Acceptance still owed (separate Work)
 
-- Wire each bit-bearing switch into its named producer/consumer with red/green authority tests.
-- Paired two-client MPI acceptance: lobby role and launch-state capture plus receive-side carrier authority proof. `Start-MpiPair.ps1 -CheckOnly` currently fails (candidate overlays removed) and `SbieSvc` is stopped; this is an operator/physical step.
+- Paired two-client physical MPI launch acceptance (`T-979`): live lobby role and launch-state capture plus receive-side carrier authority proof across two BZCC processes (`Start-MpiPair.ps1` / `SbieSvc` operator step).

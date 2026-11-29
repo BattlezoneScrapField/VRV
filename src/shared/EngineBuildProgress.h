@@ -18,12 +18,17 @@ inline constexpr Site ReaderSites[]={
     {0x107fc,{0x8b,1,0x56,0x8b,0x71,0x0c,0x85,0xc0,0x75,4,0x33,0xd2,0xeb,2,0x8b,0x10,0x8b,0x42,8,0x8b,0xce,0xc1,0xe9,2,0x83,0xe6,3,0x48,0x23,0xc8,0x8b,0x42,4,0x8b,4,0x88,0x8d,4,0xb0,0x5e,0xc3},41}
 };
 inline unsigned char* VerifiedReader(HMODULE module) {
+    if(!module) return nullptr;
+    static HMODULE verifiedLive=nullptr;
+    if(module==verifiedLive && module==GetModuleHandleW(nullptr))
+        return reinterpret_cast<unsigned char*>(module);
     auto* image=messages::VerifiedImage(module);if(!image) return nullptr;
     for(const auto& site:ReaderSites)
         if(!messages::Readable(image+site.rva,site.size) || std::memcmp(image+site.rva,site.bytes,site.size)) return nullptr;
     if(!messages::Readable(image+0x19bd98,5) || image[0x19bd98]!=0xbe ||
        *reinterpret_cast<unsigned char* const*>(image+0x19bd99)!=image+0x827770 ||
        !messages::Readable(image+0x39a250,11) || std::memcmp(image+0x39a250,"~1234567890",11)) return nullptr;
+    if(module==GetModuleHandleW(nullptr)) verifiedLive=module;
     return image;
 }
 template<class T> inline bool Read(const unsigned char* object,size_t offset,T& value) {

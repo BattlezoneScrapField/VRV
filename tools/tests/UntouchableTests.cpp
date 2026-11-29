@@ -127,6 +127,46 @@ int main()
 	Reset();
 	Check(States().empty(), "Reset clears all handles");
 
+	// 8. T-1025: Save/join baseline recovery prevents double-compounding native-saved
+	//    boosted Hover/Tracked physics floats on load, and restores stock values on hit.
+	{
+		State loadedHover;
+		loadedHover.moveSeconds = kRAMP_SECONDS; // +25% bonus
+		loadedHover.loadedAppliedBonus = 0.25f;
+		// Native save serialized already-boosted (+25%) HoverParameters:
+		float savedHover[kHOVER_FIELDS] = { 2.0f, 6.25f, 1.0f, 25.0f, 10.0f, 0.2f, 0.1f, 0.1f, 0.1f,
+			37.5f, 25.0f, 20.0f, 30.0f, 50.0f, 3.75f, 3.125f, 7.5f, 18.75f };
+		ApplyHover(loadedHover, savedHover);
+		Check(Near(savedHover[9], 37.5f) && Near(savedHover[17], 18.75f) && Near(loadedHover.hoverBase[9], 30.0f),
+			"loaded Hover parameters recover exact unboosted baseline without double-compounding");
+		NoteDamage(loadedHover);
+		ApplyHover(loadedHover, savedHover);
+		Check(Near(savedHover[9], 30.0f) && Near(savedHover[17], 15.0f),
+			"post-load damage resets Hover parameters back to original stock baseline");
+
+		State loadedTracked;
+		loadedTracked.moveSeconds = kRAMP_SECONDS; // +25% bonus
+		loadedTracked.loadedAppliedBonus = 0.25f;
+		float savedTracked[kTRACKED_FIELDS] = { 2.5f, 2.0f, 5.0f, 15.0f, 10.0f, 12.5f };
+		ApplyTracked(loadedTracked, savedTracked);
+		Check(Near(savedTracked[3], 15.0f) && Near(savedTracked[5], 12.5f) && Near(loadedTracked.trackedBase[3], 12.0f),
+			"loaded Tracked parameters recover exact unboosted baseline without double-compounding");
+		NoteDamage(loadedTracked);
+		ApplyTracked(loadedTracked, savedTracked);
+		Check(Near(savedTracked[3], 12.0f) && Near(savedTracked[5], 10.0f),
+			"post-load damage resets Tracked parameters back to original stock baseline");
+
+		// T-1025: Reset() clears live state without wiping Pending() loaded between LoadTail and PostLoadTail.
+		Pending().clear();
+		SavedState p; p.handle = 77; p.state.moveSeconds = 60.0;
+		Pending().push_back(p);
+		States()[77].moveSeconds = 10.0;
+		Reset();
+		Check(States().empty() && Pending().size() == 1 && Pending()[0].handle == 77 && Pending()[0].state.moveSeconds == 60.0,
+			"Reset clears live Untouchable state while preserving Pending save/join records");
+		Pending().clear();
+	}
+
 	printf("%s: %d Untouchable checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

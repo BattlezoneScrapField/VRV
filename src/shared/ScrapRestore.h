@@ -16,6 +16,7 @@
 // ScrapRestoreHost.h.
 #include <cmath>
 #include <map>
+#include <vector>
 #include "PocketService.h"
 
 namespace vrv
@@ -159,6 +160,20 @@ namespace vrv
 		inline void Reset()
 		{
 			States().clear();
+		}
+
+		// Saved scrap cooldowns waiting between LoadTail and PostLoadTail for
+		// handle conversion; left untouched by Reset().
+		static const int kMAX_SAVED = 4096;
+		struct SavedState
+		{
+			int handle = 0;
+			double cooldown = 0.0;
+		};
+		inline std::vector<SavedState> &Pending()
+		{
+			static std::vector<SavedState> pending;
+			return pending;
 		}
 	}
 }

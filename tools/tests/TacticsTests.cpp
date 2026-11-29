@@ -27,6 +27,7 @@ struct Obj
 	Vector pos, where;
 	Handle who = 0;
 	float health = 1.0f, speed = 40.0f, shot = 0.0f, ammo = 1.0f, maxAmmo = 0.0f;
+	long maxHealth = 1;
 };
 static std::vector<Obj> world(1);
 static std::map<std::string, Vector> paths;
@@ -64,9 +65,11 @@ static void GetPosition(Handle h, Vector &v) { v = world[h].pos; }
 static float GetHealth(Handle h) { return world[h].health; }
 static float GetAmmo(Handle h) { return world[h].ammo; }
 static float GetMaxAmmo(Handle h) { return world[h].maxAmmo; }
-// T-911: a pocket charge restores hull and ammo as a service pod does.
-static float GetMaxHealth(Handle) { return 1.0f; }
-static void SetCurHealth(Handle h, float value) { world[h].health = value; }
+// T-911, T-1030: a pocket charge restores hull and ammo as a service pod does.
+static long GetMaxHealth(Handle h) { return (h > 0 && h < (Handle)world.size() && world[h].maxHealth > 1) ? world[h].maxHealth : 1; }
+static long GetCurHealth(Handle h) { const long m = GetMaxHealth(h); return (m > 1) ? (long)(world[h].health * (float)m + 0.5f) : (long)world[h].health; }
+static long GetCurAmmo(Handle h) { return (long)world[h].ammo; }
+static void SetCurHealth(Handle h, long value) { const long m = GetMaxHealth(h); world[h].health = (m > 1) ? ((float)value / (float)m) : (float)value; }
 static void SetCurAmmo(Handle h, long value) { world[h].ammo = (float)value; }
 static bool IsBusy(Handle h) { return IsAround(h) && !world[h].idle; }
 static bool IsTeamAllied(int a, int b) { return (a == b) || allied[a][b]; }
@@ -1135,6 +1138,84 @@ int main()
 			DistanceXZ(world[rig].where, world[pod].pos) > 5.0f,
 			"a rig with a build keeps building at low hull, it does not go to the pod");
 		(void)mine;
+	}
+
+	// T-1030 (SRC-903): AI craft driving back to base/pod for repair or rearm
+	// keep activating Portable Service Pod across the entire trip while charges
+	// remain (stopping the trip early once restored), and skip immediately when
+	// 0 charges remain.
+	Reset(4);
+	{
+		const Handle pod = Add(CPU, "CLASS_POWERUP_SERVICE", "ibpod", 70.0f, 30.0f);
+		CpuTactics t;
+		int turn = 2000;
+		scrap[CPU] = 100;
+		now = 200.0f;
+		vrv::pocket::Reset();
+		vrv::combat::LastHits().clear();
+		Prepare(t, CpuTactics::HARD, turn);
+		Check(t.StartRaid(CPU, t.m_View[CPU]), "T-1030: raid starts");
+		CpuTactics::Op *o = FirstOp(t, CpuTactics::OP_RAID);
+		const Handle heavy = o ? o->units[0] : 0;
+		Check(heavy != 0, "T-1030: raid has a craft");
+		world[heavy].maxHealth = 4000;
+		world[heavy].health = 0.15f; // 600 / 4000 HP
+		vrv::combat::LastHits()[heavy].at = now - 2.0; // hit 2 s ago -> blocked initially
+		Tick(t, turn);
+		Check(!t.Owns(heavy) && world[heavy].cmd == CMD_GO && DistanceXZ(world[heavy].where, world[pod].pos) < 1.0f,
+			"T-1030: recently hit hurt craft leaves raid to drive for service");
+		Check(vrv::pocket::Of(heavy).charges == 2 && world[heavy].health < 0.20f,
+			"T-1030: hit-blocked craft spends no charge while driving under fire");
+		// 16 s later along the trip: hit block cleared -> Charge 1 fires (+1500 -> 2100/4000 = 52.5%).
+		now += 16.0f;
+		Tick(t, turn);
+		Check(vrv::pocket::Of(heavy).charges == 1 && world[heavy].health > 0.50f && world[heavy].health < 0.55f,
+			"T-1030: Charge 1 activates along the trip back to base once hit block ends");
+		Check(world[heavy].cmd == CMD_GO, "T-1030: partially repaired heavy craft keeps driving toward base");
+		// Still in cooldown 30 s later: no second use yet.
+		vrv::pocket::Tick(vrv::pocket::Of(heavy), 30.0);
+		now += 30.0f;
+		Tick(t, turn);
+		Check(vrv::pocket::Of(heavy).charges == 1 && world[heavy].cmd == CMD_GO,
+			"T-1030: craft waits for 60 s cooldown before spending Charge 2");
+		// 30 s more (60 s total cooldown): Charge 2 fires (+1500 -> 3600/4000 = 90%) -> restored -> trip stops!
+		vrv::pocket::Tick(vrv::pocket::Of(heavy), 30.0);
+		now += 30.0f;
+		Tick(t, turn);
+		Check(vrv::pocket::Of(heavy).charges == 0 && world[heavy].health >= 0.89f,
+			"T-1030: Charge 2 activates later on the same trip back to base");
+		Check(world[heavy].cmd == CMD_NONE, "T-1030: restored craft cancels its base-return trip early");
+
+		// Native CMD_GET_REPAIR craft (unowned by any op, e.g. AIP unit) with
+		// charges fires on its trip and cancels once restored.
+		const Handle nat = Add(CPU, "CLASS_HOVER", "fvscout", 500.0f, 50.0f);
+		notFree.push_back(nat);
+		world[nat].maxHealth = 2000;
+		world[nat].health = 0.25f; // 500/2000 -> +1500 = 2000/2000 = 100%
+		world[nat].cmd = CMD_GET_REPAIR;
+		world[nat].idle = false;
+		vrv::pocket::Of(nat).charges = 1;
+		vrv::pocket::Of(nat).cooldown = 0.0;
+		now += 20.0f;
+		Tick(t, turn);
+		Check(vrv::pocket::Of(nat).charges == 0 && world[nat].health >= 0.99f && world[nat].cmd == CMD_NONE,
+			"T-1030: native CMD_GET_REPAIR craft uses pocket charge on its way to base and cancels once restored");
+
+		// Zero-charge craft on repair trip is skipped immediately without attempting.
+		const Handle dry = Add(CPU, "CLASS_HOVER", "fvscout", 550.0f, 50.0f);
+		notFree.push_back(dry);
+		world[dry].maxHealth = 2000;
+		world[dry].health = 0.20f;
+		world[dry].cmd = CMD_GET_REPAIR;
+		world[dry].idle = false;
+		vrv::pocket::Of(dry).charges = 0;
+		vrv::pocket::Of(dry).cooldown = 0.0;
+		now += 20.0f;
+		Tick(t, turn);
+		Check(vrv::pocket::Of(dry).charges == 0 && vrv::pocket::Of(dry).cooldown == 0.0 &&
+			world[dry].health < 0.25f && world[dry].cmd == CMD_GET_REPAIR,
+			"T-1030: zero-charge craft on repair trip skips pocket service immediately");
+		notFree.clear();
 	}
 
 	// Save / load: the operations come back whole.

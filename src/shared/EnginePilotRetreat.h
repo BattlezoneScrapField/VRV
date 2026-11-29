@@ -16,11 +16,12 @@ struct CrouchState {
     }
 };
 inline CrouchState aiCrouch;
+inline bool liveAdapterActive=false;
 inline bool NonAssaultWeaponMask(const unsigned char* object,unsigned long& outMask) {
     outMask=0;
-    if(!object || !messages::Readable(object,0x4bc))return false;
+    if(!object || (!liveAdapterActive && !messages::Readable(object,0x4bc)))return false;
     const auto* list=*reinterpret_cast<const unsigned char* const*>(object+0x4b8);
-    if(!list || !messages::Readable(list,0xa0))return false;
+    if(!list || (!liveAdapterActive ? !messages::Readable(list,0xa0) : reinterpret_cast<std::uintptr_t>(list)<0x10000u))return false;
     const unsigned assault=*reinterpret_cast<const unsigned*>(list+0x68);
     const unsigned selected=*reinterpret_cast<const unsigned*>(list+0x9c);
     const unsigned owned=*reinterpret_cast<const unsigned*>(list+0x98);
@@ -31,7 +32,7 @@ inline bool NonAssaultWeaponMask(const unsigned char* object,unsigned long& outM
     return true;
 }
 inline bool NeedsAiStand(const unsigned char* object,int world,int turn,bool walkingMotion) {
-    if(!object || !messages::Readable(object,0x728) || (object[0x2e8]&0xc0))return false;
+    if(!object || (!liveAdapterActive && !messages::Readable(object,0x728)) || (object[0x2e8]&0xc0))return false;
     const int stance=*reinterpret_cast<const int*>(object+0x590);
     const int handle=*reinterpret_cast<const int*>(object+0x2e0);
     const int bucket=world&3;
@@ -62,7 +63,7 @@ inline bool NeedsAiStand(const unsigned char* object,int world,int turn,bool wal
     return turn-known->second>=kAI_CROUCH_MAX_TURNS;
 }
 inline void ApplyStand(unsigned char* object) {
-    if(!object || !messages::Readable(object,0x728))return;
+    if(!object || (!liveAdapterActive && !messages::Readable(object,0x728)))return;
     object[0x721]=1;
 }
 // One turning write: 0.25 rad, about 10 rad/s at the two writes per turn.
@@ -133,7 +134,7 @@ inline void Apply(unsigned char* object,const Motion& motion) {
     // (T-825 live: look -1.000 -> round -85.9 deg). Aim the weapon, not the
     // look; a target beyond the weapon's reach is not a licensed blind shot.
     const auto* cls=*reinterpret_cast<const unsigned char* const*>(object+0x478);
-    if(!messages::Readable(cls,0x26e8))return;
+    if(liveAdapterActive ? (reinterpret_cast<std::uintptr_t>(cls)<0x10000u) : !messages::Readable(cls,0x26e8))return;
     const float low=*reinterpret_cast<const float*>(cls+0x26e0),high=*reinterpret_cast<const float*>(cls+0x26e4);
     const float span=low+high;
     if(!std::isfinite(low) || !std::isfinite(high) || !(span>.001f) || !std::isfinite(motion.pitch))return;
@@ -154,7 +155,7 @@ class Adapter {
     inline static Adapter* owner_=nullptr;
     static void Dispatch(const engine185::Registers* r,bool after) {
         auto* self=owner_;auto* object=reinterpret_cast<unsigned char*>(r->edi);
-        if(!self || !messages::Readable(object,0x728) ||
+        if(!self || (liveAdapterActive ? (reinterpret_cast<std::uintptr_t>(object)<0x10000u) : !messages::Readable(object,0x728)) ||
            *reinterpret_cast<unsigned char**>(object)!=self->image_+0x3c260c)return;
         if(object[0x2e8]&0xc0) {
             // A local human pilot uses this same Sim boundary. Restore a held
@@ -169,6 +170,9 @@ class Adapter {
     static void __cdecl After(const engine185::Registers* r) {Dispatch(r,true);}
 public:
     bool Install(HMODULE module,Callback callback,Callback afterCallback=nullptr) {
+        if(callback_ && owner_==this && module && module==GetModuleHandleW(nullptr) &&
+           image_==reinterpret_cast<unsigned char*>(module) && callback_==callback && afterCallback_==afterCallback)
+            return true;
         auto* image=messages::VerifiedImage(module);
         if(!image || !callback || (owner_ && owner_!=this) || (callback_ && callback_!=callback) ||
            (image_ && image_!=image) || (callback_ && afterCallback_!=afterCallback))return false;
@@ -177,11 +181,13 @@ public:
         if(!hook_.Install(module,SimRva,SimBytes,sizeof(SimBytes),Sim))return false;
         if(afterCallback && !after_.Install(module,AfterRva,AfterBytes,sizeof(AfterBytes),After)){hook_.Remove();return false;}
         image_=image;callback_=callback;afterCallback_=afterCallback;owner_=this;
+        liveAdapterActive=(module==GetModuleHandleW(nullptr));
         return true;
     }
     bool Remove() {
         const bool before=hook_.Remove(),after=after_.Remove();
         aiCrouch.Reset();
+        liveAdapterActive=false;
         if(!before || !after)return false;
         callback_=afterCallback_=nullptr;image_=nullptr;if(owner_==this)owner_=nullptr;return true;
     }

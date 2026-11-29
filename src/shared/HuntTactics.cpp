@@ -1,4 +1,5 @@
 #include "HuntTactics.h"
+#include "HostPolicy.h"
 #include "UnitDefense.h"
 #include "HealAll.h"
 #include "MapUtils.h"
@@ -414,6 +415,7 @@ void HuntTactics::Fire(Member &m,Handle target,int Turn)
 }
 bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defense,int RepairPercent,const HealAll *Medics)
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair)) RepairPercent=0;
 	const bool ammo=GetMaxAmmo(m.h)>0;
 	const bool needHealth=RepairPercent>0 && GetHealth(m.h)<RepairPercent/100.0f;
 	const bool needAmmo=ammo && GetAmmo(m.h)<=0.08f;
@@ -584,8 +586,12 @@ void HuntTactics::HeavyMoveFire()
 			isReposition(GetCurrentCommand(m.h)) && (GetMaxAmmo(m.h)<=0.0f || GetAmmo(m.h)>0.08f)) { any=true; break; }
 	}
 	if(!any) return;
-	std::vector<Target> targets;
-	Collect(targets,true);
+	if(m_HeavyTargetsTurn!=m_CurrentTurn) {
+		m_HeavyTargetsTurn=m_CurrentTurn;
+		m_HeavyTargets.clear();
+		Collect(m_HeavyTargets,true);
+	}
+	const auto& targets=m_HeavyTargets;
 	if(targets.empty()) return;
 	for(const Member& m:m_Members) {
 		if(!m.heavy || m.repairSpot || m.repairDepot || !m.h || !IsAround(m.h) || !IsAlive2(m.h) || IsPlayer(m.h)) continue;

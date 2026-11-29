@@ -3,6 +3,7 @@
 #include "NativeJet.h"
 #include "AiScriptPause.h"
 #include "EngineJet.h"
+#include "AirRoll.h"
 #include "EnginePhysics.h"
 #include "WorkshopBootstrap.h"
 #include "MapUtils.h"
@@ -96,7 +97,8 @@ static const float kPOOL_TAKEN_DISTANCE = 20.0f;
 // Enemies this close to a pool make it a second choice.
 static const float kPOOL_DANGER_DISTANCE = 150.0f;
 // A scavenger that has not deployed after this long tries another pool.
-static const int kGIVE_UP_SECONDS = 90;
+// Covers long pool drives (up to ~1.5 km around terrain detours) without aborting short.
+static const int kGIVE_UP_SECONDS = 150;
 // Pools tried for one order.
 static const int kMAX_TRIES = 3;
 // Pools looked at for enemies, nearest first.
@@ -192,7 +194,58 @@ static void TracePhysicalMenuKeys()
 // The jet page's Bind buttons: the next key pressed becomes jet key 1 or 2.
 static const char *const kJET_BIND_COMMANDS[2] = { "script.vrv.jet.bind1", "script.vrv.jet.bind2" };
 // T-917: the Hotkeys page's Bind button for the pocket service charge.
-static const char *const kPOCKET_BIND_COMMAND = "script.vrv.pocket.bind";
+static const char *const kFLIGHT_BIND_COMMANDS[] = {
+    "script.vrv.pocket.bind", "script.vrv.airroll.bindleft", "script.vrv.airroll.bindright"
+};
+static constexpr int kFLIGHT_KEY_OPTIONS[] = {
+    VrvPreferences::POCKET_KEY, VrvPreferences::ROLL_LEFT, VrvPreferences::ROLL_RIGHT
+};
+static constexpr const char *kFLIGHT_KEY_NAMES[] = {
+    VrvPreferences::kPOCKET_KEY_NAME, VrvPreferences::kROLL_KEY_NAMES[0], VrvPreferences::kROLL_KEY_NAMES[1]
+};
+static constexpr int kAIR_ROLL_PACKET = 8;
+using AirRollValues = std::array<int, VrvPreferences::COUNT - VrvPreferences::ROLL_RATE>;
+static constexpr size_t kLegacyAirRollCount = 5;
+static std::array<AirRollValues, MAX_TEAMS> s_RollRules;
+static AirRollValues s_OfferedRollRules;
+static int s_OfferedRollTeam = 0;
+static Handle s_LevelRollShip = 0;
+static bool s_RollVars = false;
+
+static bool ValidAirRollValues(const AirRollValues &values)
+{
+    for(size_t i = 0; i < values.size(); ++i)
+        if(!VrvPreferences::Valid(VrvPreferences::ROLL_RATE + static_cast<int>(i), values[i]))
+            return false;
+    return true;
+}
+
+static void RestoreLegacyAirRollDefaults(AirRollValues &values)
+{
+    if(values == AirRollValues{}) return;
+    for(size_t i = kLegacyAirRollCount; i < values.size(); ++i)
+        values[i] = VrvPreferences::options[VrvPreferences::ROLL_RATE + i].initial;
+}
+
+static AirRollValues MenuAirRollValues(bool readMenu = true)
+{
+    AirRollValues values{};
+    for(size_t i = 0; i < values.size(); ++i)
+    {
+        const int index = VrvPreferences::ROLL_RATE + static_cast<int>(i);
+        const auto &option = VrvPreferences::options[index];
+        const int value = readMenu && s_RollVars ? IFace_GetInteger(option.name) : option.initial;
+        values[i] = VrvPreferences::Valid(index, value) ? value : option.initial;
+    }
+    return values;
+}
+
+static vrv::airroll::Settings AirRollSettings(const AirRollValues &values)
+{
+    if(!values[0]) return {};
+    return {values[0], values[1], values[2], values[3] != 0, values[4] != 0,
+        values[5] != 0, values[6] != 0, values[7], values[8], values[9]};
+}
 // Ctrl+, in a local game (TestCheats): the game's own test cheats at once,
 // each a switch of its own, as the owner types them in the console.
 static const char *const kTEST_CHEATS[5] = { "game.cheat bzbody", "game.cheat bztnt", "game.cheat bzfree", "game.cheat bzradar", "game.cheat bzeditor" };
@@ -262,6 +315,10 @@ static const int kTAIL_TAG31 = 0x56544E48; // HNTV: per-bay free-pod clocks and 
 static const int kTAIL_TAG32 = 0x57544E48; // HNTW: per-craft pocket service charges (T-914).
 static const int kTAIL_TAG33 = 0x58544E48; // HNTX: Concurrent Scrap toggle and Min scavengers count.
 static const int kTAIL_TAG34 = 0x59544E48; // HNTY: per-truck Heal All mode overrides (T-1002).
+static const int kTAIL_TAG35 = 0x5A544E48; // HNTZ: Untouchable states, extended MPI rules (79/80/82), and HostPolicy mask (T-1025).
+static const int kTAIL_TAG36 = 0x31554E48; // HNU1: exact Untouchable timers and physics state.
+static const int kTAIL_TAG37 = 0x32554E48; // HNU2: player Air Roll rules for network joins.
+static const int kTAIL_TAG38 = 0x33554E48; // HNU3: Air Roll switches, clearance ramp and response.
 static bool LocalCommandPanelOpen(void);
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
@@ -269,7 +326,7 @@ static bool LocalCommandPanelOpen(void);
 // recycler or factory are left alone, and so is a pool a scavenger could
 // not deploy on, for this long.
 static const int kAUTO_SECONDS = 2;
-static const float kAUTO_POOL_RANGE = 350.0f;
+static const float kAUTO_POOL_RANGE = 2000.0f;
 static const float kAUTO_DEPLOY_HEALTH = 0.5f;
 static const float kAUTO_ENEMY_BASE = 400.0f;
 static const int kAUTO_POOL_RETRY_SECONDS = 120;
@@ -565,7 +622,9 @@ static void NormalizeMenuSliders(void)
 		{ kOPT_HEAL_BUILDINGS_VAR, 0, 95, 35 },
 		{ kOPT_HEAL_SHARE_VAR, 10, 100, 50 },
 		{ kOPT_HEAL_PATIENT_VAR, 50, 100, 90 },
-		{ "vrv.orders.minscavengers", 0, 10, 1 }
+		{ "vrv.orders.minscavengers", 0, 10, 1 },
+		{ "vrv.orders.portablepodhp", 0, 100, 50 },
+		{ "vrv.orders.portablepodammo", 0, 100, 25 }
 	};
 	for(size_t i = 0; i < sizeof(sliders) / sizeof(sliders[0]); ++i)
 	{
@@ -605,11 +664,14 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 	m_PocketHud = m_PspCharges = m_PspMode = m_PspFill = -1;
 	m_PocketKeyDown = false;
 	m_PocketTailLoaded = false;
+	m_UntouchableTailLoaded = false;
+	m_ExtendedParityLoaded = false;
 	m_PocketBind.slot = 0;
-	m_PocketNamed = -1;
+	for(int &name : m_PocketNamed) name = -1;
 	static_assert(_countof(m_PreferencesSeen)==VrvPreferences::COUNT,"Order preference history must fit every setting");
 	Init();
 	m_HealVars = DoesFileExist(kHEAL_VARS_CFG);
+	s_RollVars = m_HealVars;
 	if(m_HealVars)
 	{
 		IFace_Exec(kHEAL_VARS_CFG);
@@ -629,7 +691,11 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 			for(size_t i=0;i<_countof(commands);++i) IFace_CreateCommand(commands[i]);
 			IFace_CreateInteger("script.vrv.escape.ready", 1);
 		}
-		int profile[VrvPreferences::COUNT]; VrvPreferences::Load(profile);
+		int profile[VrvPreferences::COUNT];
+		bool upgradeProfile = false;
+		VrvPreferences::Load(profile, nullptr, &upgradeProfile);
+		if(upgradeProfile && !VrvPreferences::Store(profile, IsNetworkOn()))
+			VrvLog("Air Roll: could not update the profile and main-menu key names");
 		IFace_SetInteger(kESCAPE_LANDING_VAR, profile[VrvPreferences::ORDERS-1]);
 		// Graphics: Default FOV (on entry) 90 and Anisotropic Filtering 16
 		// until the player picks others in Esc > Graphics, which the
@@ -640,6 +706,15 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 			VrvPreferences::Apply(profile, VrvPreferences::GRAPHICS, VrvPreferences::COUNT,true);
 			VrvLog("Orders: graphics defaults: FOV %d, anisotropic filtering %d", profile[VrvPreferences::FOV],
 				profile[VrvPreferences::ANISOTROPY]);
+		}
+		else
+		{
+			// MPI: load only personal bindings/screen/LOD preferences from profile;
+			// leave simulation rules and stock graphics (FOV/Anisotropy) untouched.
+			VrvPreferences::Apply(profile, 0, VrvPreferences::ORDERS, true);
+			VrvPreferences::Apply(profile, VrvPreferences::LOD, VrvPreferences::COUNT, true);
+			VrvPreferences::Capture(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
+			VrvPreferences::Capture(m_PreferencesSeen, VrvPreferences::LOD, VrvPreferences::COUNT);
 		}
 		if(IFace_GetInteger("script.vrv.escape.refreshready")!=1)
 		{
@@ -659,7 +734,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		}
 		if(IFace_GetInteger("script.vrv.pocket.ready") != 1)
 		{
-			IFace_CreateCommand(kPOCKET_BIND_COMMAND);
+			for(const char *command : kFLIGHT_BIND_COMMANDS) IFace_CreateCommand(command);
 			IFace_SetInteger("script.vrv.pocket.ready", 1);
 		}
 		if(IFace_GetInteger("script.vrv.tactical.ready") != 1)
@@ -698,13 +773,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		}
 		return true;
 	}
-	if(CRC==CalcCRC(kPOCKET_BIND_COMMAND))
+	for(int key = 0; key < _countof(kFLIGHT_BIND_COMMANDS); ++key)
 	{
+		if(CRC != CalcCRC(kFLIGHT_BIND_COMMANDS[key])) continue;
 		if(m_HealVars)
 		{
-			JetBoost::BindStart(m_PocketBind, 1);
-			IFace_SetString(VrvPreferences::kPOCKET_KEY_NAME, "PRESS A KEY");
-			m_PocketNamed = -1;
+			if(m_PocketBind.slot > 0) m_PocketNamed[m_PocketBind.slot - 1] = -1;
+			JetBoost::BindStart(m_PocketBind, key + 1);
+			IFace_SetString(kFLIGHT_KEY_NAMES[key], "PRESS A KEY");
 		}
 		return true;
 	}
@@ -806,6 +882,7 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		if(!NativeCommandKey(5))
 		{
 			if(!IsNetworkOn() && (m_PanelMode & 16)) PanelKey(5, m_LastTPS>0?m_LastTPS:10);
+			else if(IsNetworkOn() && (m_PanelMode & 16) && CanUseTacticalInput()) { vrv::input::QueueKey(5); PollTacticalInput(true); }
 			else IFace_ConsoleCmd("control.command.item5.trigger");
 		}
 		return true;
@@ -1008,7 +1085,7 @@ void UnitOrders::RefreshEscape(void)
 	// The 30 ms UI timer also runs with the command panel closed. Capture
 	// settings here; tactical selection polling must not gate menu edits.
 	if(IsNetworkOn() && CanUseTacticalInput()) {PollNetworkOptions();PollForcedGoto();}
-	else if(!IsNetworkOn()) {if(m_OptionsPrimed) VrvPreferences::SecureNavUi(true); VrvPreferences::PollExperimental();}
+	else if(!IsNetworkOn()) {if(m_OptionsPrimed) VrvPreferences::SecureNavUi(true); if(!VrvPreferences::PollExperimental()) VrvLog("Experimental settings: could not write VRV-experimental.txt");}
 	const bool open=IFace_GetInteger("options.entered")!=0;
 	watch.escape=open?1:0;
 	const bool wasOpen=IFace_GetInteger("vrv.escape.observedopen")!=0;
@@ -1088,11 +1165,12 @@ void UnitOrders::RefreshEscape(void)
 	vrv::avionics::Update(); // VRV Tactical Avionics, off by default (AvionicsHost.h).
 	vrv::satfog::Update(); // Satellite-only fog and range (T-615).
 	vrv::announcer::Update();
+	// Crosshair style must settle before Killfeed's first empty-feed Prepare()
+	// so Killfeed doesn't mount twice on ticks 1 and 2 (T-1028).
+	vrv::crosshair::Update();
 	vrv::killfeed::Update();
 	vrv::video::Update();
 	vrv::fonttool::Update(); // The Font Tool's page (FontToolHost.h).
-	// The crosshair pack for the next start (Crosshair.h).
-	vrv::crosshair::Update();
 	// And the extras (Extras.h).
 	vrv::extras::Update();
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
@@ -1150,6 +1228,12 @@ UnitOrders::~UnitOrders(void)
 void UnitOrders::Init(void)
 {
 	VrvLog("VRV %s: mission DLL active", VRV_VERSION_STR);
+    if(GetCurWorld() == 0)
+    {
+        s_RollRules = {};
+        s_OfferedRollTeam = 0;
+        s_LevelRollShip = 0;
+    }
 	vrv::pilotretreat::boarding.clear();
 	// VRV's runtime data is mounted for this mission; a cache filled before
 	// that mount (or in the previous mission) can hold stock Factory/Recycler
@@ -1174,7 +1258,11 @@ void UnitOrders::Init(void)
 	memset(m_LastFpsSelection, 0, sizeof(m_LastFpsSelection));
 	m_FpsWaypointKeyDown = false;
 	m_SatelliteTerminal = 0;
-	if(GetCurWorld() == 0) vrv::satrts::Groups().Reset();
+	if(GetCurWorld() == 0) {
+		vrv::satrts::Groups().Reset();
+		vrv::aijet::ClearScanCache();
+		vrv::untouchable::Reset();
+	}
 	memset(&f_first, 0, (&f_last - &f_first) * sizeof(float));
 	memset(&h_first, 0, (&h_last - &h_first) * sizeof(Handle));
 	memset(&i_first, 0, (&i_last - &i_first) * sizeof(int));
@@ -1246,6 +1334,8 @@ void UnitOrders::Init(void)
 	m_AutoBuildNext = AUTOBUILD_FACTORY;
 	m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;m_AutoBuildPanelKind=0;m_AutoBuildUseKeyF=false;m_AutoPodUseKey0=false;
 	m_CapFullTurn=-1;m_BuildDelay=0;m_MinScavengers=vrv::autobuild::kOPENING_DEFAULT_SCAVENGERS;m_MinScavengersLoaded=false;m_ParallelScrap=-1;
+	for(int t=0;t<MAX_TEAMS;++t) m_NetworkCapFullTurn[t]=-1;
+	m_ExtendedParityLoaded=false;
 	for(auto& state:m_NetworkAuto) {state=NetworkAutomation{};state.build.producer=AUTOBUILD_FACTORY;state.build.item=3;}
 	m_AutomationTeam=0;
 	
@@ -1963,6 +2053,28 @@ static std::vector<Handle> CaptureTacticalSelection(int Team, bool AllowTurrets)
 	return orderable;
 }
 
+// A producer and its drop-off can both be selected by the native menu.
+static Handle SelectedAutoBuildProducer(const std::vector<Handle>& selection, int& kind)
+{
+	kind = 0;
+	Handle producer = 0;
+	for(Handle h : selection)
+	{
+		char cls[64] = "";
+		GetObjInfo(h, Get_GOClass, cls);
+		const int candidate = IsClass(cls,"CLASS_RECYCLER") ? 1 : IsClass(cls,"CLASS_FACTORY") ? 2 : 0;
+		if(!candidate)
+		{
+			if(PanelRole(h)) return 0;
+			continue;
+		}
+		if(producer) return 0;
+		producer = h;
+		kind = candidate;
+	}
+	return producer;
+}
+
 static bool IncompatibleHuntSelection(int Team)
 {
 	unsigned roles=0;
@@ -1993,7 +2105,8 @@ int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int M
 		if(!IsFighterClass(cls)) return 0;
 	}
 	for(Handle h : Units) m_Waypoints.RemoveUnit(h);
-	return m_Hunt.Start(Team, Units, Mode, m_TurnCounter, TPS, m_Defense, RepairPercent, &m_Heal);
+	const int effectiveRepair = vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair) ? RepairPercent : 0;
+	return m_Hunt.Start(Team, Units, Mode, m_TurnCounter, TPS, m_Defense, effectiveRepair, &m_Heal);
 }
 
 int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness)
@@ -2019,7 +2132,11 @@ int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int
     if(vrv::orders::teamRules[Team].ready) vrv::orders::teamRules[Team].values[17]=Deepness;
     int started=0;
     for(Handle h:combat) {
-        if(IsTurretCraft(h)?m_Defense.StartBaseTurret(h,Deepness):m_Defense.StartDefend(h)) {
+        // T-1034 (SRC-905): a turret craft that finds no VRV post still takes
+        // the engine's own Defend instead of reporting that it has nothing to
+        // defend and keeping its old orders.
+        const bool took=IsTurretCraft(h)?(m_Defense.StartBaseTurret(h,Deepness)||m_Defense.HoldTurretDefend(h)):m_Defense.StartDefend(h);
+        if(took) {
             m_Waypoints.RemoveUnit(h);m_Hunt.Cancel(h);++started;
         } else {
             Vector pos;GetPosition(h,pos);char cls[64]="";GetObjInfo(h,Get_GOClass,cls);
@@ -2079,6 +2196,7 @@ void UnitOrders::HuntSelected(int TPS)
 // list happened to be built in. Local selection and settings stay outside MPI.
 void UnitOrders::AdoptHunts(int TPS)
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::TacticalOrders)) return;
 	static std::vector<Handle> handles;
 	size_t count = 0; GetAllGameObjectHandles(count, NULL);
 	if(!count) return;
@@ -2105,7 +2223,7 @@ void UnitOrders::AdoptHunts(int TPS)
 		if(vrv::motion::trace.Enabled()) vrv::motion::trace.Request(vrv::motion::RequestStage::NativeAdopt,GetCurWorld(),m_TurnCounter,
 			team,6,static_cast<int>(pending[team].size()),m_HuntMode,pending[team][0]);
 		m_Hunt.Start(team, pending[team], vrv::orders::TeamValue(team,16,m_HuntMode), m_TurnCounter, TPS, m_Defense,
-			vrv::orders::TeamValue(team,1,m_Tail.settings.RepairPercent), &m_Heal);
+			vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair) ? vrv::orders::TeamValue(team,1,m_Tail.settings.RepairPercent) : 0, &m_Heal);
 	}
 }
 
@@ -2248,9 +2366,17 @@ static SoloTacticalCommand CapturePanelCommand(int Key, int Team, int Mode, int 
 		if(repair>=kREPAIR_PERCENT_MIN && repair<=kREPAIR_PERCENT_MAX) command.repair=repair;
 		if(share>=10 && share<=100) command.share=share;
 	}
+	auto selected = Key == 8 ? CaptureTacticalSelection(Team, true) : CaptureLocalSelection(Team);
+	if(Key == 0)
+	{
+		int kind = 0;
+		const Handle producer = SelectedAutoBuildProducer(selected, kind);
+		if(!producer || kind != Mode) return command;
+		selected.assign(1, producer);
+	}
 	// Carry sequence identities between visual and simulation worlds; a bad
 	// identity invalidates the whole selection rather than silently filtering it.
-	for(Handle h:CaptureLocalSelection(Team))
+	for(Handle h:selected)
 	{
 		const int sequence=h & 0xFFFFF;
 		if(!sequence || GetHandle(sequence)!=h) { command.sequences.clear(); break; }
@@ -2400,7 +2526,8 @@ void UnitOrders::ClearTacticalInput(bool InterfaceReady)
 
 bool UnitOrders::ToggleImmediateBuild(void)
 {
-	if(!m_ReactiveGoto || !CanUseTacticalInput() || !m_HealVars ||
+	if(!m_ReactiveGoto || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoBuild) ||
+		!CanUseTacticalInput() || !m_HealVars ||
 		m_AutoBuildPanelKind<1 || m_AutoBuildPanelKind>2) return false;
 	if(vrv::input::QueuedKeys() & vrv::input::KEY0) return true; // Same native press already captured.
 	const int kind=m_AutoBuildPanelKind;
@@ -2672,8 +2799,32 @@ static bool NetworkSharedOption(int index)
 void UnitOrders::PollNetworkOptions()
 {
 	if(!m_HealVars || !vrv::orders::rules.ready) return;
+	const int rollTeam = GetLocalPlayerTeamNumber();
+	if(rollTeam > 0 && rollTeam < MAX_TEAMS && vrv::orders::engineStream.Active() &&
+		!IFace_GetInteger("options.entered"))
+	{
+		const auto values = MenuAirRollValues();
+		const auto &applied = s_RollRules[rollTeam];
+		const bool newTeam = rollTeam != s_OfferedRollTeam;
+		if(newTeam && values == (applied == AirRollValues{} ? MenuAirRollValues(false) : applied))
+		{
+			s_OfferedRollTeam = rollTeam;
+			s_OfferedRollRules = values;
+		}
+		else if(newTeam || values != s_OfferedRollRules)
+		{
+			std::vector<int> packet{kAIR_ROLL_PACKET};
+			packet.insert(packet.end(), values.begin(), values.end());
+			if(vrv::orders::stream.Queue(packet))
+			{
+				s_OfferedRollTeam = rollTeam;
+				s_OfferedRollRules = values;
+			}
+		}
+	}
 	VrvPreferences::SecureNavUi(true);
 	VrvPreferences::Changed(m_PreferencesSeen,0,VrvPreferences::ORDERS);
+	VrvPreferences::Changed(m_PreferencesSeen,VrvPreferences::LOD,VrvPreferences::COUNT);
 	const int team=GetLocalPlayerTeamNumber();
 	if(team<=0 || team>=MAX_TEAMS) return;
 	if(vrv::orders::localInput.team!=team) {vrv::orders::localInput={};vrv::orders::localInput.team=team;}
@@ -2790,6 +2941,20 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 				!IsTeamAllied(team,GetTeamNum(target)) && IsVisibleTo(target,team)) SetUserTarget(team,target);
 			continue;
 		}
+		if(w[0] == kAIR_ROLL_PACKET) {
+			AirRollValues values{};
+			const bool legacy = w.size() == kLegacyAirRollCount + 1;
+			if(!legacy && w.size() != values.size() + 1) continue;
+			std::copy(w.begin() + 1, w.end(), values.begin());
+			if(legacy) RestoreLegacyAirRollDefaults(values);
+			if(ValidAirRollValues(values)) s_RollRules[team] = values;
+			continue;
+		}
+		if(w[0]==7) {
+			if(w.size()==1) ApplyPocketNetAction(team);
+			else if(w.size()==4) ApplyAutoPocketNetAction(team,w[1],w[2],w[3]);
+			continue;
+		}
 		if(w[0]!=1 || w.size()<7 || w[6]<1 || w[6]>65536 || w.size()!=size_t(7+w[6])) continue;
 		const int key=w[1];if(key!=0 && key!=1 && key!=4 && (key<5 || key>9)) continue;
 		std::vector<Handle> units;std::set<int> seen;
@@ -2856,6 +3021,251 @@ bool UnitOrders::TransferSecureNav(bool Loading)
 	return true;
 }
 
+// HNTZ (T-1025): transfers synced MPI rules added after index 73 (79 BUILD_DELAY,
+// 80 AI_JET, 82 MIN_SCAVENGERS), per-team cap waits, ScrapRestore cooldowns,
+// recent combat LastHits (15s/30s hit-block), in-flight AI MDM bombs, and the
+// authoritative HostPolicy mask (last) so late joiners match the host exactly.
+bool UnitOrders::TransferExtendedRules(bool Loading, bool Legacy)
+{
+	using namespace vrv::orders;
+	const auto transfer=[Loading](int *data,int count) {return Loading?Read(data,count):Write(data,count);};
+	static constexpr int kSharedIdx[3] = { VrvPreferences::BUILD_DELAY, VrvPreferences::AI_JET, VrvPreferences::MIN_SCAVENGERS };
+	static constexpr int kTeamIdx[2] = { VrvPreferences::BUILD_DELAY, VrvPreferences::MIN_SCAVENGERS };
+	if(Loading)
+	{
+		m_ExtendedParityLoaded = false;
+		vrv::scrap::Pending().clear();
+		vrv::combat::PendingHits().clear();
+		vrv::mdm::PendingBombs().clear();
+	}
+	int sharedVals[3] = {};
+	if(!Loading)
+	{
+		for(int i = 0; i < 3; ++i)
+		{
+			const int idx = kSharedIdx[i];
+			const int val = rules.values[idx];
+			sharedVals[i] = VrvPreferences::Valid(idx, val) ? val : VrvPreferences::options[idx].initial;
+		}
+	}
+	if(!transfer(sharedVals, 3)) return false;
+	if(Loading)
+	{
+		for(int i = 0; i < 3; ++i)
+		{
+			const int idx = kSharedIdx[i];
+			if(!VrvPreferences::Valid(idx, sharedVals[i])) return false;
+			rules.values[idx] = sharedVals[i];
+		}
+	}
+	for(auto &state : teamRules)
+	{
+		int vals[2] = {};
+		if(!Loading)
+		{
+			for(int i = 0; i < 2; ++i)
+			{
+				const int idx = kTeamIdx[i];
+				const int val = state.values[idx];
+				vals[i] = VrvPreferences::Valid(idx, val) ? val : VrvPreferences::options[idx].initial;
+			}
+		}
+		if(!transfer(vals, 2)) return false;
+		if(Loading)
+		{
+			for(int i = 0; i < 2; ++i)
+			{
+				const int idx = kTeamIdx[i];
+				if(!VrvPreferences::Valid(idx, vals[i])) return false;
+				state.values[idx] = vals[i];
+			}
+		}
+	}
+	// Per-team AutoBuild cap wait turns so 2+ human commanders never overwrite each other.
+	if(!transfer(m_NetworkCapFullTurn, MAX_TEAMS)) return false;
+	if(Loading)
+	{
+		for(int t = 0; t < MAX_TEAMS; ++t)
+			if(m_NetworkCapFullTurn[t] < -1) return false;
+	}
+	// ScrapRestore 30 s ground-scrap cooldowns per craft.
+	if(Loading)
+	{
+		int count = 0;
+		if(!Read(&count, 1) || count < 0 || count > vrv::scrap::kMAX_SAVED) return false;
+		for(int i = 0; i < count; ++i)
+		{
+			vrv::scrap::SavedState rec;
+			if(!Read(&rec.handle, 1) || !rec.handle) return false;
+			if(Legacy) {
+				int ms = 0;
+				if(!Read(&ms, 1)) return false;
+				rec.cooldown = ms / 1000.0;
+			} else if(!Read(static_cast<void *>(&rec.cooldown), sizeof(rec.cooldown))) return false;
+			if(!std::isfinite(rec.cooldown) || rec.cooldown < 0.0 || rec.cooldown > 3600.0) return false;
+			vrv::scrap::Pending().push_back(rec);
+		}
+	}
+	else
+	{
+		std::vector<vrv::scrap::SavedState> ordered;
+		for(const auto &entry : vrv::scrap::States())
+		{
+			if(!entry.first || entry.second.cooldown <= 0.0) continue;
+			if(!std::isfinite(entry.second.cooldown) || entry.second.cooldown > 3600.0) return false;
+			ordered.push_back({entry.first, entry.second.cooldown});
+		}
+		std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
+			const unsigned sa = static_cast<unsigned>(a.handle) & 0xfffffu, sb = static_cast<unsigned>(b.handle) & 0xfffffu;
+			return (sa != sb) ? (sa < sb) : (a.handle < b.handle);
+		});
+		int count = static_cast<int>(ordered.size());
+		if(count > vrv::scrap::kMAX_SAVED) return false;
+		if(!Write(&count, 1)) return false;
+		for(auto &entry : ordered)
+			if(!Write(&entry.handle, 1) || !Write(static_cast<void *>(&entry.cooldown), sizeof(entry.cooldown))) return false;
+	}
+	// Recent combat LastHits (for pocket 15 s / scrap 30 s hit-block and CPU tactics).
+	if(Loading)
+	{
+		int count = 0;
+		if(!Read(&count, 1) || count < 0 || count > vrv::combat::kMAX_SAVED_HITS) return false;
+		for(int i = 0; i < count; ++i)
+		{
+			int handles[2] = {};
+			double age = 0.0;
+			if(!Read(handles, 2) || !handles[0]) return false;
+			if(Legacy) {
+				int ms = 0;
+				if(!Read(&ms, 1)) return false;
+				age = ms / 1000.0;
+			} else if(!Read(static_cast<void *>(&age), sizeof(age))) return false;
+			if(!std::isfinite(age) || age < 0.0 || age > vrv::combat::kMAX_SAVED_HIT_AGE_MS / 1000.0) return false;
+			vrv::combat::PendingHits().push_back({ handles[0], handles[1], age });
+		}
+	}
+	else
+	{
+		const double now = static_cast<double>(GetTime());
+		std::vector<vrv::combat::SavedHit> ordered;
+		for(const auto &entry : vrv::combat::LastHits())
+		{
+			if(!entry.first || entry.second.at <= 0.0 || now < entry.second.at) continue;
+			const double age = now - entry.second.at;
+			if(age > vrv::combat::kMAX_SAVED_HIT_AGE_MS / 1000.0) continue;
+			if(!std::isfinite(age)) return false;
+			ordered.push_back({ entry.first, entry.second.owner, age });
+		}
+		std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
+			const unsigned sa = static_cast<unsigned>(a.victim) & 0xfffffu, sb = static_cast<unsigned>(b.victim) & 0xfffffu;
+			return (sa != sb) ? (sa < sb) : (a.victim < b.victim);
+		});
+		int count = static_cast<int>(ordered.size());
+		if(count > vrv::combat::kMAX_SAVED_HITS) return false;
+		if(!Write(&count, 1)) return false;
+		for(auto &rec : ordered)
+		{
+			int handles[2] = {rec.victim, rec.owner};
+			if(!Write(handles, 2) || !Write(static_cast<void *>(&rec.age), sizeof(rec.age))) return false;
+		}
+	}
+	// In-flight AI MDM bombs for deterministic proximity detonation across join/load.
+	if(Loading)
+	{
+		int count = 0;
+		if(!Read(&count, 1) || count < 0 || count > vrv::mdm::kMAX_SAVED) return false;
+		for(int i = 0; i < count; ++i)
+		{
+			int ints[4] = {};
+			float floats[4] = {};
+			if(!Read(ints, 4) || !Read(floats, 4)) return false;
+			if(!ints[0] || ints[1] < 0 || ints[1] >= MAX_TEAMS || ints[2] < 0 || ints[2] > 1000000 ||
+				(ints[3] != 0 && ints[3] != 1) ||
+				!std::isfinite(floats[0]) || floats[0] < 0.0f ||
+				!std::isfinite(floats[1]) || !std::isfinite(floats[2]) || !std::isfinite(floats[3]))
+				return false;
+			vrv::mdm::Bomb b;
+			b.handle = ints[0];
+			b.team = ints[1];
+			b.ticks = ints[2];
+			b.isAi = ints[3] != 0;
+			b.closestDist = floats[0];
+			b.lastPos = Vector(floats[1], floats[2], floats[3]);
+			vrv::mdm::PendingBombs().push_back(b);
+		}
+	}
+	else
+	{
+		std::vector<vrv::mdm::Bomb> ordered;
+		for(const auto &b : vrv::mdm::ActiveBombs())
+			if(b.handle) ordered.push_back(b);
+		std::sort(ordered.begin(), ordered.end(), [](const auto &a, const auto &b) {
+			const unsigned sa = static_cast<unsigned>(a.handle) & 0xfffffu, sb = static_cast<unsigned>(b.handle) & 0xfffffu;
+			return (sa != sb) ? (sa < sb) : (a.handle < b.handle);
+		});
+		int count = static_cast<int>(ordered.size());
+		if(count > vrv::mdm::kMAX_SAVED) return false;
+		if(!Write(&count, 1)) return false;
+		for(const auto &b : ordered)
+		{
+			int ints[4] = { b.handle, (b.team >= 0 && b.team < MAX_TEAMS) ? b.team : 0, (std::max)(0, (std::min)(1000000, b.ticks)), b.isAi ? 1 : 0 };
+			float floats[4] = {
+				(std::isfinite(b.closestDist) && b.closestDist >= 0.0f) ? b.closestDist : 1e9f,
+				std::isfinite(b.lastPos.x) ? b.lastPos.x : 0.0f,
+				std::isfinite(b.lastPos.y) ? b.lastPos.y : 0.0f,
+				std::isfinite(b.lastPos.z) ? b.lastPos.z : 0.0f
+			};
+			if(!Write(ints, 4) || !Write(floats, 4)) return false;
+		}
+	}
+	int policyMask = static_cast<int>(vrv::hostpolicy::SessionMask());
+	if(!transfer(&policyMask, 1)) return false;
+	if(Loading)
+	{
+		const auto mask = static_cast<vrv::hostpolicy::Mask>(policyMask);
+		if(!vrv::hostpolicy::Valid(mask)) return false;
+		vrv::hostpolicy::SetSessionMask(mask);
+		m_ExtendedParityLoaded = true;
+	}
+	return true;
+}
+
+void UnitOrders::ConvertExtendedRules(void)
+{
+	if(!m_ExtendedParityLoaded)
+		return;
+	m_ExtendedParityLoaded = false;
+	vrv::scrap::States().clear();
+	for(const auto &rec : vrv::scrap::Pending())
+	{
+		Handle h = rec.handle;
+		ConvertHandles(&h, 1);
+		if(!h) continue;
+		vrv::scrap::Of(h).cooldown = rec.cooldown;
+	}
+	vrv::scrap::Pending().clear();
+	const double now = static_cast<double>(GetTime());
+	vrv::combat::LastHits().clear();
+	for(const auto &rec : vrv::combat::PendingHits())
+	{
+		Handle victim = rec.victim, owner = rec.owner;
+		ConvertHandles(&victim, 1);
+		if(owner) ConvertHandles(&owner, 1);
+		if(!victim) continue;
+		const double at = (now > rec.age) ? (now - rec.age) : (std::min)(now, 0.001);
+		if(at > 0.0) vrv::combat::LastHits()[victim] = { owner, at };
+	}
+	vrv::combat::PendingHits().clear();
+	vrv::mdm::ActiveBombs().clear();
+	for(auto b : vrv::mdm::PendingBombs())
+	{
+		ConvertHandles(&b.handle, 1);
+		if(!b.handle) continue;
+		vrv::mdm::ActiveBombs().push_back(b);
+	}
+	vrv::mdm::PendingBombs().clear();
+}
+
 void UnitOrders::ExchangeAutomation(NetworkAutomation& s)
 {
 	using std::swap;
@@ -2869,24 +3279,31 @@ void UnitOrders::NetworkAutomationStep(int TPS)
 {
 	for(int team=1;team<MAX_TEAMS;++team) {
 		if(!IsHumanTeam(team) || GetCommanderTeam(team)!=team) continue;
-		auto& state=m_NetworkAuto[team];ExchangeAutomation(state);m_AutomationTeam=team;
+		auto& state=m_NetworkAuto[team];ExchangeAutomation(state);std::swap(m_CapFullTurn,m_NetworkCapFullTurn[team]);m_AutomationTeam=team;
 		const int podSeconds=m_Tail.settings.PodSeconds;
+		const int buildDelay=m_BuildDelay;
+		const int minScavengers=m_MinScavengers;
 		m_Tail.settings.PodSeconds=vrv::orders::TeamValue(team,2,podSeconds);
+		m_BuildDelay=vrv::orders::TeamValue(team,79,buildDelay);
+		m_MinScavengers=vrv::orders::TeamValue(team,82,minScavengers);
 		AutoPods(TPS);AutoBuildDone();AutoPodDone();
 		if((m_TurnCounter % (kCHECK_TURNS*((TPS>kCHECK_TURNS)?TPS/kCHECK_TURNS:1)))==0) AutoBuildStep(TPS);
 		m_Tail.settings.PodSeconds=podSeconds;
-		m_AutomationTeam=0;ExchangeAutomation(state);
+		m_BuildDelay=buildDelay;
+		m_MinScavengers=minScavengers;
+		m_AutomationTeam=0;std::swap(m_CapFullTurn,m_NetworkCapFullTurn[team]);ExchangeAutomation(state);
 	}
 }
 
 bool UnitOrders::TransferNetworkOrders(bool Loading)
 {
 	static_assert(vrv::orders::OptionCount==VrvPreferences::COUNT,"Network options must fit the complete preference table");
+	static_assert(VrvPreferences::BUILD_DELAY==79 && VrvPreferences::MIN_SCAVENGERS==82,"NetworkAutomationStep option indices must match VrvPreferences");
 	if(Loading) VrvPreferences::Defaults(vrv::orders::rules.values.data());
 	const auto transfer=[Loading](auto* data,int count) {return Loading?Read(data,count):Write(data,count);};
 	for(auto& state:m_NetworkAuto) {
 		if(!transfer(reinterpret_cast<unsigned char*>(&state),sizeof(state))) return false;
-		if(state.recycler<1 || state.recycler>9 || state.factory<1 || state.factory>9 || state.next<0 || state.next>2 ||
+		if(state.recycler<1 || state.recycler>9 || state.factory<1 || state.factory>10 || state.next<0 || state.next>2 ||
 			state.build.producer<0 || state.build.producer>2 || state.build.state<0 || state.build.state>BUILD_BUSY ||
 			state.immediate[0]<0 || state.immediate[0]>1 || state.immediate[1]<0 || state.immediate[1]>1 ||
 			state.selected<0 || state.selected>1 || state.podTeam<-1 || state.podTeam>=MAX_TEAMS) return false;
@@ -2986,17 +3403,11 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	{
 		int common = 255;
 		bool orderable = false;
-		int producerKind=0;
-		bool producerHadean=false;
 		if(m_ReactiveGoto) roleBits=0;
-		for(Handle h : CaptureLocalSelection(localTeam))
+		const auto selection = CaptureLocalSelection(localTeam);
+		for(Handle h : selection)
 		{
 			++selectedCount;
-			char cls[64] = "";
-			GetObjInfo(h, Get_GOClass, cls);
-			producerKind=IsClass(cls,"CLASS_RECYCLER")?1:IsClass(cls,"CLASS_FACTORY")?2:0;
-			char cfg[64] = "";
-			producerHadean=producerKind!=0 && GetObjInfo(h, Get_CFG, cfg) && (cfg[0]=='e' || cfg[0]=='E');
 			// Auto Pod builds native commands on the host's own recycler, so a
 			// sole host can use it like a local game. This block already requires
 			// sole-host input authority; joining clients never reach it.
@@ -3011,9 +3422,18 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			orderable = true;
 		}
 		if(orderable) mode = common;
-		if(selectedCount==1) { m_AutoBuildPanelKind=producerKind; m_AutoBuildUseKeyF=producerHadean; }
+		int producerKind = 0;
+		if(const Handle producer = SelectedAutoBuildProducer(selection, producerKind))
+		{
+			m_AutoBuildPanelKind = producerKind;
+			char cfg[64] = "";
+			m_AutoBuildUseKeyF = GetObjInfo(producer, Get_CFG, cfg) && (cfg[0]=='e' || cfg[0]=='E');
+		}
 	}
 	if(IsNetworkOn() && GetCommanderTeam(localTeam)!=localTeam) {mode&=~4;m_AutoBuildPanelKind=0;m_AutoBuildUseKeyF=false;m_AutoPodUseKey0=false;}
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::TacticalOrders)) mode &= 4;
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoPods)) { mode &= ~4; m_AutoPodUseKey0 = false; }
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoBuild)) { m_AutoBuildPanelKind = 0; m_AutoBuildUseKeyF = false; }
 	const int offered=mode;
 	// Nav/build submenus keep the same selection. Check an actually visible
 	// main-menu row as well as its caption before exposing tactical orders.
@@ -3040,10 +3460,13 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		else
 			mode &= ~4;
 	}
-	// Never cover a real 10th native production item (key 0) with AutoBuild.
-	// Hadean producers keep AutoBuild on slot 11 (key F), so key 0 stays native.
+	// Never cover a real 10th native production item (key 0) with AutoBuild:
+	// the row moves to slot 11 (key F) instead of vanishing (T-1033, SRC-904).
+	// The owner's panel row stayed away whenever a producer's ODF also lists a
+	// tenth item, and nothing said why. Slot 11 is VRV's own row on every
+	// producer page, so key 0 stays native and AutoBuild stays reachable.
 	if(m_AutoBuildPanelKind != 0 && !m_AutoBuildUseKeyF && IFace_IsVisible("|CommandPanel.Command0"))
-		m_AutoBuildPanelKind = 0;
+		m_AutoBuildUseKeyF = true;
 	if(m_AutoBuildPanelKind == 0)
 		m_AutoBuildUseKeyF = false;
 	m_PanelMode = mode;
@@ -3089,8 +3512,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		(mode & 64) != 0 && !nativeApc,
 		(mode & 16) != 0, (mode & 16) != 0, showPod0 && !podOn, showPod0 && podOn };
 	// A mismatched native caption is still visible under the fallback. Hide
-	// only that label while our tactical row owns it; native variables and
-	// command dispatch remain untouched. Restore it for native/submenu rows.
+	// only that label while our tactical row owns it and restore it for
+	// native/submenu rows.
 	const bool customSix=shows[4] || shows[5] || shows[6] || shows[7] || shows[8];
 	const bool customSeven=shows[0] || shows[10];
 	vrv::caption::nativeSix.SetHidden(customSix);
@@ -3186,9 +3609,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 				native, vars, m_Tail.podTeam, m_PodDoneTurn, m_PodCheck ? 1 : 0);
 		}
 	}
-	// What the keyboard may take this turn. A key only swallows the native
-	// command for a row this game actually offers, so Bailout (9) and Recycle
-	// (0) still work where VRV has no order of its own.
+	// What the keyboard may queue this turn.
 	const bool authority = m_ReactiveGoto && m_HealVars && CanUseTacticalInput();
 	int published = 0;
 	bool mixedSupport=false;
@@ -3207,7 +3628,31 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(m_AutoBuildPanelKind != 0 && !m_AutoBuildUseKeyF) published |= vrv::input::KEY0;
 		if(showDeploy) published |= vrv::input::KEY4;
 	}
-	vrv::input::PublishRows(published, authority);
+	// Scion morph orders have their own side effects under Defend and Secure
+	// Pools. Block only those live native commands when a tactical row covers them.
+	const auto isMorphCaption = [](const char *caption, const char *key, const char *english)
+	{
+		if(_stricmp(caption, english) == 0) return true;
+		const char *localized = GetBZCCLocalizedString("CommandPanel", key);
+		return localized && localized[0] && _stricmp(caption, localized) == 0;
+	};
+	int coveredMorphRows = 0;
+	if((published & vrv::input::KEY7) && shows[0] && IFace_IsVisible("|CommandPanel.Command7"))
+	{
+		char caption[80] = "";
+		IFace_GetString("control.command.item7.text", caption, sizeof(caption));
+		if(isMorphCaption(caption, "MODE_MORPH_SETDEPLOYED", "Force Morph") ||
+			isMorphCaption(caption, "MODE_MORPH_UNLOCK", "Unlock Morph"))
+			coveredMorphRows |= vrv::input::KEY7;
+	}
+	if((published & vrv::input::KEY8) && IFace_IsVisible("|CommandPanel.Command8"))
+	{
+		char caption[80] = "";
+		IFace_GetString("control.command.item8.text", caption, sizeof(caption));
+		if(isMorphCaption(caption, "MODE_MORPH_SETUNDEPLOYED", "Force UnMorph"))
+			coveredMorphRows |= vrv::input::KEY8;
+	}
+	vrv::input::PublishRows(published, authority, coveredMorphRows);
 	// QueueKey only sets a bit inside the engine callback. Publish identities
 	// and settings beforehand, and never replace them while that bit is pending.
 	// Re-reading IsSelected after native dispatch lost the full group (T-334).
@@ -3335,7 +3780,7 @@ int UnitOrders::StartRoleOrder(int Team, const std::vector<Handle> &Units, int R
 int UnitOrders::ApplyTacticalOrder(const VrvOrders::Command &Command, int TPS)
 {
 	vrv::motion::Scope timing(vrv::motion::Phase::InputApply,vrv::motion::trace.Enabled()?GetCurWorld():-1,m_TurnCounter);
-	if(TPS <= 0) return 0;
+	if((TPS <= 0) || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::TacticalOrders)) return 0;
 	switch(Command.action)
 	{
 	case VrvOrders::Hunt: return StartHuntOrder(Command.team,Command.units,Command.mode,TPS,Command.repair);
@@ -3642,7 +4087,7 @@ void UnitOrders::Execute(int TPS)
 	vrv::motion::trace.Timed(vrv::motion::Phase::Scavengers,timingWorld,m_TurnCounter,scavTiming);
 
 	// The shared automation settings also apply to defenders in MPI.
-	m_Defense.SetRepairRatio(m_ReactiveGoto ? (m_Tail.settings.RepairPercent / 100.0f) : 0.0f);
+	m_Defense.SetRepairRatio((m_ReactiveGoto && vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair)) ? (m_Tail.settings.RepairPercent / 100.0f) : 0.0f);
 	m_Defense.SetQuiet(Quiet());
 	m_Defense.SetDefendDepth(m_DefendDeepness); // turrets Secure Pools sends to Defend
 	{
@@ -4870,7 +5315,16 @@ void UnitOrders::ScavAutonomy(int TPS)
 					}
 				}
 			}
-			if(idle[s]) ScavIdle(s, TPS, stuckScav[s]);
+			if(idle[s])
+			{
+				// This pass already used the one-pool-per-pass slot; let healthy
+				// standing scavengers wait one pass for the next free pool before
+				// falling back to loose-scrap Scavenge.
+				if((bestS >= 0) && !stuckScav[s] && (GetCurrentCommand(scav) == CMD_NONE) &&
+					(GetHealth(scav) >= kAUTO_DEPLOY_HEALTH))
+					continue;
+				ScavIdle(s, TPS, stuckScav[s]);
+			}
 		}
 	}
 }
@@ -4962,6 +5416,8 @@ int UnitOrders::KeepScrapNearBase(int Team, const bool *Idle, const bool *Stuck)
 // did. True while the scavenger is on that trip (or was just sent).
 bool UnitOrders::ScavRepair(int s, int TPS)
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair))
+		return false;
 	const Handle scav = m_Scav[s];
 	const int command = GetCurrentCommand(scav);
 	const float health = GetHealth(scav);
@@ -5129,6 +5585,8 @@ void UnitOrders::ScavIdle(int s, int TPS, bool Stuck)
 
 void UnitOrders::ToggleAutoPods(void)
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoPods))
+		return;
 	const int team = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
 	const Handle recy = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
 	if(m_Tail.podTeam < 0 || m_Tail.podTeam == team)
@@ -5386,7 +5844,7 @@ static bool ProducerIdle(Handle h)
 
 void UnitOrders::AutoPods(int TPS)
 {
-	if(ProductionMenuWait(m_TurnCounter, TPS)) return;
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoPods) || ProductionMenuWait(m_TurnCounter, TPS)) return;
 	if(m_Tail.podTeam < 0)
 	{
 		const int owner = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
@@ -5445,7 +5903,7 @@ void UnitOrders::AutoPods(int TPS)
 // The CMD_DONE that starts the pod's build, at the look after the Build.
 void UnitOrders::AutoPodDone(void)
 {
-	if(ProductionMenuWait(m_TurnCounter, m_LastTPS)) return;
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoPods) || ProductionMenuWait(m_TurnCounter, m_LastTPS)) return;
 	if((m_PodDoneTurn == 0) || (m_TurnCounter < m_PodDoneTurn))
 		return;
 	const Handle recy = (m_Tail.podTeam != 0) ? GetObjectByTeamSlot(m_Tail.podTeam, DLL_TEAM_SLOT_RECYCLER) : 0;
@@ -5597,6 +6055,11 @@ void UnitOrders::AutoBuildOptions(bool Initial)
 	IFace_SetInteger(kOPT_BUILD_VAR,m_BuildSeen);
 }
 
+static const char *AutoBuildItem(const CachedODFInfo &Producer, int Slot)
+{
+	return Producer.upgradedBuildItems[Slot][0] ? Producer.upgradedBuildItems[Slot] : Producer.buildItems[Slot];
+}
+
 Handle UnitOrders::BuildProducer(int Team, int Kind) const
 {
 	const Handle h = GetObjectByTeamSlot(Team, (Kind == AUTOBUILD_RECYCLER) ? DLL_TEAM_SLOT_RECYCLER : DLL_TEAM_SLOT_FACTORY);
@@ -5638,7 +6101,7 @@ void UnitOrders::ShowBuildNames(void)
 				sprintf_s(var, "options.instant.string%d", strings[n - 1]);
 			else
 				strcpy_s(var, kFACTORY_NAME_STRING10);
-			const char *odf = ((info != NULL) && info->exists) ? info->buildItems[n] : "";
+			const char *odf = ((info != NULL) && info->exists) ? AutoBuildItem(*info, n) : "";
 			char name[64] = "";
 			if((odf[0] != '\0') && !GetODFStringInherited(odf, "GameObjectClass", "unitName", name, sizeof(name)))
 				strcpy_s(name, odf);
@@ -5671,7 +6134,7 @@ void UnitOrders::ShowBuildNames(void)
 // kBUILD_START_SECONDS is given up.
 void UnitOrders::AutoBuildStep(int TPS)
 {
-	if(ProductionMenuWait(m_TurnCounter, TPS)) return;
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoBuild) || ProductionMenuWait(m_TurnCounter, TPS)) return;
 	const int team = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
 	const bool full = GetMaxScrap(team) > 0 && GetScrap(team) >= GetMaxScrap(team);
 	const int delay = (m_BuildDelay < 0) ? 0 : (m_BuildDelay > kBUILD_DELAY_MAX ? kBUILD_DELAY_MAX : m_BuildDelay);
@@ -5846,7 +6309,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 		const CachedODFInfo *prodInfo = GetCachedODFInfo(cfg);
 		if((prodInfo == NULL) || !prodInfo->exists)
 			continue;
-		const char *wantedCand = prodInfo->buildItems[candWanted];
+		const char *wantedCand = AutoBuildItem(*prodInfo, candWanted);
 		const CachedODFInfo *wantedInfo = ((wantedCand != NULL) && (wantedCand[0] != '\0')) ? GetCachedODFInfo(wantedCand) : NULL;
 		const bool wantedValid = (wantedInfo != NULL) && wantedInfo->exists && !wantedInfo->isBuilding;
 		if(wantedValid && CanTeamBuildODF(team, wantedCand))
@@ -5884,7 +6347,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 				continue;
 			if(!wantedValid && (item > candWanted))
 				continue;
-			const char *cand = prodInfo->buildItems[item];
+			const char *cand = AutoBuildItem(*prodInfo, item);
 			if((cand == NULL) || (cand[0] == '\0'))
 				continue;
 			const CachedODFInfo *itemInfo = GetCachedODFInfo(cand);
@@ -5948,7 +6411,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 // The CMD_DONE that starts a queued build, at the look after the Build.
 void UnitOrders::AutoBuildDone(void)
 {
-	if(ProductionMenuWait(m_TurnCounter, m_LastTPS)) return;
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoBuild) || ProductionMenuWait(m_TurnCounter, m_LastTPS)) return;
 	if((m_Build.state != BUILD_QUEUED) || (m_TurnCounter <= m_Build.stateTurn))
 		return;
 	const int team = m_AutomationTeam?m_AutomationTeam:GetLocalPlayerTeamNumber();
@@ -6072,6 +6535,9 @@ void UnitOrders::Options(int TPS)
 			VrvPreferences::Apply(profile, VrvPreferences::INPUT_PITCH, VrvPreferences::INPUT_STEER + 1,true);
 			VrvPreferences::Apply(profile, VrvPreferences::SCREEN, VrvPreferences::SCREEN_END,true);
 			VrvPreferences::Apply(profile, VrvPreferences::JET, VrvPreferences::JET_END,true);
+			VrvPreferences::Apply(profile, VrvPreferences::LOD, VrvPreferences::LOD + 1,true);
+			VrvPreferences::Apply(profile, VrvPreferences::POCKET_KEY, VrvPreferences::POCKET_KEY + 1,true);
+			VrvPreferences::Apply(profile, VrvPreferences::POCKET_AUTO, VrvPreferences::COUNT,true);
 			if(m_TailLoaded && !IsNetworkOn() && !m_MinScavengersLoaded)
 				VrvPreferences::Apply(profile, VrvPreferences::MIN_SCAVENGERS, VrvPreferences::MIN_SCAVENGERS + 1,true);
 		}
@@ -6320,9 +6786,47 @@ static float FoundLimit(void)
 	return VrvPreferences::ParseLimit(text.c_str());
 }
 
+// In Internet MPI GetPlayerHandle() can return a visual-world handle (T-303)
+// whose upper world bits differ from world 0's authoritative craft returned by
+// GetPlayerHandle(localTeam). Resolve world 0's handle first in network play.
+static Handle LocalPlayerHandle(void)
+{
+	if(IsNetworkOn())
+	{
+		const int team = GetLocalPlayerTeamNumber();
+		if((team > 0) && (team < MAX_TEAMS))
+		{
+			const Handle h = GetPlayerHandle(team);
+			if(h != 0)
+				return h;
+		}
+	}
+	return GetPlayerHandle();
+}
+
+static const Shield::State *FindShieldReadOnly(const std::map<Handle, Shield::State> &Shields, Handle Target)
+{
+	if(!Target)
+		return nullptr;
+	const auto direct = Shields.find(Target);
+	if(direct != Shields.end())
+		return &direct->second;
+	const unsigned seq = static_cast<unsigned>(Target) & 0xfffffu;
+	for(const auto &entry : Shields)
+		if((static_cast<unsigned>(entry.first) & 0xfffffu) == seq)
+			return &entry.second;
+	return nullptr;
+}
+
 void UnitOrders::ScreenEffects(void)
 {
-	const Handle ship = GetPlayerHandle();
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::ScreenEffects))
+	{
+		m_ShieldBack = false;
+		m_FlashUntil = -1;
+		return;
+	}
+	const Handle ship = LocalPlayerHandle();
 	const long health = (ship != 0) ? GetCurHealth(ship) : 0, ammo = (ship != 0) ? GetCurAmmo(ship) : 0;
 	const long maxHealth = (ship != 0) ? GetMaxHealth(ship) : 0, maxAmmo = (ship != 0) ? GetMaxAmmo(ship) : 0;
 	const bool same = (ship != 0) && (ship == m_FlashShip);
@@ -6477,8 +6981,9 @@ static bool JetControl(Handle Ship)
 {
 	return (GetControls(Ship).special != 0) && !HasSpecialWeapon(Ship);
 }
-// Hover craft, morph tanks, Camera Pods and a player's pilot share the Jet clock.
-// Tracked and walking hulls never get Jet: HOVER means flying, not walking or crawling.
+// Hover craft, morph tanks, assault hover craft, Camera Pods and a player's
+// pilot share the Jet clock. Tracked and walking hulls never get Jet: HOVER
+// means flying, not walking or crawling.
 static bool JetCraft(Handle Ship)
 {
 	char kind[64] = {};
@@ -6486,7 +6991,7 @@ static bool JetCraft(Handle Ship)
 	if(IsPerson(Ship))return IsPlayer(Ship)!=0;
 	return GetObjInfo(Ship, Get_GOClass, kind) &&
 		(!_stricmp(kind, "CLASS_HOVER") || !_stricmp(kind, "CLASS_WINGMAN") || !_stricmp(kind, "CLASS_MORPHTANK") ||
-		 !_stricmp(kind, "CLASS_COMMVEHICLE") || !_stricmp(kind, "CLASS_COMMVEHICLEH"));
+		 !_stricmp(kind, "CLASS_ASSAULTHOVER") || !_stricmp(kind, "CLASS_COMMVEHICLE") || !_stricmp(kind, "CLASS_COMMVEHICLEH"));
 }
 // The player's own rules, from the page's variables.
 static JetBoost::Rules LocalJetRules(void)
@@ -6541,7 +7046,7 @@ void UnitOrders::JetHud(const JetBoost::State *Jet)
 // The lockstep world only: the puffs are explosions, and one sound a burn.
 void UnitOrders::JetTrail(Handle Ship, int Team)
 {
-	if(GetCurWorld() != 0)
+	if((GetCurWorld() != 0) || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::JetEffects))
 		return;
 	const int turn = m_JetBurnTurns[Team]++;
 	char cfg[64] = "";
@@ -6596,14 +7101,15 @@ static void NativeJetNodes(Handle ship,bool (&node)[5])
 static void NativeJetInputForImage(unsigned char* object,unsigned char* image)
 {
     using vrv::messages::Readable;
-    if(!Readable(object,0x728)) return;
+    const bool liveExe=image && image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(object)<0x10000u) : !Readable(object,0x728)) return;
     const Handle ship=*reinterpret_cast<const Handle*>(object+0x2e0);
     auto* list=*reinterpret_cast<unsigned char**>(object+0x4b8);
-    if(!list || !Readable(list,0x84)) return;
+    if(!list || (liveExe ? (reinterpret_cast<std::uintptr_t>(list)<0x10000u) : !Readable(list,0x84))) return;
     const ObjectInfoType slots[]={Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
     for(int slot=0;slot<5;++slot) {
         auto* weapon=*reinterpret_cast<unsigned char**>(list+0x70+4*slot);
-        if(!weapon || !Readable(weapon,0x4d0) ||
+        if(!weapon || (liveExe ? (reinterpret_cast<std::uintptr_t>(weapon)<0x10000u) : !Readable(weapon,0x4d0)) ||
            *reinterpret_cast<void***>(weapon)!=reinterpret_cast<void**>(image+0x3d82e4)) continue;
         char name[64]="";GetObjInfo(ship,slots[slot],name);
         if(!NativeJetName(name)) continue;
@@ -6693,10 +7199,107 @@ static void NativePilotRetreatFacing(unsigned char* object)
     }
 #endif
 }
+static float AirborneRollAuthority(Handle ship, Matrix &pose, const vrv::airroll::Settings &settings)
+{
+    if(!settings.enabled || !ship || !IsAround(ship) || !IsAlive2(ship) || !IsCraftButNotPerson(ship))
+        return 0.0f;
+    char kind[64] = {};
+    if(!GetObjInfo(ship, Get_GOClass, kind) ||
+        vrv::untouchable::Classify(kind, true, false) != vrv::untouchable::UnitKind::Hover ||
+        (IsDeployed(ship) && !IsClass(kind, "CLASS_MORPHTANK"))) return 0.0f;
+    const float *altitude = vrv::physics::HoverAltitudeFast(ship);
+    if(!altitude) return 0.0f;
+    GetPosition(ship, pose);
+    if(!std::isfinite(pose.posit.x) || !std::isfinite(pose.posit.z)) return 0.0f;
+    const float terrain = TerrainFindFloor(pose.posit.x, pose.posit.z);
+    const float groundAuthority = vrv::airroll::RollAuthority(pose.posit.y, terrain, *altitude, settings);
+    if(groundAuthority == 0.0f) return 0.0f;
+    float surface = terrain;
+    Vector normal;
+    if(TerrainGetHeightAndNormal(pose.posit, surface, normal, true) && surface > terrain)
+        return vrv::airroll::RollAuthority(pose.posit.y, surface, *altitude, settings);
+    return groundAuthority;
+}
+
+static vrv::airroll::Input LocalAirRollInput(Handle ship)
+{
+    using vrv::airroll::Input;
+    if(s_LevelRollShip != ship) s_LevelRollShip = 0;
+    if(!s_RollVars || !ship) return Input::Idle;
+    const auto held = [](int setting) {
+        const int key = IFace_GetInteger(VrvPreferences::options[setting].name);
+        if((key == 'Q' || key == 'E') && ((JetKeyState(VK_CONTROL) | JetKeyState(VK_SHIFT)) & 0x8000))
+            return false;
+        return (JetKeyState(key) & 0x8000) != 0;
+    };
+    const bool left = held(VrvPreferences::ROLL_LEFT);
+    const bool right = held(VrvPreferences::ROLL_RIGHT);
+    if(left == right && !s_LevelRollShip) return Input::Idle;
+    if(!GameWindowForeground() || !IFace_IsActive("StatusPanel") ||
+        IFace_GetInteger("options.entered") || vrv::satrts::IsSatelliteActive() ||
+        vrv::video::FreeCameraActive() || IFace_IsActive("EditMenu") ||
+        IFace_IsActive("StatsPanel.GameChatEdit") || IFace_IsActive("GameChatEdit") || IFace_IsActive("ChatEdit"))
+    {
+        s_LevelRollShip = 0;
+        return Input::Idle;
+    }
+    Matrix pose;
+    const auto settings = AirRollSettings(MenuAirRollValues());
+    if(AirborneRollAuthority(ship, pose, settings) == 0.0f)
+    {
+        s_LevelRollShip = 0;
+        return Input::Idle;
+    }
+    if(left != right)
+    {
+        s_LevelRollShip = ship;
+        return left ? Input::Left : Input::Right;
+    }
+    if(!settings.levelOnRelease ||
+        (pose.up.y > 0.0f && std::fabs(pose.right.y) < 0.015f && std::fabs(GetOmega(ship).z) < 0.1f))
+    {
+        s_LevelRollShip = 0;
+        return Input::Idle;
+    }
+    return Input::Level;
+}
+
+static unsigned char NativeAirRollInput()
+{
+    return IsNetworkOn() ? static_cast<unsigned char>(LocalAirRollInput(GetPlayerHandle())) : 0;
+}
+
+static void ApplyAirRoll(Handle ship, vrv::airroll::Input input, float seconds, bool network)
+{
+    if(input == vrv::airroll::Input::Idle) return;
+    const int team = GetTeamNum(ship);
+    if(network && (team <= 0 || team >= MAX_TEAMS)) return;
+    const auto values = network ? s_RollRules[team] : MenuAirRollValues();
+    const auto settings = AirRollSettings(values);
+    Matrix pose;
+    const float authority = AirborneRollAuthority(ship, pose, settings);
+    if(authority == 0.0f) return;
+    Vector omega = GetOmega(ship);
+    const float z = vrv::airroll::StepOmegaZ(omega.z, pose.right.y, pose.up.y, seconds, input, settings, authority);
+    if(z == omega.z || !std::isfinite(z)) return;
+    omega.z = z;
+    SetOmega(ship, omega);
+}
+
 static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* time,unsigned char* image)
 {
     using vrv::messages::Readable;
-    if(!Readable(object,0x2e4) || !Readable(time,0x23)) return;
+    const bool liveExe=image && image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(object)<0x10000u || reinterpret_cast<std::uintptr_t>(time)<0x10000u)
+               : (!Readable(object,0x2e4) || !Readable(time,0x23))) return;
+    const auto gravityReadable=[&]() -> bool {
+        if(!liveExe) return Readable(image+0x465ce8,sizeof(float));
+        static unsigned char* verifiedImg=nullptr;
+        if(verifiedImg==image) return true;
+        if(!Readable(image+0x465ce8,sizeof(float))) return false;
+        verifiedImg=image;
+        return true;
+    };
     const Handle ship=*reinterpret_cast<const Handle*>(object+0x2e0);
     const auto key=reinterpret_cast<std::uintptr_t>(object);
     if(!time[0x22]) {
@@ -6705,49 +7308,63 @@ static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* 
         return;
     }
     const bool player=IsPlayer(ship);
+    const bool network=IsNetworkOn();
+    const unsigned char drive = player && network ? vrv::physics::NativePlayerDriveInput(object,image) : 0;
+    if(player && liveExe)
+    {
+        const auto roll = network ? static_cast<vrv::airroll::Input>(drive >> 1) : LocalAirRollInput(ship);
+        ApplyAirRoll(ship, roll, *reinterpret_cast<const float*>(time), network);
+    }
     bool podGravityApplied=false;
     if(player&&!IsNetworkOn()&&vrv::podphysics::gravity>=0&&!IsDeployed(ship)) {
         char cls[64]={};
-        if(GetObjInfo(ship,Get_GOClass,cls)&&vrv::podphysics::PodClass(cls)&&Readable(image+0x465ce8,sizeof(float))) {
+        if(GetObjInfo(ship,Get_GOClass,cls)&&vrv::podphysics::PodClass(cls)&&gravityReadable()) {
             podGravityApplied=true;
             const float push=vrv::podphysics::GravityImpulse(*reinterpret_cast<const float*>(image+0x465ce8),vrv::podphysics::gravity,*reinterpret_cast<const float*>(time));
             if(push!=0){const float impulse[]={0,push,0};using Impulse=void (__thiscall*)(void*,const float*);reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);}
         }
     }
+    const auto isMorphTank=[](Handle h) {
+        char cls[64]={};
+        return GetObjInfo(h,Get_GOClass,cls) && !_stricmp(cls,"CLASS_MORPHTANK");
+    };
     // T-1016 (Untouchable): lighter hovercraft glide longer in the air (up to 25% gravity reduction).
     // Strictly restricted to genuinely airborne HoverCraft so TrackedVehicles (Service Trucks,
     // Scavengers, Assault Tanks, Recyclers), Walkers, and grounded/pad-parked craft never lift off.
-    if(!podGravityApplied && !IsDeployed(ship) &&
-       vrv::untouchable::KindOf(ship)==vrv::untouchable::UnitKind::Hover &&
-       Readable(image+0x465ce8,sizeof(float)) && Readable(object,0x330)) {
-        const float uBonus=vrv::untouchable::BonusOf(ship);
-        if(uBonus>0.0f) {
-            const float posX=*reinterpret_cast<const float*>(object+0x80);
-            const float posY=*reinterpret_cast<const float*>(object+0x84);
-            const float posZ=*reinterpret_cast<const float*>(object+0x88);
-            const float velY=*reinterpret_cast<const float*>(object+0x324);
-            const float hoverH=Readable(object+0x850,sizeof(float)) ? *reinterpret_cast<const float*>(object+0x850) : 2.0f;
-            if(std::isfinite(posX) && std::isfinite(posZ) &&
-               vrv::untouchable::AirborneGlideEligible(vrv::untouchable::UnitKind::Hover,posY,TerrainFindFloor(posX,posZ),hoverH,velY)) {
-                const float worldG=*reinterpret_cast<const float*>(image+0x465ce8);
-                const float push=vrv::podphysics::GravityImpulse(worldG,worldG*(1.0f-uBonus),*reinterpret_cast<const float*>(time));
-                if(push!=0){const float impulse[]={0,push,0};using Impulse=void (__thiscall*)(void*,const float*);reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);}
-            }
-        }
-    }
+    // Morphed Scion craft (CLASS_MORPHTANK) remain airborne hovercraft (T-1029).
+	if(!podGravityApplied && (!IsDeployed(ship) || isMorphTank(ship)) &&
+	   vrv::untouchable::KindOf(ship)==vrv::untouchable::UnitKind::Hover &&
+	   (liveExe || Readable(object,0x330))) {
+		const float uBonus=vrv::untouchable::BonusOf(ship);
+		if(uBonus>0.0f) {
+			const float velY=*reinterpret_cast<const float*>(object+0x324);
+			if(((velY < -0.25f) || (velY > 0.75f)) && gravityReadable()) {
+				const float posX=*reinterpret_cast<const float*>(object+0x80);
+				const float posY=*reinterpret_cast<const float*>(object+0x84);
+				const float posZ=*reinterpret_cast<const float*>(object+0x88);
+				const float hoverH=(liveExe || Readable(object+0x850,sizeof(float))) ? *reinterpret_cast<const float*>(object+0x850) : 2.0f;
+				if(std::isfinite(posX) && std::isfinite(posZ) &&
+				   vrv::untouchable::AirborneGlideEligible(vrv::untouchable::UnitKind::Hover,posY,TerrainFindFloor(posX,posZ),hoverH,velY)) {
+					const float worldG=*reinterpret_cast<const float*>(image+0x465ce8);
+					const float push=vrv::podphysics::GravityImpulse(worldG,worldG*(1.0f-uBonus),*reinterpret_cast<const float*>(time));
+					if(push!=0){const float impulse[]={0,push,0};using Impulse=void (__thiscall*)(void*,const float*);reinterpret_cast<Impulse>(image+0x1d2d8)(object,impulse);}
+				}
+			}
+		}
+	}
+    if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Jet)) return;
     if(!player && vrv::aiscript::Paused(IsNetworkOn()))return;
     // IA player thrust is still owned by PlayerJets. AI uses the same native
     // per-world impulse path in both IA and MPI.
     if(player && !IsNetworkOn()) return;
     JetBoost::State old;
     if(!vrv::jet::physicsStates.Read(key,ship,old)) JetBoost::Reset(old);
-    // Only the player's morphed craft stays grounded. A computer Scion morphs
-    // to fight (the engine's MorphTankAttack, assault targets first); its
-    // assault form is still a hovercraft. Excluding it kept Scion AI off the
-    // Jet check entirely (T-814).
-    if(!IsAlive2(ship) || !JetCraft(ship) || (player && IsDeployed(ship))) return;
+    // T-1029 (SRC-902): morphed Scion craft (CLASS_MORPHTANK with IsDeployed == true)
+    // remain airborne hovercraft and keep Jet for both players and computer AI.
+    // Deployed non-morph craft (such as deployed Camera Pods) stay grounded.
+    if(!IsAlive2(ship) || !JetCraft(ship) || (player && IsDeployed(ship) && !isMorphTank(ship))) return;
     const int elapsed=vrv::jet::Microseconds(*reinterpret_cast<const float*>(time));
-    bool held=player && (vrv::physics::NativeJetHeld(object,image) || JetControl(ship));
+    bool held=player && ((drive & 1) != 0 || JetControl(ship));
     auto rules=IsNetworkOn()?JetBoost::DefaultRules():vrv::aijet::localRules;
     if(IsNetworkOn() && vrv::orders::rules.ready) {
         const auto& settings=vrv::orders::rules.values;
@@ -6826,7 +7443,7 @@ static bool NativeJetInputReady()
     if(mbikeLogged!=(mbike?1:0)) {
         mbikeLogged=mbike?1:0;VrvLog("Mortar bike chase adapter: %s",mbike?"active":"unavailable (engine signature or patch conflict)");
     }
-	const bool ok=vrv::physics::nativeJetInput.Install(GetModuleHandleW(nullptr),NativeJetInput,NativeJetKeyHeld,NativeJetPhysics,NativeJetCopy);
+	const bool ok=vrv::physics::nativeJetInput.Install(GetModuleHandleW(nullptr),NativeJetInput,NativeJetKeyHeld,NativeJetPhysics,NativeJetCopy,NativeAirRollInput);
 	static int logged=-1;
 	if(logged!=(ok?1:0)) {
 		logged=ok?1:0;
@@ -6853,12 +7470,12 @@ void UnitOrders::RestoreNativeJets()
 void UnitOrders::NativePlayerJets(int TPS)
 {
     if(GetCurWorld()!=0) return;
+    if(!NativeJetInputReady() || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Jet)) { JetHud(nullptr); return; }
     static bool traceMarkerChecked=false;
     if(!traceMarkerChecked) {
         traceMarkerChecked=true;
         if(DoesFileExist("vrv_jet_trace.enable.txt")) vrv::jet::jetTrace.Enable();
     }
-    if(!NativeJetInputReady()) {JetHud(nullptr);return;}
     if(vrv::jet::jetTrace.Enabled()) {
         static int elapsed=0,reports=0,intervals=0;
         if(++elapsed>=TPS) {
@@ -6923,9 +7540,10 @@ void UnitOrders::PlayerJets(int TPS)
 {
 	const bool network = IsNetworkOn();
 	if(network) { NativePlayerJets(TPS); return; }
+	NativeJetInputReady();
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Jet)) { JetHud(NULL); return; }
 	vrv::aijet::localRules=LocalJetRules();
 	vrv::aijet::localEnabled=IFace_GetInteger("vrv.jet.ai")!=0 && !IFace_IsActive("EditMenu");
-	NativeJetInputReady(); // AI also needs native physics in Instant Action.
 	const bool local = CanUseTacticalInput() && m_HealVars;
 	const JetBoost::Rules rules = local ? LocalJetRules() : JetBoost::NetworkRules();
 	const Handle me = GetPlayerHandle();
@@ -6951,7 +7569,10 @@ void UnitOrders::PlayerJets(int TPS)
 			continue;
 		}
 		const bool own = ship == me;
-		if(!rules.on || IsDeployed(ship))
+		// T-1029 (SRC-902): morphed Scion craft (CLASS_MORPHTANK with
+		// IsDeployed == true) remain hovercraft and keep Jet + Jet HUD.
+		char jetCls[64] = {};
+		if(!rules.on || (IsDeployed(ship) && (!GetObjInfo(ship, Get_GOClass, jetCls) || _stricmp(jetCls, "CLASS_MORPHTANK"))))
 			continue;
 		const bool control = JetControl(ship);
 		const bool held = control || (own && local && (((JetKeyState(key1) & 0x8000) != 0) || ((JetKeyState(key2) & 0x8000) != 0)));
@@ -7039,33 +7660,30 @@ void UnitOrders::JetKeys(bool Open)
 // stays; Clear (`vrv.pocket.key 0`) means no key.
 void UnitOrders::PocketKey(bool Open)
 {
-	if(m_PocketBind.slot > 0)
-	{
-		// Only the page the Bind was pressed on takes the key: the Filming
-		// page's own keys are one tab away.
-		const int key = (Open && IFace_IsActive("VrvEscapeKeys") && IFace_IsActive("VrvEscapeKeys.Keys.Page0")) ?
-			JetBoost::BindPick(m_PocketBind, [](int Key) { return (JetKeyState(Key) & 0x8001) != 0; }) : -1;
-		if(key != 0)
-		{
-			m_PocketBind.slot = 0;
-			m_PocketNamed = -1;
-			if(key > 0)
-			{
-				IFace_SetInteger(VrvPreferences::options[VrvPreferences::POCKET_KEY].name, key);
-				char name[48];
-				VrvPreferences::KeyName(key, name, sizeof(name));
-				VrvLog("Pocket service: key bound to %s (%d)", name, key);
-			}
-		}
-	}
-	// A Bind in progress shows "PRESS A KEY" until it ends.
-	if(m_PocketBind.slot > 0) return;
-	const int key = IFace_GetInteger(VrvPreferences::options[VrvPreferences::POCKET_KEY].name);
-	if(key == m_PocketNamed) return;
-	char name[48];
-	VrvPreferences::KeyName(key, name, sizeof(name));
-	IFace_SetString(VrvPreferences::kPOCKET_KEY_NAME, name);
-	m_PocketNamed = key;
+    if(m_PocketBind.slot > 0)
+    {
+        const int slot = m_PocketBind.slot - 1;
+        const char *page = slot == 0 ? "VrvEscapeKeys.Keys.Page0" : "VrvEscapeKeys.Keys.Page2";
+        const int key = Open && IFace_IsActive("VrvEscapeKeys") && IFace_IsActive(page) ?
+            JetBoost::BindPick(m_PocketBind, [](int code) { return (JetKeyState(code) & 0x8001) != 0; }) : -1;
+        if(key != 0)
+        {
+            m_PocketBind.slot = 0;
+            m_PocketNamed[slot] = -1;
+            if(key > 0)
+                IFace_SetInteger(VrvPreferences::options[kFLIGHT_KEY_OPTIONS[slot]].name, key);
+        }
+    }
+    for(int slot = 0; slot < _countof(kFLIGHT_KEY_OPTIONS); ++slot)
+    {
+        if(m_PocketBind.slot == slot + 1) continue;
+        const int key = IFace_GetInteger(VrvPreferences::options[kFLIGHT_KEY_OPTIONS[slot]].name);
+        if(key == m_PocketNamed[slot]) continue;
+        char name[48];
+        VrvPreferences::KeyName(key, name, sizeof(name));
+        IFace_SetString(kFLIGHT_KEY_NAMES[slot], name);
+        m_PocketNamed[slot] = key;
+    }
 }
 
 // Ctrl+, in a local game (UI timer, RefreshEscape): the test cheats
@@ -7218,7 +7836,8 @@ float UnitOrders::ShieldDamage(int World, Handle Victim, float Damage, bool Scri
 	if((World == 0) && (Damage > 0.0f) && (Victim != 0))
 		vrv::untouchable::NoteDamage(Victim);
 	const Shield::Rules &rules = ShieldRules();
-	if(!rules.on || (Damage <= 0.0f) || Script || (!IsCraftButNotPerson(Victim) && !IsPerson(Victim)))
+	const bool shieldsOn = rules.on && vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Shields);
+	if(!shieldsOn || (Damage <= 0.0f) || Script || (!IsCraftButNotPerson(Victim) && !IsPerson(Victim)))
 		return Damage;
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
 	Shield::State &s = (World == 0) ? ShieldOf(Victim) : VisualShieldOf(Victim);
@@ -7237,6 +7856,8 @@ float UnitOrders::ShieldDamage(int World, Handle Victim, float Damage, bool Scri
 // last. Points: how many, 1 .. 14.
 void UnitOrders::ShieldShimmer(Handle h, int Points)
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::ShieldEffects))
+		return;
 	char cfg[64] = "";
 	if(!GetObjInfo(h, Get_CFG, cfg) || !cfg[0])
 		return;
@@ -7263,27 +7884,30 @@ void UnitOrders::Shields(int TPS)
 {
 	(void)TPS;
 	m_VisualShields.clear();
-	const Handle me = GetPlayerHandle();
+	const Handle me = LocalPlayerHandle();
 	const bool shows = GetCurWorld() == 0;
 	// The room is new here, for this turn's recharges and again after them for
 	// the next turn's hits: never saved, and the same on a machine that joins.
 	if(shows)
 		m_GlintsLeft = Shield::kGLINTS_PER_TURN;
-	for(auto it = m_Shields.begin(); it != m_Shields.end();)
+	if(vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Shields))
 	{
-		if(!IsAround(it->first))
+		for(auto it = m_Shields.begin(); it != m_Shields.end();)
 		{
-			it = m_Shields.erase(it);
-			continue;
+			if(!IsAround(it->first))
+			{
+				it = m_Shields.erase(it);
+				continue;
+			}
+			if(Shield::Turn(it->second))
+			{
+				if(shows)
+					ShieldShimmer(it->first, 14);
+				if((it->first == me) || ((me != 0) && ((it->first & 0xfffff) == (me & 0xfffff))))
+					m_ShieldBack = true;
+			}
+			++it;
 		}
-		if(Shield::Turn(it->second))
-		{
-			if(shows)
-				ShieldShimmer(it->first, 14);
-			if(it->first == me)
-				m_ShieldBack = true;
-		}
-		++it;
 	}
 	if(shows)
 		m_GlintsLeft = Shield::kGLINTS_PER_TURN;
@@ -7300,11 +7924,11 @@ static const int kSHIELD_SEGMENTS = 10;
 static const char *kSHIELD_HUD_VAR = "vrv.shield.hud";
 void UnitOrders::ShieldHud(void)
 {
-	const Handle me = GetPlayerHandle();
+	const Handle me = LocalPlayerHandle();
 	const bool hud = m_HealVars && (IFace_GetInteger(kSHIELD_HUD_VAR) == 1) && IFace_IsActive("StatusPanel") &&
 		(me != 0) && (IsCraftButNotPerson(me) || IsPerson(me));
 	TargetHud(hud);
-	const bool show = hud && ShieldRules().on;
+	const bool show = hud && ShieldRules().on && vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Shields);
 	if((show ? 1 : 0) != m_ShieldHud)
 	{
 		m_ShieldHud = show ? 1 : 0;
@@ -7318,8 +7942,8 @@ void UnitOrders::ShieldHud(void)
 	// Looked up, never made (the ship is this machine's own); one not hit
 	// yet is whole.
 	Shield::State whole = { 1.0f, 1.0f, 0 };
-	const auto known = m_Shields.find(me);
-	const Shield::State &own = (known != m_Shields.end()) ? known->second : whole;
+	const Shield::State *known = FindShieldReadOnly(m_Shields, me);
+	const Shield::State &own = known ? *known : whole;
 	const int TPS = (m_LastTPS > 0) ? m_LastTPS : 10;
 	const int lit = (own.points > 0.0f) ? (int)(Shield::Share(own) * (float)kSHIELD_SEGMENTS + 0.999f) :
 		100 + (int)(Shield::Recharged(own, ShieldRules().recharge * TPS) * (float)kSHIELD_SEGMENTS);
@@ -7359,6 +7983,10 @@ void UnitOrders::UntouchableStep(int TPS)
 			size_t fetched = handles.size();
 			if(GetAllGameObjectHandles(fetched, handles.data()) && (fetched <= handles.size()))
 			{
+				std::sort(handles.begin(), handles.begin() + fetched, [](Handle a, Handle b) {
+					const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+					return (sa != sb) ? (sa < sb) : (a < b);
+				});
 				auto &states = vrv::untouchable::States();
 				for(size_t i = 0; i < fetched; ++i)
 				{
@@ -7369,30 +7997,53 @@ void UnitOrders::UntouchableStep(int TPS)
 					const bool person = !craft && IsPerson(h);
 					if(!craft && !person)
 						continue;
-					char cls[64] = "";
-					GetObjInfo(h, Get_GOClass, cls);
-					const auto kind = vrv::untouchable::Classify(cls, craft, person);
-					if(kind == vrv::untouchable::UnitKind::None)
-						continue;
+					auto &st = states[h];
+					vrv::untouchable::IndexHandle(h);
+					if(st.kind == vrv::untouchable::UnitKind::None)
+					{
+						char cls[64] = "";
+						GetObjInfo(h, Get_GOClass, cls);
+						st.kind = vrv::untouchable::Classify(cls, craft, person);
+						if(st.kind == vrv::untouchable::UnitKind::None)
+						{
+							vrv::untouchable::Forget(h);
+							continue;
+						}
+					}
+					const auto kind = st.kind;
 					Vector pos(0, 0, 0);
 					GetPosition(h, pos);
-					auto &st = states[h];
-					st.kind = kind;
 					vrv::untouchable::Step(st, pos.x, pos.y, pos.z, dt);
+					const float bonus = vrv::untouchable::Bonus(st);
+					const bool dep = craft && IsDeployed(h);
+					const bool dirty = (std::fabs(bonus - st.lastAppliedBonus) > 1e-5f) || (dep != st.lastDeployed);
 					if(kind == vrv::untouchable::UnitKind::Hover)
 					{
-						if(float *fields = vrv::physics::HoverParameters(mod, h))
-							vrv::untouchable::ApplyHover(st, fields);
+						if(!st.hasHover || dirty)
+						{
+							if(float *fields = vrv::physics::HoverParametersFast(mod, h))
+							{
+								vrv::untouchable::ApplyHover(st, fields);
+								st.lastAppliedBonus = bonus;
+								st.lastDeployed = dep;
+							}
+						}
 					}
 					else if(kind == vrv::untouchable::UnitKind::Tracked)
 					{
-						if(float *fields = vrv::physics::TrackedParameters(mod, h))
-							vrv::untouchable::ApplyTracked(st, fields);
+						if(!st.hasTracked || dirty)
+						{
+							if(float *fields = vrv::physics::TrackedParametersFast(mod, h))
+							{
+								vrv::untouchable::ApplyTracked(st, fields);
+								st.lastAppliedBonus = bonus;
+								st.lastDeployed = dep;
+							}
+						}
 					}
 					else
 					{
-						const float b = vrv::untouchable::Bonus(st);
-						if(b > 0.0f)
+						if(bonus > 0.0f)
 						{
 							Vector vel = GetVelocity(h);
 							const float hspd = std::hypot(vel.x, vel.z);
@@ -7400,10 +8051,10 @@ void UnitOrders::UntouchableStep(int TPS)
 							bool changed = false;
 							if((hspd >= vrv::untouchable::kMIN_MOVE_SPEED) && (baseSpd > 0.0f))
 							{
-								const float cap = baseSpd * (1.0f + b);
+								const float cap = baseSpd * (1.0f + bonus);
 								if(hspd < cap)
 								{
-									const float target = (std::min)(cap, hspd * (1.0f + b * 0.4f));
+									const float target = (std::min)(cap, hspd * (1.0f + bonus * 0.4f));
 									const float ratio = target / hspd;
 									vel.x *= ratio;
 									vel.z *= ratio;
@@ -7412,7 +8063,7 @@ void UnitOrders::UntouchableStep(int TPS)
 							}
 							if(person && (vel.y < -1.0f))
 							{
-								vel.y += 12.5f * b * static_cast<float>(dt);
+								vel.y += 12.5f * bonus * static_cast<float>(dt);
 								changed = true;
 							}
 							if(changed)
@@ -7420,10 +8071,15 @@ void UnitOrders::UntouchableStep(int TPS)
 						}
 					}
 				}
+				auto &seq = vrv::untouchable::SeqHandles();
 				for(auto it = states.begin(); it != states.end();)
 				{
 					if(!IsAround(it->first) || !IsAlive2(it->first))
+					{
+						const auto seqIt = seq.find(it->first & 0xfffff);
+						if(seqIt != seq.end() && seqIt->second == it->first) seq.erase(seqIt);
 						it = states.erase(it);
+					}
 					else
 						++it;
 				}
@@ -7436,7 +8092,7 @@ void UnitOrders::UntouchableStep(int TPS)
 
 void UnitOrders::UntouchableHud(void)
 {
-	const Handle me = GetPlayerHandle();
+	const Handle me = LocalPlayerHandle();
 	const bool craft = (me != 0) && IsCraftButNotPerson(me);
 	const bool person = (me != 0) && !craft && IsPerson(me);
 	char cls[64] = "";
@@ -7520,6 +8176,17 @@ static double LastHitOf(Handle h)
 	return (it != hits.end()) ? it->second.at : 0.0;
 }
 
+static bool AutoPocketReady(Handle Craft, int HpPercent, int AmmoPercent)
+{
+	if(!vrv::pocket::NeedsAutoService(vrv::scrap::HealthOf(Craft), vrv::scrap::MaxHealthOf(Craft),
+		vrv::scrap::AmmoOf(Craft), vrv::scrap::MaxAmmoOf(Craft), HpPercent, AmmoPercent))
+		return false;
+	const auto &charges = vrv::pocket::Charges();
+	const auto entry = charges.find(Craft);
+	return vrv::pocket::Ready(entry == charges.end() ? vrv::pocket::State{} : entry->second,
+		GetTime(), LastHitOf(Craft));
+}
+
 // One pocket charge gives what a stock service pod gives (PocketService.h
 // kSERVICE_HEAL): the pod's serviceUp on the hull and on the ammo pool,
 // clamped to their maxima — not a whole hull (owner T-1013: "as if a real
@@ -7548,6 +8215,81 @@ static void ServicePodRestore(Handle h)
 // repairs and reloads the craft as a service pod does. Blocked while a hit is
 // 15 s old at most, and 60 s between two uses (T-1013). The ground scrap
 // bonus's own 30 s timer runs with them (ScrapRestore.h, T-916/T-1013).
+void UnitOrders::ApplyPocketAction(Handle Craft, bool LocalAudio)
+{
+	if((Craft == 0) || !IsAround(Craft) || !IsAlive2(Craft) || !(IsCraftButNotPerson(Craft) || IsPerson(Craft)))
+		return;
+	auto &state = vrv::pocket::Of(Craft);
+	const double now = GetTime();
+	if(vrv::pocket::Use(state, now, LastHitOf(Craft)))
+	{
+		// T-1013: the pod's own 1500/1500, not a whole hull.
+		ServicePodRestore(Craft);
+		// T-912: the pod's own green-blue refresh, now from the pocket.
+		vrv::servicefx::Emit(Craft);
+		// T-914 (SRC-796): the service pod's own recording, as its
+		// pickup plays it. 11025 Hz is the shipped wave's rate.
+		if(LocalAudio)
+			StartAudio2D2("vrv_servicepod_pickup.wav", 1.0f, 0.0f, 11025.0f, false, false, false, true);
+		VrvLog("Pocket service: craft %d spends a charge, %d left", Craft, state.charges);
+	}
+	else if(state.charges <= 0)
+	{
+		// T-923 (SRC-805): an empty pocket's SCRAP indicator is the
+		// ground scrap bonus, and the owner wants Q to absorb it on the
+		// spot instead of waiting for the next ground scrap. The same
+		// tenth of what is missing comes back, on the same 60 s timer.
+		auto &scrap = vrv::scrap::Of(Craft);
+		const long health = vrv::scrap::HealthOf(Craft), maxHealth = vrv::scrap::MaxHealthOf(Craft);
+		const long ammo = vrv::scrap::AmmoOf(Craft), maxAmmo = vrv::scrap::MaxAmmoOf(Craft);
+		const bool missing = vrv::scrap::NeedsRestore(health, maxHealth, ammo, maxAmmo);
+		// T-933 (SRC-814): the owner's rule is to eat a scrap lying on
+		// the ground, so the craft must have one within kABSORB_RANGE.
+		// With none in reach Q does nothing at all: no bonus and no
+		// cooldown is spent. The piece is found before Take, because a
+		// refused take must not eat it either.
+		const Handle loose = vrv::scrap::NearestLoose(Craft);
+		if(!loose)
+			VrvLog("Scrap bonus: craft %d has no loose scrap within %.0f m", Craft, (double)vrv::scrap::kABSORB_RANGE);
+		else if(vrv::scrap::Take(scrap, now, LastHitOf(Craft), state.charges, missing))
+		{
+			// T-927 (SRC-808): the absorb spends the loose piece, so it
+			// is taken off the map instead of lying there.
+			vrv::scrap::ConsumeLoose(loose);
+			const long newHealth = vrv::scrap::Restored(health, maxHealth);
+			const long newAmmo = vrv::scrap::Restored(ammo, maxAmmo);
+			if(newHealth > health)
+				SetCurHealth(Craft, newHealth);
+			if(newAmmo > ammo)
+				SetCurAmmo(Craft, newAmmo);
+			vrv::servicefx::Emit(Craft);
+			if(LocalAudio)
+				StartAudio2D2("vrv_servicepod_pickup.wav", 1.0f, 0.0f, 11025.0f, false, false, false, true);
+			VrvLog("Scrap bonus: craft %d absorbs the scrap %d, hull %ld->%ld ammo %ld->%ld", Craft, loose, health, newHealth, ammo, newAmmo);
+		}
+	}
+}
+
+void UnitOrders::ApplyPocketNetAction(int Team)
+{
+	if((GetCurWorld() != 0) || (Team <= 0) || (Team >= MAX_TEAMS))
+		return;
+	const Handle craft = GetPlayerHandle(Team);
+	ApplyPocketAction(craft, Team == GetLocalPlayerTeamNumber());
+}
+
+void UnitOrders::ApplyAutoPocketNetAction(int Team, int Sequence, int HpPercent, int AmmoPercent)
+{
+	if((GetCurWorld() != 0) || (Team <= 0) || (Team >= MAX_TEAMS) || (Sequence <= 0) || (Sequence > 0xfffff) ||
+		!VrvPreferences::Valid(VrvPreferences::POCKET_AUTO_HP, HpPercent) ||
+		!VrvPreferences::Valid(VrvPreferences::POCKET_AUTO_AMMO, AmmoPercent))
+		return;
+	const Handle craft = GetPlayerHandle(Team);
+	if(((static_cast<unsigned>(craft) & 0xfffffu) == static_cast<unsigned>(Sequence)) && IsAround(craft) &&
+		IsAlive2(craft) && (IsCraftButNotPerson(craft) || IsPerson(craft)) && AutoPocketReady(craft, HpPercent, AmmoPercent))
+		ApplyPocketAction(craft, Team == GetLocalPlayerTeamNumber());
+}
+
 void UnitOrders::PocketServicePods(int TPS)
 {
 	if(GetCurWorld() != 0)
@@ -7557,75 +8299,136 @@ void UnitOrders::PocketServicePods(int TPS)
 	for(auto &entry : vrv::pocket::Charges())
 		vrv::pocket::Tick(entry.second, dt);
 	vrv::scrap::Turn(dt);
-	const Handle me = GetPlayerHandle();
-	const bool craft = (me != 0) && IsAround(me) && IsAlive2(me) && (IsCraftButNotPerson(me) || IsPerson(me));
-	// The charge is spent by whichever peer owns this craft and its effects are
-	// world-0 writes on that craft alone (health, ammo, a removed scrap). In a
-	// two-peer game only the pressing peer would apply them, so until pod
-	// transport is synchronized (the kPOD_VAR note above) a network game keeps
-	// the cooldowns and the HUD local and changes no world state (T-945).
-	if(craft && !(IsNetworkOn() && (CountPlayers() > 1)))
-	{
-		auto &state = vrv::pocket::Of(me);
-		const bool hullFull = GetCurHealth(me) >= GetMaxHealth(me);
-		const bool ammoFull = (GetMaxAmmo(me) <= 0.0f) || (GetAmmo(me) >= GetMaxAmmo(me));
+	const auto refillCraft = [&](Handle h) {
+		if((h == 0) || !IsAround(h) || !IsAlive2(h) || !(IsCraftButNotPerson(h) || IsPerson(h)))
+			return;
+		auto &state = vrv::pocket::Of(h);
+		const bool hullFull = GetCurHealth(h) >= GetMaxHealth(h);
+		const bool ammoFull = (GetMaxAmmo(h) <= 0.0f) || (GetAmmo(h) >= GetMaxAmmo(h));
 		// The bay scan is heavy; a stock check once a second is enough.
 		if((state.charges < vrv::pocket::kMAX_CHARGES) && hullFull && ammoFull && ((m_TurnCounter % tps) == 0) &&
-			AtServiceBay(me, GetTeamNum(me)) && vrv::pocket::Refill(state, true, hullFull, ammoFull))
-			VrvLog("Pocket service: craft %d stocks two charges at a service bay", me);
-		// The player's own key (T-917, Q by default; 0 none): a fresh press,
-		// in the game's own window, while no text box has it.
+			AtServiceBay(h, GetTeamNum(h)) && vrv::pocket::Refill(state, true, hullFull, ammoFull))
+			VrvLog("Pocket service: craft %d stocks two charges at a service bay", h);
+	};
+	const Handle me = LocalPlayerHandle();
+	const bool craft = (me != 0) && IsAround(me) && IsAlive2(me) && (IsCraftButNotPerson(me) || IsPerson(me));
+	const bool network = IsNetworkOn();
+	if(network)
+	{
+		for(int team = 1; team < MAX_TEAMS; ++team)
+			if(IsHumanTeam(team)) refillCraft(GetPlayerHandle(team));
+	}
+	else if(craft)
+	{
+		refillCraft(me);
+	}
+	// T-1030 (SRC-903): AI craft on a repair/rearm trip back to base or a pod
+	// (Defend, Hunt, Scavenger autonomy, or native CMD_GET_REPAIR/CMD_GET_RELOAD)
+	// activate Portable Service Pod along the entire trip while charges > 0,
+	// skipping immediately if 0 charges remain. Runs once per second in world 0
+	// in shared object-sequence order for MPI lockstep determinism.
+	if((m_TurnCounter % tps) == 0)
+	{
+		size_t nAll = 0;
+		GetAllGameObjectHandles(nAll, NULL);
+		if(nAll > 0)
+		{
+			std::vector<Handle> all(nAll);
+			GetAllGameObjectHandles(nAll, all.data());
+			std::sort(all.begin(), all.begin() + nAll, [](Handle a, Handle b) {
+				const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+				return (sa != sb) ? (sa < sb) : (a < b);
+			});
+			const double now = GetTime();
+			for(size_t i = 0; i < nAll; ++i)
+			{
+				const Handle h = all[i];
+				if((h == 0) || !IsAround(h) || !IsAlive2(h) || IsPlayer(h) || !IsCraftButNotPerson(h))
+					continue;
+				const int team = GetTeamNum(h);
+				if((team <= 0) || (team >= MAX_TEAMS))
+					continue;
+				const bool humanTeam = IsHumanTeam(team);
+				if(humanTeam)
+				{
+					const auto it = vrv::pocket::Charges().find(h);
+					if((it != vrv::pocket::Charges().end()) && (it->second.charges < vrv::pocket::kMAX_CHARGES))
+						refillCraft(h);
+				}
+				if(!vrv::pocket::HasCharges(h))
+					continue;
+				const float maxAmmo = GetMaxAmmo(h), ammo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
+				if(!vrv::pocket::NeedsTripService(GetHealth(h), ammo, maxAmmo))
+					continue;
+				const int cmd = GetCurrentCommand(h);
+				const bool nativeTrip = (cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD);
+				bool managedTrip = false;
+				if(humanTeam)
+				{
+					managedTrip = m_Defense.OnRepairTrip(h) || m_Hunt.OnRepairTrip(h);
+					for(int f = 0; !managedTrip && (f < m_NumFighters); ++f)
+						if((m_Fighter[f] == h) && (m_HuntRepairSpot[f] != 0))
+							managedTrip = true;
+					for(int s = 0; !managedTrip && (s < m_NumScavs); ++s)
+						if((m_Scav[s] == h) && (m_Tail.scavAuto[s] == SCAV_REPAIR))
+							managedTrip = true;
+				}
+				if(!nativeTrip && !managedTrip)
+					continue;
+				auto &state = vrv::pocket::Of(h);
+				if(!vrv::pocket::Use(state, now, LastHitOf(h)))
+					continue;
+				ServicePodRestore(h);
+				vrv::servicefx::Emit(h);
+				VrvLog("Pocket service: AI craft %d (team %d) uses a charge on its repair trip (%d left)", h, team, state.charges);
+				if(nativeTrip && !managedTrip)
+				{
+					const float afterAmmo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
+					if(!vrv::pocket::NeedsTripService(GetHealth(h), afterAmmo, maxAmmo))
+						Stop(h, 0);
+				}
+			}
+		}
+	}
+	// The player's own key (CapsLock by default; 0 none): a fresh press,
+	// in the game's own window, while no text box has it. In 2+ player MPI
+	// the press travels over vrv::orders::stream (packet {7}) so every peer
+	// executes ApplyPocketNetAction on the same lockstep world-0 turn (T-1025).
+	if(craft)
+	{
 		const int key = MenuValue(VrvPreferences::options[VrvPreferences::POCKET_KEY].name, 0, 255);
 		const bool down = (JetKeyState(key) & 0x8000) != 0;
 		const bool fresh = down && !m_PocketKeyDown;
 		m_PocketKeyDown = down;
-		if(fresh && GameWindowForeground() && CanUseTacticalInput() && !vrv::satrts::IsSatelliteActive() && !IFace_IsActive("EditMenu") &&
+		if(fresh && GameWindowForeground() && CanUseTacticalInput() && !IFace_GetInteger("options.entered") &&
+			!vrv::satrts::IsSatelliteActive() && !IFace_IsActive("EditMenu") &&
 			!IFace_IsActive("StatsPanel.GameChatEdit") && !IFace_IsActive("GameChatEdit") && !IFace_IsActive("ChatEdit"))
 		{
-			const double now = GetTime();
-			if(vrv::pocket::Use(state, now, LastHitOf(me)))
+			if(network)
 			{
-				// T-1013: the pod's own 1500/1500, not a whole hull.
-				ServicePodRestore(me);
-				// T-912: the pod's own green-blue refresh, now from the pocket.
-				vrv::servicefx::Emit(me);
-				// T-914 (SRC-796): the service pod's own recording, as its
-				// pickup plays it. 11025 Hz is the shipped wave's rate.
-				StartAudio2D2("vrv_servicepod_pickup.wav", 1.0f, 0.0f, 11025.0f, false, false, false, true);
-				VrvLog("Pocket service: craft %d spends a charge, %d left", me, state.charges);
+				if(vrv::orders::engineStream.Active())
+					vrv::orders::stream.Queue({7});
+				else if(ImServer() && (CountPlayers() == 1))
+					ApplyPocketAction(me, true);
 			}
-			else if(state.charges <= 0)
+			else
 			{
-				// T-923 (SRC-805): an empty pocket's SCRAP indicator is the
-				// ground scrap bonus, and the owner wants Q to absorb it on the
-				// spot instead of waiting for the next ground scrap. The same
-				// tenth of what is missing comes back, on the same 60 s timer.
-				auto &scrap = vrv::scrap::Of(me);
-				const long health = vrv::scrap::HealthOf(me), maxHealth = vrv::scrap::MaxHealthOf(me);
-				const long ammo = vrv::scrap::AmmoOf(me), maxAmmo = vrv::scrap::MaxAmmoOf(me);
-				const bool missing = vrv::scrap::NeedsRestore(health, maxHealth, ammo, maxAmmo);
-				// T-933 (SRC-814): the owner's rule is to eat a scrap lying on
-				// the ground, so the craft must have one within kABSORB_RANGE.
-				// With none in reach Q does nothing at all: no bonus and no
-				// cooldown is spent. The piece is found before Take, because a
-				// refused take must not eat it either.
-				const Handle loose = vrv::scrap::NearestLoose(me);
-				if(!loose)
-					VrvLog("Scrap bonus: craft %d has no loose scrap within %.0f m", me, (double)vrv::scrap::kABSORB_RANGE);
-				else if(vrv::scrap::Take(scrap, now, LastHitOf(me), state.charges, missing))
+				ApplyPocketAction(me, true);
+			}
+		}
+		else if(m_HealVars && (IFace_GetInteger(VrvPreferences::options[VrvPreferences::POCKET_AUTO].name) == 1))
+		{
+			const int hp = MenuValue(VrvPreferences::options[VrvPreferences::POCKET_AUTO_HP].name, 0, 100);
+			const int ammo = MenuValue(VrvPreferences::options[VrvPreferences::POCKET_AUTO_AMMO].name, 0, 100);
+			if(AutoPocketReady(me, hp, ammo))
+			{
+				if(!network || (!vrv::orders::engineStream.Active() && ImServer() && (CountPlayers() == 1)))
+					ApplyPocketAction(me, true);
+				else if(vrv::orders::engineStream.Active() && CanUseTacticalInput() && ((m_TurnCounter % tps) == 0))
 				{
-					// T-927 (SRC-808): the absorb spends the loose piece, so it
-					// is taken off the map instead of lying there.
-					vrv::scrap::ConsumeLoose(loose);
-					const long newHealth = vrv::scrap::Restored(health, maxHealth);
-					const long newAmmo = vrv::scrap::Restored(ammo, maxAmmo);
-					if(newHealth > health)
-						SetCurHealth(me, newHealth);
-					if(newAmmo > ammo)
-						SetCurAmmo(me, newAmmo);
-					vrv::servicefx::Emit(me);
-					StartAudio2D2("vrv_servicepod_pickup.wav", 1.0f, 0.0f, 11025.0f, false, false, false, true);
-					VrvLog("Scrap bonus: craft %d absorbs the scrap %d, hull %ld->%ld ammo %ld->%ld", me, loose, health, newHealth, ammo, newAmmo);
+					// Recheck the same craft and both thresholds when the native stream delivers it.
+					const int sequence = static_cast<int>(static_cast<unsigned>(me) & 0xfffffu);
+					if(sequence) vrv::orders::stream.Queue({7, sequence, hp, ammo});
 				}
 			}
 		}
@@ -7665,7 +8468,7 @@ static bool ShellPageOpen(void)
 // while the game shows its own gauge and no menu covers it.
 void UnitOrders::PocketHud(void)
 {
-	const Handle me = GetPlayerHandle();
+	const Handle me = LocalPlayerHandle();
 	const bool menu = (IFace_GetInteger("options.entered") != 0) || IFace_IsActive("EscapePlay") ||
 		IFace_IsActive("NoPauseGame") || ShellPageOpen();
 	const bool show = m_HealVars && !menu && IFace_IsActive("StatusPanel") && (me != 0) && (IsCraftButNotPerson(me) || IsPerson(me));
@@ -7678,7 +8481,11 @@ void UnitOrders::PocketHud(void)
 	}
 	if(!show)
 		return;
-	const auto &state = vrv::pocket::Of(me);
+	// Strictly read-only: never insert a handle into lockstep Charges()/States()
+	// from local HUD polling (would desync SaveTail/TransferPocket in MPI).
+	const vrv::pocket::State defaultPocket{};
+	const auto pocketIt = vrv::pocket::Charges().find(me);
+	const auto &state = (pocketIt != vrv::pocket::Charges().end()) ? pocketIt->second : defaultPocket;
 	const double now = GetTime();
 	const double lastHit = LastHitOf(me);
 	const int charges = state.charges;
@@ -7705,7 +8512,9 @@ void UnitOrders::PocketHud(void)
 	}
 	else
 	{
-		auto &scrap = vrv::scrap::Of(me);
+		const vrv::scrap::State defaultScrap{};
+		const auto scrapIt = vrv::scrap::States().find(me);
+		const auto &scrap = (scrapIt != vrv::scrap::States().end()) ? scrapIt->second : defaultScrap;
 		const bool missing = vrv::scrap::MissingOf(me);
 		if(vrv::scrap::Ready(scrap, now, lastHit, charges, missing)) mode = 3;
 		else
@@ -7827,8 +8636,118 @@ void UnitOrders::ConvertPocket(void)
 	vrv::pocket::Pending().clear();
 }
 
-// The target's bars along its camera view (TargetHud.h, the file the
+// Preserve the exact timers and physics baseline. Rounding timers or
+// reconstructing a baseline from boosted floats can change the next tick.
+bool UnitOrders::TransferUntouchable(bool Loading, bool Legacy)
+{
+	using namespace vrv::untouchable;
+	const auto transfer = [Loading](auto *data, int count) {
+		return Loading ? Read(data, count) : Write(data, count);
+	};
+	const auto exact = [&](SavedState &record) {
+		auto &state = record.state;
+		int meta[3] = {record.handle, static_cast<int>(state.kind),
+			(state.hasPos ? 1 : 0) | (state.hasHover ? 2 : 0) |
+			(state.hasTracked ? 4 : 0) | (state.lastDeployed ? 8 : 0)};
+		double timers[2] = {state.moveSeconds, state.lockout};
+		float values[5] = {state.x, state.y, state.z, state.lastAppliedBonus, state.loadedAppliedBonus};
+		if(!transfer(meta, 3) || !transfer(static_cast<void *>(timers), sizeof(timers)) || !transfer(values, 5))
+			return false;
+		if(!meta[0] || meta[1] < 0 || meta[1] > static_cast<int>(UnitKind::Other) ||
+			meta[2] < 0 || meta[2] > 15 ||
+			!std::isfinite(timers[0]) || timers[0] < 0.0 || timers[0] > kRAMP_SECONDS ||
+			!std::isfinite(timers[1]) || timers[1] < 0.0 || timers[1] > kHIT_LOCKOUT ||
+			!std::isfinite(values[0]) || !std::isfinite(values[1]) || !std::isfinite(values[2]) ||
+			!(values[3] == -1.0f || (values[3] >= 0.0f && values[3] <= kMAX_BONUS)) ||
+			!(values[4] >= 0.0f && values[4] <= kMAX_BONUS))
+			return false;
+		record.handle = meta[0];
+		state.kind = static_cast<UnitKind>(meta[1]);
+		state.hasPos = (meta[2] & 1) != 0;
+		state.hasHover = (meta[2] & 2) != 0;
+		state.hasTracked = (meta[2] & 4) != 0;
+		state.lastDeployed = (meta[2] & 8) != 0;
+		state.moveSeconds = timers[0];
+		state.lockout = timers[1];
+		state.x = values[0]; state.y = values[1]; state.z = values[2];
+		state.lastAppliedBonus = values[3];
+		state.loadedAppliedBonus = values[4];
+		if(state.hasHover && (!transfer(state.hoverBase, kHOVER_FIELDS) || !transfer(state.hoverLast, kHOVER_FIELDS)))
+			return false;
+		return !state.hasTracked ||
+			(transfer(state.trackedBase, kTRACKED_FIELDS) && transfer(state.trackedLast, kTRACKED_FIELDS));
+	};
+	const auto legacy = [](SavedState &record) {
+		int ints[5] = {};
+		float pos[3] = {};
+		if(!Read(ints, 5) || !Read(pos, 3) || !ints[0] || ints[1] < 0 || ints[1] > 300000 ||
+			ints[2] < 0 || ints[2] > 30000 || (ints[3] != 0 && ints[3] != 1) ||
+			ints[4] < 0 || ints[4] > 250000 ||
+			!std::isfinite(pos[0]) || !std::isfinite(pos[1]) || !std::isfinite(pos[2]))
+			return false;
+		record.handle = ints[0];
+		record.state.moveSeconds = ints[1] / 1000.0;
+		record.state.lockout = ints[2] / 1000.0;
+		record.state.hasPos = ints[3] != 0;
+		record.state.loadedAppliedBonus = ints[4] / 1000000.0f;
+		record.state.x = pos[0]; record.state.y = pos[1]; record.state.z = pos[2];
+		return true;
+	};
+	if(Loading)
+	{
+		m_UntouchableTailLoaded = false;
+		Pending().clear();
+		int count = 0;
+		if(!Read(&count, 1) || count < 0 || count > kMAX_SAVED)
+			return false;
+		std::vector<SavedState> pending(count);
+		for(auto &entry : pending)
+			if(!(Legacy ? legacy(entry) : exact(entry))) return false;
+		Pending().swap(pending);
+		m_UntouchableTailLoaded = true;
+		return true;
+	}
+	std::vector<int> ordered;
+	ordered.reserve(States().size());
+	for(const auto &entry : States())
+		if(entry.first) ordered.push_back(entry.first);
+	std::sort(ordered.begin(), ordered.end(), [](int a, int b) {
+		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (a < b);
+	});
+	int count = static_cast<int>(ordered.size());
+	if(count > kMAX_SAVED || !Write(&count, 1))
+		return false;
+	for(int handle : ordered)
+	{
+		SavedState entry{handle, States().at(handle)};
+		if(!exact(entry)) return false;
+	}
+	return true;
+}
+
+void UnitOrders::ConvertUntouchable(void)
+{
+	using namespace vrv::untouchable;
+	if(!m_UntouchableTailLoaded)
+		return;
+	m_UntouchableTailLoaded = false;
+	Reset();
+	for(const auto &rec : Pending())
+	{
+		Handle h = rec.handle;
+		ConvertHandles(&h, 1);
+		if(!h)
+			continue;
+		States()[h] = rec.state;
+		IndexHandle(h);
+	}
+	Pending().clear();
+}
+
+
 // mission's runtime projection made for this window): its hull over the
+// The target's bars along its camera view (TargetHud.h, the file the
 // view (red for a foe, green for an ally), its shield under it (a craft's,
 // while shields are on), lit from the left for what is left; hidden without
 // a target with a hull. After the HUD layout panel moved the view its bars
@@ -7850,7 +8769,7 @@ void UnitOrders::TargetHud(bool Hud)
 		if(m_TargetHud == 1) m_TargetHud = -1;
 	}
 	const Handle target = GetUserTarget();
-	const bool show = Hud && (m_TargetFile == 1) && (target != 0) && IsAround(target) && (GetMaxHealth(target) > 0);
+	const bool show = Hud && vrv::hostpolicy::SessionEffective(vrv::hostpolicy::TargetHud) && (m_TargetFile == 1) && (target != 0) && IsAround(target) && (GetMaxHealth(target) > 0);
 	if((show ? 1 : 0) != m_TargetHud)
 	{
 		static int s_Logged = 0;
@@ -7908,7 +8827,8 @@ void UnitOrders::TargetHud(bool Hud)
 	// alone. One not hit yet is whole.
 	const auto known = m_Shields.find(target);
 	const float share = (known != m_Shields.end()) ? Shield::Share(known->second) : 1.0f;
-	const int shield = ((IsCraftButNotPerson(target) || IsPerson(target)) && ShieldRules().on) ? (int)(share * (float)segments + 0.999f) : -1;
+	const int shield = ((IsCraftButNotPerson(target) || IsPerson(target)) && ShieldRules().on &&
+		vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Shields)) ? (int)(share * (float)segments + 0.999f) : -1;
 	if(shield != m_TargetLit)
 	{
 		for(int i = 1; i <= segments; ++i)
@@ -8082,7 +9002,7 @@ void UnitOrders::UpdateHunter(int f, int TPS)
 				}
 			}
 		}
-		if((m_HuntRepairSpot[f] == 0) && (m_Tail.huntOn[f] || (command == CMD_NONE) || (command == CMD_HUNT) || (command == CMD_ATTACK)))
+		if(vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair) && (m_HuntRepairSpot[f] == 0) && (m_Tail.huntOn[f] || (command == CMD_NONE) || (command == CMD_HUNT) || (command == CMD_ATTACK)))
 		{
 			if(needAmmo || (needHealth && (m_TurnCounter >= m_HuntRepairRetry[f])))
 			{
@@ -8413,7 +9333,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	FlushOptions();
 	if(m_ParallelScrap < 0)
 		m_ParallelScrap = vrv::parallelscrap::Enabled() >= 0 ? vrv::parallelscrap::Enabled() : (!IsNetworkOn() && IFace_GetInteger("vrv.match.concurrentextractor") != 0 ? 1 : 0);
-	int tag = kTAIL_TAG34;
+	int tag = kTAIL_TAG38;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -8457,7 +9377,29 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && TransferPocket(false);
 	ret = ret && TransferMatchState(false);
 	ret = ret && m_Heal.TransferTruckModes(false);
+	ret = ret && TransferUntouchable(false);
+	ret = ret && TransferExtendedRules(false);
+	ret = ret && TransferAirRollRules(false);
 	return ret;
+}
+
+bool UnitOrders::TransferAirRollRules(bool loading, bool legacy)
+{
+    auto rules = loading ? decltype(s_RollRules){} : s_RollRules;
+    for(auto &values : rules)
+    {
+        const int count = static_cast<int>(legacy ? kLegacyAirRollCount : values.size());
+        const bool ok = loading ? Read(values.data(), count) : Write(values.data(), count);
+        if(legacy && loading) RestoreLegacyAirRollDefaults(values);
+        if(!ok || (values != AirRollValues{} && !ValidAirRollValues(values))) return false;
+    }
+    if(loading)
+    {
+        s_RollRules = rules;
+        s_OfferedRollTeam = 0;
+        s_LevelRollShip = 0;
+    }
+    return true;
 }
 
 // HNTP extends HNTO without changing any previous field widths. Objective
@@ -8609,6 +9551,8 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	m_AutoRecyclerItem=1; m_AutoFactoryItem=3; m_AutoBuildNext=AUTOBUILD_FACTORY; m_ImmediateBuild[0]=m_ImmediateBuild[1]=0;
 	m_CapFullTurn=-1; m_BuildDelay=0; m_MinScavengers=vrv::autobuild::kOPENING_DEFAULT_SCAVENGERS; m_MinScavengersLoaded=false; m_ParallelScrap=-1;
+	for(int t = 0; t < MAX_TEAMS; ++t) m_NetworkCapFullTurn[t] = -1;
+	m_ExtendedParityLoaded = false;
 	m_NativeFollowSequence=m_NativeFollowFrames=0;
 	for(int t = 0; t < MAX_TEAMS; ++t) { m_JetShip[t] = 0; m_JetCraft[t] = -1; m_JetBurnTurns[t] = 0; JetBoost::Reset(m_Jets[t]); }
 	m_Shields.clear();
@@ -8632,16 +9576,26 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_Heal.Init();
 	m_TailLoaded = false;
 	m_PocketTailLoaded = false;
+	m_UntouchableTailLoaded = false;
 	m_ApcTailFollows = false;
 	m_OptionsPrimed = false;
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34) && (tag != kTAIL_TAG35) && (tag != kTAIL_TAG36) && (tag != kTAIL_TAG37) && (tag != kTAIL_TAG38)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
+	// HNTZ adds the extended MPI rules and policy mask. HNU1 keeps exact Untouchable state.
+	const bool legacyUntouchable=tag==kTAIL_TAG35;
+	const bool legacyAirRoll = tag == kTAIL_TAG37;
+	const bool hasAirRollRules = legacyAirRoll || tag == kTAIL_TAG38;
+	s_RollRules = {};
+	s_OfferedRollTeam = 0;
+	s_LevelRollShip = 0;
+	const bool hasMpiParity=legacyUntouchable || tag==kTAIL_TAG36 || hasAirRollRules;
+	if(hasMpiParity)tag=kTAIL_TAG34;
 	// HNTY is HNTX with per-truck Heal All mode overrides last (T-1002).
 	const bool hasTruckModes=tag==kTAIL_TAG34;
 	if(hasTruckModes)tag=kTAIL_TAG33;
@@ -8802,6 +9756,9 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(hasPocket && !TransferPocket(true))return false;
 	if(hasMatchState && !TransferMatchState(true))return false;
 	if(hasTruckModes && !m_Heal.TransferTruckModes(true))return false;
+	if(hasMpiParity && !TransferUntouchable(true, legacyUntouchable))return false;
+	if(hasMpiParity && !TransferExtendedRules(true, legacyUntouchable))return false;
+	if(hasAirRollRules && !TransferAirRollRules(true, legacyAirRoll))return false;
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -8850,6 +9807,8 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	m_ArmoryScouts.ConvertHandles(convertOne);
 	m_ServicePods.ConvertHandles(convertOne);
 	ConvertPocket();
+	ConvertUntouchable();
+	ConvertExtendedRules();
 	if(GetCurWorld() == 0) vrv::satrts::Groups().ConvertHandles(convertOne);
 	return ret;
 }
@@ -8958,6 +9917,7 @@ static bool RaycastCameraGround(Vector &outGround)
 void UnitOrders::ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt)
 {
 	using namespace vrv::satrts;
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::SatelliteOrders)) return;
 	if(Team <= 0 || Team >= MAX_TEAMS || Pkt.unitCount <= 0 || Pkt.unitCount > 10) return;
 	if(!std::isfinite(Pkt.pos.x) || !std::isfinite(Pkt.pos.z) ||
 		fabsf(Pkt.pos.x) > 32768.0f || fabsf(Pkt.pos.z) > 32768.0f) return;
@@ -9101,7 +10061,8 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 		}
 
 		// FPS ground-aimed waypoint append: Ctrl+Shift+Space while in FPS view.
-		const bool ctrlShiftSpace = GameWindowForeground() && !IFace_GetInteger("options.entered") &&
+		const bool satOrdersAllowed = vrv::hostpolicy::SessionEffective(vrv::hostpolicy::SatelliteOrders);
+		const bool ctrlShiftSpace = satOrdersAllowed && GameWindowForeground() && !IFace_GetInteger("options.entered") &&
 			!IsSatelliteActive() &&
 			((JetKeyState(0x11) & 0x8000) != 0) &&
 			((JetKeyState(0x10) & 0x8000) != 0) &&
@@ -9154,7 +10115,7 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 		HostOrderRequest req{};
 		while(PopOrderRequest(req))
 		{
-			if(req.unitCount <= 0) continue;
+			if(!satOrdersAllowed || req.unitCount <= 0) continue;
 			{
 				// Each order the player gives in Satellite, with the craft it
 				// went to and what they were doing (T-837). 64 lines a mission.
@@ -9221,6 +10182,8 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 
 	if(!IsNetworkOn() || GetCurWorld() == 0)
 	{
+		if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::SatelliteOrders))
+			return;
 		WaypointDispatch dispatches[64] = {};
 		const int nDisp = m_Waypoints.StepAll(m_TurnCounter, TPS,
 			[this, TPS](int unitH, int targetH) -> WaypointPlanner::UnitRuntimeQuery {

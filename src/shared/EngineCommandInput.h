@@ -4,9 +4,9 @@
 namespace vrv { namespace input {
 // Native control.command namespace callback, public BZCC 2.0.185 x86.
 // Keyboard mode_select dispatch reaches this handler without GUI PressCommand
-// notifications. Every command keeps the native menu/world context, including
-// the keys VRV also publishes: taking one left the command menu open and the
-// open menu then swallowed Tab, Space and the neighbouring digits.
+// notifications. Keep native dispatch for stock commands and ordinary VRV
+// overlays. A tactical row covering a native morph command takes that press
+// exclusively, and world zero handles closing the menu.
 
 // The engine dispatch is not a place for UI work. The T319-options report
 // killed every number key that day, and the one thing that callback did inside
@@ -17,6 +17,7 @@ namespace vrv { namespace input {
 enum { KEY0 = 1, KEY6 = 2, KEY7 = 4, KEY8 = 8, KEY9 = 16, KEY4 = 32, KEY5 = 64 };
 inline int &RowMask(void) { static int mask = 0; return mask; }
 inline int &RowAuthority(void) { static int authority = 0; return authority; }
+inline int &CoveredMorphRows(void) { static int rows = 0; return rows; }
 inline int &QueuedKeys(void) { static int queued = 0; return queued; }
 inline int &NativeSeenKeys(void) {static int keys=0;return keys;}
 // The Satellite panel's Logout is a native command: the dispatcher only marks
@@ -25,7 +26,7 @@ inline int &SatelliteLogoutRequests(void) {static int pending=0;return pending;}
 inline std::uint64_t &PanelEpoch(void) {static std::uint64_t epoch=1;return epoch;}
 // Tilde/cancel/navigation reach native dispatch before the UI timer redraws.
 // Retire the old rows synchronously; keep already accepted orders queued.
-inline void NativeContextChanged() {++PanelEpoch();RowMask()=0;RowAuthority()=0;}
+inline void NativeContextChanged() {++PanelEpoch();RowMask()=0;RowAuthority()=0;CoveredMorphRows()=0;}
 // With several units selected the engine turns rows 1..N into the selected
 // units themselves (1..9, 0 for the tenth); the remaining rows keep their
 // commands. Those keys must reach that native list, not a VRV order that
@@ -34,7 +35,11 @@ inline void NativeContextChanged() {++PanelEpoch();RowMask()=0;RowAuthority()=0;
 // own there, that row covers the engine's line instead (T-333).
 inline int &SelectionRows(void) { static int rows = 0; return rows; }
 inline int KeyBit(int key) { return key == 4 ? KEY4 : key == 5 ? KEY5 : key == 0 ? KEY0 : (key >= 6 && key <= 9) ? (1 << (key - 5)) : 0; }
-inline void PublishRows(int mask, bool authority) { RowMask() = mask; RowAuthority() = authority ? 1 : 0; }
+inline void PublishRows(int mask, bool authority, int morphRows = 0) {
+    RowMask() = mask;
+    RowAuthority() = authority ? 1 : 0;
+    CoveredMorphRows() = authority ? mask & morphRows & (KEY7|KEY8) : 0;
+}
 inline void PublishSelection(int rows) { SelectionRows() = rows < 0 ? 0 : rows > 10 ? 10 : rows; }
 inline bool RowListed(int key) { const int bit = KeyBit(key); return bit != 0 && RowAuthority() != 0 && (RowMask() & bit) != 0; }
 // The engine's list owns a digit only where the player can see that line. In a
@@ -71,11 +76,9 @@ private:
     Callback callback_=nullptr;
     static bool __cdecl Dispatch(unsigned long crc) {return instance_ && instance_->callback_ && instance_->callback_(crc);}
 public:
-    // Installed by default so the keyboard reaches VRV's tactical rows. The
-    // trampoline never takes a command from the engine: the original
-    // dispatcher runs for every key, so a dead key can no longer leave the
-    // command menu open (T-327). VRV_NATIVE_COMMAND_PROBE=0 keeps the engine
-    // dispatcher untouched for a controlled diagnostic.
+    // Installed by default so the keyboard reaches VRV's tactical rows.
+    // VRV_NATIVE_COMMAND_PROBE=0 keeps the engine dispatcher untouched for
+    // a controlled diagnostic.
     static bool ProbeEnabled() {
         char value[3]={};
         if(GetEnvironmentVariableA("VRV_NATIVE_COMMAND_PROBE",value,sizeof(value))!=1) return true;

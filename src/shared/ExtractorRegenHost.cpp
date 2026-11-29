@@ -149,10 +149,13 @@ void ExtractorRegenHost::Execute(int TPS)
 	const int wait = 90 * TPS;
 	const int step = 30 * TPS;
 
-	// T-980: the standing auras, collected once per turn.
-	std::vector<Handle> auraSource;
-	std::vector<Vector> auraPos;
-	std::vector<int> auraTeam;
+	// T-980: the standing auras, collected once per turn (persistent vectors avoid per-tick allocs).
+	static std::vector<Handle> auraSource;
+	static std::vector<Vector> auraPos;
+	static std::vector<int> auraTeam;
+	auraSource.clear();
+	auraPos.clear();
+	auraTeam.clear();
 	for(int i = 0; i < MAX_EXTRACTORS; ++i)
 	{
 		const Handle h = m_Handle[i];

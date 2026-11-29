@@ -832,6 +832,24 @@ inline int ProjectJetHardpoints(std::map<std::string, std::string> &projected, c
             break;
         }
         if(node.empty()) continue;
+        if(IsMortarBikeTask(Get(lines,"craftclass","attacktask")) ||
+           IsMortarBikeTask(Get(lines,"craftclass","subattacktask"))) {
+            // The Jet node may be a second mortar hardpoint. The native weapon
+            // selector would aim with that empty slot if the two share a group.
+            // Leave the first four slots' explicit and automatic grouping intact.
+            int occupied=0, nextGroup=0;
+            for(int slot=1;slot<=4;++slot) {
+                const auto suffix=std::to_string(slot);
+                if(Unquote(Get(lines,"gameobjectclass","weaponhard"+suffix)).empty()) continue;
+                ++occupied;
+                const auto group=Unquote(Get(lines,"gameobjectclass","weapongroup"+suffix));
+                if(group.size()==1 && group[0]>='0' && group[0]<='4')
+                    nextGroup=(std::max)(nextGroup,group[0]-'0'+1);
+            }
+            nextGroup=(std::max)(nextGroup,occupied);
+            if(nextGroup>=4) continue; // The public engine has four native groups.
+            Set(lines,"gameobjectclass","weapongroup5",std::to_string(nextGroup));
+        }
         Set(lines, "gameobjectclass", "weaponhard5", "\"" + node + "\"");
         Set(lines, "gameobjectclass", "weaponname5", "\"\"");
         Set(lines, "gameobjectclass", "weaponassault5", "0");

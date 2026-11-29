@@ -6,6 +6,7 @@
 #define private public
 #include "HoverAces.h"
 #undef private
+#include "HostPolicy.h"
 #include "JetBoost.h"
 #include "ShieldCore.h"
 #include "NativeHover.h"
@@ -207,6 +208,32 @@ int main() {
         Check(changes==0 && attitudeChanges==0 && interpolations==0,
             "prediction advances native suspension without scripted velocity, attitude or interpolation writes");
         fixtureWorld=0;nativeHoverAvailable=false;
+    }
+    {
+        namespace policy=vrv::hostpolicy;
+        constexpr int tps=20;
+        HoverAces controller;
+        Setup(controller);
+        nativeHoverAvailable=true;
+        nativeAltitude=2.5f;
+        for(int turn=1;turn<=2*tps;++turn) controller.Execute(turn,tps,groups);
+        Predict(controller,0,2*tps,0);
+        Snapshot(controller,1,0);
+        const float snapshot=nativeAltitude;
+        const float base=controller.m_NativeBase[0];
+        Check(snapshot>base,"host policy control starts with a lifted native ace");
+
+        policy::Mask disabled=policy::DefaultMask;
+        policy::Set(disabled,policy::HoverAces,false);
+        policy::SyncSession(true,policy::Encode(disabled).c_str());
+        fixtureWorld=1;
+        predictedAltitude[1]=snapshot;
+        Predict(controller,1,2*tps+1,0);
+        Check(predictedAltitude[1]==base&&nativeAltitude==snapshot,
+            "host policy Off restores predicted suspension without touching authority");
+        policy::ResetSession();
+        fixtureWorld=0;
+        nativeHoverAvailable=false;
     }
     // Jet (JetBoost.h): a burn adds the thrust each turn for the burn time,
     // then gravity alone; with the defaults (30 m/s2 for 0.8 s against 12.5)

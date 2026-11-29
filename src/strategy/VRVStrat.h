@@ -251,6 +251,7 @@ private:
 	// single player (i.e. a vehicle of some sorts), and set up the team
 	// as well as necessary
 	Handle SetupPlayer(int Team);
+	void PreloadLocalStart();
 
 	// Called from Execute, 1/10 of a second has elapsed. Update everything.
 	void UpdateGameTime(void);

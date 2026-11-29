@@ -1,5 +1,6 @@
 #include "ClassicWrecks.h"
 #include "ExplosionWave.h"
+#include "HostPolicy.h"
 #include "VrvLog.h"
 #include "WreckBox.h"
 #include <ctype.h>
@@ -274,10 +275,8 @@ void PlayWaves(void)
 					SetPan(W.cue, cue.pan);
 					SetRate(W.cue, cue.rate);
 					SetVolume(W.cue, cue.volume, true);
-					if(age >= W.nextCueLog) {
-						VrvLog("Blast passage: %s age %.2f rate %.0f pan %.2f volume %.3f fade %.2f", W.what, age, cue.rate, cue.pan, cue.volume, cue.fade);
-						W.nextCueLog = age + 0.25f;
-					}
+					// T-1028: omit per-0.25s Blast passage sync log spam (554 NTFS flushes/match);
+					// start (line 349) and missing-file (line 353) diagnostics stay intact.
 				}
 			} else {
 				W.cueSlot = -1;
@@ -788,7 +787,7 @@ static bool IsCraftUnit(Handle h, const char *cfg)
 
 void NoteExplosionWave(Handle h)
 {
-	if(GetCurWorld() != 0)
+	if((GetCurWorld() != 0) || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::WreckAudio))
 		return;
 	char cfg[64] = "";
 	if(!GetObjInfo(h, Get_CFG, cfg) || !BlowsUp(h, cfg))
@@ -871,6 +870,7 @@ void SetClassicWreckCrashOwned(bool Owned)
 
 bool ClassicWreckReplacesCrash(Handle Dead)
 {
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Wrecks)) return false;
 	if((!IsNetworkOn() && !g_CrashOwned) || !Dead) return false;
 	char cfg[64]="",file[96]="",wreck[64]="";
 	if(!GetObjInfo(Dead,Get_CFG,cfg) || !cfg[0]) return false;
@@ -886,7 +886,7 @@ bool ClassicWreckReplacesCrash(Handle Dead)
 
 void SpawnClassicWreck(Handle Dead, Handle Killer)
 {
-	if(GetCurWorld() != 0)
+	if((GetCurWorld() != 0) || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Wrecks))
 		return;
 	if(Handled(Dead)) return;
 	char cfg[64] = "";
@@ -1020,7 +1020,19 @@ void UpdateClassicWrecks(void)
 {
 	if(GetCurWorld() != 0)
 		return;
-	PlayWaves();
+	if(vrv::hostpolicy::SessionEffective(vrv::hostpolicy::WreckAudio))
+		PlayWaves();
+	else if(g_Waves > 0)
+	{
+		for(int i = 0; i < g_Waves; ++i) {
+			if(g_Wave[i].sound) StopAudio(g_Wave[i].sound);
+			if(g_Wave[i].cue) StopAudio(g_Wave[i].cue);
+			if(g_Wave[i].echoCue) StopAudio(g_Wave[i].echoCue);
+		}
+		g_Waves = 0;
+	}
+	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Wrecks))
+		return;
 	const float now = (float)GetTime();
 	// AddObject and SpawnClassicWreck cover new hulls. Discover saved hulls
 	// immediately, then reconcile once a second for engine-created objects
@@ -1077,7 +1089,7 @@ void UpdateClassicWrecks(void)
 
 void UpdatePredictedClassicWrecks(void)
 {
-	if(GetCurWorld()<1 || GetCurWorld()>2) return;
+	if(GetCurWorld()<1 || GetCurWorld()>2 || !vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Wrecks)) return;
 	if(g_Wrecks.empty()) return;
 	CollectUnits(true);
 	for(const Handle source:g_Wrecks) {

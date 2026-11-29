@@ -95,9 +95,13 @@ try {
 	Assert ($odfs['ivtank_vsr'] -ceq 'VSR_ISDF_Tank (ivtank)' -and $odfs['fvtank_vsr'] -ceq 'VSR_Scion_Warrior') "shipped VSR labels: $($odfs['ivtank_vsr']) / $($odfs['fvtank_vsr'])"
     # Compile the real host helper with the SDK calls supplied by a fixture.
     [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'),"#pragma once`n")
-    $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-    $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'
+    $vcvars=$env:VCVARS
+    if(-not $vcvars) {
+        $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+        $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if($vs) { $vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat' }
+    }
+    if(-not $vcvars -or -not (Test-Path -LiteralPath $vcvars)) { throw 'MSVC Build Tools are required.' }
     foreach ($flags in '/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG') {
         $exe=Join-Path $work 'pods.exe';$runner=Join-Path $work 'build.cmd'
         [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$repo/src/shared`" /Fe:`"$exe`" /Fo:`"$work/pods.obj`" `"$PSScriptRoot/tests/EditorCameraPodsTests.cpp`" || exit /b 1`r`n")

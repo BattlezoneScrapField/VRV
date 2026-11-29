@@ -5,6 +5,27 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.7a — Smoother Air Roll
+
+- Short jumps stay below the default Air Roll start height. Pushing Q or E
+  farther above the hover cushion gradually increases bank angle and roll force.
+- The Air Roll page adds an on/off switch, optional gradual strength, start
+  height, rise to full strength and adjustable smoothing in both control modes.
+
+## VRV 0.4.7 — Air Roll, Mortar Bikes and loading
+
+- Prepare shell options first and process AI plans in parallel with map setup.
+  Keep the loading screen animated during mission preparation.
+- CapsLock uses the Portable Service Pod. Q and E bank airborne hovercraft.
+  The bindings and the Air Roll speed, acceleration, bank angle, mode and leveling save with the player profile.
+- Restore Mortar Bike firing by separating the Jet slot from the mortar group
+  and enabling the native attack task's weapon selector.
+- Skip mine-policy lookups on each simulation turn for craft without mine dispensers.
+
+## VRV 0.4.6 — Skirmish startup hotfix
+
+- Preload the starting recycler during map loading and mount the initial killfeed once.
+
 ## VRV 0.4.5 — Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes
 
 - **Untouchable cumulative mobility buff & `#3932FF` HUD bar** (T-1016, SRC-889). Every

@@ -44,18 +44,18 @@ int main(int argc,char** argv) {
         Timeline sides;
         CHECK(sides.Hit({HitStrength(10,1000),0,HitStrength(250,1000),0},2,.5));
         CHECK(sides.Frame(Top,2,.5)<sides.Frame(Bottom,2,.5));CHECK(Near(sides.peak[Top],FaintestHit));
-        CHECK(sides.Frame(Top,2,.5)==1&&sides.Frame(Bottom,2,.5)==7);
+        CHECK(sides.Frame(Top,2,.5)==static_cast<int>(std::ceil(FaintestHit*FadeLevels))-1&&sides.Frame(Bottom,2,.5)==FadeLevels-1);
         CHECK(sides.Hit({.4f,0,0,0},2,.5));CHECK(Near(sides.peak[Top],.55f));
         CHECK(sides.Hit({.8f,0,0,0},2,.5));CHECK(Near(sides.peak[Top],1.0f));
     }
     Timeline timeline;
     CHECK(timeline.Frame(Top,1,.5)==-1);CHECK(!timeline.Hit({},1,.5));
-    CHECK(timeline.Hit({1,0,0,0},1,.5));CHECK(timeline.Frame(Top,1,.5)==7);
-    CHECK(timeline.Frame(Top,1.25,.5)==3);CHECK(timeline.Frame(Top,1.5,.5)==-1);
+    CHECK(timeline.Hit({1,0,0,0},1,.5));CHECK(timeline.Frame(Top,1,.5)==FadeLevels-1);
+    CHECK(timeline.Frame(Top,1.25,.5)==FadeLevels/2-1);CHECK(timeline.Frame(Top,1.5,.5)==-1);
     CHECK(timeline.Frame(Top,.99,.5)==-1);CHECK(timeline.Frame(-1,1,.5)==-1);
     CHECK(timeline.Frame(4,1,.5)==-1);CHECK(timeline.Frame(Top,1,0)==-1);CHECK(timeline.Frame(Top,nan,.5)==-1);
     CHECK(timeline.Hit({0,1,0,0},1.1,.5));CHECK(Near(timeline.Alpha(Top,1.1,.5),.8f));
-    CHECK(timeline.Frame(Right,1.1,.5)==7);CHECK(timeline.Frame(Top,1.5,.5)==-1);
+    CHECK(timeline.Frame(Right,1.1,.5)==FadeLevels-1);CHECK(timeline.Frame(Top,1.5,.5)==-1);
     CHECK(timeline.Frame(Right,1.5,.5)>=0);
     CHECK(timeline.Hit({0,.1f,0,0},1.2,.5));CHECK(Near(timeline.peak[Right],.9f));
     const auto before=timeline.start;const auto peaks=timeline.peak;
@@ -63,7 +63,20 @@ int main(int argc,char** argv) {
     CHECK(!timeline.Hit({0,2,0,0},1.3,.5));CHECK(!timeline.Hit({-1,0,0,0},1.3,.5));
     CHECK(!timeline.Hit({1,0,0,0},-1,.5));CHECK(!timeline.Hit({1,0,0,0},1.3,0));
     CHECK(timeline.Hit({0,0,1,0},.1,.5));CHECK(timeline.Frame(Top,.1,.5)==-1&&timeline.Frame(Right,.1,.5)==-1);
-    CHECK(timeline.Frame(Bottom,.1,.5)==7);timeline.Reset();CHECK(timeline.Frame(Bottom,.1,.5)==-1);
+    CHECK(timeline.Frame(Bottom,.1,.5)==FadeLevels-1);timeline.Reset();CHECK(timeline.Frame(Bottom,.1,.5)==-1);
+    // Sub-tick SmoothClock: smoothly advances between sim ticks, stays monotonic,
+    // bounds ahead-of-tick drift, pauses cleanly, and resets on load.
+    {
+        SmoothClock clk;
+        CHECK(std::fabs(clk.Sample(10.0,100.0)-10.0)<1e-6);
+        CHECK(std::fabs(clk.Sample(10.0,100.016)-10.016)<1e-6);
+        CHECK(std::fabs(clk.Sample(10.0,100.032)-10.032)<1e-6);
+        CHECK(std::fabs(clk.Sample(10.0,100.500)-10.12)<1e-6); // capped at maxAhead
+        CHECK(std::fabs(clk.Sample(10.05,100.510)-10.12)<1e-6); // monotonic when tick arrives late
+        CHECK(std::fabs(clk.Sample(10.15,100.600)-10.15)<1e-6);
+        CHECK(std::fabs(clk.Sample(10.15,100.650,true)-10.15)<1e-6); // paused holds steady
+        CHECK(std::fabs(clk.Sample(2.0,101.0)-2.0)<1e-6); // backward clock resets cleanly
+    }
     for(const float scale:{.5f,1.0f,1.5f,2.0f,4.0f,8.0f}) for(int edge=0;edge<EdgeCount;++edge) {
         const auto e=static_cast<Edge>(edge);int previous=0;
         for(int frame=0;frame<FadeLevels;++frame) {
@@ -82,12 +95,12 @@ int main(int argc,char** argv) {
             CHECK(static_cast<size_t>(lit)*4<static_cast<size_t>(w)*h*3);
         }
     }
-    CHECK(Texture({},Top,0,nan).empty());CHECK(Texture({},Top,0,.1f).empty());CHECK(Texture({},Top,8,1).empty());
+    CHECK(Texture({},Top,0,nan).empty());CHECK(Texture({},Top,0,.1f).empty());CHECK(Texture({},Top,FadeLevels,1).empty());
     CHECK(Texture({},static_cast<Edge>(9),0,1).empty());
-    Style off;off.opacity=0;const auto transparent=Texture(off,Top,7,1);
+    Style off;off.opacity=0;const auto transparent=Texture(off,Top,FadeLevels-1,1);
     bool allClear=true;for(size_t i=151;i<transparent.size();i+=4) allClear=allClear&&transparent[i]==0;
     CHECK(allClear);
-    const auto files=Files({},2,"VrvDamageDirection12","damage12.cfg");CHECK(files.size()==33);
+    const auto files=Files({},2,"VrvDamageDirection12","damage12.cfg");CHECK(files.size()==static_cast<size_t>(1+EdgeCount*FadeLevels));
     const auto& cfg=files.at("damage12.cfg");
     for(int edge=0;edge<EdgeCount;++edge) {
         const std::string window="VrvDamageDirection12"+std::string(EdgeId(static_cast<Edge>(edge)));
@@ -130,11 +143,11 @@ int main(int argc,char** argv) {
     CHECK(Placement(defaults,Top,true,2,50,20,1970,1100).h==270);
     CHECK(Placement(defaults,Top,true,nan,0,0,1920,1080).w==0);
     CHECK(Placement(defaults,Top,true,2,0,0,0,1080).w==0);
-    CHECK(MaskTexture({},defaults,Top,8).empty());
-    Settings weak=defaults;weak.maskStrength=0;const auto clearMask=MaskTexture({},weak,Top,7);
+    CHECK(MaskTexture({},defaults,Top,FadeLevels).empty());
+    Settings weak=defaults;weak.maskStrength=0;const auto clearMask=MaskTexture({},weak,Top,FadeLevels-1);
     bool maskClear=true;for(size_t i=151;i<clearMask.size();i+=4)maskClear=maskClear&&clearMask[i]==0;CHECK(maskClear);
     Settings sharp=defaults;sharp.softness=400;
-    const auto softMask=MaskTexture({},defaults,Top,7),sharpMask=MaskTexture({},sharp,Top,7);
+    const auto softMask=MaskTexture({},defaults,Top,FadeLevels-1),sharpMask=MaskTexture({},sharp,Top,FadeLevels-1);
     CHECK(static_cast<unsigned char>(softMask[151+(32*128+64)*4])>static_cast<unsigned char>(sharpMask[151+(32*128+64)*4]));
     // Around-crosshair arrows: their own pixel size, placement at the live
     // reticle and generated art; no stretched sampling at the reticle.
@@ -172,9 +185,9 @@ int main(int argc,char** argv) {
             CHECK(lit>0&&red>0&&dark>0&&sum>previous);previous=sum;
         }
     }
-    CHECK(AimTexture({},80,Top,0,3,4).empty());CHECK(AimTexture({},80,Top,8,68,44).empty());
+    CHECK(AimTexture({},80,Top,0,3,4).empty());CHECK(AimTexture({},80,Top,FadeLevels,68,44).empty());
     CHECK(AimTexture({},80,static_cast<Edge>(9),0,68,44).empty());
-    const auto aimOff=AimTexture({},0,Top,7,68,44);
+    const auto aimOff=AimTexture({},0,Top,FadeLevels-1,68,44);
     bool aimClear=true;for(size_t i=151;i<aimOff.size();i+=4)aimClear=aimClear&&aimOff[i]==0;CHECK(aimClear);
     Settings aimParsed=SettingsFromValues({{"damage.aim",0.f},{"damage.aimsize",150.f},{"damage.aimlength",120.f},
         {"damage.aimthick",80.f},{"damage.aimradius",90.f},{"damage.aimshiftx",-12.f},{"damage.aimshifty",7.f},
@@ -183,10 +196,10 @@ int main(int argc,char** argv) {
         aimParsed.aimRadius==90&&aimParsed.aimShiftX==-12&&aimParsed.aimShiftY==7&&aimParsed.aimAlpha==55&&aimParsed.aimTime==33);
     CHECK(SameSettings(aimParsed,aimParsed)&&!SameSettings(aimParsed,defaults));
     const auto presentation=PresentationFiles({},defaults,2,"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3","damage3.cfg",1920,1080);
-    CHECK(presentation.size()==97);
+    CHECK(presentation.size()==static_cast<size_t>(1+3*EdgeCount*FadeLevels));
     const auto& config=presentation.at("damage3.cfg");
     for(int i=0;i<EdgeCount;++i){
-        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageShade3")+EdgeId(edge)+"_7";
+        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageShade3")+EdgeId(edge)+"_"+std::to_string(FadeLevels-1);
         const auto& texture=presentation.at(name+".dds");const int w=static_cast<int>(U32(texture,16)),h=static_cast<int>(U32(texture,12));
         const auto token="Image(\""+name+".tga\"";const auto at=config.find(token);CHECK(at!=config.npos);
         int u0=0,v0=0,u1=w,v1=h;
@@ -202,7 +215,7 @@ int main(int argc,char** argv) {
     for(int i=0;i<EdgeCount;++i)for(const char* root:{"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3"})
         CHECK(config.find(std::string("CreateControl(\"")+root+EdgeId(static_cast<Edge>(i))+"\", \"STATIC\")")!=config.npos);
     for(int i=0;i<EdgeCount;++i){
-        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageAim3")+EdgeId(edge)+"_7";
+        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageAim3")+EdgeId(edge)+"_"+std::to_string(FadeLevels-1);
         const auto& texture=presentation.at(name+".dds");
         CHECK(static_cast<int>(U32(texture,16))==AimWidthPx(edge,defaults,2)&&static_cast<int>(U32(texture,12))==AimHeightPx(edge,defaults,2));
         CHECK(U32(texture,128)==29);
@@ -225,7 +238,7 @@ int main(int argc,char** argv) {
                 CHECK(lit);aimBytes+=dds.size();
             }
         }
-        CHECK(aimBytes<=32*(148+256*256*4));
+        CHECK(aimBytes<=static_cast<size_t>(EdgeCount*FadeLevels)*(148+256*256*4));
     }
     if(argc==2) {
         std::filesystem::create_directories(argv[1]);

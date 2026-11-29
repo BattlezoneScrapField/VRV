@@ -233,12 +233,13 @@ class Adapter {
     static constexpr int kCopyStops[kCopies]={Sparsest,Sparse,Dense,Densest};
     volatile LONG density_=Standard,limited_=0,airLine_=0;
     float inverse_=0;
+    bool radiusVerified_=false;
     static void __cdecl Draw() {
         Adapter* self=active_;
         if(!self||!self->image_) return;
         int density=Normalize(static_cast<int>(self->density_));
         const auto* radius=reinterpret_cast<const float*>(self->image_+RadiusRva);
-        const bool limited=density!=Standard&&(!messages::Readable(radius,sizeof(float))||!Fits(*radius,self->inverse_,density));
+        const bool limited=density!=Standard&&((!self->radiusVerified_&&!messages::Readable(radius,sizeof(float)))||!Fits(*radius,self->inverse_,density));
         if(limited) density=Standard;
         InterlockedExchange(&self->limited_,limited?1:0);
         const auto* selected=density==Standard?self->image_+GridRva:
@@ -299,7 +300,9 @@ public:
         Word(patch_+1,Address(reinterpret_cast<const void*>(&Draw))-Address(call+5));
         DWORD protection=0;
         if(!VirtualProtect(call,5,PAGE_EXECUTE_READWRITE,&protection)) {VirtualFree(copies,0,MEM_RELEASE);return false;}
-        image_=image;copies_=copies;inverse_=inverse;density_=density;limited_=0;airLine_=airLine?1:0;active_=this;
+        image_=image;copies_=copies;inverse_=inverse;density_=density;limited_=0;airLine_=airLine?1:0;
+        radiusVerified_=(module==GetModuleHandleW(nullptr) && messages::Readable(image+RadiusRva,sizeof(float)));
+        active_=this;
         std::memcpy(call,patch_,5);
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
         DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
@@ -316,7 +319,7 @@ public:
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
         DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
         if(!flushed||!restored) return false;
-        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;inverse_=0;ReleaseCopies();
+        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;inverse_=0;radiusVerified_=false;ReleaseCopies();
         return true;
     }
 };

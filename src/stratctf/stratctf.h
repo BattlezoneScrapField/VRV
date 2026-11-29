@@ -50,6 +50,11 @@ private:
 		m_GoalPos[3],
 		f_last;
 
+	// GBD 2.0.200: TRN [DLL] spawnpoint tuning distances (non-saved, reloaded from TRN on Init/Load).
+	float m_FriendlySpawnMaxAlly;
+	float m_FriendlySpawnMinEnemy;
+	float m_RandomSpawnMinEnemy;
+
 	Handle
 	h_first,
 		m_RecyclerHandles[MAX_TEAMS],
@@ -152,9 +157,8 @@ private:
 	// Called from Execute, 1/10 of a second has elapsed. Update everything.
 	void UpdateGameTime(void);
 
-	// Tests if an allied team (A1,A2) has won over the other allied
-	// team (B1,B2) Sets gameover if true.
-	void TestAlliedGameover(int A1, int A2, int B1, int B2, bool *TeamIsFunctioning);
+	// Ends FFA when only one team or its allies still have bases.
+	void CheckFfaWinner(const bool* functioning);
 
 	// Check for absence of recycler & factory, gameover if so.
 	void ExecuteCheckIfGameOver(void);
@@ -174,6 +178,7 @@ private:
 
 	// Helper function for SetupTeam(), returns an appropriate spawnpoint.
 	Vector GetSpawnpointForTeam(int Team);
+	void ReadMapSpawnSettings(bool readRespawnAltitude);
 }; // end of 'class StratCTF'
 
 #endif // STRATEGY_02_H__

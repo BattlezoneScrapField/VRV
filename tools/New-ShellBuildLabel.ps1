@@ -7,7 +7,7 @@ param(
     [ValidatePattern('^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,19})?$')][string]$TestTag
 )
 $ErrorActionPreference='Stop'
-if($Version -notmatch '^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$') {throw 'Invalid shell build version.'}
+if($Version -cnotmatch '^\d+\.\d+\.\d+[a-z]?(?:[-+][A-Za-z0-9.-]+)?$') {throw 'Invalid shell build version.'}
 if($ItemId -notmatch '^\d{6,12}$') {throw 'A Workshop item ID is required for the shell bridge.'}
 $shell=Join-Path $DataDir 'Config/Shell'
 New-Item -ItemType Directory -Path $shell -Force | Out-Null

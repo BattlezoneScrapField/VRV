@@ -1,48 +1,82 @@
 #include <ScriptUtils.h>
 #include "DamageDirectionHost.h"
 #include "DamageDirection.h"
+#include "HostPolicy.h"
+#include "CombatEvents.h"
 #include "EngineDamageFlash.h"
 #include "WorkshopBootstrap.h"
 #include "SatelliteRtsHost.h"
 #include "VrvLog.h"
 #include "GamePrefs.h"
 #include "ProfilePath.h"
+#include <windows.h>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <utility>
 
 namespace vrv { namespace damagedirection {
 namespace {
 struct State {
     Timeline timeline,maskTimeline,aimTimeline;
+    SmoothClock clock;
     Settings settings,renderedSettings;
     int viewportWidth=0,viewportHeight=0;
-    Style rendered;
-    bool started=false,ready=false,failed=false;
+    int left=0,top=0,right=0,bottom=0;
+    Style rendered,cachedStyle;
+    double cachedDuration=0.6;
+    bool started=false,ready=false,failed=false,hudVisible=false,callbacksRegistered=false;
     int generation=0,ship=0;
     float scale=0;
     double last=-1;
     std::string root,maskRoot,aimRoot;
     std::array<int,EdgeCount> shown{{-1,-1,-1,-1}},maskShown{{-1,-1,-1,-1}},aimShown{{-1,-1,-1,-1}};
+    std::array<bool,EdgeCount> edgeActive{},maskActive{},aimActive{};
+    std::array<bool,EdgeCount> edgePosSet{},maskPosSet{},aimPosSet{};
+    std::array<std::pair<int,int>,EdgeCount> edgePos{},maskPos{},aimPos{};
 };
 State& S() {static State state;return state;}
 NativeDamageFlash native;
-void Hide() {
-    auto& s=S();
-    if(!s.ready) return;
-    for(int edge=0;edge<EdgeCount;++edge) {
-        const auto id=EdgeId(static_cast<Edge>(edge));
-        IFace_Deactivate((s.root+id).c_str());IFace_Deactivate((s.maskRoot+id).c_str());
-        IFace_Deactivate((s.aimRoot+id).c_str());
-        s.shown[edge]=s.maskShown[edge]=s.aimShown[edge]=-1;
-    }
+double WallSeconds() {
+    static const double invFreq=[]{
+        LARGE_INTEGER freq{};
+        return QueryPerformanceFrequency(&freq)&&freq.QuadPart>0?1.0/static_cast<double>(freq.QuadPart):0.0;
+    }();
+    if(invFreq<=0.0) return 0.0;
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return static_cast<double>(now.QuadPart)*invFreq;
+}
+void FormatEdge(char* out,size_t cap,const std::string& root,Edge edge) {
+    std::snprintf(out,cap,"%s%s",root.c_str(),EdgeId(edge));
+}
+void FormatFrame(char* out,size_t cap,const char* edgeName,int frame) {
+    std::snprintf(out,cap,"%s.F%d",edgeName,frame);
 }
 void HideAim() {
     auto& s=S();
     if(!s.ready) return;
+    char name[96];
     for(int edge=0;edge<EdgeCount;++edge) {
-        IFace_Deactivate((s.aimRoot+EdgeId(static_cast<Edge>(edge))).c_str());
-        s.aimShown[edge]=-1;
+        if(!s.aimActive[edge]&&s.aimShown[edge]<0) continue;
+        FormatEdge(name,sizeof(name),s.aimRoot,static_cast<Edge>(edge));
+        IFace_Deactivate(name);
+        s.aimShown[edge]=-1;s.aimActive[edge]=false;s.aimPosSet[edge]=false;
+    }
+}
+void Hide() {
+    auto& s=S();
+    if(!s.ready) return;
+    char name[96];
+    for(int edge=0;edge<EdgeCount;++edge) {
+        const auto e=static_cast<Edge>(edge);
+        FormatEdge(name,sizeof(name),s.root,e);IFace_Deactivate(name);
+        FormatEdge(name,sizeof(name),s.maskRoot,e);IFace_Deactivate(name);
+        FormatEdge(name,sizeof(name),s.aimRoot,e);IFace_Deactivate(name);
+        s.shown[edge]=s.maskShown[edge]=s.aimShown[edge]=-1;
+        s.edgeActive[edge]=s.maskActive[edge]=s.aimActive[edge]=false;
+        s.edgePosSet[edge]=s.maskPosSet[edge]=s.aimPosSet[edge]=false;
     }
 }
 int Value(const char* key,int low,int high) {return std::clamp(IFace_GetInteger(key),low,high);}
@@ -52,8 +86,12 @@ Style CurrentStyle() {
 }
 double Duration() {return Value("vrv.view.hittime",1,20)*.1;}
 bool Same(Style a,Style b) {return a.opacity==b.opacity&&a.red==b.red&&a.green==b.green&&a.blue==b.blue;}
-void HideFrames(const std::string& name) {
-    for(int frame=0;frame<FadeLevels;++frame) IFace_Deactivate((name+".F"+std::to_string(frame)).c_str());
+void HideFrames(const char* name) {
+    char frameName[112];
+    for(int frame=0;frame<FadeLevels;++frame) {
+        FormatFrame(frameName,sizeof(frameName),name,frame);
+        IFace_Deactivate(frameName);
+    }
 }
 bool Rebuild(Style style,float scale,int width,int height) {
     auto& s=S();
@@ -67,20 +105,154 @@ bool Rebuild(Style style,float scale,int width,int height) {
             if(!Vrv185IFaceSetPosition(("|"+layer+EdgeId(static_cast<Edge>(edge))).c_str(),0,0))return false;
     Hide();s.root="|"+root;s.maskRoot="|"+maskRoot;s.aimRoot="|"+aimRoot;++s.generation;s.scale=scale;s.rendered=style;s.ready=true;
     s.renderedSettings=s.settings;s.viewportWidth=width;s.viewportHeight=height;
-    for(int edge=0;edge<EdgeCount;++edge)for(const auto& layer:{s.root,s.maskRoot,s.aimRoot})HideFrames(layer+EdgeId(static_cast<Edge>(edge)));
+    char name[96];
+    for(int edge=0;edge<EdgeCount;++edge)
+        for(const auto* layer:{&s.root,&s.maskRoot,&s.aimRoot}) {
+            FormatEdge(name,sizeof(name),*layer,static_cast<Edge>(edge));
+            HideFrames(name);
+        }
     Hide();return true;
 }
+bool AnyShown(const State& s) {
+    for(int i=0;i<EdgeCount;++i)
+        if(s.edgeActive[i]||s.maskActive[i]||s.aimActive[i]) return true;
+    return false;
+}
+bool RefreshViewport(State& s) {
+    int left=0,top=0,right=0,bottom=0;
+    if(!Vrv185GetHudViewport(left,top,right,bottom)||right<=left||bottom<=top) return false;
+    if(left!=s.left||top!=s.top||right!=s.right||bottom!=s.bottom) {
+        s.left=left;s.top=top;s.right=right;s.bottom=bottom;
+        s.edgePosSet.fill(false);s.maskPosSet.fill(false);s.aimPosSet.fill(false);
+    }
+    return true;
+}
+void Present(bool aimOnly) {
+    auto& s=S();
+    if(!s.started||!s.ready||s.failed||!s.hudVisible||GetCurWorld()!=0) return;
+    const double iconDuration=s.cachedDuration;
+    const double maskDuration=s.settings.maskTime*.1;
+    const double aimDuration=s.settings.aimTime*.1;
+    const double now=s.clock.Sample(GetTime(),WallSeconds(),false);
+    const bool anyLive=s.timeline.AnyActive(now,iconDuration)||
+        s.maskTimeline.AnyActive(now,maskDuration)||
+        s.aimTimeline.AnyActive(now,aimDuration);
+    if(!anyLive&&!AnyShown(s)) return;
+    if(!RefreshViewport(s)) {Hide();return;}
+    char name[96],frameName[112];
+    if(!aimOnly) {
+        for(bool mask:{true,false}) {
+            const auto& timeline=mask?s.maskTimeline:s.timeline;
+            const double dur=mask?maskDuration:iconDuration;
+            const bool enabled=mask?(s.settings.mask&&s.settings.maskStrength>0):
+                (s.settings.icons&&s.cachedStyle.opacity>0);
+            auto& shownArr=mask?s.maskShown:s.shown;
+            auto& activeArr=mask?s.maskActive:s.edgeActive;
+            auto& posSetArr=mask?s.maskPosSet:s.edgePosSet;
+            auto& posArr=mask?s.maskPos:s.edgePos;
+            const auto& layerRoot=mask?s.maskRoot:s.root;
+            for(int i=0;i<EdgeCount;++i) {
+                const auto edge=static_cast<Edge>(i);
+                const int frame=enabled?timeline.Frame(edge,now,dur):-1;
+                if(frame<0) {
+                    if(activeArr[i]||shownArr[i]>=0) {
+                        FormatEdge(name,sizeof(name),layerRoot,edge);
+                        IFace_Deactivate(name);
+                        shownArr[i]=-1;activeArr[i]=false;posSetArr[i]=false;
+                    }
+                    continue;
+                }
+                FormatEdge(name,sizeof(name),layerRoot,edge);
+                const auto rect=Placement(s.settings,edge,mask,s.scale,s.left,s.top,s.right,s.bottom);
+                if(!posSetArr[i]||posArr[i].first!=rect.x||posArr[i].second!=rect.y) {
+                    if(!Vrv185IFaceSetPosition(name,rect.x,rect.y)) {
+                        Hide();native.Remove();s.failed=true;
+                        VrvLog("Incoming damage: owned HUD control unavailable; stock damage flash restored");return;
+                    }
+                    posArr[i]={rect.x,rect.y};posSetArr[i]=true;
+                }
+                if(!activeArr[i]||!IFace_IsActive(name)) {
+                    IFace_Activate(name);HideFrames(name);shownArr[i]=-1;activeArr[i]=true;
+                }
+                if(shownArr[i]!=frame) {
+                    if(shownArr[i]>=0) {
+                        FormatFrame(frameName,sizeof(frameName),name,shownArr[i]);
+                        IFace_Deactivate(frameName);
+                    }
+                    FormatFrame(frameName,sizeof(frameName),name,frame);
+                    IFace_Activate(frameName);
+                    shownArr[i]=frame;
+                }
+            }
+        }
+    }
+    // The arrows follow the real reticle at render FPS, offsets and all; without a
+    // recent anchor only this layer stays hidden, the screen-edge layers remain.
+    const bool aimActiveNow=s.settings.aim&&s.settings.aimAlpha>0&&s.aimTimeline.AnyActive(now,aimDuration);
+    if(!aimActiveNow) {HideAim();return;}
+    float reticleX=0,reticleY=0;
+    if(!Vrv185GetReticleScreenPosition(reticleX,reticleY)) {HideAim();return;}
+    for(int i=0;i<EdgeCount;++i) {
+        const auto edge=static_cast<Edge>(i);
+        const int frame=s.aimTimeline.Frame(edge,now,aimDuration);
+        if(frame<0) {
+            if(s.aimActive[i]||s.aimShown[i]>=0) {
+                FormatEdge(name,sizeof(name),s.aimRoot,edge);
+                IFace_Deactivate(name);
+                s.aimShown[i]=-1;s.aimActive[i]=false;s.aimPosSet[i]=false;
+            }
+            continue;
+        }
+        const auto rect=AimPlacement(s.settings,edge,s.scale,reticleX,reticleY,s.left,s.top,s.right,s.bottom);
+        if(!rect.w) {HideAim();return;}
+        FormatEdge(name,sizeof(name),s.aimRoot,edge);
+        if(!s.aimPosSet[i]||s.aimPos[i].first!=rect.x||s.aimPos[i].second!=rect.y) {
+            if(!Vrv185IFaceSetPosition(name,rect.x,rect.y)) {
+                Hide();native.Remove();s.failed=true;
+                VrvLog("Incoming damage: reticle arrow control unavailable; stock damage flash restored");return;
+            }
+            s.aimPos[i]={rect.x,rect.y};s.aimPosSet[i]=true;
+        }
+        if(!s.aimActive[i]||!IFace_IsActive(name)) {
+            IFace_Activate(name);HideFrames(name);s.aimShown[i]=-1;s.aimActive[i]=true;
+        }
+        if(s.aimShown[i]!=frame) {
+            if(s.aimShown[i]>=0) {
+                FormatFrame(frameName,sizeof(frameName),name,s.aimShown[i]);
+                IFace_Deactivate(frameName);
+            }
+            FormatFrame(frameName,sizeof(frameName),name,frame);
+            IFace_Activate(frameName);
+            s.aimShown[i]=frame;
+        }
+    }
+}
+void RenderFrame() {Present(false);}
+void __cdecl FollowReticle() {Present(true);}
 // Read the same four-row transform whose front/position the SDK exports.
 // Preserve camera roll: deriving right from a world-up cross product flips
 // the side indication in rolled or vertical views.
 bool Camera(Vec& right,Vec& up,Vec& front) {
-    auto* image=messages::VerifiedImage(GetModuleHandleW(nullptr));
-    if(!image||!messages::Readable(image+0xda71c,6)||!messages::Readable(image+0x5fc298,4)) return false;
-    const unsigned char load[]={0x8b,0x15};
-    if(std::memcmp(image+0xda71c,load,2)||
-       *reinterpret_cast<unsigned char* const*>(image+0xda71e)!=image+0x5fc298) return false;
+    static unsigned char* verifiedImg=nullptr;
+    static const unsigned char* verifiedCam=nullptr;
+    const auto liveMod=GetModuleHandleW(nullptr);
+    unsigned char* image=nullptr;
+    if(verifiedImg && verifiedImg==reinterpret_cast<unsigned char*>(liveMod)) {
+        image=verifiedImg;
+    } else {
+        image=messages::VerifiedImage(liveMod);
+        if(!image||!messages::Readable(image+0xda71c,6)||!messages::Readable(image+0x5fc298,4)) return false;
+        const unsigned char load[]={0x8b,0x15};
+        if(std::memcmp(image+0xda71c,load,2)||
+           *reinterpret_cast<unsigned char* const*>(image+0xda71e)!=image+0x5fc298) return false;
+        verifiedImg=image;
+    }
     const auto* camera=*reinterpret_cast<const unsigned char* const*>(image+0x5fc298);
-    if(!messages::Readable(camera,0x90)) return false;
+    if(!camera) return false;
+    if(camera!=verifiedCam) {
+        if(!messages::Readable(camera,0x90)) return false;
+        verifiedCam=camera;
+    }
     std::memcpy(&right,camera+0x50,sizeof(right));std::memcpy(&up,camera+0x60,sizeof(up));
     std::memcpy(&front,camera+0x70,sizeof(front));
     Vec r,u,f;
@@ -92,6 +264,12 @@ Vec Difference(Vec a,Vec b) {return {a.x-b.x,a.y-b.y,a.z-b.z};}
 }
 bool ReplacesNativeFlash() {return S().ready&&native.Active();}
 void Release() {
+    auto& s=S();
+    if(s.callbacksRegistered) {
+        Vrv185RemoveReticleDrawCallback(&FollowReticle);
+        vrv::combat::RemoveRenderObserver(&RenderFrame);
+        s.callbacksRegistered=false;
+    }
     Hide();S()=State();
     if(!native.Remove()) VrvLog("Incoming damage: native fade restore refused (foreign patch or inaccessible bytes)");
 }
@@ -100,6 +278,9 @@ const Settings& CurrentSettings(){return S().settings;}
 void Begin() {
     if(GetCurWorld()!=0)return;
     Release();auto& s=S();s.started=true;
+    Vrv185AddReticleDrawCallback(&FollowReticle);
+    vrv::combat::AddRenderObserver(&RenderFrame);
+    s.callbacksRegistered=true;
     const auto folder=vrv::profile::Folder();if(folder.empty())return;
     std::ifstream input(std::filesystem::path(folder)/L"VRV-prefs.txt",std::ios::binary);
     gameprefs::Values profileValues;
@@ -108,71 +289,46 @@ void Begin() {
 }
 void Update() {
     auto& s=S();if(!s.started||GetCurWorld()!=0||s.failed)return;
-    const double now=GetTime();
+    if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::ScreenEffects)) {
+        s.hudVisible=false;
+        Hide();
+        if(native.Active()) native.Remove();
+        return;
+    }
+    const double simNow=GetTime();
     int ship=GetPlayerHandle(GetLocalPlayerTeamNumber());
-    if(ship!=s.ship||(s.last>=0&&now<s.last)) {s.timeline.Reset();s.maskTimeline.Reset();s.aimTimeline.Reset();Hide();s.ship=ship;}
-    s.last=now;
+    if(ship!=s.ship||(s.last>=0&&simNow<s.last)) {
+        s.timeline.Reset();s.maskTimeline.Reset();s.aimTimeline.Reset();s.clock.Reset();
+        Hide();s.ship=ship;
+    }
+    s.last=simNow;
     const auto style=CurrentStyle();float scale=RuntimeHudScale();
-    if(!std::isfinite(scale)||scale<.5f||scale>8) {Hide();return;}
-    int left=0,top=0,right=0,bottom=0;
-    if(!Vrv185GetHudViewport(left,top,right,bottom)||right<=left||bottom<=top){Hide();return;}
+    if(!std::isfinite(scale)||scale<.5f||scale>8) {s.hudVisible=false;Hide();return;}
+    if(!RefreshViewport(s)){s.hudVisible=false;Hide();return;}
+    const int width=s.right-s.left,height=s.bottom-s.top;
+    s.cachedStyle=style;s.cachedDuration=Duration();
     if(!s.ready||!Same(style,s.rendered)||scale!=s.scale||!SameSettings(s.settings,s.renderedSettings)||
-       right-left!=s.viewportWidth||bottom-top!=s.viewportHeight) {
-        if(!Rebuild(style,scale,right-left,bottom-top)||!native.Install(GetModuleHandleW(nullptr))) {
-            Hide();native.Remove();s.failed=true;
+       width!=s.viewportWidth||height!=s.viewportHeight) {
+        if(!Rebuild(style,scale,width,height)||!native.Install(GetModuleHandleW(nullptr))) {
+            s.hudVisible=false;Hide();native.Remove();s.failed=true;
             VrvLog("Incoming damage: replacement unavailable (runtime stream or native signature); stock flash retained");return;
         }
         VrvLog("Incoming damage: edge indicators, edge masks and reticle arrows, native damage flash replaced");
     }
-    if(!ship||!IsAlive(ship)||IFace_GetInteger("options.entered")!=0||
-       !IFace_IsActive("StatusPanel")||vrv::satrts::IsSatelliteActive()) {Hide();return;}
-    for(bool mask:{true,false})for(int i=0;i<EdgeCount;++i) {
-        const auto edge=static_cast<Edge>(i);const auto name=(mask?s.maskRoot:s.root)+EdgeId(edge);
-        const auto& timeline=mask?s.maskTimeline:s.timeline;
-        const bool enabled=mask?s.settings.mask&&s.settings.maskStrength>0:s.settings.icons&&style.opacity>0;
-        const int frame=enabled?timeline.Frame(edge,now,mask?s.settings.maskTime*.1:Duration()):-1;
-        auto& shown=mask?s.maskShown[i]:s.shown[i];
-        if(frame<0) {IFace_Deactivate(name.c_str());shown=-1;continue;}
-        const auto rect=Placement(s.settings,edge,mask,scale,left,top,right,bottom);
-        if(!Vrv185IFaceSetPosition(name.c_str(),rect.x,rect.y)) {
-            Hide();native.Remove();s.failed=true;
-            VrvLog("Incoming damage: owned HUD control unavailable; stock damage flash restored");return;
-        }
-        if(!IFace_IsActive(name.c_str())) {IFace_Activate(name.c_str());HideFrames(name);shown=-1;}
-        if(shown!=frame) {
-            if(shown>=0)IFace_Deactivate((name+".F"+std::to_string(shown)).c_str());
-            IFace_Activate((name+".F"+std::to_string(frame)).c_str());shown=frame;
-        }
+    s.hudVisible=ship&&IsAlive(ship)&&IFace_GetInteger("options.entered")==0&&
+        IFace_IsActive("StatusPanel")&&!vrv::satrts::IsSatelliteActive();
+    if(!s.hudVisible) {
+        // Hold sub-tick smooth clock paused while HUD is hidden (e.g. Esc pause).
+        s.clock.Sample(simNow,WallSeconds(),true);
+        Hide();return;
     }
-    // The arrows follow the real reticle, offsets and all; without a recent
-    // anchor only this layer stays hidden, the screen-edge layers remain.
-    float reticleX=0,reticleY=0;
-    const bool aimEnabled=s.settings.aim&&s.settings.aimAlpha>0&&
-        Vrv185GetReticleScreenPosition(reticleX,reticleY);
-    if(!aimEnabled) {HideAim();return;}
-    const double aimDuration=s.settings.aimTime*.1;
-    for(int i=0;i<EdgeCount;++i) {
-        const auto edge=static_cast<Edge>(i);const std::string name=s.aimRoot+EdgeId(edge);
-        const int frame=s.aimTimeline.Frame(edge,now,aimDuration);
-        if(frame<0) {IFace_Deactivate(name.c_str());s.aimShown[i]=-1;continue;}
-        const auto rect=AimPlacement(s.settings,edge,scale,reticleX,reticleY,left,top,right,bottom);
-        if(!rect.w) {HideAim();return;}
-        if(!Vrv185IFaceSetPosition(name.c_str(),rect.x,rect.y)) {
-            Hide();native.Remove();s.failed=true;
-            VrvLog("Incoming damage: reticle arrow control unavailable; stock damage flash restored");return;
-        }
-        if(!IFace_IsActive(name.c_str())) {IFace_Activate(name.c_str());HideFrames(name);s.aimShown[i]=-1;}
-        if(s.aimShown[i]!=frame) {
-            if(s.aimShown[i]>=0)IFace_Deactivate((name+".F"+std::to_string(s.aimShown[i])).c_str());
-            IFace_Activate((name+".F"+std::to_string(frame)).c_str());s.aimShown[i]=frame;
-        }
-    }
+    Present(false);
 }
 void ObserveDamage(int world,int victim,int owner,int source,float amount) {
     auto& s=S();
-    if(!s.started||world!=0||GetCurWorld()!=0||!std::isfinite(amount)||amount<=0||
+    if(!s.started||!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::ScreenEffects)||world!=0||GetCurWorld()!=0||!std::isfinite(amount)||amount<=0||
        !victim||victim!=GetPlayerHandle(GetLocalPlayerTeamNumber())||!IsAlive(victim))return;
-    if(s.ship!=victim) {s.timeline.Reset();s.maskTimeline.Reset();s.aimTimeline.Reset();s.ship=victim;}
+    if(s.ship!=victim) {s.timeline.Reset();s.maskTimeline.Reset();s.aimTimeline.Reset();s.clock.Reset();s.ship=victim;}
     Vec right,up,front;
     if(!Camera(right,up,front))return;
     const auto center=Position(victim);
@@ -188,8 +344,11 @@ void ObserveDamage(int world,int victim,int owner,int source,float amount) {
     if(std::none_of(weights.begin(),weights.end(),[](float w){return w>0;}))weights={1,1,1,1};
     const float strength=HitStrength(amount,static_cast<float>(GetMaxHealth(victim)));
     for(float &weight:weights)weight*=strength;
-    s.timeline.Hit(weights,GetTime(),Duration());
-    s.maskTimeline.Hit(weights,GetTime(),s.settings.maskTime*.1);
-    s.aimTimeline.Hit(weights,GetTime(),s.settings.aimTime*.1);
+    const double simNow=GetTime();
+    s.clock.Anchor(simNow,WallSeconds());
+    s.timeline.Hit(weights,simNow,Duration());
+    s.maskTimeline.Hit(weights,simNow,s.settings.maskTime*.1);
+    s.aimTimeline.Hit(weights,simNow,s.settings.aimTime*.1);
+    if(s.hudVisible&&s.ready&&!s.failed) Present(false);
 }
 } }

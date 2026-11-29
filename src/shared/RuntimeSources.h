@@ -34,29 +34,40 @@ inline std::vector<std::filesystem::path> AiSourceRoots(const std::string& manif
     result.push_back(stock);
     return result;
 }
-inline std::set<std::string> DiscoverOdfs(const std::vector<std::filesystem::path>& roots) {
-    std::set<std::string> result;
+enum SourceKind : unsigned { ObjectSources=1, PlanSources=2, MapSources=4 };
+struct SourceNames {
+    std::set<std::string> objects, plans, maps;
+};
+
+// Discover names only. The engine's mounted streams still choose the bytes.
+inline SourceNames DiscoverSources(const std::vector<std::filesystem::path>& roots,unsigned kinds) {
+    SourceNames result;
     for(const auto& root:roots) {
         // Do not follow nested directory links or hide traversal failures.
         for(const auto& entry:std::filesystem::recursive_directory_iterator(root)) {
-            if(!entry.is_regular_file() || Lower(entry.path().extension().u8string())!=".odf") continue;
+            const auto extension=Lower(entry.path().extension().u8string());
+            const bool object=extension==".odf" && (kinds&ObjectSources);
+            const bool plan=extension==".aip" && (kinds&PlanSources);
+            const bool map=extension==".bzn" && (kinds&MapSources);
+            if((!object && !plan && !map) || !entry.is_regular_file()) continue;
             const auto name=Lower(entry.path().filename().u8string());
-            if(!SafeOdfName(name)) throw std::runtime_error("unsupported ODF source filename: "+name);
-            result.insert(name);
-            if(result.size()>32768) throw std::runtime_error("too many discovered ODFs");
+            if(object) {
+                if(!SafeOdfName(name)) throw std::runtime_error("unsupported ODF source filename: "+name);
+                result.objects.insert(name);
+                if(result.objects.size()>32768) throw std::runtime_error("too many discovered ODFs");
+            } else if(plan) {
+                if(SafeName(name,".aip")) result.plans.insert(name);
+                if(result.plans.size()>4096) throw std::runtime_error("too many discovered AIPs");
+            } else {
+                if(SafeName(name,".bzn")) result.maps.insert(name);
+                if(result.maps.size()>4096) throw std::runtime_error("too many source maps");
+            }
         }
     }
     return result;
 }
-inline std::set<std::string> DiscoverAips(const std::vector<std::filesystem::path>& roots) {
-    std::set<std::string> result;
-    for(const auto& root:roots) for(const auto& entry:std::filesystem::recursive_directory_iterator(root)) {
-        if(!entry.is_regular_file() || Lower(entry.path().extension().u8string())!=".aip") continue;
-        const auto name=Lower(entry.path().filename().u8string());
-        if(SafeName(name,".aip")) result.insert(name);
-        if(result.size()>4096) throw std::runtime_error("too many discovered AIPs");
-    }
-    return result;
+inline std::set<std::string> DiscoverOdfs(const std::vector<std::filesystem::path>& roots) {
+    return DiscoverSources(roots,ObjectSources).objects;
 }
 } }
 #endif

@@ -4,6 +4,7 @@
 #include "NativeJet.h"
 #include "AiScriptPause.h"
 #include "CameraPodPhysics.h"
+#include "HostPolicy.h"
 #include "Untouchable.h"
 #include "NativeOrderStream.h"
 #include <cstdio>
@@ -46,6 +47,13 @@ static int GetCurWorld() {return fixtureWorld;}
 static float TerrainFindFloor(float,float) {return 0.0f;}
 static void VrvLog(const char*,...) {}
 [[maybe_unused]] static void NativePilotRetreatForImage(Handle,unsigned char*,unsigned char*) {}
+static vrv::airroll::Input LocalAirRollInput(Handle) {
+    Check(false,"a synthetic engine image must not sample the live Air Roll input");
+    return vrv::airroll::Input::Idle;
+}
+static void ApplyAirRoll(Handle,vrv::airroll::Input,float,bool) {
+    Check(false,"a synthetic engine image must not run the live Air Roll controller");
+}
 #include "native_input.inc"
 static int nativeFires=0,dispatchCallbacks=0;
 static bool fixtureJet=false;
@@ -416,10 +424,27 @@ int main()
     hoverCraft=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);hoverCraft=true;
     const int eligibleBefore=vrv::aijet::eligibleCalls;
     deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
-    Check(vrv::aijet::eligibleCalls==eligibleBefore,"the player's morphed craft never reaches the Jet rules");
+    Check(vrv::aijet::eligibleCalls==eligibleBefore,"a deployed non-morph player craft never reaches the Jet rules");
     fixturePlayer=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);fixturePlayer=true;deployed=false;
     Check(vrv::aijet::eligibleCalls>eligibleBefore,"a computer Scion in its morphed form still reaches the AI Jet rules (T-814)");
-    Check(impulses==before,"dead, unsupported non-hover and deployed player actors cannot burn");
+    Check(impulses==before,"dead, unsupported non-hover and deployed non-morph player actors cannot burn");
+    // T-1029 (SRC-902): a player's morphed Scion (CLASS_MORPHTANK with
+    // IsDeployed == true) keeps native Jet thrust in every world and preserves
+    // its burn/cooldown state when morphing in either direction.
+    cameraPodClass="CLASS_MORPHTANK";
+    for(int world:{0,1,2}) {
+        fixtureWorld=world;deployed=true;fixtureJet=true;vrv::jet::physicsStates.Clear();
+        const int initial=impulses;
+        reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        Check(impulses==initial+1,"T-1029: a player's morphed Scion applies native Jet thrust in every world");
+        deployed=false;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        deployed=true;reinterpret_cast<PhysicsFunction>(image+0x13d211)(object,time);
+        JetBoost::State morphed;
+        Check(impulses==initial+3 && vrv::jet::physicsStates.Read(reinterpret_cast<std::uintptr_t>(object),7,morphed) &&
+            morphed.burnLeft==450000 && morphed.burnUsed==150000 && morphed.coolTotal==2500000,
+            "T-1029: morphing in either direction preserves the player Scion's active burn and cooldown");
+    }
+    cameraPodClass=nullptr;deployed=false;fixtureWorld=savedWorld;
     // Exercise the actual native impulse and fuel clock, beyond admission to
     // the planner. Morph changes must not reset a computer Scion's Jet fuel.
     unsigned char aiClock[0x64]={};

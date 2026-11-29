@@ -3,6 +3,8 @@
 #include <Windows.h>
 #include <filesystem>
 #include <cstring>
+#include <future>
+#include <iterator>
 #include <set>
 #include <string>
 #include <vector>
@@ -14,6 +16,7 @@ class RuntimeSession {
     std::filesystem::path directory;
     HANDLE lease=INVALID_HANDLE_VALUE;
     bool removeOnClose=true;
+    std::set<std::string> ownedLower;
     static constexpr const char* Magic="VRV runtime session 1\n";
     // Bounded AI ODFs, radio aliases, base AIPs/Lua callbacks and native UI.
     static constexpr size_t MaxFiles=16384,MaxManifestBytes=MaxFiles*256+64;
@@ -132,12 +135,40 @@ public:
             RemoveDirectoryW(directory.c_str());
             throw std::runtime_error("cannot record runtime session ownership");
         }
+        ownedLower=std::move(unique);
     }
     RuntimeSession(const RuntimeSession&)=delete;
     RuntimeSession& operator=(const RuntimeSession&)=delete;
     ~RuntimeSession() {
         if(lease!=INVALID_HANDLE_VALUE) CloseHandle(lease);
         if(removeOnClose) RemoveOwned(directory.parent_path(),directory);
+    }
+    bool OwnsFile(const std::string& name) const {return ownedLower.count(Lower(name))!=0;}
+    // Append additional owned filenames to an active session's manifest (T-1028),
+    // avoiding chained VFS streams and proliferated Session-* directories.
+    void AdoptFiles(const std::vector<std::string>& extra) {
+        if(lease==INVALID_HANDLE_VALUE || extra.empty()) throw std::runtime_error("cannot adopt files into closed runtime session");
+        std::set<std::string> batchLower;
+        std::vector<std::string> toAdd;
+        std::string appended;
+        for(const auto& name:extra) {
+            const auto lowered=Lower(name);
+            if(!OutputName(name) || !batchLower.insert(lowered).second)
+                throw std::runtime_error("invalid runtime session output: "+name);
+            if(!ownedLower.count(lowered)) {
+                toAdd.push_back(lowered);
+                appended+=name+'\n';
+            }
+        }
+        if(ownedLower.size()+toAdd.size()>MaxFiles) throw std::runtime_error("runtime session file limit exceeded");
+        if(appended.empty()) return;
+        LARGE_INTEGER zero{};
+        DWORD written=0;
+        if(!SetFilePointerEx(lease,zero,nullptr,FILE_END) ||
+           !::WriteFile(lease,appended.data(),static_cast<DWORD>(appended.size()),&written,nullptr) ||
+           written!=appended.size() || !FlushFileBuffers(lease))
+            throw std::runtime_error("cannot append runtime session ownership");
+        for(auto& lowered:toAdd) ownedLower.insert(std::move(lowered));
     }
     // Mounted files outlive the DLL if an unload bypasses the mission hook.
     // Only the caller that unmounted the engine stream can authorize deletion.
@@ -158,4 +189,26 @@ public:
         return removed;
     }
 };
+
+// File creation is independent once the session owns every output name.
+// Both lanes finish or unwind before the caller can mount the directory.
+template<class Write>
+void StageRuntimeFiles(const RuntimeSession& session,const std::map<std::string,std::string>& files,Write write) {
+    const auto stage=[&](auto first,auto last) {
+        for(;first!=last;++first) write(session.Path()/first->first,first->second);
+    };
+    if(files.size()<128) {
+        stage(files.begin(),files.end());
+        return;
+    }
+    const auto middle=std::next(files.begin(),static_cast<std::ptrdiff_t>(files.size()/2));
+    std::future<void> worker;
+    try {worker=std::async(std::launch::async,stage,files.begin(),middle);}
+    catch(const std::system_error&) {
+        stage(files.begin(),files.end());
+        return;
+    }
+    stage(middle,files.end());
+    worker.get();
+}
 }}

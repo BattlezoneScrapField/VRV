@@ -372,7 +372,8 @@ void __cdecl Clock(const engine185::Registers* registers) {
     if(!TimeAllowed())s.scale=s.resume=1;
     if(IsNetworkOn()){s.timeClock={};return;}
     if(s.scale==1&&!s.timeClock.owned)return;
-    auto* clock=reinterpret_cast<unsigned char*>(registers->ecx);if(!messages::Readable(clock,0xd2))return;
+    const bool liveExe=s.image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    auto* clock=reinterpret_cast<unsigned char*>(registers->ecx);if(liveExe ? (reinterpret_cast<std::uintptr_t>(clock)<0x10000u) : !messages::Readable(clock,0xd2))return;
     const bool paused=clock[0xd0]!=0||s.image[0x48c337]!=0||s.image[0x483dd6]!=0;
     s.timeClock.Apply(*reinterpret_cast<const double*>(clock+0x80),*reinterpret_cast<double*>(clock+0x90),*reinterpret_cast<double*>(clock+0x98),*reinterpret_cast<double*>(clock+0xa0),s.scale,paused);
 }
@@ -391,7 +392,8 @@ void SetFov(unsigned char* camera,float degrees) {
 }
 void RestoreLens() {
     auto& s=S();
-    if(s.lensOwned&&s.image&&s.lensCamera&&s.lensCamera==*reinterpret_cast<unsigned char**>(s.image+0x5fc298)&&messages::Readable(s.lensCamera,0x5c0))SetFov(s.lensCamera,s.originalFov);
+    const bool liveExe=s.image && s.image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    if(s.lensOwned&&s.image&&s.lensCamera&&s.lensCamera==*reinterpret_cast<unsigned char**>(s.image+0x5fc298)&&(liveExe ? (reinterpret_cast<std::uintptr_t>(s.lensCamera)>=0x10000u) : messages::Readable(s.lensCamera,0x5c0)))SetFov(s.lensCamera,s.originalFov);
     s.lensOwned=false;s.lensCamera=nullptr;
 }
 void __cdecl Pose(const engine185::Registers* registers) {
@@ -400,7 +402,8 @@ void __cdecl Pose(const engine185::Registers* registers) {
     if(mode!=10||s.config.Get(pod?"pod.enabled":"free.enabled")==0||IFace_IsActive("EditMenu")) {
         RestoreLens();s.mouse=false;s.rig.ready=false;s.lastPose.QuadPart=0;return;
     }
-    auto* camera=reinterpret_cast<unsigned char*>(registers->edi);if(!messages::Readable(camera,0x5c0))return;
+    const bool liveExe=s.image==reinterpret_cast<const unsigned char*>(GetModuleHandleW(nullptr));
+    auto* camera=reinterpret_cast<unsigned char*>(registers->edi);if(liveExe ? (reinterpret_cast<std::uintptr_t>(camera)<0x10000u) : !messages::Readable(camera,0x5c0))return;
     auto* pose=reinterpret_cast<float*>(camera+0x50);const Handle player=GetPlayerHandle();
     for(int i=0;i<16;++i)if(!std::isfinite(pose[i]))return;
     if(!s.lensOwned){s.originalFov=static_cast<float>(*reinterpret_cast<const float*>(camera+0x3c8)/Radians);s.lensCamera=camera;s.lensOwned=std::isfinite(s.originalFov)&&s.originalFov>0&&s.originalFov<180;}

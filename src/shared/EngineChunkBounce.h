@@ -104,6 +104,7 @@ private:
     unsigned char patch_[8]={};
     Rule rule_=nullptr;
     Settings settings_{};
+    bool liveExe_=false;
     std::map<unsigned char*,Track> tracked_;
     int* Tracked(unsigned char* chunk) {
         if(settings_.bounces<=0) return nullptr;
@@ -117,7 +118,10 @@ private:
     // [EBP+8] the ground height and [EBP-0xc] the ground normal.
     static bool __cdecl Contact(unsigned char* chunk,const float* normal,const float* ground,const unsigned char* sim) {
         using vrv::messages::Readable;
-        if(!instance_ || !instance_->rule_ || !Readable(chunk,0x394) || !Readable(sim,0x50)) return false;
+        if(!instance_ || !instance_->rule_) return false;
+        if(instance_->liveExe_) {
+            if(reinterpret_cast<std::uintptr_t>(chunk)<0x10000u || reinterpret_cast<std::uintptr_t>(sim)<0x10000u) return false;
+        } else if(!Readable(chunk,0x394) || !Readable(sim,0x50)) return false;
         int* bounced=nullptr;
         try { bounced=instance_->Tracked(chunk); }
         catch(const std::bad_alloc&) { return false; } // Keep the native end on allocation failure.
@@ -182,6 +186,7 @@ public:
         if(!VirtualProtect(image+kENTRY,8,PAGE_EXECUTE_READWRITE,&old)) {VirtualFree(code,0,MEM_RELEASE);return false;}
         tracked_.clear();
         instance_=this;rule_=rule;settings_=Clamped(settings);entry_=image+kENTRY;code_=code;
+        liveExe_=(module==GetModuleHandleW(nullptr));
         std::memcpy(original_,entry_,8);std::memcpy(patch_,patch,8);std::memcpy(entry_,patch_,8);
         DWORD ignored=0;
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,8)!=FALSE;
@@ -198,7 +203,7 @@ public:
         std::memcpy(entry_,original_,8);
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,8)!=FALSE;DWORD ignored=0;
         const bool restored=VirtualProtect(entry_,8,old,&ignored)!=FALSE;
-        VirtualFree(code_,0,MEM_RELEASE);entry_=code_=nullptr;instance_=nullptr;settings_=Settings{};tracked_.clear();
+        VirtualFree(code_,0,MEM_RELEASE);entry_=code_=nullptr;instance_=nullptr;settings_=Settings{};liveExe_=false;tracked_.clear();
         return flushed && restored;
     }
 };

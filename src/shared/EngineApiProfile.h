@@ -29,6 +29,10 @@ inline constexpr ApiSite ApiSites[]={
         0x89,0x81,0x50,1,0,0,0x89,0x91,0x2c,1,0,0,0x89,0x81,0x30,1,0,0,0x5d,0xc2,8,0},37}
 };
 inline unsigned char* VerifiedApiImage(HMODULE module) {
+    if(!module) return nullptr;
+    static HMODULE verifiedLive=nullptr;
+    if(module==verifiedLive && module==GetModuleHandleW(nullptr))
+        return reinterpret_cast<unsigned char*>(module);
     auto* image=vrv::messages::VerifiedImage(module);
     if(!image) return nullptr;
     for(const auto& site:ApiSites) {
@@ -38,6 +42,7 @@ inline unsigned char* VerifiedApiImage(HMODULE module) {
         if(!VirtualQuery(image+site.rva,&region,sizeof(region)) || !(region.Protect&
             (PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return nullptr;
     }
+    if(module==GetModuleHandleW(nullptr)) verifiedLive=module;
     return image;
 }
 } }

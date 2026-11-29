@@ -3,6 +3,8 @@
 #include "../shared/StartKit.h"
 #include "../shared/TRNAllies.h"
 #include "../shared/DLLUtils.h"
+#include "../shared/MapUtils.h"
+#include "../shared/StrategyScoring.h"
 
 #include <math.h>
 #include <string.h>
@@ -20,10 +22,6 @@ const float kfGOAL_SCORE_DIST = 60.0f;
 const float kfGOAL_MOVE_DIST = 10.0f;
 
 // ---------- Scoring Values-- these are delta scores, added to current score --------
-const int ScoreForKillingCraft = 5; // User-piloted craft only
-const int ScoreForKillingPerson = 10;
-const int ScoreForDyingAsCraft = -2;
-const int ScoreForDyingAsPerson = -5;
 const int ScoreForWinning = 10000;
 
 // Fixed spawn-kill scoring window in seconds, converted to simulation turns
@@ -88,6 +86,9 @@ StratCTF::StratCTF(void)
 
 	i_count = &i_last - &i_first - 1;
 	i_array = &i_first + 1;
+	m_FriendlySpawnMaxAlly = FRIENDLY_SPAWNPOINT_MAX_ALLY;
+	m_FriendlySpawnMinEnemy = FRIENDLY_SPAWNPOINT_MIN_ENEMY;
+	m_RandomSpawnMinEnemy = RANDOM_SPAWNPOINT_MIN_ENEMY;
 	TRNAllies::SetupTRNAllies(GetMapTRNFilename());
 }
 
@@ -265,9 +266,9 @@ Vector StratCTF::GetSpawnpointForTeam(int Team)
 	indexCount = 0;
 	for(i=0; i<count; ++i)
 	{
-		if(((pSpawnPointInfo[i].m_DistanceToClosestSameTeam < FRIENDLY_SPAWNPOINT_MAX_ALLY) ||
-			(pSpawnPointInfo[i].m_DistanceToClosestAlly < FRIENDLY_SPAWNPOINT_MAX_ALLY)) &&
-		   (pSpawnPointInfo[i].m_DistanceToClosestEnemy >= FRIENDLY_SPAWNPOINT_MIN_ENEMY))
+		if(((pSpawnPointInfo[i].m_DistanceToClosestSameTeam < m_FriendlySpawnMaxAlly) ||
+			(pSpawnPointInfo[i].m_DistanceToClosestAlly < m_FriendlySpawnMaxAlly)) &&
+		   (pSpawnPointInfo[i].m_DistanceToClosestEnemy >= m_FriendlySpawnMinEnemy))
 		{
 			pIndices[indexCount++] = i;
 		}
@@ -292,7 +293,7 @@ Vector StratCTF::GetSpawnpointForTeam(int Team)
 	indexCount = 0;
 	for(i=0; i<count; ++i)
 	{
-		if(pSpawnPointInfo[i].m_DistanceToClosestEnemy >= RANDOM_SPAWNPOINT_MIN_ENEMY)
+		if(pSpawnPointInfo[i].m_DistanceToClosestEnemy >= m_RandomSpawnMinEnemy)
 		{
 			pIndices[indexCount++] = i;
 		}
@@ -479,22 +480,7 @@ void StratCTF::Init(void)
 
 	StartKit::ReadList();
 
-	// Read from the map's .trn file whether we respawn at altitude or
-	// not.
-	{
-		const char* pMapName = GetVarItemStr("network.session.svar0");
-		char mapTrnFile[128];
-		strcpy_s(mapTrnFile, pMapName);
-		char* pDot = strrchr(mapTrnFile, '.');
-		if(pDot)
-		{
-			*pDot = 0;
-			strcat_s(mapTrnFile, ".trn");
-			OpenODF(mapTrnFile);
-			GetODFBool(mapTrnFile, "DLL", "RespawnAtLowAltitude", &m_RespawnAtLowAltitude, false);
-			CloseODF(mapTrnFile);
-		}
-	}
+	ReadMapSpawnSettings(true);
 
 	// Set up some variables based on how things appear in the world
 	m_DidInit=true;
@@ -532,7 +518,25 @@ void StratCTF::Init(void)
 	}
 	else
 	{
-		m_Alliances = GetVarItemInt("network.session.ivar23");
+		// GBD 2.0.200: StrategyCTF FFA alliances parity with Strategy02 (ivar60/67..80),
+		// falling back to legacy ivar23 presets when none are configured.
+		int allyGroup[MAX_TEAMS] = {};
+		allyGroup[1] = GetVarItemInt("network.session.ivar60");
+		for(int t = 2; t < MAX_TEAMS; ++t)
+		{
+			char key[40];
+			sprintf_s(key, "network.session.ivar%d", 65 + t);
+			allyGroup[t] = GetVarItemInt(key);
+		}
+		bool anyModernAlly = false;
+		for(int x = 1; x < MAX_TEAMS; ++x)
+			for(int y = 1; y < MAX_TEAMS; ++y)
+				if((allyGroup[x] > 0) && (x != y) && (allyGroup[x] == allyGroup[y]))
+				{
+					Ally(x, y);
+					anyModernAlly = true;
+				}
+		m_Alliances = anyModernAlly ? 0 : GetVarItemInt("network.session.ivar23");
 		switch (m_Alliances)
 		{
 		case 1: // 1+2 vs 3+4
@@ -690,35 +694,41 @@ void StratCTF::UpdateGameTime(void)
 #endif // #ifndef EDITOR
 }
 
-// Tests if an allied team (A1, A2) has won over the other allied
-// team (B1, B2) Sets gameover if true.
-void StratCTF::TestAlliedGameover(int A1, int A2, int B1, int B2, bool *TeamIsFunctioning)
+// Resolve FFA winners from the active alliances, including teams beyond
+// the four slots supported by the old lobby presets.
+void StratCTF::CheckFfaWinner(const bool* functioning)
 {
 #ifndef EDITOR
-	// No need to do anything more...
-	if(m_GameOver)
+	int winner = 1;
+	while(winner < MAX_TEAMS && !functioning[winner])
+		++winner;
+	if(winner == MAX_TEAMS)
 		return;
 
-	// Either A1 or A2 is still around, either B1 or B2 was
-	// set up, and both enemies are gone = win
-	if(((TeamIsFunctioning[A1]) || (TeamIsFunctioning[A2])) &&
-		((m_TeamIsSetUp[B1]) || (m_TeamIsSetUp[B2])) && 
-		((!TeamIsFunctioning[B1]) && (!TeamIsFunctioning[B2])))
+	const auto allied = [winner](int team) {
+		return team == winner || (IsTeamAllied(winner, team) && IsTeamAllied(team, winner));
+	};
+	bool hadOpponent = false;
+	for(int team = 1; team < MAX_TEAMS; ++team)
 	{
-		// Give points
-		AddScore(GetPlayerHandle(A1), ScoreForWinning);
-		AddScore(GetPlayerHandle(A2), ScoreForWinning);
-		// We can only report 1 winner, default to team A1 if they're
-		// still around
-		if(TeamIsFunctioning[A1])
-			NoteGameoverByLastWithBase(GetPlayerHandle(A1));
-		else
-			NoteGameoverByLastWithBase(GetPlayerHandle(A2));
-
-		DoGameover(endDelta);
-		m_GameOver=true;
+		if(!m_TeamIsSetUp[team] || allied(team))
+			continue;
+		if(functioning[team])
+			return;
+		hadOpponent = true;
 	}
-#endif // #ifndef EDITOR
+	if(!hadOpponent)
+		return;
+
+	for(int team = 1; team < MAX_TEAMS; ++team)
+		if(allied(team))
+			if(const Handle player = GetPlayerHandle(team))
+				AddScore(player, ScoreForWinning);
+
+	NoteGameoverByLastWithBase(GetPlayerHandle(winner));
+	DoGameover(endDelta);
+	m_GameOver = true;
+#endif
 }
 
 // If Recycler invulnerability is on, then does the job of it.
@@ -853,46 +863,11 @@ void StratCTF::ExecuteCheckIfGameOver(void)
 		} // Loop over all set up teams
 	}
 
-	// If m_Alliances is on, then check the special cases. Basically, 
-	// if all the allied teams disappear, but a non-allied team (5+)
-	// is still around, the logic below should catch that.
-	if(m_Alliances)
+	if(!IsTeamplayOn() && NumFunctioningTeams > 0)
 	{
-		// Flag if non-allied teams are still operating
-		bool NonAlliedTeamsFunctional=false;
-		for(i=5;i<MAX_TEAMS;i++)
-			if(TeamIsFunctioning[i])
-				NonAlliedTeamsFunctional=true;
-
-		// Allied teams can win only if the non-allied teams are all gone.
-		if(!NonAlliedTeamsFunctional)
-		{
-			// Ok, now test the various combos.
-			switch (m_Alliances)
-			{
-			case 1: // 1+2 vs 3+4
-					// Test both cases of winners
-				TestAlliedGameover(1, 2, 3, 4, TeamIsFunctioning);
-				TestAlliedGameover(3, 4, 1, 2, TeamIsFunctioning);
-				break;
-
-			case 2: // 1+3 vs 2+4
-				TestAlliedGameover(1, 3, 2, 4, TeamIsFunctioning);
-				TestAlliedGameover(2, 4, 1, 3, TeamIsFunctioning);
-				break;
-
-			case 3: // 1+4 vs 2+3
-				TestAlliedGameover(1, 4, 2, 3, TeamIsFunctioning);
-				TestAlliedGameover(2, 3, 1, 4, TeamIsFunctioning);
-				break;
-
-			} // switch (m_Alliances)
-		} // no non-allied teams are on
-
-		// Exit asap if we set this.
-		if(m_GameOver)
-			return;
-	} // m_Alliances on
+		CheckFfaWinner(TeamIsFunctioning);
+		return;
+	}
 
 	// Keep track if we ever had several teams playing. Don't need
 	// to check for gameover if so-- 
@@ -904,7 +879,7 @@ void StratCTF::ExecuteCheckIfGameOver(void)
 
 	// Easy Gameover case: nobody's got a functioning base. End everything now.
 #ifndef SERVER
-	if((NumFunctioningTeams==0) && (m_ElapsedGameTime>50))
+	if((NumFunctioningTeams==0) && (m_ElapsedGameTime > (5 * m_GameTPS)))
 	{
 		NoteGameoverByNoBases();
 		DoGameover(endDelta);
@@ -941,24 +916,6 @@ void StratCTF::ExecuteCheckIfGameOver(void)
 				DoGameover(endDelta);
 				m_GameOver=true;
 			} // Teamplay is on
-			else { // Non-teamplay, report individual winner
-				// With alliances, we may not have a winner unless the team
-				// remaining isn't allied (or we would have caught it above)
-				int FirstTeam=0;
-				if(m_Alliances)
-					FirstTeam = 5;
-				for(i=FirstTeam;i<MAX_TEAMS;i++)
-				{
-					if(TeamIsFunctioning[i])
-					{
-						NoteGameoverByLastWithBase(GetPlayerHandle(i));
-						AddScore(GetPlayerHandle(i), ScoreForWinning);
-						DoGameover(endDelta);
-						m_GameOver=true;
-					} // Found winner team
-				}
-			} // Non-teamplay.
-
 		} // Winner
 	}
 #endif // #ifndef EDITOR
@@ -984,7 +941,7 @@ void StratCTF::ExecuteST_CTF(void)
 	if(m_GoalTug != NewGoalTug)
 	{
 
-		Handle LocalPlayerHandle = GetPlayerHandle();
+		Handle LocalPlayerHandle = GetPlayerHandle(GetLocalPlayerTeamNumber());
 
 		if(NewGoalTug == 0)
 		{
@@ -1022,7 +979,8 @@ void StratCTF::ExecuteST_CTF(void)
 	}
 
 	// Periodically re-objectify goal, and notify users if the goal has moved
-	if((m_ElapsedGameTime % 50) == 0)
+	// GBD 2.0.200: TPS-scaled 5 s and 30 s timers instead of hardcoded 50/300 ticks.
+	if((m_GameTPS > 0) && ((m_ElapsedGameTime % (5 * m_GameTPS)) == 0))
 	{
 		SetObjectiveOff(m_GoalHandle);
 		SetObjectiveOn(m_GoalHandle);
@@ -1040,7 +998,7 @@ void StratCTF::ExecuteST_CTF(void)
 				// Tweak NM 9/17/05 - don't print 'goal is moving' in first 30
 				// seconds of game. This prevents spurious messages if the
 				// mapmaker placed it on a slope.
-				if(m_ElapsedGameTime > 300) 
+				if(m_ElapsedGameTime > (30 * m_GameTPS))
 					AddToMessagesBox2("Goal is moving!", RGB(255, 0, 255));
 
 				// Store current position.
@@ -1231,7 +1189,7 @@ EjectKillRetCodes StratCTF::DeadObject(int DeadObjectHandle, int KillersHandle, 
 #else
 
 	// STCTF changes - if goal is dead, then really penalize its killer
-	if(DeadObjectHandle == m_GoalHandle)
+	if(m_GoalHandle && DeadObjectHandle == m_GoalHandle)
 	{
 		int KillerTeam = GetTeamNum(KillersHandle);
 		if(!KillerTeam)
@@ -1253,76 +1211,18 @@ EjectKillRetCodes StratCTF::DeadObject(int DeadObjectHandle, int KillersHandle, 
 		}
 	}
 
-	//	bool KillerIsAI=!IsPlayer(KillersHandle);
+	const int deadTeam = GetTeamNum(DeadObjectHandle);
+	if(deadTeam == 0)
+		return DoEjectPilot;
 
-	// Get team number of who got waxed.
-	int deadTeam=GetTeamNum(DeadObjectHandle);
-	bool isSpawnKill=false;
-	// Flip scoring if this is a spawn kill.
-	int SpawnKillMultiplier=1;
+	vrv::strategyscore::ScoreDeath(DeadObjectHandle, KillersHandle, isDeadPerson,
+		m_KillForAIKill, m_PointsForAIKill);
 
-	// Give positive or negative points to killer, depending on
-	// whether they killed enemy or ally
-	if(1) //!KillerIsAI)
-	{
-		int spawnKillTime = MaxSpawnKillTime * m_GameTPS; // 15 seconds
-
-		// Spawnkill is a non-suicide, on a human by another human.
-		// Added check for !isDeadAI NM 11/25/06 - APC soldiers dying
-		// around the same time as their human player would trip this
-		// up.
-		isSpawnKill = (DeadObjectHandle != KillersHandle) && 
-			(!isDeadAI) &&
-			(deadTeam > 0) && (deadTeam < MAX_TEAMS) && 
-			(m_SpawnedAtTime[deadTeam] > 0) &&
-			((m_ElapsedGameTime - m_SpawnedAtTime[deadTeam]) < spawnKillTime);
-
-		if(isSpawnKill)
-		{
-			SpawnKillMultiplier=-1;
-			sprintf_s(TempMsgString, "Spawn kill by %s on %s\n", 
-				GetPlayerName(KillersHandle), GetPlayerName(DeadObjectHandle));
-			AddToMessagesBox(TempMsgString);
-		}
-
-		if((DeadObjectHandle != KillersHandle) && (!IsAlly(DeadObjectHandle, KillersHandle)))
-		{
-			// Killed enemy...
-			if((!isDeadAI) || (m_KillForAIKill))
-				AddKills(KillersHandle, 1*SpawnKillMultiplier); // Give them a kill
-
-			if((!isDeadAI) || (m_PointsForAIKill))
-			{
-				if(isDeadPerson)
-					AddScore(KillersHandle, ScoreForKillingPerson*SpawnKillMultiplier);
-				else
-					AddScore(KillersHandle, ScoreForKillingCraft*SpawnKillMultiplier);
-			}
-		}
-		else
-		{
-			if((!isDeadAI) || (m_KillForAIKill))
-				AddKills(KillersHandle, -1*SpawnKillMultiplier); // Suicide or teamkill counts as -1 kill
-
-			if((!isDeadAI) || (m_PointsForAIKill))
-			{
-				if(isDeadPerson)
-					AddScore(KillersHandle, -ScoreForKillingPerson*SpawnKillMultiplier);
-				else
-					AddScore(KillersHandle, -ScoreForKillingCraft*SpawnKillMultiplier);
-			}
-		}
-	} // Killer was a human
-
-	if(1) //!isDeadAI)
-	{
-		// Give points to killee-- this always increases
-		AddDeaths(DeadObjectHandle, 1*SpawnKillMultiplier);
-		if(isDeadPerson)
-			AddScore(DeadObjectHandle, ScoreForDyingAsPerson*SpawnKillMultiplier);
-		else
-			AddScore(DeadObjectHandle, ScoreForDyingAsCraft*SpawnKillMultiplier);
-	}
+	const bool isSpawnKill = DeadObjectHandle != KillersHandle && !isDeadAI &&
+		deadTeam > 0 && deadTeam < MAX_TEAMS && m_SpawnedAtTime[deadTeam] > 0 &&
+		m_ElapsedGameTime - m_SpawnedAtTime[deadTeam] < MaxSpawnKillTime * m_GameTPS;
+	if(isSpawnKill)
+		vrv::strategyscore::ScoreSpawnKill(DeadObjectHandle, KillersHandle);
 
 	// Check to see if we have a m_KillLimit winner
 	if((m_KillLimit) && (GetKills(KillersHandle)>=m_KillLimit))
@@ -1330,9 +1230,6 @@ EjectKillRetCodes StratCTF::DeadObject(int DeadObjectHandle, int KillersHandle, 
 		NoteGameoverByKillLimit(KillersHandle);
 		DoGameover(10.0f);
 	}
-
-	if(deadTeam==0)
-		return DoEjectPilot; // Someone on neutral team always gets default behavior
 
 	if(isDeadAI)
 	{
@@ -1365,10 +1262,7 @@ EjectKillRetCodes StratCTF::PlayerEjected(Handle DeadObjectHandle)
 	if(deadTeam==0)
 		return DLLHandled; // Invalid team. Do nothing
 
-	// Update Deaths, Kills, Score for this player
-	AddDeaths(DeadObjectHandle, 1);
-	AddKills(DeadObjectHandle, -1);
-	AddScore(DeadObjectHandle, ScoreForDyingAsCraft-ScoreForKillingCraft);
+	vrv::strategyscore::ScoreEjection(DeadObjectHandle);
 
 	return DoEjectPilot; // Tell main code to allow the ejection
 #endif // #ifndef EDITOR
@@ -1386,10 +1280,6 @@ EjectKillRetCodes StratCTF::ObjectKilled(int DeadObjectHandle, int KillersHandle
 	// Sanity check for multiworld
 	if(GetCurWorld() != 0)
 		return DoEjectPilot;
-
-	int deadTeam=GetTeamNum(DeadObjectHandle);
-	if(deadTeam==0)
-		return DoEjectPilot; // Someone on neutral team always gets default behavior
 
 	// If a person died, respawn them, etc
 	return DeadObject(DeadObjectHandle, KillersHandle, isDeadPerson, isDeadAI);
@@ -1414,6 +1304,24 @@ EjectKillRetCodes StratCTF::ObjectSniped(int DeadObjectHandle, int KillersHandle
 #endif // #ifndef EDITOR
 }
 
+void StratCTF::ReadMapSpawnSettings(bool readRespawnAltitude)
+{
+	m_FriendlySpawnMaxAlly = FRIENDLY_SPAWNPOINT_MAX_ALLY;
+	m_FriendlySpawnMinEnemy = FRIENDLY_SPAWNPOINT_MIN_ENEMY;
+	m_RandomSpawnMinEnemy = RANDOM_SPAWNPOINT_MIN_ENEMY;
+	if(readRespawnAltitude)
+		m_RespawnAtLowAltitude = false;
+
+	const char* trn = GetMapTRNFilename();
+	if(!trn || !*trn || !OpenODF(trn))
+		return;
+
+	if(readRespawnAltitude)
+		GetODFBool(trn, "DLL", "RespawnAtLowAltitude", &m_RespawnAtLowAltitude, false);
+	ReadSpawnpointRanges(trn, m_FriendlySpawnMaxAlly, m_FriendlySpawnMinEnemy, m_RandomSpawnMinEnemy);
+	CloseODF(trn);
+}
+
 bool StratCTF::Load(bool missionSave)
 {
 	EnableHighTPS(m_GameTPS);
@@ -1421,6 +1329,9 @@ bool StratCTF::Load(bool missionSave)
 
 	// Make sure we always call this
 	StartKit::Load(missionSave);
+
+	// Reload non-saved TRN [DLL] spawnpoint tuning distances on load/join.
+	ReadMapSpawnSettings(false);
 
 	// We're a 1.3 DLL.
 	WantBotKillMessages();

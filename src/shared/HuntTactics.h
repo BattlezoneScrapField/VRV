@@ -12,7 +12,7 @@ class HuntTactics
 public:
 	enum Mode { CHAOS, GROUP, ADAPTIVE, DESTROY };
 	HuntTactics() { Init(); }
-	void Init() { m_Members.clear(); m_Groups.clear(); m_NextID=1; m_NextTurn=0; m_CurrentTurn=0; m_AreaValid=false; }
+	void Init() { m_Members.clear(); m_Groups.clear(); m_NextID=1; m_NextTurn=0; m_CurrentTurn=0; m_AreaValid=false; m_HeavyTargetsTurn=-1; m_HeavyTargets.clear(); }
 	int Start(int Team, const std::vector<Handle> &Units, int Mode, int Turn, int TPS, UnitDefense &Defense, int RepairPercent, const HealAll *Medics=nullptr);
 	// Execution uses the settings each cohort was ordered with, never a caller's
 	// local menu: every peer of a network game must run the same values.
@@ -30,6 +30,14 @@ public:
 	bool Destroying(Handle h) const {
 		for(const auto& member:m_Members) if(member.h==h)
 			for(const auto& group:m_Groups) if(group.id==member.group) return group.mode==DESTROY;
+		return false;
+	}
+	// T-1030 (SRC-903): true while a Hunt member is driving to a pod/bay/base
+	// for repair or rearm (excludes repairDepot==3 field-medic wait).
+	bool OnRepairTrip(Handle h) const {
+		if(!h) return false;
+		for(const auto& member:m_Members)
+			if(member.h==h && member.repairSpot!=0 && member.repairDepot!=3) return true;
 		return false;
 	}
 
@@ -69,6 +77,8 @@ private:
 	// Derived from the current map, never added to historical save records.
 	float m_MinX, m_MaxX, m_MinZ, m_MaxZ;
 	bool m_AreaValid;
+	int m_HeavyTargetsTurn;
+	std::vector<Target> m_HeavyTargets;
 	bool RefreshArea();
 	bool Inside(const Vector &Point) const;
 	bool Ground(const Vector &Wanted, Vector &Out) const;
