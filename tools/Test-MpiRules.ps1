@@ -398,6 +398,12 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	if($orders.Contains('static bool &MenuCloseRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders, '(?s)static bool &MenuCloseRequest\(void\)\s*\{.*?\r?\n\}').Value }
 	if($orders.Contains('static int &AutoBuildToggleRequest(')) { $uiImplementation += "`n" + [regex]::Match($orders,'(?s)static int &AutoBuildToggleRequest\(void\)\s*\{.*?\n\}').Value }
 	foreach($signature in @('static std::uint64_t &MenuCloseEpoch(', 'static void CloseTacticalMenu(', 'static void FlushTacticalMenuClose(')) {$uiImplementation += "`n" + (Method $orders $signature)}
+	if($orders.Contains('static std::string ConstructorScoutFor(')) {
+		$uiImplementation += "`n#define FIXTURE_CONSTRUCTOR_SCOUT 1`n"
+		foreach($signature in @('static std::string ConstructorScoutFor(', 'static bool ConstructorRootMenu(', 'void UnitOrders::StartConstructorScout(', 'void UnitOrders::UpdateConstructorScouts(')) {
+			$uiImplementation += "`n" + (Method $orders $signature)
+		}
+	}
 	# AutoDeploy's two-turn wait (T-488): its queue and the turn that issues it.
 	if($orders.Contains('struct PendingDeploy {')) { foreach($line in @('(?m)^struct PendingDeploy \{[^
 ]+', '(?m)^static std::vector<PendingDeploy> &PendingDeploys\(\)[^

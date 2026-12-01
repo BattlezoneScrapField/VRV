@@ -1,5 +1,6 @@
 VRV-prefs 1
 AudioMultiplier_AMBIENT 1.00
+avionics.boxhp 0.00
 chips.limit 4192.00
 colour.blue 50.00
 colour.brightness 70.00
@@ -54,6 +55,9 @@ decal.rock.scorch.size 260.00
 decal.shie.crack.on 0.00
 decal.shie.scorch.alpha 50.00
 decal.spec.scorch.alpha 50.00
+formation.shape 0.00
+formation.spacing 40.00
+formation.targets 0.00
 hit.enabled 1.00
 hit.gap 0.00
 hit.size 50.00
@@ -94,8 +98,16 @@ numbers.palette 1.00
 numbers.r 255.00
 numbers.size 150.00
 numbers.stack 1.00
+path.alpha 48.00
+path.color 4.00
+path.end 2.00
+path.endsize 4.00
+path.rate 5.00
+path.sat 60.00
+path.show 1.00
+path.style 1.00
 race.edit 2.00
-race.last 0.00
+race.last 2.00
 radar.grid.density 400.00
 radar.lines.hue 280.00
 radar.lines.light 38.00

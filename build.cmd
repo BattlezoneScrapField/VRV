@@ -127,7 +127,7 @@ set "SRC_Instant=%SRC_Instant% shared\DamageDirectionHost.cpp shared\AvionicsHos
 set "SRC_deathmatch01=deathmatch\deathmatch01.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\PUPMgr.cpp shared\Taunts.cpp shared\Trace.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
 set "SRC_mpinstant=mpinstant\MPInstant.cpp mpinstant\StratInstant.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\SubMission.cpp shared\Taunts.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
 set "SRC_StratCTF=stratctf\stratctf.cpp shared\DllBase.cpp shared\SplashScreen.cpp shared\ClassicWrecks.cpp shared\VrvLog.cpp shared\DLLUtils.cpp shared\StartKit.cpp shared\TRNAllies.cpp shared\SatelliteRtsHost.cpp shared\SatelliteFogHost.cpp shared\SatelliteMinimapHost.cpp"
-set "SRC_VrvPrepare=shared\MapPreparation.cpp shared\MenuKeys.cpp shared\LoadBar.cpp shared\EngineParallelScrap.cpp shared\EngineBuildFacing.cpp shared\SplashScreen.cpp shared\VrvLog.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
+set "SRC_VrvPrepare=shared\MapPreparation.cpp shared\MenuKeys.cpp shared\LoadBar.cpp shared\LoadingAnimation.cpp shared\EngineParallelScrap.cpp shared\EngineBuildFacing.cpp shared\SplashScreen.cpp shared\VrvLog.cpp shared\MeshLod.cpp shared\MeshOptimizerUnit.cpp"
 
 set "FAILED="
 for %%T in (%TARGETS%) do (

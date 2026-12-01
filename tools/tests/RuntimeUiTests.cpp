@@ -91,6 +91,7 @@ static void Reset(bool net) {
 }
 int main() {
     try {
+        constexpr size_t fixedControls=30;
         Reset(false); runtimeUiPending=false;
         EnsureWorkshopRuntimeUi();
         Check(executed.empty()&&deactivated.empty()&&bindingStages.empty(),"legacy/no-preparation must not modify UI");
@@ -102,15 +103,15 @@ int main() {
             Check(executed==expected,"HUD controls and escape screen must use their respective engine scales");
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
             Check(bindingStages==std::vector<std::string>{"after UI"},"the binding diagnostic runs only after successful UI loading");
-            Check(deactivated.size()==29,"all custom controls start inactive");
-            for(const char* row:{"VrvCommand4","VrvCommand5Medic","VrvCommand6Medic","VrvCommand7Medic","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn"})
+            Check(deactivated.size()==fixedControls,"all custom controls start inactive");
+            for(const char* row:{"VrvCommand4","VrvCommand5Medic","VrvCommand6Medic","VrvCommand6Scout","VrvCommand7Medic","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn"})
                 Check(std::find(deactivated.begin(),deactivated.end(),row)!=deactivated.end(),"every added command row starts inactive, so its first activation draws it (T-438)");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeGraphic")!=deactivated.end(),"the graphic page starts inactive");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeCrosshair")!=deactivated.end(),"the crosshair page starts inactive (T-499)");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeExtras")!=deactivated.end(),"the extras page starts inactive (T-497)");
             Check(std::all_of(deactivated.begin(),deactivated.end(),[](const std::string& s){return s.compare(0,3,"Vrv")==0;}),"native controls must retain their state");
             EnsureWorkshopRuntimeUi();
-            Check(executed==expected&&deactivated.size()==29,"every later gameplay tick must be a no-op");
+            Check(executed==expected&&deactivated.size()==fixedControls,"every later gameplay tick must be a no-op");
             Check(bindingStages.size()==1,"subsequent ticks do not repeat the binding diagnostic");
             const auto required=resources;
             for(const auto& missing:required) {
@@ -124,7 +125,7 @@ int main() {
         resources.insert("vrv_satellite_button.cfg");
         EnsureWorkshopRuntimeUi();
         Check(executed.size()==4 && executed.back()=="hud:vrv_satellite_button.cfg","Satellite recipe uses HUD scale");
-        Check(deactivated.size()==30 && deactivated.back()=="|VrvSatellite","new Satellite starts inactive until it can be placed");
+        Check(deactivated.size()==fixedControls+1 && deactivated.back()=="|VrvSatellite","new Satellite starts inactive until it can be placed");
         Reset(false);
         vrv::hitmarker::soundPlaying=true;const int priorReleases=vrv::hitmarker::releases;
         ReleaseWorkshopRuntimeData();

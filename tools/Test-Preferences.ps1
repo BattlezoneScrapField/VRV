@@ -83,6 +83,7 @@ try {
         @{Name='navScreen'; File='vrv_escape_aces.cfg'; Event='OpenScreen'},
         @{Name='screenBack'; File='vrv_escape_screen.cfg'; Event='BackToGame'},
         @{Name='navKeys'; File='vrv_escape_aces.cfg'; Event='OpenKeys'},
+        @{Name='networkKeys'; File='vrv_escape_aces.cfg'; Event='OpenNetworkKeys'},
         @{Name='keysBack'; File='vrv_escape_keys.cfg'; Event='BackToGame'},
         @{Name='screenCrosshair'; File='vrv_escape_screen.cfg'; Event='OpenCrosshair'},
         @{Name='crosshairScreen'; File='vrv_escape_crosshair.cfg'; Event='BackToScreen'},

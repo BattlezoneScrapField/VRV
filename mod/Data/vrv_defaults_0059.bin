@@ -1,4 +1,4 @@
-// VRV writes this file: the next PLAY NOW game (seed 00WN-3VQB: river.bzn, ISDF vs Cerberi, hard, standard bases, plans vsr_, aces flying).
+// VRV writes this file: the next PLAY NOW game (seed 01PY-VDH6: stancientposts.bzn, ISDF vs Cerberi, hard, standard bases, plans vsr_, aces flying).
 CreateControl("VrvPlayNowRoll", "WINDOW")
 {
 	Geometry("LEFT", "TOP");
@@ -6,12 +6,12 @@ CreateControl("VrvPlayNowRoll", "WINDOW")
 	Style("TRANSPARENT", "INERT");
 	OnEvent("Control::ActivateSelf")
 	{
-		Cmd("vrv.play.lastseed '00WN-3VQB'");
-		Cmd("vrv.play.lastmap 'river.bzn'");
+		Cmd("vrv.play.lastseed '01PY-VDH6'");
+		Cmd("vrv.play.lastmap 'stancientposts.bzn'");
 		Cmd("vrv.play.pending 1");
 		cmd("shell.stopSound mire22_2.wav");
 		Cmd("shell.instant.load");
-		Cmd("shell.instant.name 'river.bzn'");
+		Cmd("shell.instant.name 'stancientposts.bzn'");
 		cmd("shell.instant.loadDataSelChanged");
 		Cmd("vrv.play.startmyrace 105");
 		Cmd("vrv.play.starthisrace 99");

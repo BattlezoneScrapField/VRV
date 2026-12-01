@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <algorithm>
+#include <vector>
 #include "SatelliteViewSettings.h"
 
 namespace vrv { namespace satrts {
@@ -1002,8 +1004,14 @@ enum WaypointKind : std::uint8_t {
     WP_PATROL = 1, // Cyclic patrol waypoint (re-appended to tail on arrival)
     WP_ATTACK = 2, // Attack target handle (advances when target dies) or Attack-Move ground
     WP_DEFEND = 3, // Defend target handle or guard ground point
-    WP_FOLLOW = 4  // Follow friendly handle
+    WP_FOLLOW = 4, // Follow friendly handle
+    WP_FORMATION_MOVE = 5,
+    WP_FORMATION_ATTACK = 6
 };
+
+inline bool IsFormationLeg(WaypointKind kind) {
+    return kind == WP_FORMATION_MOVE || kind == WP_FORMATION_ATTACK;
+}
 
 struct WaypointNode {
     WaypointKind kind   = WP_MOVE;
@@ -1019,7 +1027,8 @@ inline UnitRole RoleForClass(const char *name) {
     if (is("CLASS_SERVICE") || is("CLASS_SERVICEH")) return UNIT_SERVICE;
     if (is("CLASS_WINGMAN") || is("CLASS_HOVER") || is("CLASS_ASSAULTTANK") ||
         is("CLASS_ASSAULTHOVER") || is("CLASS_WALKER") || is("CLASS_MORPHTANK") ||
-        is("CLASS_ARTILLERY") || is("CLASS_TURRETTANK") || is("CLASS_APC")) return UNIT_COMBAT;
+        is("CLASS_ARTILLERY") || is("CLASS_TURRETTANK") || is("CLASS_TRACKEDVEHICLE") ||
+        is("CLASS_APC")) return UNIT_COMBAT;
     if (is("CLASS_BUILDING") || is("CLASS_RECYCLER") || is("CLASS_FACTORY") ||
         is("CLASS_ARMORY") || is("CLASS_EXTRACTOR") || is("CLASS_TURRET")) return UNIT_STATIC;
     return UNIT_UTILITY;
@@ -1047,6 +1056,12 @@ struct UnitQueue {
     int          expectedCommand   = 0;
     int          expectedTarget    = 0;
     Vec3         expectedPosition  = {};
+    Vec3         progressPosition  = {};
+    Vec3         formationOrigin   = {};
+    bool         hasFormationOrigin = false;
+    int          clobberReemits    = 0;
+    bool         reactiveMove      = false;
+    int          reactiveShotMs    = 0;
 };
 
 enum WaypointDispatchOp : int {
@@ -1078,7 +1093,7 @@ enum NetWaypointOp : std::int32_t {
 
 class WaypointPlanner {
 public:
-    static constexpr int kMaxTrackedUnits = 64;
+    static constexpr int kMaxTrackedUnits = 512;
     static constexpr int kMaxWaypoints    = 16;
     static constexpr std::int32_t kNetTag = 9;
     static constexpr float kDefaultArrivalRadius = 16.0f;
@@ -1107,7 +1122,7 @@ public:
     }
 
 private:
-    UnitQueue queues_[kMaxTrackedUnits] = {};
+    std::vector<UnitQueue> queues_ = std::vector<UnitQueue>(kMaxTrackedUnits);
     int       activeCount_              = 0;
     Drop      drops_[kMaxDrops]         = {};
     int       dropCount_                = 0;
@@ -1169,6 +1184,7 @@ private:
         q.expectedCommand = 0;
         q.expectedTarget = 0;
         q.expectedPosition = {};
+        q.clobberReemits = 0;
     }
 
     static void PopHead(UnitQueue &q, bool cyclePatrol) {
@@ -1181,12 +1197,13 @@ private:
         if (cyclePatrol && head.kind == WP_PATROL && q.count > 0 && q.count < kMaxWaypoints) {
             q.nodes[q.count++] = head;
         }
+        q.hasFormationOrigin = false;
         ResetHeadTracking(q);
     }
 
 public:
     void Reset() {
-        std::memset(queues_, 0, sizeof(queues_));
+        std::fill(queues_.begin(), queues_.end(), UnitQueue{});
         activeCount_ = 0;
         dropCount_ = 0;
     }
@@ -1212,6 +1229,21 @@ public:
 
     bool HasActiveQueue(int unit) const {
         return Find(unit) != nullptr;
+    }
+
+    void SetFormationOrigin(int unit, const Vec3 &origin) {
+        if (UnitQueue *q = FindMutable(unit)) {
+            q->formationOrigin = origin;
+            q->hasFormationOrigin = true;
+            q->clobberReemits = 0;
+        }
+    }
+
+    void SetReactiveMove(int unit, bool reactive, int shotMs) {
+        if (UnitQueue *q = FindMutable(unit)) {
+            q->reactiveMove = reactive;
+            q->reactiveShotMs = shotMs;
+        }
     }
 
     void RemoveUnit(int unit) {
@@ -1363,6 +1395,7 @@ public:
         Vec3 targetPosition   = {};
         int nearbyEnemy       = 0;
         bool scannedForEnemy  = false;
+        bool resupplying      = false;
     };
 
     // Advances a single unit's queue for the current simulation tick.
@@ -1395,6 +1428,10 @@ public:
                     if (st.alive) NoteDrop(q, DROP_LEFT, st.currentCmd);
                     RemoveUnit(q.unit); removed = true; break;
                 }
+                if (st.resupplying) {
+                    ResetHeadTracking(q);
+                    break;
+                }
                 // Q is contextual. A utility craft never attacks the pointed enemy.
                 if (head.kind == WP_ATTACK && (st.role == UNIT_SCAVENGER || st.role == UNIT_UTILITY ||
                     (st.role == UNIT_COMBAT && st.targetRelationKnown && st.targetAllied) ||
@@ -1402,10 +1439,11 @@ public:
                 const bool harvest = head.kind == WP_ATTACK && st.role == UNIT_SCAVENGER;
                 const bool guard = head.kind == WP_DEFEND && head.target == 0;
                 const bool combatRoute = st.role == UNIT_COMBAT &&
-                    ((head.kind == WP_ATTACK && head.target == 0) || head.kind == WP_PATROL);
+                    ((head.kind == WP_ATTACK && head.target == 0) || head.kind == WP_PATROL ||
+                     head.kind == WP_FORMATION_ATTACK || (q.reactiveMove && head.kind == WP_FORMATION_MOVE));
                 const float dx = head.pos.x - st.pos.x, dz = head.pos.z - st.pos.z;
                 const float distSq = dx * dx + dz * dz;
-                const float radius = st.arrivalRadius > 4.0f ? st.arrivalRadius : kDefaultArrivalRadius;
+                const float radius = st.arrivalRadius > 0.0f ? st.arrivalRadius : kDefaultArrivalRadius;
                 const bool arrived = distSq <= radius * radius;
                 auto emit = [&](WaypointDispatchOp op, int target) {
                     if (emitted >= maxDispatches) return false;
@@ -1413,6 +1451,7 @@ public:
                     outDispatches[emitted++] = d;
                     q.headDispatched = true; q.dispatchTick = currentTick;
                     q.lastProgressTick = currentTick; q.lastDistSq = distSq;
+                    q.progressPosition = st.pos;
                     q.hasExpectedCommand = true; q.expectedTarget = target; q.expectedPosition = head.pos;
                     q.expectedCommand = op == WP_EXEC_GOTO_POS ? 3 : op == WP_EXEC_ATTACK_OBJ ? 4 :
                         op == WP_EXEC_FOLLOW_OBJ ? 5 : op == WP_EXEC_STOP ? 2 :
@@ -1422,6 +1461,10 @@ public:
                 // Existing saves contain the native command but no transient battle
                 // phase. Recover it without extending their six-integer queue header.
                 if (!q.hasExpectedCommand && q.headDispatched) {
+                    if (IsFormationLeg(head.kind) && st.currentCmd == 3) {
+                        q.hasExpectedCommand = true; q.expectedCommand = 3; q.expectedPosition = head.pos;
+                        q.progressPosition = st.pos;
+                    }
                     if (combatRoute && st.currentCmd == 4 && st.currentTarget > 0 && !q.engagedTarget) {
                         q.engagedTarget = st.currentTarget; q.engagementOrigin = st.pos;
                         q.hasExpectedCommand = true; q.expectedCommand = 4; q.expectedTarget = st.currentTarget;
@@ -1429,6 +1472,24 @@ public:
                     }
                     if ((harvest && st.currentCmd == 20) || (guard && st.currentCmd == (st.role == UNIT_COMBAT ? 17 : 2))) {
                         q.actionStarted = true; q.hasExpectedCommand = true; q.expectedCommand = st.currentCmd;
+                    }
+                }
+                // BZCC delivers native group Space/Go To staggered across 1..5
+                // AI think ticks. If a late native CMD_GO lands at the raw click
+                // origin after our formation seat was dispatched, retake the seat
+                // instead of dropping the formation back to a single point.
+                if (q.hasExpectedCommand && q.hasFormationOrigin && IsFormationLeg(head.kind) &&
+                    st.currentCmd == 3 && st.commandPositionKnown) {
+                    const float ox = st.commandPosition.x - q.formationOrigin.x;
+                    const float oz = st.commandPosition.z - q.formationOrigin.z;
+                    const float gx = st.commandPosition.x - q.expectedPosition.x;
+                    const float gz = st.commandPosition.z - q.expectedPosition.z;
+                    if (ox * ox + oz * oz <= 25.0f && gx * gx + gz * gz > 9.0f) {
+                        if (currentTick - q.dispatchTick >= 2 && q.clobberReemits < 6 &&
+                            emit(WP_EXEC_GOTO_POS, 0)) {
+                            ++q.clobberReemits;
+                        }
+                        break;
                     }
                 }
                 // Explicit native orders take ownership away from an older route.
@@ -1482,6 +1543,17 @@ public:
                     }
                     break;
                 }
+                if (IsFormationLeg(head.kind) && arrived && q.count == 1) {
+                    if (q.headDispatched && st.currentCmd == 3) {
+                        // The native arrival tolerance handles braking. Stop
+                        // here only if a fight ended inside the assigned seat.
+                        PopHead(q, false);
+                    } else if (st.currentCmd == 0 || emit(WP_EXEC_STOP, 0)) {
+                        PopHead(q, false);
+                    }
+                    if (q.count == 0) { RemoveUnit(q.unit); removed = true; }
+                    break;
+                }
                 if (q.headDispatched) {
                     bool advance = arrived;
                     // An idle craft half a second after the order did not take
@@ -1500,8 +1572,16 @@ public:
                         advance = true;
                     }
                     if (!advance) {
-                        if (distSq + 4.0f < q.lastDistSq) { q.lastDistSq = distSq; q.lastProgressTick = currentTick; }
-                        else if (currentTick - q.lastProgressTick >= stallTicks) { NoteDrop(q, DROP_STALL, st.currentCmd); advance = true; }
+                        const float px = st.pos.x - q.progressPosition.x, pz = st.pos.z - q.progressPosition.z;
+                        const bool progress = IsFormationLeg(head.kind)
+                            ? px * px + pz * pz > 4.0f : distSq + 4.0f < q.lastDistSq;
+                        if (progress) {
+                            q.lastDistSq = distSq; q.lastProgressTick = currentTick; q.progressPosition = st.pos;
+                        } else if (currentTick - q.lastProgressTick >= stallTicks) {
+                            if (IsFormationLeg(head.kind) && q.count == 1 && !emit(WP_EXEC_STOP, 0)) break;
+                            NoteDrop(q, DROP_STALL, st.currentCmd);
+                            advance = true;
+                        }
                     }
                     // A single patrol point holds there instead of vanishing;
                     // the next click then makes it the first cyclic leg.

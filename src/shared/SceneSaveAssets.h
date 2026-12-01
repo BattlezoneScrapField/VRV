@@ -23,7 +23,7 @@ inline std::map<std::string,std::string> ProjectSceneSaveAssets(
             if(bytes.empty())return std::string();projected.emplace(name,std::move(bytes));
         }return name;
     });
-    ProjectArmoryScouts(originals,projected);ProjectEditorCameraPods(originals,projected);
+    ProjectArmoryScouts(originals,projected);ProjectConstructorScouts(originals,projected);ProjectEditorCameraPods(originals,projected);
     ProjectDeathBodies(originals,projected,present,mixed);
     ProjectWreckFire(projected,mixed);ProjectDarkWrecks(projected,mixed);
     const auto crash=read("xvchxpl.odf");

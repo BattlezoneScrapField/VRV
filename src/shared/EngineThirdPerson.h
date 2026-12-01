@@ -118,8 +118,11 @@ inline bool StabilizeCockpit(void* camera,const float* native,float* next) {
 // incoming pose can belong to the model node rather than the caller's stack.
 inline void __fastcall CommitCockpit(void* camera,void*,const float* pose) {
     float stable[16];
+    // Cockpit bobble (third.f1.bobble) Off, the default, holds the eye on the
+    // hull; On passes the native sway through untouched.
+    const bool held=!cockpitBobble && StabilizeCockpit(camera,pose,stable);
     reinterpret_cast<void(__thiscall*)(void*,const float*)>(image+cockpitCommitRva)(camera,
-        StabilizeCockpit(camera,pose,stable)?stable:pose);
+        held?stable:pose);
 }
 
 // Native scene trace has register arguments AND caller-clean stack arguments.

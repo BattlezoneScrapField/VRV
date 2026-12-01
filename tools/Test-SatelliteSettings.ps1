@@ -35,9 +35,35 @@ try {
     $signatures=@($signatures | Where-Object { -not ($_ -in @('bool CursorOver3DWorld(','struct CursorHitCache {','CursorHitCache &LastCursorHit(','void NoteCursorHit(','bool CachedCursorHit(')) -or $source.Contains($_) })
     # T-643 helpers precede the command hook; older subjects lack them.
     if($InputHost){
-        $helpers=@('void ConsumeLeftClick(','void RestoreKeptSelection(','void KeepProductionSelection(') | Where-Object { $source.Contains($_) }
+        if($source.Contains('formation::Order DefaultGroundOrder(')){
+            $at=[array]::IndexOf($signatures,'void HandleSatelliteHotkeys(')
+            if($at -ge 0){$signatures=@($signatures[0..($at-1)])+@('formation::Order DefaultGroundOrder(')+@($signatures[$at..($signatures.Count-1)])}
+        }
+        $helpers=@('void ConsumeLeftClick(','void RestoreKeptSelection(','void KeepProductionSelection(',
+            'bool RaycastReticleGround(','GroundOrderWatch::Unit GroundOrderOf(','bool IsRecentVrvGoto(','void ObserveGroundOrder(') | Where-Object { $source.Contains($_) }
         $at=[array]::IndexOf($signatures,'void __cdecl HookedCommandProcess(')
         if($helpers -and $at -ge 0){$signatures=@($signatures[0..($at-1)])+@($helpers)+@($signatures[$at..($signatures.Count-1)])}
+    }
+    $groundOrder=$InputHost -and $source.Contains('struct GroundOrderWatch {')
+    if($groundOrder){$signatures=@('struct GroundOrderWatch {')+$signatures}
+    $formationInput=$InputHost -and $source.Contains('struct OrderCue {')
+    if($formationInput){
+        $signatures=@('struct OrderCue {','struct NativeAiRoutes {','const NativeAiRoutes& NativeRoutes(')+$signatures
+        $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
+        $signatures=@($signatures[0..($at-1)])+@('bool GroundLegPassable(')+@($signatures[$at..($signatures.Count-1)])
+        # The Paths page's look and marker helpers are used by both the
+        # renderer and the producer; extract them before the renderer.
+        $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
+        $signatures=@($signatures[0..($at-1)])+@('struct PathLook {','PathLook ReadPathLook(','void ApplyColourPalette(','void PathColour(','void AppendTerrainMark(')+@($signatures[$at..($signatures.Count-1)])
+        if($source.Contains('float PathTerrainHeight(')){
+            $at=[array]::IndexOf($signatures,'void AppendTerrainQuad(')
+            $signatures=@($signatures[0..($at-1)])+@('__declspec(noinline) float PathTerrainCell(','float PathTerrainHeight(')+@($signatures[$at..($signatures.Count-1)])
+        }
+        if($source.Contains('bool UnitSelectedNow(')){
+            $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
+            $signatures=@($signatures[0..($at-1)])+@('bool UnitSelectedNow(')+@($signatures[$at..($signatures.Count-1)])
+        }
+        $signatures+=@('void PublishPoolOrders(')
     }
     if($InputHost -and $source.Contains('struct NativeCameraScope {')){
         $signatures+=@('void ApplyViewPreferences(', 'float CameraFrameDt(', 'struct NativeCameraScope {')
@@ -63,6 +89,7 @@ try {
         New-Item -ItemType Directory -Path $includeDir | Out-Null
         Copy-Item -LiteralPath $HeaderSource -Destination (Join-Path $includeDir 'SatelliteRts.h')
         Copy-Item -LiteralPath (Join-Path $repo 'src/shared/SatelliteRtsHost.h') -Destination $includeDir
+        Copy-Item -LiteralPath (Join-Path $repo 'src/shared/OrderFormation.h') -Destination $includeDir
     }
     $vcvars=$env:VCVARS
     if(-not $vcvars){
@@ -74,6 +101,8 @@ try {
     foreach($build in $builds){
         if($Mode -ne 'Both' -and $Mode -ne $build.Name){continue}
         $flags=$build.Flags
+        if($groundOrder){$flags+=' /D VRV_TEST_GROUND_ORDER'}
+        if($formationInput){$flags+=' /D VRV_TEST_FORMATION_INPUT'}
         Write-Output ($build.Name+': '+$fixture)
         $exe=Join-Path $work 'settings.exe';$runner=Join-Path $work 'build.cmd'
         $caseWork=Join-Path $work ([guid]::NewGuid().ToString('N'))

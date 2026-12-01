@@ -49,7 +49,7 @@ namespace fs = std::filesystem;
 
 struct State
 {
-	bool made = false, restored = false, teamsSynced = false, rampActive = false;
+	bool made = false, menuScaled = false, restored = false, teamsSynced = false, rampActive = false;
 	int page = 1;                  // the page shown (or last shown)
 	int line = -1, button = 0;     // the picked button: its line (kLINES) and place
 	int held[5] = {};              // ticks the arrows and Enter have been down
@@ -929,7 +929,7 @@ void ShowChildren(const State &s)
     }
 }
 // The panel's file, after its preview's groups (the look now and after).
-bool Make(State &s)
+bool Make(State &s, bool menuScaled)
 {
 	if(!DoesFileExist(kPANEL_FILE)) return false;
 	const Look raceLook = LookOf(s.mine, RacePicked(s.mine));
@@ -945,14 +945,20 @@ bool Make(State &s)
 		DoesFileExist(preview.panel.c_str());
 	if(!own && !preview.panel.empty()) { VrvLog("Radar colours preview: %s is not found; the plain panel",preview.panel.c_str()); preview.signature.clear(); }
 	if(!own && !DoesFileExist(kPANEL_FILE)) return false;
-	IFace_Exec(own ? preview.panel.c_str() : kPANEL_FILE);
+	// Play (Ctrl+.) runs on the HUD scale domain (IFace_Exec); Escape menu runs
+	// on the 854x480 menu canvas (IFace_ExecScaled(..., true)). Mounting with
+	// menuScaled=true in play shrinks the window to ~1 px/unit with huge text.
+	const char *cfg = own ? preview.panel.c_str() : kPANEL_FILE;
+	if(menuScaled) IFace_ExecScaled(cfg, true);
+	else IFace_Exec(cfg);
 #ifdef VRV_TEST_HOOKS
-	VrvLog("TEST prefs panel: made from %s", own ? preview.panel.c_str() : kPANEL_FILE);
+	VrvLog("TEST prefs panel: made from %s (menuScaled %d)", cfg, menuScaled ? 1 : 0);
 #endif
 	for(std::string &t : s.shown) t.clear();
 	for(std::string &t : s.raceShown) t.clear();
 	s.sliderShown.clear();
 	s.made = true;
+	s.menuScaled = menuScaled;
 	return true;
 }
 void Pick(State &s)
@@ -972,7 +978,7 @@ void Remake(State &s)
 	// A window made again under its name is a new one in play: the old one
 	// stays drawn (page 1 over the others) unless it is hidden first.
 	IFace_Deactivate(kWINDOW);
-	if(!Make(s)) return;
+	if(!Make(s, s.menuScaled)) return;
 	IFace_Activate(kWINDOW);
 	IFace_SetInteger(hudtune::kPAGE_VAR, s.page);
 	Lit(s);
@@ -1080,7 +1086,7 @@ void Press(State &s, int line, int button)
 			}
 			vrv::decals::Edited(s.mine, IsDecalEdit(l) ? l.key : nullptr); vrv::combatvisuals::SetValues(s.mine);
 		}
-		else if(!IsSat(l) && !IsChunk(l) && !IsAvionics(l)) IFace_SetFloat(l.key, v);
+		else if(!IsVrvLive(l)) IFace_SetFloat(l.key, v);
 		Store(s.mine);
 		status = (UsesExperimentalRadar(l) && !s.experimentalError.empty()) ? s.experimentalError : LiveSaid(l, was, ValueText(s, line), Shown(l, s.game[line]));
 		if(IsDecalEdit(l))
@@ -1372,7 +1378,7 @@ void Begin()
 	State &s = Current();
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid: previous adapter could not be restored");
 	EndSlider(s);
-	s.made = s.restored = s.teamsSynced = false;
+	s.made = s.menuScaled = s.restored = s.teamsSynced = false;
 	s.avionicsGridOverride = 0;
 	s.line = -1;
     s.hotkeys = false;
@@ -1465,12 +1471,16 @@ void Restore()
 		static_cast<unsigned>(s.mine.size()), teams, static_cast<unsigned>(s.groups.size()));
 }
 
-bool Show(int page)
+bool ShowScaled(int page, bool menuScaled)
 {
 	State &s = Current();
 	EndSlider(s);
 	if(page < 1 || page >= kPAGES) return false;
-	if(!s.made && !Make(s)) return false;
+	if(s.made && s.menuScaled != menuScaled) {
+		IFace_Deactivate(kWINDOW);
+		s.made = false;
+	}
+	if(!s.made && !Make(s, menuScaled)) return false;
 	s.page = page;
     s.hotkeys = false;
 	IFace_Activate(kWINDOW);
@@ -1479,9 +1489,11 @@ bool Show(int page)
 	ShowChildren(s);
 	ShowValues(s);
 	ShowPick(s);
+	if(s.menuScaled) IFace_SetInteger(kCELL_VAR, 0);
 	return true;
 }
-bool ShowHotkeys(){if(!Show(4))return false;State&s=Current();s.hotkeys=true;ShowChildren(s);ShowHelp(s);return true;}
+bool Show(int page) { return ShowScaled(page, false); }
+bool ShowHotkeys(){if(!ShowScaled(4, Current().menuScaled))return false;State&s=Current();s.hotkeys=true;ShowChildren(s);ShowHelp(s);return true;}
 
 void Hide() { EndSlider(Current()); if(Current().made) IFace_Deactivate(kWINDOW); }
 bool Shown() { return Current().made && IFace_IsActive(kWINDOW + 1); }
@@ -1490,9 +1502,9 @@ int Click(int px, int py, int width, int height)
 {
 	State &s = Current();
 	EndSlider(s);
-	const float scale = RuntimeHudScale();
+	const float scale = s.menuScaled ? 1.0f : RuntimeHudScale();
 	float x = 0.0f, y = 0.0f;
-	hudtune::ToPanel(px, py, width, height, scale > 0.0f ? scale : 1.0f, x, y);
+	hudtune::ToPanel(px, py, width, height, scale > 0.0f ? scale : 1.0f, s.menuScaled, x, y);
 	const int slider = s.hotkeys ? -1 : SliderLineAt(s.page,x,y);
 	if(slider>=0 && Shown()) {
 		s.line=s.slider=slider;
@@ -1506,7 +1518,8 @@ int Click(int px, int py, int width, int height)
         if(modeCode)code=modeCode;
         else if(y<hudtune::kNOTE_Y)code=0;
     }
-	VrvLog("Settings: click at %d %d of %d x %d (panel %.1f %.1f at scale %.2f, page %d): button %d", px, py, width, height, x, y, scale, s.page, code);
+	VrvLog("Settings: click at %d %d of %d x %d (panel %.1f %.1f at scale %.2f, menu %d, page %d): button %d",
+		px, py, width, height, x, y, s.menuScaled ? hudtune::CanvasScale(width,height) : static_cast<double>(scale), s.menuScaled ? 1 : 0, s.page, code);
 	const int line=HelpLineAt(s.page,x,y);
 	if(!s.hotkeys && !code && line>=0) { s.line=line; s.hitLinkPicked=0; if(s.button>=kSETS[kLINES[line].set].count)s.button=0; ShowPick(s); }
 	const int next=code ? Act(s, code) : kSTAY;
@@ -1520,8 +1533,8 @@ void Drag(bool held, int px, int py, int width, int height)
 	if(s.slider<0) return;
 	if(!held || !Shown() || s.hotkeys || kLINES[s.slider].page!=s.page || width<=0 || height<=0) {EndSlider(s);return;}
 	float x=0,y=0;
-	const float scale=RuntimeHudScale();
-	hudtune::ToPanel(px,py,width,height,scale>0?scale:1.0f,x,y);
+	const float scale = s.menuScaled ? 1.0f : RuntimeHudScale();
+	hudtune::ToPanel(px,py,width,height,scale>0.0f?scale:1.0f,s.menuScaled,x,y);
 	Slide(s,x,false);
 	ShowValues(s);
 }
@@ -1597,6 +1610,8 @@ int Tick()
 	{
 		IFace_SetInteger(kPRESS_VAR, 0);
 		next = Act(s, code);
+		if(s.menuScaled && IFace_GetInteger("options.entered") != 0)
+			IFace_SetInteger(kCELL_VAR, 0);
 	}
 	if(Shown())
 	{

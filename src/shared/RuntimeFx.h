@@ -2,6 +2,7 @@
 #define VRV_RUNTIME_FX_H
 #include "RuntimeAi.h"
 #include "ArmoryScouts.h"
+#include "ConstructorScout.h"
 #include "EditorCameraPods.h"
 #include <algorithm>
 #include <cstdint>
@@ -48,6 +49,32 @@ inline int ProjectArmoryScouts(const std::map<std::string,std::string>& original
     }
     return count;
 }
+
+// Construction uses a private scout ODF so its empty handoff is distinguishable
+// from the race's ordinary scout. The rig's inherited build menu stays intact.
+// scrapCost is explicit: the row says 20, so the engine must charge 20 even
+// when the parent Scout is free or priced differently by a mod.
+inline int ProjectConstructorScouts(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected) {
+    int count=0;
+    for(char race='a';race<='z';++race) {
+        const std::string scout=std::string(1,race)+"vscout";
+        for(bool vsr:{false,true}) {
+            const std::vector<std::string> candidates=vsr?
+                std::vector<std::string>{scout+"m_vsr",scout+"_vsr",scout+"m",scout}:
+                std::vector<std::string>{scout+"m",scout,scout+"m_vsr",scout+"_vsr"};
+            for(const auto& parent:candidates) {
+                if(!originals.count(parent+".odf"))continue;
+                projected[constructorscout::Alias(race,vsr)+".odf"]=Join({
+                    "[GameObjectClass]","classLabel = \""+parent+"\"","unitName = \"Empty Scout\"",
+                    "infoName = \""+parent+".inf\"","ignoreMissingInf = true","scrapCost = 20"});
+                ++count;
+                break;
+            }
+        }
+    }
+    return count;
+}
 // Only dormant, trigger-operated mines get ten minutes. A WeaponMine shoots
 // repeatedly and a Flare applies its effect continuously: retain their native
 // balance timers (including inherited variants). A grenade's fuse is separate.
@@ -60,7 +87,10 @@ inline int ProjectMineLifetime(const std::map<std::string,std::string>& original
     int count=0;
     for(const auto& file:sources) {
         const auto name=Lower(file.first.substr(0,file.first.size()-4)),root=RootClass(parsed,name);
-        if(root!="mine" && root!="proximity" && root!="tripmine" && root!="magnet" && root!="satchel")continue;
+        // Only dormant trigger-only mines get 600s; active continuous-effect
+        // mines (magnet / activated MITS / MFF stage 2, weaponmine, flare) keep
+        // their stock balance timers.
+        if(root!="mine" && root!="proximity" && root!="tripmine" && root!="satchel")continue;
         const auto previous=projected.find(file.first);
         auto lines=Lines(previous==projected.end()?file.second:previous->second);
         Set(lines,"mineclass","lifespan","600");

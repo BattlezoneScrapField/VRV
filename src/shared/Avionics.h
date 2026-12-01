@@ -74,15 +74,15 @@ enum BracketFilter {FilterPriority,FilterThreats,FilterHostiles,FilterAll,Bracke
 struct Settings {
     int on=0,apd=1,iff=1,rwr=1,mws=1,cms=0,cmsCharges=3;
     int banner=BannerArrow,audio=1,volume=70,hold=30;
-    int tadStyle=TadCompact,tadRows=4,tadIdle=0,rlMode=RadarDem;
+    int tadStyle=TadCompact,tadRows=4,tadIdle=0,tadArrow=1,tadX=0,tadY=0,rlMode=RadarDem;
     int boxOn=1,boxStyle=StyleCorners,boxFilter=FilterThreats,boxMax=3;
-    int boxScale=100,boxThick=2,boxAlpha=90,boxHp=1,leadPip=1,offScreen=1;
-    int opacity=55,apdX=0,apdY=0,warnY=0,testFail=0;
+    int boxScale=100,boxThick=2,boxAlpha=90,boxHp=1,boxShield=1,aimLine=1,aimLength=25,offScreen=1;
+    int opacity=55,apdX=0,apdY=0,warnX=0,warnY=0,testFail=0;
 };
 struct Setting {const char* key;int Settings::* member;int low,high,initial;};
-// Dedicated Tactical Radar settings page (Page 16, "Tac"): 30 live settings
+// Dedicated Tactical Radar settings page (Page 16, "Tac"): live settings
 // covering APD, IFF, RWR, MWS, CMS, TAD list layout, RLD default mode,
-// render-synchronized 3D brackets, velocity lead pip, and off-screen arrows.
+// render-synchronized 3D brackets, enemy aim direction, and off-screen arrows.
 inline constexpr Setting Fields[]={
     {"avionics.on",&Settings::on,0,1,0},{"avionics.apd",&Settings::apd,0,1,1},
     {"avionics.iff",&Settings::iff,0,1,1},{"avionics.rwr",&Settings::rwr,0,1,1},
@@ -92,7 +92,8 @@ inline constexpr Setting Fields[]={
     {"avionics.rlmode",&Settings::rlMode,RadarDem,RadarThreat,RadarDem},
     {"avionics.boxon",&Settings::boxOn,0,1,1},{"avionics.boxstyle",&Settings::boxStyle,StyleCorners,StyleCross,StyleCorners},
     {"avionics.boxfilter",&Settings::boxFilter,FilterPriority,FilterAll,FilterThreats},
-    {"avionics.boxhp",&Settings::boxHp,0,1,1},{"avionics.leadpip",&Settings::leadPip,0,1,1},
+    // Keep existing profiles' directional-overlay switch.
+    {"avionics.boxhp",&Settings::boxHp,0,1,1},{"avionics.leadpip",&Settings::aimLine,0,1,1},
     {"avionics.offscreen",&Settings::offScreen,0,1,1},{"avionics.tadidle",&Settings::tadIdle,0,1,0},
     {"avionics.tadrows",&Settings::tadRows,1,6,4},{"avionics.boxmax",&Settings::boxMax,1,6,3},
     {"avionics.boxscale",&Settings::boxScale,50,200,100},{"avionics.boxthick",&Settings::boxThick,1,4,2},
@@ -100,7 +101,10 @@ inline constexpr Setting Fields[]={
     {"avionics.volume",&Settings::volume,0,100,70},{"avionics.hold",&Settings::hold,5,100,30},
     {"avionics.cmscharges",&Settings::cmsCharges,0,6,3},{"avionics.apdx",&Settings::apdX,-800,800,0},
     {"avionics.apdy",&Settings::apdY,-800,800,0},{"avionics.warny",&Settings::warnY,-800,800,0},
-    {"avionics.testfail",&Settings::testFail,0,5,0}
+    {"avionics.testfail",&Settings::testFail,0,5,0},
+    {"avionics.boxshield",&Settings::boxShield,0,1,1},{"avionics.tadarrow",&Settings::tadArrow,0,1,1},
+    {"avionics.aimlength",&Settings::aimLength,5,80,25},{"avionics.warnx",&Settings::warnX,-800,800,0},
+    {"avionics.tadx",&Settings::tadX,-800,800,0},{"avionics.tady",&Settings::tadY,-800,800,0}
 };
 inline Settings Clamped(Settings s) {
     for(const auto& f:Fields)s.*(f.member)=std::clamp(s.*(f.member),f.low,f.high);
@@ -122,7 +126,7 @@ inline bool SameSettings(const Settings& a,const Settings& b) {
 // What the mounted IFace CFG depends on: a change here rebuilds it.
 // 3D vector brackets apply every slider live at render FPS with zero rebuild.
 inline bool SameLook(const Settings& a,const Settings& b) {
-    return a.opacity==b.opacity&&a.tadStyle==b.tadStyle;
+    return a.opacity==b.opacity&&a.tadStyle==b.tadStyle&&a.tadArrow==b.tadArrow;
 }
 
 // The host's observations for one sample: each is a real, checked condition.
@@ -210,7 +214,7 @@ constexpr const char* ContactStateName(int s) {
 // A contact the local player's team sees at this sample.
 // offset = contact - player (world metres). team only separates a recycled
 // handle from the actor that held it; identity never comes from it.
-struct Contact {int handle=0;Vec offset;Identity identity=Unknown;int team=0;};
+struct Contact {int handle=0;Vec offset;Identity identity=Unknown;int team=0;std::string unitName={};};
 struct Track {int handle=0;double first=0,last=0;Vec offset;Identity identity=Unknown;};
 
 // Tracks confirmed by sampled engine target selection. A track holds for
@@ -280,6 +284,7 @@ constexpr double kLAST_KNOWN=4.0;
 struct ContactEntry {
     int handle=0;Vec offset;Identity identity=Unknown;int team=0;
     ContactState state=Observed;double first=0,last=0;int sightings=0;
+    std::string unitName;
 };
 class Contacts {
 public:
@@ -294,11 +299,12 @@ public:
             if(!c.handle||!Finite(c.offset))continue;
             handles.push_back(c.handle);
             auto at=std::find_if(entries_.begin(),entries_.end(),[&](const ContactEntry& e){return e.handle==c.handle;});
-            if(at==entries_.end())entries_.push_back({c.handle,c.offset,c.identity,c.team,Observed,now,now,1});
+            if(at==entries_.end())entries_.push_back({c.handle,c.offset,c.identity,c.team,Observed,now,now,1,c.unitName});
             else if(at->team!=c.team) // the engine recycled the handle: a new actor
-                *at={c.handle,c.offset,c.identity,c.team,Observed,now,now,1};
+                *at={c.handle,c.offset,c.identity,c.team,Observed,now,now,1,c.unitName};
             else {
                 at->offset=c.offset;at->identity=c.identity;at->last=now;
+                if(!c.unitName.empty())at->unitName=c.unitName;
                 at->state=++at->sightings>=kTRACK_SAMPLES?Tracked:Observed;
             }
         }
@@ -321,6 +327,10 @@ public:
     void Forget(int handle) {
         entries_.erase(std::remove_if(entries_.begin(),entries_.end(),
             [&](const ContactEntry& e){return e.handle==handle;}),entries_.end());
+    }
+    void SetUnitName(int handle,const std::string& name) {
+        if(name.empty())return;
+        for(auto& e:entries_)if(e.handle==handle){e.unitName=name;return;}
     }
     const ContactEntry* Find(int handle)const{
         for(const auto& e:entries_)if(e.handle==handle)return &e;
@@ -494,21 +504,22 @@ inline std::string Metres(float distance) {
     return std::to_string(rounded)+" M";
 }
 // The TAD contact list: nearest visible contacts in mode order, up to 6 rows.
-// Each row carries its own tight background and affiliation colour so zero
-// empty horizontal or vertical whitespace ever appears above the APD bar.
+// Each visible row shares a stable panel width and uses its affiliation colour.
 constexpr int kTAD_MAX_ROWS=6;
 constexpr int kTAD_ROWS=kTAD_MAX_ROWS;
 constexpr int kTAD_COLOR_COUNT=4; // 0 Unknown cyan, 1 Friendly green, 2 Hostile red-amber, 3 Designated bright
 constexpr int kTAD_RGB[kTAD_COLOR_COUNT][3]={{120,210,255},{90,230,130},{255,110,75},{215,245,255}};
 constexpr const char* kTAD_VAR[kTAD_MAX_ROWS]={"vrv.avx.tad0","vrv.avx.tad1","vrv.avx.tad2","vrv.avx.tad3","vrv.avx.tad4","vrv.avx.tad5"};
-inline std::string TadRowName(const std::string& tadRoot,int row) {return tadRoot+".R"+std::to_string(row);}
-inline std::string TadBgName(const std::string& tadRoot,int row,int width) {
-    return tadRoot+".RBg"+std::to_string(row)+"W"+std::to_string(width);
+inline std::string TadBgName(const std::string& tadRoot,int row) {
+    return tadRoot+".RBg"+std::to_string(row);
 }
 inline std::string TadRowColorName(const std::string& tadRoot,int row,int color) {
     return tadRoot+".R"+std::to_string(row)+"C"+std::to_string(color);
 }
-struct TargetRow {std::string text;int color=0;};
+inline std::string TadArrowName(const std::string& tadRoot,int row,int hour) {
+    return tadRoot+".R"+std::to_string(row)+"A"+std::to_string(hour);
+}
+struct TargetRow {std::string text;int color=0, bearing=0;std::string unitName={};int handle=0;};
 inline std::string MetresCompact(float distance) {
     if(!std::isfinite(distance)||distance<0)return {};
     const long rounded=distance<1000?std::lround(distance/10)*10:std::lround(distance/100)*100;
@@ -516,16 +527,18 @@ inline std::string MetresCompact(float distance) {
 }
 inline std::string TargetRowText(const ContactEntry& e,bool iff,int clock,bool compact=false) {
     const Identity shown=iff?e.identity:Unknown;
+    const std::string label=!e.unitName.empty()?e.unitName:
+        (shown==Hostile?"HOSTILE":shown==Friendly?"FRIENDLY":"UNKNOWN");
     if(compact) {
         std::string text=e.state==LastKnown?"LK ":"";
-        text+=shown==Hostile?"HOSTILE":shown==Friendly?"FRIENDLY":"UNKNOWN";
+        text+=label;
         const std::string m=MetresCompact(std::sqrt(Dot(e.offset,e.offset)));
         if(!m.empty())text+=" "+m;
         if(clock>=1&&clock<=12)text+=" "+std::to_string(clock)+"h";
         return text;
     }
     std::string text=e.state==LastKnown?"LAST KNOWN  ":"";
-    text+=shown==Hostile?"HOSTILE":shown==Friendly?"FRIENDLY":"UNKNOWN";
+    text+=label;
     const std::string metres=Metres(std::sqrt(Dot(e.offset,e.offset)));
     if(!metres.empty())text+="  "+metres;
     if(clock>=1&&clock<=12)text+="  "+std::to_string(clock)+" O'CLOCK";
@@ -537,11 +550,13 @@ inline int TargetRowColor(const ContactEntry& e,bool iff,bool selected) {
     return shown==Friendly?1:shown==Hostile?2:0;
 }
 inline std::vector<TargetRow> TargetRowsRich(const Contacts& contacts,const Panel& panel,int selected,
-    Vec cameraRight,Vec cameraUp,Vec cameraFront,int mode,int maxRows=4,bool compact=true) {
+    Vec cameraRight,Vec cameraUp,Vec cameraFront,int mode,int maxRows=4,bool compact=true,bool clockText=true) {
     std::vector<const ContactEntry*> live;
     for(const auto& e:contacts.Entries())if(e.state!=LastKnown)live.push_back(&e);
     const bool iff=panel.status[IFF]==Nominal;
-    std::sort(live.begin(),live.end(),[&](const ContactEntry* a,const ContactEntry* b){
+    const int limit=std::clamp(maxRows,0,kTAD_MAX_ROWS);
+    const auto visible=(std::min)(live.size(),static_cast<size_t>(limit));
+    std::partial_sort(live.begin(),live.begin()+visible,live.end(),[&](const ContactEntry* a,const ContactEntry* b){
         if(mode==RadarThreat&&iff) {
             const bool ah=a->identity==Hostile,bh=b->identity==Hostile;
             if(ah!=bh)return ah;
@@ -550,18 +565,21 @@ inline std::vector<TargetRow> TargetRowsRich(const Contacts& contacts,const Pane
         return da<db||(da==db&&a->handle<b->handle);
     });
     std::vector<TargetRow> rows;
-    const int limit=std::clamp(maxRows,0,kTAD_MAX_ROWS);
+    rows.reserve(limit);
+    const auto row=[&](const ContactEntry& contact,bool selected) {
+        const int bearing=Clock(contact.offset,cameraRight,cameraUp,cameraFront);
+        return TargetRow{std::string(selected?"> ":"  ")+
+            TargetRowText(contact,iff,clockText?bearing:0,compact),TargetRowColor(contact,iff,selected),
+            bearing,contact.unitName,contact.handle};
+    };
     for(const auto* e:live) {
         if(static_cast<int>(rows.size())>=limit)break;
-        const bool isSel=e->handle==selected;
-        rows.push_back({std::string(isSel?"> ":"  ")+
-            TargetRowText(*e,iff,Clock(e->offset,cameraRight,cameraUp,cameraFront),compact),
-            TargetRowColor(*e,iff,isSel)});
+        rows.push_back(row(*e,e->handle==selected));
     }
     if(static_cast<int>(rows.size())<limit)
         if(const auto* e=contacts.Find(selected))
             if(e->state==LastKnown)
-                rows.push_back({"> "+TargetRowText(*e,iff,Clock(e->offset,cameraRight,cameraUp,cameraFront),compact),3});
+                rows.push_back(row(*e,true));
     return rows;
 }
 inline std::vector<std::string> TargetRowsForMode(const Contacts& contacts,const Panel& panel,int selected,
@@ -714,28 +732,24 @@ constexpr int kARROW_BOX=kWARN_H,kARROW_GAP=2,kWARN_TEXT_X=kARROW_BOX+kARROW_GAP
 // Default APD place: right-aligned, above the target panel (probe 13.11.2026:
 // at 128 units the row lay over the targeted unit's box, which tops out near 160).
 constexpr int kAPD_MARGIN=8,kAPD_LIFT=168;
-// The TAD list shares the APD's right edge. Its visible backgrounds cover
-// the active rows and the widest text, rounded up to a native size step.
-constexpr int kTAD_COMPACT_W=160,kTAD_FULL_W=256,kTAD_MIN_W=24,kTAD_WIDTH_STEP=4,kTAD_INSET=2;
+// The TAD list is bottom-aligned to the APD using a fixed set of row slots.
+constexpr int kTAD_COMPACT_W=184,kTAD_FULL_W=256,kTAD_MIN_W=24,kTAD_INSET=2;
 constexpr int kTAD_ROW_H=11,kTAD_GAP=2,kTAD_H=kTAD_MAX_ROWS*kTAD_ROW_H;
+constexpr int kTAD_ARROW_SIZE=10,kTAD_ARROW_SPACE=12;
 inline int TadWidth(const Settings& raw) {
     return Clamped(raw).tadStyle==TadFull?kTAD_FULL_W:kTAD_COMPACT_W;
 }
-inline int FitTadRows(std::vector<TargetRow>& rows,int mode,int widthLimit) {
-    const int limit=widthLimit-widthLimit%kTAD_WIDTH_STEP;
-    if(rows.empty()||limit<kTAD_MIN_W)return 0;
-    int used=kTAD_MIN_W;
-    for(auto& row:rows) {
-        const auto first=row.text.find_first_not_of(' ');
-        if(first==std::string::npos)row.text.clear();
-        else row.text.erase(0,first);
-    }
-    if(mode!=RadarDem)rows.front().text=std::string(RadarModeName(mode))+" "+rows.front().text;
-    for(auto& row:rows) {
-        row.text=uitext::Fit(row.text,limit-2*kTAD_INSET);
-        used=(std::max)(used,uitext::Width(row.text)+2*kTAD_INSET);
-    }
-    return ((used+kTAD_WIDTH_STEP-1)/kTAD_WIDTH_STEP)*kTAD_WIDTH_STEP;
+inline std::string FitContactLabel(const ContactEntry& contact,const std::string& name,bool selected,
+                                   bool compact,int mode,int available) {
+    std::string prefix=mode==RadarDem?"":std::string(RadarModeName(mode))+" ";
+    if(selected)prefix+="> ";
+    if(contact.state==LastKnown)prefix+=compact?"LK ":"LAST KNOWN ";
+    const float range=std::sqrt(Dot(contact.offset,contact.offset));
+    const std::string suffix=" "+(compact?MetresCompact(range):Metres(range));
+    const std::string& label=name.empty()?contact.unitName:name;
+    const auto fitted=uitext::Fit(label.empty()?"Contact":label,available-uitext::Width(prefix+suffix));
+    if(fitted.empty())return uitext::Fit(prefix+(label.empty()?"Contact":label),available);
+    return prefix+fitted+suffix;
 }
 struct Rect {int x=0,y=0,w=0,h=0;};
 inline int Pixels(int units,float scale) {return (std::max)(1,static_cast<int>(std::lround(units*scale)));}
@@ -752,17 +766,20 @@ inline Rect TadPlacement(const Settings& raw,float scale,int left,int top,int ri
     const Rect apd=ApdPlacement(raw,scale,left,top,right,bottom);
     if(!apd.w||activeRows<1||activeRows>kTAD_MAX_ROWS||width<kTAD_MIN_W||width>TadWidth(raw))return {};
     const int w=Pixels(width,scale),h=Pixels(activeRows*kTAD_ROW_H,scale);
-    const int y=apd.y-h-Pixels(kTAD_GAP,scale);
-    if(w>right-left||y<top)return {};
-    return {(std::max)(left,apd.x+apd.w-w),y,w,h};
+    if(w>right-left||h>bottom-top)return {};
+    const auto s=Clamped(raw);
+    const int x=apd.x+apd.w-w+static_cast<int>(std::lround(s.tadX*scale));
+    const int y=apd.y-h-Pixels(kTAD_GAP,scale)+static_cast<int>(std::lround(s.tadY*scale));
+    if(y<top&&s.tadY==0)return {};
+    return {std::clamp(x,left,right-w),std::clamp(y,top,bottom-h),w,h};
 }
 inline Rect WarnPlacement(const Settings& raw,float scale,int left,int top,int right,int bottom) {
     const Settings s=Clamped(raw);
     if(!std::isfinite(scale)||scale<.5f||scale>8||right<=left||bottom<=top)return {};
     const int w=Pixels(kWARN_SPAN,scale),h=Pixels(kWARN_H,scale);
     if(w>right-left||h>bottom-top)return {};
-    const int x=left+(right-left-Pixels(kWARN_W,scale))/2-Pixels(kWARN_TEXT_X,scale);
-    const int y=top+static_cast<int>(std::lround((bottom-top)*.62))+static_cast<int>(std::lround(s.warnY*scale));
+    const int x=left+(right-left-Pixels(kWARN_W,scale))/2-Pixels(kWARN_TEXT_X,scale)+static_cast<int>(std::lround(s.warnX*scale));
+    const int y=top+static_cast<int>(std::lround((bottom-top)*.72))+static_cast<int>(std::lround(s.warnY*scale));
     return {std::clamp(x,left,right-w),std::clamp(y,top,bottom-h),w,h};
 }
 // Control names under the generation's roots.
@@ -880,35 +897,6 @@ inline ScreenBox ComputeBracketRect(const Point* projected,int count,int scalePc
     const int b=static_cast<int>(std::lround(cy+h*0.5f));
     return {l,t,r,b,true};
 }
-// First-order ballistic lead point: solves |d + v*t| = speed*t for smallest t > 0.
-// Uses only visible target velocity and player's own weapon projectile speed.
-inline bool LeadPoint(Vec shooterPos,Vec shooterVel,Vec targetPos,Vec targetVel,
-    float projectileSpeed,Vec& outLead) {
-    if(!Finite(shooterPos)||!Finite(shooterVel)||!Finite(targetPos)||!Finite(targetVel)||
-       !std::isfinite(projectileSpeed)||projectileSpeed<20.0f)return false;
-    const Vec d{targetPos.x-shooterPos.x,targetPos.y-shooterPos.y,targetPos.z-shooterPos.z};
-    const Vec v{targetVel.x-shooterVel.x,targetVel.y-shooterVel.y,targetVel.z-shooterVel.z};
-    const float dist2=Dot(d,d),rel2=Dot(v,v);
-    if(dist2<100.0f||dist2>650.0f*650.0f||rel2<4.0f)return false; // <10m, >650m, or nearly stationary
-    const float a=rel2-projectileSpeed*projectileSpeed;
-    const float b=2.0f*Dot(d,v);
-    const float c=dist2;
-    float t=-1.0f;
-    if(std::fabs(a)<1e-3f) {
-        if(b<-1e-3f)t=-c/b;
-    } else {
-        const float disc=b*b-4.0f*a*c;
-        if(disc<0.0f)return false;
-        const float root=std::sqrt(disc);
-        const float t1=(-b-root)/(2.0f*a),t2=(-b+root)/(2.0f*a);
-        if(t1>0.0f&&t2>0.0f)t=(std::min)(t1,t2);
-        else if(t1>0.0f)t=t1;
-        else if(t2>0.0f)t=t2;
-    }
-    if(!std::isfinite(t)||t<0.04f||t>3.5f)return false;
-    outLead={targetPos.x+v.x*t,targetPos.y+v.y*t,targetPos.z+v.z*t};
-    return Finite(outLead);
-}
 // Elliptical screen-edge directional indicator for off-screen or behind-camera threats.
 inline bool OffScreenEdge(Vec toTarget,Vec camRight,Vec camUp,Vec camFront,
     int left,int top,int right,int bottom,float& outX,float& outY,float& dirX,float& dirY) {
@@ -1025,51 +1013,24 @@ inline void DrawBracket2D(Fill&& fill,int l,int t,int r,int b,int style,int thic
         box(l-pip-2,cy-th/2,l-2,cy+(th+1)/2);
         box(r+2,cy-th/2,r+pip+2,cy+(th+1)/2);
     }
-    if(drawHp&&hpRatio>=0.0f&&hpRatio<=1.0f) {
-        const int barW=std::clamp(w,16,96);
-        const int barX=cx-barW/2,barY=b+3,barH=(std::max)(2,th);
+    const int barW=std::clamp(w,16,96);
+    const bool showHpBar=drawHp&&hpRatio>=0.0f&&hpRatio<=1.0f;
+    const bool showShieldBar=shieldRatio>0.0f&&shieldRatio<=1.0f&&static_cast<int>(std::lround(barW*shieldRatio))>0;
+    if(showHpBar||showShieldBar) {
+        const int barX=cx-barW/2,barH=(std::max)(2,th);
         const unsigned alpha=color&0xff000000u;
-        DrawClippedRect(fill,barX-1,barY-1,barX+barW+1,barY+barH+1,shadow?shadow:(alpha|0x00080a08u),vl,vt,vr,vb);
-        const int fillW=static_cast<int>(std::lround(barW*hpRatio));
-        const int hr=hpRatio<0.5f?255:static_cast<int>(std::lround(255*(1.0f-(hpRatio-0.5f)*2.0f)));
-        const int hg=hpRatio>0.5f?225:static_cast<int>(std::lround(225*(hpRatio*2.0f)));
-        if(fillW>0)DrawClippedRect(fill,barX,barY,barX+fillW,barY+barH,alpha|(static_cast<unsigned>(hr)<<16)|(static_cast<unsigned>(hg)<<8)|55u,vl,vt,vr,vb);
-        if(shieldRatio>0.01f) {
-            const int shW=static_cast<int>(std::lround(barW*std::clamp(shieldRatio,0.0f,1.0f)));
-            const int shY=barY+barH+1;
-            DrawClippedRect(fill,barX-1,shY,barX+barW+1,shY+2,shadow?shadow:(alpha|0x00080a08u),vl,vt,vr,vb);
-            if(shW>0)DrawClippedRect(fill,barX,shY,barX+shW,shY+2,alpha|0x0050c8ffu,vl,vt,vr,vb);
+        const auto bar=[&](int y,float ratio,unsigned rgb) {
+            DrawClippedRect(fill,barX-1,y-1,barX+barW+1,y+barH+1,shadow?shadow:(alpha|0x00080a08u),vl,vt,vr,vb);
+            const int filled=static_cast<int>(std::lround(barW*ratio));
+            if(filled>0)DrawClippedRect(fill,barX,y,barX+filled,y+barH,alpha|rgb,vl,vt,vr,vb);
+        };
+        if(showHpBar) {
+            const auto red=static_cast<unsigned>(std::lround(255*(std::min)(1.0f,2.0f*(1.0f-hpRatio))));
+            const auto green=static_cast<unsigned>(std::lround(225*(std::min)(1.0f,2.0f*hpRatio)));
+            bar(t-3-barH,hpRatio,(red<<16)|(green<<8)|55u);
         }
+        if(showShieldBar)bar(b+3,shieldRatio,0x00af46ffu);
     }
-}
-template<class Fill>
-inline void DrawLeadPip2D(Fill&& fill,int px,int py,int targetCx,int targetCy,int thick,
-    unsigned color,unsigned shadow,int vl,int vt,int vr,int vb) {
-    const int th=std::clamp(thick,1,3);
-    const int rad=4+th;
-    // Dotted guide line between target center and ballistic intercept pip.
-    const float dx=static_cast<float>(px-targetCx),dy=static_cast<float>(py-targetCy);
-    const float dist=std::hypot(dx,dy);
-    if(dist>static_cast<float>(rad*2+8)&&dist<600.0f) {
-        const int dots=std::clamp(static_cast<int>(dist/14.0f),2,12);
-        const unsigned dim=(color&0x00ffffffu)|((((color>>24)&0xffu)*55u/100u)<<24);
-        for(int i=1;i<dots;++i) {
-            const float f=static_cast<float>(i)/dots;
-            const int x=targetCx+static_cast<int>(std::lround(dx*f));
-            const int y=targetCy+static_cast<int>(std::lround(dy*f));
-            DrawClippedRect(fill,x,y,x+th,y+th,dim,vl,vt,vr,vb);
-        }
-    }
-    // Hollow tactical aim pip + tiny center dot.
-    DrawClippedRect(fill,px-rad-1,py-rad-1,px+rad+1,py-rad+th+1,shadow,vl,vt,vr,vb);
-    DrawClippedRect(fill,px-rad-1,py+rad-th-1,px+rad+1,py+rad+1,shadow,vl,vt,vr,vb);
-    DrawClippedRect(fill,px-rad-1,py-rad-1,px-rad+th+1,py+rad+1,shadow,vl,vt,vr,vb);
-    DrawClippedRect(fill,px+rad-th-1,py-rad-1,px+rad+1,py+rad+1,shadow,vl,vt,vr,vb);
-    DrawClippedRect(fill,px-rad,py-rad,px+rad,py-rad+th,color,vl,vt,vr,vb);
-    DrawClippedRect(fill,px-rad,py+rad-th,px+rad,py+rad,color,vl,vt,vr,vb);
-    DrawClippedRect(fill,px-rad,py-rad,px-rad+th,py+rad,color,vl,vt,vr,vb);
-    DrawClippedRect(fill,px+rad-th,py-rad,px+rad,py+rad,color,vl,vt,vr,vb);
-    DrawClippedRect(fill,px-1,py-1,px+1,py+1,color,vl,vt,vr,vb);
 }
 template<class Fill>
 inline void DrawOffScreenArrow2D(Fill&& fill,float x,float y,float dx,float dy,int sizePx,int thick,
@@ -1080,7 +1041,7 @@ inline void DrawOffScreenArrow2D(Fill&& fill,float x,float y,float dx,float dy,i
     const float tipX=x+dx*sz*0.55f,tipY=y+dy*sz*0.55f;
     const float leftX=x-dx*sz*0.45f+px*sz*0.55f,leftY=y-dy*sz*0.45f+py*sz*0.55f;
     const float rightX=x-dx*sz*0.45f-px*sz*0.55f,rightY=y-dy*sz*0.45f-py*sz*0.55f;
-    const int steps=static_cast<int>(sz)+2;
+    const int steps=(std::max)(6,static_cast<int>(sz*0.5f)+1);
     const auto stroke=[&](float ax,float ay,float bx,float by,unsigned col,int pad) {
         for(int i=0;i<=steps;++i) {
             const float f=static_cast<float>(i)/steps;
@@ -1096,6 +1057,33 @@ inline void DrawOffScreenArrow2D(Fill&& fill,float x,float y,float dx,float dy,i
     stroke(tipX,tipY,leftX,leftY,color,0);
     stroke(tipX,tipY,rightX,rightY,color,0);
 }
+template<class Fill>
+inline void DrawAimHeading2D(Fill&& fill,Point from,Point to,int thickness,
+    unsigned color,unsigned shadow,int vl,int vt,int vr,int vb) {
+    const float vx=to.x-from.x,vy=to.y-from.y;
+    const float length=std::hypot(vx,vy);
+    if(!std::isfinite(length)||length<12.0f)return;
+    const float dx=vx/length,dy=vy/length;
+    const int pad=5;
+    if(from.x<vl+pad||from.x>vr-pad||from.y<vt+pad||from.y>vb-pad)return;
+    float span=(std::min)(350.0f,length);
+    if(dx>0)span=(std::min)(span,(vr-pad-from.x)/dx);
+    if(dx<0)span=(std::min)(span,(vl+pad-from.x)/dx);
+    if(dy>0)span=(std::min)(span,(vb-pad-from.y)/dy);
+    if(dy<0)span=(std::min)(span,(vt+pad-from.y)/dy);
+    if(span<12.0f)return;
+    const int th=std::clamp(thickness,1,3);
+    const float spacing=(std::max)(8.0f,span/14.0f);
+    for(float d=spacing;d<span-8.0f;d+=spacing) {
+        const int x=static_cast<int>(std::lround(from.x+dx*d));
+        const int y=static_cast<int>(std::lround(from.y+dy*d));
+        DrawClippedRect(fill,x-1,y-1,x+th+1,y+th+1,shadow,vl,vt,vr,vb);
+        DrawClippedRect(fill,x,y,x+th,y+th,color,vl,vt,vr,vb);
+    }
+    DrawOffScreenArrow2D(fill,from.x+(span-4.5f)*dx,from.y+(span-4.5f)*dy,dx,dy,8,th,
+        color,shadow,vl,vt,vr,vb);
+}
+
 inline std::vector<unsigned char> BracketPixels(int kind,int side) {
     std::vector<unsigned char> rgba;
     if(kind<0||kind>=BracketKindCount||side<8||side>256)return rgba;
@@ -1134,7 +1122,7 @@ inline std::string BracketTexture(int kind,float scale) {
 // control is INERT (never takes the mouse) and starts hidden.
 inline std::map<std::string,std::string> PresentationFiles(const Settings& raw,const std::string& apdRoot,
     const std::string& warnRoot,const std::string& tadRoot,const std::string& cfg,const std::string& tone,float scale=1,
-    const std::string& boxRoot="") {
+    const std::string& boxRoot="",int tadWidth=0) {
     std::map<std::string,std::string> files;
     if(apdRoot.empty()||warnRoot.empty()||tadRoot.empty()||cfg.empty()||tone.empty()||ArrowTexture(12,scale).empty())return files;
     const Settings s=Clamped(raw);
@@ -1152,7 +1140,8 @@ inline std::map<std::string,std::string> PresentationFiles(const Settings& raw,c
     text+="DefineColorGroup(\"VrvAvxBg\"){Foreground(0,8,10,8,"+std::to_string(shade)+");Background(0,8,10,8,"+
         std::to_string(shade)+");Gradient(0,8,10,8,"+std::to_string(shade)+");}\r\n";
     text+="}\r\nConfigureVarSys(){CreateString(\""+std::string(kWARN_VAR)+"\",\"\");";
-    for(int row=0;row<kTAD_MAX_ROWS;++row)text+="CreateString(\""+std::string(kTAD_VAR[row])+"\",\"\");";
+    for(int row=0;row<kTAD_MAX_ROWS;++row)
+        text+="CreateString(\""+std::string(kTAD_VAR[row])+"\",\"\");";
     text+="}\r\n";
     const auto window=[&](const std::string& name,int w,int h) {
         text+="CreateControl(\""+name+"\",\"STATIC\"){Geometry(\"LEFT\",\"TOP\");Position(0,0);Size("+std::to_string(w)+","+
@@ -1187,16 +1176,23 @@ inline std::map<std::string,std::string> PresentationFiles(const Settings& raw,c
             std::to_string(kWARN_H-2)+");Font(\"MEDIUM\");Text(\"%s\");UseVar(\""+std::string(kWARN_VAR)+
             "\");JustifyText(\"CENTER\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"VrvAvxW"+std::to_string(w)+"\");}\r\n";
     text+="}\r\n";
-    const int tadW=TadWidth(s);
+    const int tadW=tadWidth?std::clamp(tadWidth,kTAD_MIN_W,TadWidth(s)):TadWidth(s);
     window(tadRoot,tadW,kTAD_H);
     for(int row=0;row<kTAD_MAX_ROWS;++row) {
         const int ry=row*kTAD_ROW_H;
-        if(shade>0)for(int width=kTAD_MIN_W;width<=tadW;width+=kTAD_WIDTH_STEP)
-            text+="CreateControl(\"RBg"+std::to_string(row)+"W"+std::to_string(width)+"\",\"STATIC\"){Position(0,"+std::to_string(ry)+
-                ");Size("+std::to_string(width)+","+std::to_string(kTAD_ROW_H)+");Style(\"INERT\");ColorGroup(\"VrvAvxBg\");}\r\n";
+        if(shade>0)
+            text+="CreateControl(\""+TadBgName("",row).substr(1)+"\",\"STATIC\"){Position(0,"+std::to_string(ry)+
+                ");Size("+std::to_string(tadW)+","+std::to_string(kTAD_ROW_H)+");Style(\"INERT\");ColorGroup(\"VrvAvxBg\");}\r\n";
+        const int textInset=kTAD_INSET+(s.tadArrow?kTAD_ARROW_SPACE:0);
+        if(s.tadArrow)for(int hour=1;hour<=12;++hour) {
+            const auto name=TadArrowName("",row,hour).substr(1);
+            const auto size=std::to_string(kTAD_ARROW_SIZE);
+            text+="CreateControl(\""+name+"\",\"STATIC\"){Position(1,"+std::to_string(ry)+
+                ");Size("+size+","+size+");Style(\"INERT\");ColorGroup(\"WHITE\");Image(\""+ArrowFile(cfg,hour)+".tga\");}\r\n";
+        }
         for(int c=0;c<kTAD_COLOR_COUNT;++c)
-            text+="CreateControl(\"R"+std::to_string(row)+"C"+std::to_string(c)+"\",\"STATIC\"){Position("+std::to_string(kTAD_INSET)+","+std::to_string(ry)+
-                ");Size("+std::to_string(tadW-2*kTAD_INSET)+","+std::to_string(kTAD_ROW_H-1)+");Font(\"TINY\");Text(\"%s\");UseVar(\""+
+            text+="CreateControl(\"R"+std::to_string(row)+"C"+std::to_string(c)+"\",\"STATIC\"){Position("+std::to_string(textInset)+","+std::to_string(ry)+
+                ");Size("+std::to_string(tadW-textInset-kTAD_INSET)+","+std::to_string(kTAD_ROW_H-1)+");Font(\"TINY\");Text(\"%s\");UseVar(\""+
                 std::string(kTAD_VAR[row])+"\");JustifyText(\"LEFT\");Style(\"TRANSPARENT\",\"INERT\");ColorGroup(\"VrvAvxT"+std::to_string(c)+"\");}\r\n";
     }
     text+="}\r\n";
@@ -1217,8 +1213,9 @@ inline std::map<std::string,std::string> PresentationFiles(const Settings& raw,c
     for(int hour=1;hour<=12;++hour)text+="Cmd(\"iface.deactivate |"+ArrowName(warnRoot,hour)+"\");\r\n";
     if(shade>0)text+="Cmd(\"iface.deactivate |"+ArrowBoxName(warnRoot)+"\");\r\n";
     for(int row=0;row<kTAD_MAX_ROWS;++row) {
-        if(shade>0)for(int width=kTAD_MIN_W;width<=tadW;width+=kTAD_WIDTH_STEP)
-            text+="Cmd(\"iface.deactivate |"+TadBgName(tadRoot,row,width)+"\");\r\n";
+        if(s.tadArrow)for(int hour=1;hour<=12;++hour)
+            text+="Cmd(\"iface.deactivate |"+TadArrowName(tadRoot,row,hour)+"\");\r\n";
+        if(shade>0)text+="Cmd(\"iface.deactivate |"+TadBgName(tadRoot,row)+"\");\r\n";
         for(int c=0;c<kTAD_COLOR_COUNT;++c)text+="Cmd(\"iface.deactivate |"+TadRowColorName(tadRoot,row,c)+"\");\r\n";
     }
     if(!boxRoot.empty()) {

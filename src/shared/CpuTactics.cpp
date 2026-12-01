@@ -2080,7 +2080,7 @@ void CpuTactics::PocketStock(void)
 			continue;
 		const bool hullFull = GetHealth(T.h) >= 1.0f;
 		const float maxAmmo = GetMaxAmmo(T.h);
-		const bool ammoFull = (maxAmmo <= 0.0f) || (GetAmmo(T.h) >= maxAmmo);
+		const bool ammoFull = (maxAmmo <= 0.0f) || (GetAmmo(T.h) >= 1.0f);
 		if(!hullFull || !ammoFull)
 			continue;
 		bool atBay = false;

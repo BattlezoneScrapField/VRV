@@ -686,6 +686,7 @@ void DLLAPI Setup() {
      VrvLog("Load bar: %s",vrv::loadbar::Install(GetModuleHandleW(nullptr),&LoadBarColour));
      VrvLog("Parallel scrap green limit: %s",vrv::parallelscrap::InstallLimit(GetModuleHandleW(nullptr)));
      VrvLog("Build preview facing: %s",vrv::buildfacing::Install(GetModuleHandleW(nullptr)));
+     VrvLog("Scout placement: %s",vrv::buildfacing::InstallScoutPlacement(GetModuleHandleW(nullptr)));
      VrvLog("Green build zones: %s",vrv::buildfacing::InstallGreenBuildZones(GetModuleHandleW(nullptr)));}
     {
         const char* mission=GetMissionFilename();

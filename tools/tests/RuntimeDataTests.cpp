@@ -140,6 +140,34 @@ int main(int argc,char** argv) {
         }
     }
     {
+        const std::map<std::string,std::string> constructors = {
+            {"ivscout.odf","[GameObjectClass]\nclassLabel=wingman\nscrapCost=50\n"},
+            {"ivscout_vsr.odf","[GameObjectClass]\nclassLabel=ivscout\nscrapCost=40\n"},
+            {"ivscoutm_vsr.odf","[GameObjectClass]\nclassLabel=ivscout_vsr\nscrapCost=20\n"},
+            {"ivcons.odf","[GameObjectClass]\nclassLabel=constructionrig\n[ConstructionRigClass]\n"
+                "buildItem1=ibpgen\nbuildItem2=ibfact\nbuildItem3=ibcbun\nbuildItem4=ibarmo\nbuildItem5=ibsbay\n"
+                "buildItem6=ibgtow\nbuildItem7=ibtrain\nbuildItem8=ibtcen\nbuildItem9=ibbomb\n"},
+            {"ivcons_vsr.odf","[GameObjectClass]\nclassLabel=ivcons\n[ConstructionRigClass]\n"
+                "buildItem6=ibgtow_vsr\nbuildItem10=ibport_vsr\n"},
+            {"ivconsgroup.odf","[GameObjectClass]\nclassLabel=ivcons\n[BuildGroup6]\n"
+                "buildLabel=\"Defense\"\nbuildItem1=ibgtow\nbuildItem2=ibrtow\n"},
+            {"ivrecy.odf","[GameObjectClass]\nclassLabel=recyclervehicle\n"}
+        };
+        std::map<std::string,std::string> menu;
+        Check(ProjectConstructorScouts(constructors,menu)==2 && menu.size()==2);
+        Check(!menu.count("ivcons.odf") && !menu.count("ivcons_vsr.odf") && !menu.count("ivconsgroup.odf"));
+        const auto stock=ParseIni(menu.at("ivrvscouts.odf"));
+        const auto vsr=ParseIni(menu.at("ivrvscoutv.odf"));
+        Check(IniValue(stock,"gameobjectclass","classlabel")=="\"ivscout\"" &&
+            IniValue(vsr,"gameobjectclass","classlabel")=="\"ivscoutm_vsr\"" &&
+            IniValue(vsr,"gameobjectclass","unitname")=="\"Empty Scout\"");
+        Check(IniValue(stock,"gameobjectclass","scrapcost")=="20" && IniValue(vsr,"gameobjectclass","scrapcost")=="20",
+            "the empty scout costs its own 20, the price the row shows");
+        const auto saved=ProjectSceneSaveAssets(constructors,"",[](const std::string&){return std::string();},
+            [](const std::string&){return false;});
+        Check(saved.at("ivrvscoutv.odf")==menu.at("ivrvscoutv.odf") && !saved.count("ivcons_vsr.odf"));
+    }
+    {
         std::map<std::string,std::string> cameras,output;
         for(char race:{'i','f','e'})cameras[std::string(1,race)+"vcamr_vsr.odf"]="[GameObjectClass]\nclassLabel=\"camerapod_vsr\"\n";
         Check(ProjectEditorCameraPods(cameras,output)==3 && output.size()==3);
@@ -161,8 +189,8 @@ int main(int argc,char** argv) {
         mines["grenade.odf"]="[GameObjectClass]\nclassLabel=\"grenade\"\n[OrdnanceClass]\nlifeSpan=3\n";
         mines["solar_variant.odf"]="[GameObjectClass]\nclassLabel=\"weaponmine_test\"\n";
         mines["flame_variant.odf"]="[GameObjectClass]\nclassLabel=\"flare_test\"\n[MineClass]\nlifeSpan=180\n";
-        Check(ProjectMineLifetime(mines,output,{})==6);
-        for(const char* fire:{"weaponmine_test.odf","flare_test.odf","solar_variant.odf","flame_variant.odf"})Check(!output.count(fire));
+        Check(ProjectMineLifetime(mines,output,{})==5);
+        for(const char* fire:{"magnet_test.odf","weaponmine_test.odf","flare_test.odf","solar_variant.odf","flame_variant.odf"})Check(!output.count(fire));
         Check(!output.count("grenade.odf"));
         for(const auto& file:output) {
             const auto ini=ParseIni(file.second);
@@ -170,7 +198,7 @@ int main(int argc,char** argv) {
             Check(IniValue(ini,"gameobjectclass","lifespan")=="600");
         }
         Check(IniValue(ParseIni(output.at("proximity_test.odf")),"mineclass","xplblast")=="\"keep\"");
-        const auto once=output;Check(ProjectMineLifetime(mines,output,{})==6 && output==once);
+        const auto once=output;Check(ProjectMineLifetime(mines,output,{})==5 && output==once);
     }
     try {
         {

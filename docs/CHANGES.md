@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Ground path page, spreading Space orders, builder and pool routes** (2026-11-30, T-1063,
+  SRC-933). Space now queues the formation itself instead of waiting for the native Go To
+  to be observed, so a group no longer drives to the one clicked point when the watch
+  misses it. A construction rig's page is recognised without looking for a "Build" caption
+  (rigs list their build items directly), and the Build Empty Scout row now uses the same
+  script key6 adapter as the other rows, so a mouse click builds as well as the key.
+  Added a Paths settings page (Ctrl+. > Paths, mirrored in Options): show Off/Picked/Always,
+  colour, saturation, opacity, width, Solid/Dashed/Dotted/Dash-dot, updates per second, end
+  marker None/Diamond/Circle/Square and its size, per-role switches (combat, service,
+  scavengers, builders), builder build-site routes, scavenger pool routes and the pool ring,
+  and idle opacity. Overlay routes are cached only while their start stays within 6 m, and
+  leading points behind the craft are dropped, so a moving unit no longer draws a ribbon
+  back through its old position.
+
 - **Fix flying Service Trucks & tracked vehicles under Untouchable** (2026-11-26, T-1016
   regression fix). Fixed three bugs in `Untouchable.h` and `UnitOrders.cpp` that lifted
   tracked Service Trucks (`ivserv`/`fvserv`/`evserv`/`cvserv`) into the air: (1) corrected

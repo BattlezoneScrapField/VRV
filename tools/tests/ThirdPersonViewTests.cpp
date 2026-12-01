@@ -77,6 +77,15 @@ static void EmbeddedImage(unsigned char* fake) {
 }
 int main(int argc,char**argv) {
     SetValues({});CHECK(!views[0].bobble && !views[1].bobble && views[0].bz1);
+    // T-1061: the cockpit's own switch defaults Off (the eye is held on the
+    // hull) and takes the same 0/1 shape as the F2/F3 switches.
+    CHECK(cockpitBobble==0);
+    SetValues({{"third.f1.bobble",1.f}});
+    CHECK(cockpitBobble==1);
+    SetValues({{"third.f1.bobble",-3.f}});
+    CHECK(cockpitBobble==0);
+    SetValues({{"third.f1.bobble",2.f}});
+    CHECK(cockpitBobble==1);
     CHECK(!views[0].yUnlock && !views[1].yUnlock && !views[0].rigid && !views[1].rigid);
     CHECK(!views[0].laser && views[1].single==1 && views[0].size==100 && views[1].pitch==30 && !views[0].roll && !views[1].smooth && !views[0].lift);
     SetValues({{"third.f2.size",9999.f},{"third.f3.size",1.f},{"third.f2.smooth",100.f},{"third.f3.lift",-5.f},
@@ -477,6 +486,14 @@ int main(int argc,char**argv) {
                 CHECK(committedCockpit[12]==103 && committedCockpit[13]==22 && committedCockpit[14]==306);
                 CHECK(committedCockpit[8]==0 && committedCockpit[9]==0 && committedCockpit[10]==1 && committedCockpit[1]==0);
             }
+            // T-1061: Cockpit bobble On hands the native pose to the commit
+            // untouched, Off keeps the stabilized one above.
+            cockpitBobble=1;
+            commit(0x11493c,bumped);
+            CHECK(!memcmp(committedCockpit,bumped,sizeof(bumped)));
+            cockpitBobble=0;
+            commit(0x11493c,bumped);
+            CHECK(committedCockpit[12]==103 && committedCockpit[13]==22 && committedCockpit[14]==306);
 #ifdef VRV_TEST_HOOKS
             // The bump sways the native eye sideways; the stabilized eye
             // keeps its seat against the same rendered pose.

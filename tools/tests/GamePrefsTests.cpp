@@ -63,9 +63,13 @@ int main(int argc, char **argv)
     }
     const int keepMenu=LineOf("command.keepopen");
     Check(keepMenu>=0 && IsVrvLive(kLINES[keepMenu]) && kLINES[keepMenu].game==0,"command menu defaults to stock closing and is a local live preference");
-    Values menuPrefs;menuPrefs["command.keepopen"]=1;
+    const int gotoMode=LineOf("command.gotomode");
+    Check(gotoMode>=0 && IsVrvLive(kLINES[gotoMode]) && kLINES[gotoMode].page==4 && kLINES[gotoMode].game==2 &&
+        kLINES[gotoMode].kind==kCHOICE && kLINES[gotoMode].set==SET_GOTO_MODE,
+        "Go To mode lives on Page 4, defaults to Attack Move (2) and offers Forced/React/Attack");
+    Values menuPrefs;menuPrefs["command.keepopen"]=1;menuPrefs["command.gotomode"]=1;
     Values menuRoundtrip;Parse(Text(menuPrefs),menuRoundtrip);
-    Check(menuRoundtrip["command.keepopen"]==1,"keep command menu survives the player preference file");
+    Check(menuRoundtrip["command.keepopen"]==1 && menuRoundtrip["command.gotomode"]==1,"command preferences survive the player preference file");
 
 	// The lines: a key once, a range holding the game's value, a set's
 	// values for a choice, a row of their own in their column.
@@ -112,13 +116,30 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 307 && LineOf("numbers.stack") >= 0 && LineOf("avionics.boxstyle") >= 0, "release settings inventory includes damage stacking, rich per-race profiles and dedicated Tactical Radar page");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 358 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0,
+		"release settings inventory includes the Form and Paths pages and the existing combat and cockpit controls");
+	for(const char* key : {"formation.shape","formation.spacing","formation.columns","formation.slope",
+		"formation.search","formation.footprint","formation.facing","formation.places","formation.marker",
+		"formation.paths","formation.targets"}) {
+		const int line = LineOf(key);
+		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 17,
+			"formation settings belong to the live Form page");
+	}
+	for(const char* key : {"path.show","path.color","path.sat","path.alpha","path.width","path.style","path.rate",
+		"path.end","path.endsize","path.endcolor","path.endalpha","path.move","path.attack","path.queued",
+		"path.ringidle","path.combat","path.service","path.scav","path.builders","path.buildpaths",
+		"path.pool","path.rings","path.attackring","path.followring","path.buildring","path.poolring",
+		"path.scavring","path.ringcolor","path.ringalpha","path.ringsize","path.allies","path.idlealpha"}) {
+		const int line = LineOf(key);
+		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == kPAGES - 1,
+			"path settings belong to their own live Paths page");
+	}
 	for(const char* key : {"ragdoll.pilot","ragdoll.walker","ragdoll.pilotkick","ragdoll.walkerkick"})
 		Check(LineOf(key)<0,"experimental ragdoll settings stay out of the release menu");
 	{
 		// The Races page: a palette for each race, the HUD page editing the
 		// picked one, and the race played last giving a mission its palette.
-		Check(kPAGES == 17 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
+		Check(kPAGES == 19 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
 			kLINES[LineOf("race.hud")].page == 12 && LineOf("race.3.on") >= 0, "the Races page offers a palette for each of the four races");
 		Values v;
 		Check(RaceEdited(v) == -1 && PlayRace(v) == -1 && SameLook(LookOf(v), LookOf(Values())), "the Races page is off: the player's own palette is edited and played");
@@ -236,7 +257,7 @@ int main(int argc, char **argv)
 		e[d::Key(vrv::hitmarker::Mortar, d::Crack, d::Alpha)] = 10; d::Reset(e, -1);
 		for(const auto &key : e) { int s = 0, k = 0, f = 0; Check(!d::Decode(key.first, s, k, f), "the page's Reset clears every weapon's own decals"); }
 	}
-    Check(kPAGES==17 && kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
+    Check(kLINES[LineOf("numbers.on")].game==0,"independent number page defaults off");
     Check(kLINES[LineOf("holes.life")].game==600 && kLINES[LineOf("holes.fade")].game==600 &&
         kLINES[LineOf("holes.limit")].game==262144 && kLINES[LineOf("holes.limit")].high==1048576,"ten-minute holes have large storage and a separate draw budget");
     Check(LineOf("holes.adapt")>=0 && kLINES[LineOf("holes.adapt")].game==100 && kLINES[LineOf("holes.adapt")].low==0 &&

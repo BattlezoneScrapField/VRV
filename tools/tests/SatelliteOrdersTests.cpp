@@ -1,7 +1,9 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "SatelliteRts.h"
+#include "OrderFormation.h"
 #include "HostPolicy.h"
+#include "CommandMarker.h"
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -15,7 +17,7 @@ constexpr int MAX_TEAMS=16,kPLAYER_PRIORITY=0;
 enum {CMD_NONE=0,CMD_STOP=2,CMD_GO=3,CMD_ATTACK=4,CMD_FOLLOW=5,CMD_DEFEND=17,CMD_SCAVENGE=20,CMD_SERVICE=29};
 enum ObjectInfoType {Get_GOClass,Get_CFG};
 struct Vector {float x=0,y=0,z=0;Vector()=default;Vector(float a,float b,float c):x(a),y(b),z(c){}};
-struct Unit {int team=1,cmd=CMD_NONE,who=0;Vector pos;bool alive=true,player=false,visible=true;std::string cls="CLASS_WINGMAN";};
+struct Unit {int team=1,cmd=CMD_NONE,who=0;Vector pos;bool alive=true,player=false,visible=true;std::string cls="CLASS_WINGMAN";float lastShot=0;int shooter=0;};
 struct Call {int unit,cmd,who;Vector where;};
 std::map<int,Unit> units;
 std::vector<Call> calls;
@@ -36,9 +38,18 @@ Handle GetHandle(int h){return IsAround(h)?h:0;}
 Vector GetPosition(int h){return units.at(h).pos;}void GetPosition(int h,Vector&out){out=GetPosition(h);}
 int GetCurrentCommand(int h){return units.at(h).cmd;}int GetCurrentWho(int h){return units.at(h).who;}
 int GetTarget(int h){return GetCurrentWho(h);}
+float GetMaxAmmo(int){return 10.f;}
+float GetAmmo(int){return 10.f;}
+float GetLastEnemyShot(int h){return IsAround(h)?units.at(h).lastShot:0.f;}
+int GetWhoShotMe(int h){return IsAround(h)?units.at(h).shooter:0;}
 Vector GetCurrentCommandWhere(int h){for(auto i=calls.rbegin();i!=calls.rend();++i)if(i->unit==h)return i->where;return {};}
 bool GetObjInfo(int h,ObjectInfoType,char*out){if(!IsAround(h))return false;strcpy_s(out,64,units.at(h).cls.c_str());return true;}
 float TerrainFindFloor(float,float){return 0;}
+float GetTerrainMinX(){return -2048;}
+float GetTerrainMinZ(){return -2048;}
+float GetTerrainMaxX(){return 2048;}
+float GetTerrainMaxZ(){return 2048;}
+void ShowVrvMessage(const char*){}
 float DistanceTo(int a,int b){const auto p=GetPosition(a),q=GetPosition(b);const float x=p.x-q.x,z=p.z-q.z;return std::sqrt(x*x+z*z);}
 int GetNearestEnemy(int h,bool,bool,float range){++enemyReads;int nearest=0;for(const auto&u:units)if(IsAlive2(u.first)&&u.second.team!=GetTeamNum(h)){const float d=DistanceTo(h,u.first);if(d<=range){range=d;nearest=u.first;}}return nearest;}
 void Record(int h,int cmd,int who,const Vector&where,int priority){if(priority!=kPLAYER_PRIORITY)std::abort();calls.push_back({h,cmd,who,where});units[h].cmd=cmd;units[h].who=who;}
@@ -51,18 +62,97 @@ void Service(int h,int who,int priority){Record(h,CMD_SERVICE,who,{},priority);}
 void Stop(int h,int priority){Record(h,CMD_STOP,0,{},priority);}
 void SetCommand(int h,int cmd,int priority,int who,const Vector&p,int=0){Record(h,cmd,who,p,priority);}
 void SetCommand(int h,int cmd,int priority=0,int who=0,const char* =nullptr,int=0){Record(h,cmd,who,{},priority);}
-namespace vrv {namespace satrts {void PublishOverlayState(const WaypointPlanner&,int){}}}
-struct Jobs {void Cancel(int){}};
+namespace vrv {namespace satrts {
+void PublishOverlayState(const WaypointPlanner&,int){}
+void NoteVrvGoto(int,Vec3){}
+void NoteFormationOrigin(Vec3){}
+bool FormationReachable(Vec3,Vec3,float){return true;}
+int PathRefreshDivisor(int TPS){return (std::max)(1,TPS/8);}
+}}
+namespace vrv::marker {
+std::vector<Point> orderPulses;
+[[maybe_unused]] static void NoteGroundOrder(Point point) {orderPulses.push_back(point);}
+}
+struct Jobs {void Cancel(int){} bool FieldMedic(int)const{return false;}};
 class UnitOrders {public:WaypointPlanner m_Waypoints;int m_TurnCounter=0;Jobs m_Hunt,m_Defense;
+ Jobs m_Heal;
+ int m_NumFighters=0;Handle m_Fighter[1]={};Handle m_HuntRepairSpot[1]={};
  void ApplyWaypointNetPacket(int,const WaypointPlanner::NetPacket&);void Run(int);
+ void ApplyFormationOrder(int,const std::vector<int>&,bool);
+ void PublishOrderVisuals(int team){PublishOverlayState(m_Waypoints,team);}
 };
 #include "satellite_orders_impl.inc"
 void Check(bool ok,const char*why){++checks;if(!ok){std::fprintf(stderr,"FAIL Satellite orders: %s\n",why);std::exit(1);}}
-void Scene(){units.clear();calls.clear();world=0;network=false;enemyReads=0;units[1]=Unit{};units[2]=Unit{};units[2].team=2;units[2].pos={80,0,0};units[3]=Unit{};units[3].pos={40,0,40};}
+void Scene(){units.clear();calls.clear();vrv::marker::orderPulses.clear();world=0;network=false;enemyReads=0;units[1]=Unit{};units[2]=Unit{};units[2].team=2;units[2].pos={80,0,0};units[3]=Unit{};units[3].pos={40,0,40};}
 void Order(UnitOrders&o,WaypointKind kind,Vector pos,int target=0,int unit=1,bool append=false){WaypointPlanner::NetPacket p{};p.op=append?NET_WP_APPEND:NET_WP_REPLACE;p.team=1;p.kind=kind;p.pos={pos.x,pos.y,pos.z};p.targetHandle=target;p.unitCount=1;p.units[0]=unit;o.ApplyWaypointNetPacket(1,p);}
 void Tick(UnitOrders&o,int tick){o.m_TurnCounter=tick;o.Run(20);}
 bool Last(int unit,int cmd,int target=-1){for(auto i=calls.rbegin();i!=calls.rend();++i)if(i->unit==unit)return i->cmd==cmd&&(target<0||i->who==target);return false;}
 int main(){
+#ifdef VRV_TEST_FORMATION_ORDERS
+ {
+  namespace form=vrv::formation;
+  const auto packet=[](form::Order mode) {
+   std::vector<int> words{form::kNetTag,mode,2,100000,0};
+   for(const auto& setting:form::settings) words.push_back(setting.initial);
+   words.insert(words.end(),{3,1,2});
+   return words;
+  };
+  form::Settings cfg{};
+  for(int i=0;i<form::SettingCount;++i) cfg[i]=form::settings[i].initial;
+  cfg[form::Facing]=1;
+  const form::Bounds bounds{-100,100,-100,100};
+  const std::vector<form::Member> squad{{1,{-25,0,-60}},{3,{-14,0,-60}},{4,{-6,0,-60}},{5,{-8,0,-44}}};
+  const auto cliff=[](float x,float){return (std::max)(0.0f,x)*6.0f;};
+  const auto reachable=[](Vec3,Vec3 point,float){return point.x<0.0f;};
+  const auto places=form::Plan(squad,{-5,0,0},cfg,bounds,cliff,reachable);
+  Check(places.size()==squad.size(),"a steep hillside reroutes blocked seats without dropping the squad");
+  for(size_t i=0;i<places.size();++i) {
+   Check(places[i].destination.x<0&&places[i].destination.y==0,"no seat touches the steep hillside");
+   for(size_t j=0;j<i;++j) Check(form::DistanceSq(places[i].destination,places[j].destination)>=200,
+     "a repaired seat preserves separation from the rest of the formation");
+  }
+  Check(form::Plan(squad,{0,0,0},cfg,bounds,cliff,[](Vec3,Vec3,float){return false;}).empty(),
+        "an unreachable order never falls back to the common click point");
+  for(auto mode:{form::AttackMove,form::ForcedMove,form::Move}) {
+   Scene();
+   UnitOrders formation;
+   Goto(1,{1000,0,0},kPLAYER_PRIORITY);Goto(3,{1000,0,0},kPLAYER_PRIORITY);
+   formation.ApplyFormationOrder(1,packet(mode),true);
+   const auto* first=formation.m_Waypoints.Find(1);
+   const auto* second=formation.m_Waypoints.Find(3);
+   Check(first&&second&&!formation.m_Waypoints.Find(2),"formation replay assigns only units owned by the sender");
+   const auto seat=first->nodes[0].pos;
+   Check(form::DistanceSq(seat,second->nodes[0].pos)>=200,"two craft get separate seats");
+   Tick(formation,1);
+   Check(Last(1,mode==form::AttackMove?CMD_ATTACK:CMD_GO),"Attack-move engages; Forced and Reactive Go To keep moving before being hit");
+   if(mode==form::Move) {
+    units[1].lastShot=5.0f;units[1].shooter=2;
+    Tick(formation,2);
+    Check(Last(1,CMD_ATTACK,2),"Reactive formation Go To retaliates against the shooter once hit");
+   }
+   units[2].alive=false;
+   Tick(formation,3);
+   Check(Last(1,CMD_GO)&&GetCurrentCommandWhere(1).x==seat.x&&GetCurrentCommandWhere(1).z==seat.z,
+         "after combat the unit goes to its own assigned seat");
+  }
+ }
+#endif
+#ifdef VRV_TEST_GROUND_ORDER_PACKET
+ Scene();UnitOrders pulse;
+ Order(pulse,WP_MOVE,{1000,0,40});
+ const auto& pulses = vrv::marker::orderPulses;
+ Check(pulses.size()==1 && pulses.front().x==1000 && pulses.front().z==40,
+       "an accepted local ground order pulses at its clicked position");
+ Tick(pulse,1);
+ Check(pulses.size()==1,"executing the queued ground order does not repeat its pulse");
+ Order(pulse,WP_ATTACK,{80,0,0},2);
+ Check(pulses.size()==1,"an object-target order does not pulse on the ground");
+ WaypointPlanner::NetPacket remote{};
+ remote.op=NET_WP_REPLACE;remote.team=2;remote.kind=WP_MOVE;remote.pos={900,0,30};
+ remote.unitCount=1;remote.units[0]=2;
+ pulse.ApplyWaypointNetPacket(2,remote);
+ Check(pulses.size()==1,"another team's accepted ground order does not draw a local pulse");
+#endif
  Scene();UnitOrders attack;Order(attack,WP_ATTACK,{1000,0,0});Order(attack,WP_MOVE,{1500,0,0},0,1,true);Tick(attack,1);
  Check(Last(1,CMD_ATTACK,2),"ground Q engages an encountered enemy before reaching the destination");
  const auto engaged=calls.size();Tick(attack,150);Check(attack.m_Waypoints.Find(1)&&attack.m_Waypoints.Find(1)->count==2,"fighting longer than the movement stall timeout preserves the route");
@@ -70,6 +160,14 @@ int main(){
  units[2].alive=false;units[1].cmd=CMD_NONE;Tick(attack,151);Check(Last(1,CMD_GO)&&GetCurrentCommandWhere(1).x==1000,"the original destination resumes after the enemy dies");
  units[1].pos={1000,0,0};Tick(attack,152);Check(Last(1,CMD_GO)&&GetCurrentCommandWhere(1).x==1500,"the next queued destination runs only after the resumed leg arrives");
  Scene();UnitOrders move;Order(move,WP_MOVE,{1000,0,0});Tick(move,1);Check(Last(1,CMD_GO),"G retains a normal move instead of becoming attack-move");
+ Scene();UnitOrders resupply;Order(resupply,WP_MOVE,{1000,0,0});Order(resupply,WP_MOVE,{1500,0,0},0,1,true);Tick(resupply,1);
+ resupply.m_NumFighters=1;resupply.m_Fighter[0]=1;resupply.m_HuntRepairSpot[0]=3;
+ Record(1,CMD_GO,0,{40,0,40},kPLAYER_PRIORITY);
+ const auto trips=calls.size();Tick(resupply,160);
+ Check(calls.size()==trips&&resupply.m_Waypoints.Find(1)&&resupply.m_Waypoints.Find(1)->count==2,
+       "a service trip pauses both waypoints past the normal timeout");
+ resupply.m_HuntRepairSpot[0]=0;Tick(resupply,161);
+ Check(Last(1,CMD_GO)&&GetCurrentCommandWhere(1).x==1000,"the original Satellite leg resumes after service");
  Scene();UnitOrders delayed;Order(delayed,WP_ATTACK,{1000,0,0});Tick(delayed,1);units[1].cmd=CMD_GO;units[1].who=0;Tick(delayed,2);Tick(delayed,8);
  Check(delayed.m_Waypoints.HasActiveQueue(1),"native command delivery lag does not look like a newer player order");
  units[1].cmd=CMD_ATTACK;units[1].who=2;Tick(delayed,12);Check(delayed.m_Waypoints.HasActiveQueue(1),"the queued attack becomes current within its delivery grace period");

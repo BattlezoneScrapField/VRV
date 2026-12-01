@@ -8,6 +8,10 @@ namespace vrv { namespace thirdperson {
 // bobble stays first: the native blend stubs read it at offset 0.
 struct Settings {int bobble=0,bz1=1,distance=150,hue=120,yUnlock=0,rigid=0,laser=0,single=1,size=100,pitch=30,roll=0,smooth=0,lift=0;};
 inline Settings views[2];
+// Cockpit (F1) keeps its own switch: Off holds the eye on the hull through
+// StabilizeCockpit, On leaves the native sway. It is not a Settings field
+// because the native blend stubs read that struct from offset 0.
+inline int cockpitBobble=0;
 inline void SetValues(const std::map<std::string,float>& values) {
     for(int view=0;view<2;++view) {
         Settings next;const std::string prefix=view?"third.f3.":"third.f2.";
@@ -23,6 +27,9 @@ inline void SetValues(const std::map<std::string,float>& values) {
         next.pitch=get("pitch",30,0,100);next.roll=get("roll",0,0,100);next.smooth=get("smooth",0,0,95);
         next.lift=get("lift",0,0,20);views[view]=next;
     }
+    const auto cockpit=values.find("third.f1.bobble");
+    cockpitBobble=cockpit==values.end() || !std::isfinite(cockpit->second)?0:
+        static_cast<int>((std::clamp)(cockpit->second,0.f,1.f));
 }
 inline int Index(int mode){return mode==1?0:mode==2?1:-1;}
 inline float Blend(int view,float native){return view>=0 && view<2 && !views[view].bobble?1.f:native;}

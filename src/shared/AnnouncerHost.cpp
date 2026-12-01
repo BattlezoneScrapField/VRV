@@ -527,7 +527,9 @@ void Click(int x,int y,int width,int height) {
     if(width<=0||height<=0)return;
     // Same centered HUD coordinate transform as GamePrefsHost::Click.
     const float scale=RuntimeHudScale();if(!(scale>0))return;
-    float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,xx,yy);
+    // HudTunerHost hides this studio in the Esc menu: its clicks are the
+    // in-play mount, where a unit is the HUD scale.
+    float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,false,xx,yy);
     const int code=gameprefs::EditorHit(gameprefs::EditorStepButtons(kPANEL_ROWS,7),xx,yy);
     if(code){Pressed(code);return;}
     const int row=gameprefs::EditorRowAt(yy,static_cast<int>(Rows().size()));

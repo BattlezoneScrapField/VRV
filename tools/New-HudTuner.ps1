@@ -62,10 +62,13 @@ function StepText([double]$s) { return $(if ($s -lt 0) { '-' } else { '+' }) + (
 # one the panel's keys picked is lit. X, Y and W give the frame the game
 # draws (HudTuner.h Buttons); it draws the border outside the Size.
 function Button([string]$Name, [int]$X, [int]$Y, [int]$W, [string]$Text, [string[]]$Commands, [int]$Cell = 0, [string]$Var = $null) {
+	$isRadio = [bool]($Var -or $Cell)
 	$style = if ($Var) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); UseVar($(Q $Var)); Value($Cell);" }
 		elseif ($Cell) { "Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); UseVar($(Q $cellVar)); Value($Cell);" } else { "Style(`"ROLLOVER`", `"OUTLINE`");" }
+	$notify = if ($isRadio) { "NotifyParent(`"Button::Press`", $(Q $Name)); NotifyParent(`"Button::Select`", $(Q $Name));" }
+		else { "NotifyParent(`"Button::Press`", $(Q $Name));" }
 	$b = $script:border
-	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Position($($X + $b), $($Y + $b)); Size($($W - 2 * $b), $($script:buttonH - 2 * $b)); BorderSize($b); BevelSize(2); Font(`"TINY`"); Text($(Q $Text)); $style Cursor(`"Highlight`"); NotifyParent(`"Button::Press`", $(Q $Name)); }"
+	Add "`tCreateControl($(Q $Name), `"BUTTON`") { Position($($X + $b), $($Y + $b)); Size($($W - 2 * $b), $($script:buttonH - 2 * $b)); BorderSize($b); BevelSize(2); Font(`"TINY`"); Text($(Q $Text)); $style Cursor(`"Highlight`"); $notify }"
 	Add "`tOnEvent($(Q $Name))", "`t{"
 	foreach ($c in $Commands) { Add "`t`t$c" }
 	Add "`t}"

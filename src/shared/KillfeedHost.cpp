@@ -278,9 +278,9 @@ Snapshot AtShot(int owner,const std::string&ord){Snapshot snap=Capture(owner);st
     }
     return snap;
 }
-Snapshot AtSource(int owner,int source){
-    if(!source&&owner){char cls[64]={};GetObjInfo(owner,Get_GOClass,cls);if(combat::SourceOf(cls)==combat::MineSource)source=owner;}
-    char cls[64]={};const auto id=DamageSourceOdf(source);Snapshot snap;bool recorded=false;
+Snapshot AtSource(int owner,int source,std::string id={}){
+    if(!source&&owner){char cls[64]={};GetObjInfo(owner,Get_GOClass,cls);if(combat::SourceOf(cls)==combat::MineSource){source=owner;id=DamageSourceOdf(source);}}
+    char cls[64]={};Snapshot snap;bool recorded=false;
     // Blast source has its own native Entity ODF. Recover the launch snapshot
     // through the actual ordnance's xpl* fields, including splash-only victims.
     for(const auto&shot:S().attribution.shots)if(shot.owner==owner&&GetTime()>=shot.at&&GetTime()<=shot.until&&
@@ -308,7 +308,7 @@ Snapshot AtSource(int owner,int source){
     return snap;
 }
 void OnShot(int owner,const char*ord,float lifespan){if(GetCurWorld()!=0||!S().settings.On(Enabled)||IsNetworkOn())return;const auto id=NativeOdfId(ord);if(!id.empty())S().attribution.Fire(owner,id,AtShot(owner,id),GetTime(),lifespan);}
-void OnOrdnance(int owner,int victim,const char*ord){if(GetCurWorld()!=0||IsNetworkOn())return;
+void OnOrdnance(int owner,int victim,const char*ord){if(GetCurWorld()!=0||IsNetworkOn()||!S().settings.On(Enabled))return;
     auto&a=S().attribution;const auto id=NativeOdfId(ord);const auto now=GetTime();
     const bool observed=a.HasShot(owner,id,now);a.Hit(owner,victim,id,now);
     // The native hit itself supplies the actual ordnance even if no bullet
@@ -318,8 +318,15 @@ void OnOrdnance(int owner,int victim,const char*ord){if(GetCurWorld()!=0||IsNetw
     // silently replaced by the attacker's newer equipment at impact time.
     if(!observed&&!id.empty())a.Source(owner,victim,AtShot(owner,id),now);
 }
-void OnDamage(int owner,int victim,int source,float value){if(GetCurWorld()!=0||IsNetworkOn())return;S().attribution.Damage(owner,victim,DamageSourceOdf(source),GetTime(),value);
-    if(std::isfinite(value)&&value>0)S().attribution.Source(owner,victim,AtSource(owner,source),GetTime());}
+void OnDamage(int owner,int victim,int source,float value){
+    if(GetCurWorld()!=0||IsNetworkOn()||!S().settings.On(Enabled)||value==0)return;
+    auto& attribution=S().attribution;
+    const auto now=GetTime();
+    if(!std::isfinite(value)||value<0){attribution.Damage(owner,victim,{},now,value);return;}
+    auto odf=DamageSourceOdf(source);
+    attribution.Damage(owner,victim,odf,now,value);
+    attribution.Source(owner,victim,AtSource(owner,source,std::move(odf)),now);
+}
 bool NonCombat(int h){char cls[64]={};GetObjInfo(h,Get_GOClass,cls);return hitmarker::NeverKilled(cls);}
 // A team's object of a kind new to this mission: its icon gets ready now, with what
 // appears with it, for the configuration to take in while the feed is empty (Render).
@@ -563,7 +570,12 @@ void Prepare(){State&s=S();
     if(!IsNetworkOn()&&s.settings.On(Enabled)){
         static const char*const stockKinds[]={
             "ibrecy","ibpgen","ibfact","ibarmo","ibcbun","ibsbay","ibtrain","ibtcen","ibbomb","igprox",
-            "fbrecy","fbkiln","fbforg","fbdowe","fblung","fbover","fbstro","fbantm"
+            "fbrecy","fbkiln","fbforg","fbdowe","fblung","fbover","fbstro","fbantm",
+            "ebrecy","ebpgen","ebfact","ebarmo","ebcbun","ebsbay","ebtrain","ebtcen","ebgt2g","ebgt4g","ebscav","ebscup",
+            "ibrecy_vsr","ibpgen_vsr","ibfact_vsr","ibarmo_vsr","ibcbun_vsr","ibsbay_vsr","ibtrain_vsr","ibtcen_vsr","ibgtow_vsr",
+            "fbrecy_vsr","fbkiln_vsr","fbforg_vsr","fbdowe_vsr","fblung_vsr","fbover_vsr","fbstro_vsr","fbantm_vsr","fbspir_vsr",
+            "ebrecy_vsr","ebrecym_vsr","ebpgen_vsr","ebfact_vsr","ebfact2_vsr","ebarmo_vsr","ebcbun_vsr","ebsbay_vsr","ebtrain_vsr","ebtcen_vsr","ebgt2g_vsr","ebgt4g_vsr","ebscav_vsr","ebscup_vsr",
+            "ivscout_vsr","ivtank_vsr","ivmisl_vsr","ivscav_vsr","fvscout_vsr","fvtank_vsr","fvsent_vsr","fvmisl_vsr","fvwalk_vsr","fvscav_vsr","evscout_vsr","evtank_vsr","evmisl_vsr","evscav_vsr"
         };
         while(s.nextStockIcon < sizeof(stockKinds)/sizeof(stockKinds[0])){
             const char* odf=stockKinds[s.nextStockIcon++];
@@ -671,7 +683,7 @@ void Update(){State&s=S();if(!s.started||GetCurWorld()!=0)return;const double no
     if(!s.settings.On(Enabled)&&s.preview.rows.empty()){HideRows();return;}s.queue.Tick(now,s.settings);s.preview.Tick(now,s.settings);Render();}
 void Keyboard(const hudtune::Keys&k){const bool down[]={k.up,k.down,k.left,k.right,k.enter,k.pageUp,k.pageDown,k.back,k.toggle};for(int i=0;i<9;++i){if(down[i]&&!S().keys[i]){
     if(i<2){const int n=static_cast<int>(PanelRows().size());S().row=(S().row+n+(i?1:-1))%n;Refresh();}else if(i<5)Action(S().row,i==2?-1:1);else if(i<7){S().section=(S().section+PageCount+(i==5?-1:1))%PageCount;S().row=0;Refresh();}else Hide();}S().keys[i]=down[i];}}
-void Click(int x,int y,int width,int height){const float scale=RuntimeHudScale();if(width<=0||height<=0||!(scale>0))return;float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,xx,yy);
+void Click(int x,int y,int width,int height){const float scale=RuntimeHudScale();if(width<=0||height<=0||!(scale>0))return;float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,false,xx,yy);
     const int code=gameprefs::EditorHit(PanelButtons(),xx,yy);
     if(code){Pressed(code);return;}
     const int row=gameprefs::EditorRowAt(yy,static_cast<int>(PanelRows().size()));

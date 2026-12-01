@@ -35,12 +35,13 @@ try {
         'void ApplyRadarColours(','void AdoptLegacyRadar(') @() 'camera_radar.inc'
     Extract $PrefsHostSource @('bool ApplyGridDensity(') @('void ApplyRaceProfiles(') 'camera_radar_grid.inc'
     Extract $PrefsHostSource @('float Now(','std::string ValueText(','void ShowValues(','void SetStatus(const std::string &text) {',
-        'bool Make(','void Press(','void Reset(','void ShowPick(','void ShowHelp(','int Act(','bool Show(','void Hide(','bool Shown(',
+        'bool Make(','void Press(','void Reset(','void ShowPick(','void ShowHelp(','int Act(','bool ShowScaled(','bool Show(','void Hide(','bool Shown(',
         'int Click(','float LiveValue(') @('void ShowRacePreviewText(','void Drag(') 'camera_prefs_host.inc'
     Extract $CursorSource @('struct Click','struct State','State &Shared(','unsigned ButtonOf(',
         'LRESULT CALLBACK MouseHook(','bool TakeClick(','void Stop(') @('bool HeldPointer(') 'camera_cursor.inc'
     $features=''
     if($radarSwitch){$features+="#define VRV_HAS_SHARED_RADAR_SWITCH 1`n"}
+    if($prefsText.Contains('IFace_ExecScaled(')){$features+="#define VRV_HAS_SCALED_PREFS_PANEL 1`n"}
     if([IO.File]::ReadAllText($PrefsHostSource).Contains('void Drag(')){$features+="#define VRV_HAS_PREF_DRAG 1`n"}
     if([IO.File]::ReadAllText($CursorSource).Contains('bool HeldPointer(')){$features+="#define VRV_HAS_HELD_POINTER 1`n"}
     [IO.File]::WriteAllText((Join-Path $work 'camera_features.inc'),$features,[Text.Encoding]::ASCII)

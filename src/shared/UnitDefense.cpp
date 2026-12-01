@@ -3555,15 +3555,15 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 	const float repairRatio=(m_RepairRatio > 0.0f) ? vrv::orders::TeamPercent(GetTeamNum(U.h),1,m_RepairRatio) : 0.0f;
 	const bool usesAmmo = GetMaxAmmo(U.h) > 0.0f;
 	const float ammo = usesAmmo ? GetAmmo(U.h) : 1.0f;
-	const bool needHealth = U.role==ROLE_BASE ? health<kREPAIRED : (repairRatio > 0.0f) && (health < repairRatio);
+	const bool needHealth = U.role==ROLE_BASE ? health<kREPAIRED : (repairRatio > 0.0f) && (health <= repairRatio);
 	const bool lowAmmo = usesAmmo && (ammo <= kLOW_AMMO_RATIO);
 	const bool needAmmo = usesAmmo && (lowAmmo || (U.state==STATE_REPAIR && ammo<0.85f));
 	// No resupply object yet: keep Defend, wait on safe friendly ground and
 	// retry. Returning false here let an empty scout keep issuing Attack.
 	if(U.state==STATE_REPAIR && U.repairSpot==0)
 	{
-		if(!needAmmo) {U.state=STATE_PATROL;U.nextPatrol=0;U.repairRetry=0;return false;}
-		if(m_Turn<U.repairRetry && lowAmmo) return true;
+		if(!needHealth && !needAmmo) {U.state=STATE_PATROL;U.nextPatrol=0;U.repairRetry=0;return false;}
+		if(m_Turn<U.repairRetry) return true;
 		U.state=STATE_PATROL;U.repairRetry=0;
 	}
 	if(U.state != STATE_REPAIR)
@@ -3578,7 +3578,7 @@ bool UnitDefense::UpdateRepair(int u, int TPS)
 		if(spot == 0)
 		{
 			U.repairRetry = m_Turn + kREPAIR_RETRY_SECONDS * TPS;
-			if(lowAmmo)
+			if(needHealth || lowAmmo)
 			{
 				U.state=STATE_REPAIR;U.repairSpot=0;U.target=U.respondPost=0;U.respondBase=false;
 				U.repairRetry=m_Turn+kREPAIR_AGAIN_SECONDS*TPS;

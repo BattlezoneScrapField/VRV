@@ -21,9 +21,17 @@ try {
     $apply=Extract $source 'void UnitOrders::ApplyWaypointNetPacket('
     $process=Extract $source 'void UnitOrders::ProcessSatelliteWaypoints('
     $simulation=Extract $process 'if(!IsNetworkOn() || GetCurWorld() == 0)'
+    if($source.Contains('void UnitOrders::ApplyFormationOrder(')){
+        $apply+="`n"+(Extract $source 'void UnitOrders::ApplyFormationOrder(')
+        $apply="#define VRV_TEST_FORMATION_ORDERS`n"+$apply
+    }
     $body=$apply+"`nvoid UnitOrders::Run(int TPS){`nconst int localTeam=GetLocalPlayerTeamNumber();`n"+$simulation+"`n}`n"
+    if($apply.Contains('marker::NoteGroundOrder')){$body="#define VRV_TEST_GROUND_ORDER_PACKET`n"+$body}
     [IO.File]::WriteAllText((Join-Path $work 'satellite_orders_impl.inc'),$body,[Text.UTF8Encoding]::new($false))
-    if($HeaderSource){Copy-Item -LiteralPath $HeaderSource -Destination (Join-Path $work 'SatelliteRts.h')}
+    if($HeaderSource){
+        Copy-Item -LiteralPath $HeaderSource -Destination (Join-Path $work 'SatelliteRts.h')
+        Copy-Item -LiteralPath (Join-Path $repo 'src/shared/OrderFormation.h') -Destination $work
+    }
     $vcvars=$env:VCVARS
     if(-not $vcvars){
         $vswhere=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'

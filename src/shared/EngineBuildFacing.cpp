@@ -1,5 +1,7 @@
 #include "EngineBuildFacing.h"
+#include "ConstructorScout.h"
 #include "EngineMessages.h"
+#include "MenuKeysSites.h"
 #include <cmath>
 
 namespace vrv { namespace buildfacing {
@@ -105,7 +107,143 @@ bool Patch(unsigned char* call,const void* target)
     const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
     DWORD ignored=0;return VirtualProtect(call,5,old,&ignored)!=FALSE && flushed;
 }
+constexpr unsigned kSNAP = 0x270a63, kORIENT = 0x26a6c6;
+enum class BuildClass { TrackedPreview, HoverPreview, TrackedOrder, HoverOrder, Eax, Edi };
+struct SnapSite { unsigned rva; BuildClass target; const char* arguments; };
+const SnapSite kSNAP_SITES[] = {
+    {0xbab16, BuildClass::TrackedPreview, "ff b1 10 17 00 00 8b d0 8b ce"},
+    {0x13aeaa, BuildClass::HoverPreview, "ff b1 10 17 00 00 8b d0 8b ce"},
+    {0xbe800, BuildClass::Eax, "ff b0 10 17 00 00 89 4c 24 6c 8b ce"},
+    {0x149295, BuildClass::Eax, "ff b0 10 17 00 00 89 4c 24 6c 8b ce"},
+    {0xbea41, BuildClass::TrackedOrder, "ff b2 10 17 00 00 8b 92 9c 01 00 00 8b cf"},
+    {0x148af1, BuildClass::HoverOrder, "ff b2 10 17 00 00 8b 92 9c 01 00 00 8b cf"},
+    {0x1788df, BuildClass::Edi, "ff b7 10 17 00 00 8b 97 9c 01 00 00 8d 8e 10 0a 00 00"},
+    {0x17a8b4, BuildClass::Edi, "ff b7 10 17 00 00 8b 97 9c 01 00 00 8d 8e 40 09 00 00"},
+};
+unsigned char* scoutImage = nullptr;
+void* snapToGrid = nullptr;
+using OrientFn = void (__fastcall*)(float*);
+OrientFn orient = nullptr;
+
+struct SnapCall {
+    const unsigned char* edi;
+    const unsigned char* esi;
+    unsigned ebp, esp, ebx, edx;
+    float* pose;
+    const unsigned char* eax;
+    unsigned flags;
+    const unsigned char* returnAddress;
+};
+static_assert(offsetof(SnapCall,returnAddress) == 0x24);
+
+const unsigned char* ProductAt(const unsigned char* rig, unsigned offset)
+{
+    if(!vrv::messages::Readable(rig,offset+sizeof(void*))) return nullptr;
+    return *reinterpret_cast<const unsigned char* const*>(rig+offset);
 }
+
+const unsigned char* BuildProduct(const SnapCall& call, BuildClass target)
+{
+    switch(target) {
+    case BuildClass::TrackedPreview: return ProductAt(call.edi,0xa04);
+    case BuildClass::HoverPreview: return ProductAt(call.edi,0x934);
+    case BuildClass::TrackedOrder: return ProductAt(call.esi,0x93c);
+    case BuildClass::HoverOrder: return ProductAt(call.esi,0xa0c);
+    case BuildClass::Eax: return call.eax;
+    case BuildClass::Edi: return call.edi;
+    }
+    return nullptr;
+}
+
+bool OrdinaryScout(const unsigned char* product)
+{
+    if(!vrv::messages::Readable(product,0x78)) return false;
+    const char* name = reinterpret_cast<const char*>(product+0x68);
+    if(!memchr(name,'\0',16) || !name[0]) return false;
+    const char* kind = name+1;
+    return vrv::constructorscout::IsAlias(name) || !_stricmp(kind,"vscout") || !_stricmp(kind,"vscout_vsr") ||
+        !_stricmp(kind,"vscout.odf") || !_stricmp(kind,"vscout_vsr.odf");
+}
+
+bool __cdecl OrientScout(const SnapCall* call)
+{
+    if(!scoutImage) return false;
+    for(const auto& site : kSNAP_SITES) {
+        if(call->returnAddress != scoutImage+site.rva+5) continue;
+        // Keep native rotation. The grid helper also changes X/Z, which
+        // ordinary scouts do not need for a building footprint.
+        const auto* product=BuildProduct(*call,site.target);
+        if(!OrdinaryScout(product)) return false;
+        const float height=call->pose[13];
+        orient(call->pose);
+        if(vrv::constructorscout::IsAlias(reinterpret_cast<const char*>(product+0x68))) {
+            vrv::constructorscout::LevelPose(call->pose);
+            if(std::isfinite(height) && height>call->pose[13]) call->pose[13]=height;
+        }
+        return true;
+    }
+    return false;
+}
+
+__declspec(naked) void SnapScout()
+{
+    __asm {
+        pushfd
+        pushad
+        mov ebx,esp
+        sub esp,0x210
+        and esp,-16
+        fxsave [esp]
+        push ebx
+        call OrientScout
+        add esp,4
+        test al,al
+        jz stock
+        fxrstor [esp]
+        mov esp,ebx
+        popad
+        popfd
+        ret
+    stock:
+        fxrstor [esp]
+        mov esp,ebx
+        popad
+        popfd
+        jmp dword ptr [snapToGrid]
+    }
+}
+}
+
+const char* InstallScoutPlacement(HMODULE module)
+{
+    if(scoutImage) return "active";
+    auto* candidate = vrv::messages::VerifiedImage(module);
+    if(!candidate) return "unavailable (engine identity)";
+    using vrv::menukeys::BytesMatch;
+    if(!BytesMatch(candidate+kSNAP,"55 8b ec 83 e4 f8 83 ec 44 53 56 57") ||
+        !BytesMatch(candidate+kORIENT,"55 8b ec 83 ec 0c 56 8b f1 51 51"))
+        return "unavailable (grid helper signature)";
+    for(const auto& site : kSNAP_SITES) {
+        const auto length = (strlen(site.arguments)+1)/3;
+        if(!BytesMatch(candidate+site.rva-length,site.arguments) ||
+            !vrv::menukeys::CallsTo(candidate,site.rva,kSNAP))
+            return "unavailable (construction grid site)";
+    }
+    HMODULE pinned = nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+        reinterpret_cast<LPCWSTR>(&SnapScout),&pinned)) return "unavailable (module lifetime)";
+    snapToGrid = candidate+kSNAP;
+    orient = reinterpret_cast<OrientFn>(candidate+kORIENT);
+    for(const auto& site : kSNAP_SITES) {
+        if(!Patch(candidate+site.rva,&SnapScout)) {
+            // Any installed thunk still falls through to the stock helper.
+            return "unavailable (construction grid patch)";
+        }
+    }
+    scoutImage = candidate;
+    return "active";
+}
+
 const char* Install(HMODULE module)
 {
     if(image)return "active";

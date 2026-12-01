@@ -25,7 +25,7 @@ try {
     if($orders.Contains('static const char *AutoBuildItem(')) { $impl+="`n"+(Method $orders 'static const char *AutoBuildItem(') }
     foreach($signature in @('static bool IsClass(', 'void UnitOrders::ResetTail(', 'Handle UnitOrders::BuildProducer(',
         'int UnitOrders::CountScavengers(',
-        'static bool ProductionMenuWait(', 'static bool ProducerIdle(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
+        'static bool ProductionMenuWait(', 'static bool ProductionDoneWait(', 'static bool ProducerIdle(', 'void UnitOrders::AutoBuildStep(', 'void UnitOrders::AutoBuildDone(', 'void UnitOrders::UpdateBaseNav(',
         'void UnitOrders::AutoPods(', 'void UnitOrders::AutoPodDone(', 'void UnitOrders::ToggleAutoPods(',
         'void UnitOrders::ExchangeAutomation(', 'void UnitOrders::NetworkAutomationStep(')) {
         $impl+="`n"+(Method $orders $signature)

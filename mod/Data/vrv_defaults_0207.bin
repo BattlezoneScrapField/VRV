@@ -17,7 +17,7 @@ gameprefs.Play_CockpitRadarXMult 0.00
 gameprefs.Play_CockpitRadarYDiff 49.90
 gameprefs.Play_CockpitRadarYMult 1.00
 gameprefs.Play_CockpitTimerPosX 309.90
-gameprefs.Play_CockpitTimerPosY 48.90
+gameprefs.Play_CockpitTimerPosY 38.90
 gameprefs.Play_MapRadarHeight 208
 gameprefs.Play_MapRadarWidth 218
 gameprefs.Play_MapRadarXDiff 30.40

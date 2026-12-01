@@ -20,6 +20,7 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -265,15 +266,43 @@ struct MidFunctionObserver6 {
 };
 
 struct OverlayUnitPath {
+    enum PathKind { PathNormal, PathPool, PathBuild };
     struct Route {
         unsigned char count = 0;
+        bool          straight = true;
         Vec3          points[kOverlayRoutePoints] = {};
     };
     int          unit      = 0;
     int          count     = 0;
     UnitRole     role      = UNIT_COMBAT;
+    bool         direct    = false;
+    PathKind     kind      = PathNormal;
     WaypointNode nodes[16] = {};
     Route        routes[16] = {};
+};
+
+struct GroundOrderWatch {
+    struct Unit {
+        Handle handle = 0;
+        int command = CMD_NONE;
+        Handle target = 0;
+        vrv::marker::Point point{};
+    };
+    vrv::marker::Point requested{};
+    std::array<Unit, formation::kMaxUnits> units{};
+    formation::Order order = formation::Move;
+    bool hasRequested = true;
+    bool repeat = false;
+    int count = 0;
+    std::uint64_t at = 0;
+};
+
+struct OrderCue {
+    enum Kind { Attack, Follow, Pool, Build, Scavenger };
+    Handle unit, target;
+    Kind kind;
+    UnitRole role = UNIT_COMBAT;
+    Vec3 pos{}; // Build: the site when no target handle names it
 };
 
 struct RuntimeHostState {
@@ -306,6 +335,10 @@ struct RuntimeHostState {
     bool                 prevRmbDown          = false;
     bool                 prevMmbDown          = false;
     bool                 prevEscDown          = false;
+    bool                 groundOrderSpaceDown = false;
+    std::atomic<std::uint64_t> groundOrderSpaceQueuedAt{0};
+    std::atomic<bool>    groundOrderSpaceCtrl{false};
+    GroundOrderWatch     groundOrder;
     ShiftClickGesture    shiftClick;
     HostOrderRequest     shiftClickReq        = {};
     SelectionKeeper      keeper;
@@ -316,6 +349,11 @@ struct RuntimeHostState {
     HostOrderRequest     requests[16]     = {};
     int                  reqHead          = 0;
     int                  reqCount         = 0;
+    struct VrvGotoRecord { Handle unit = 0; Vec3 pos{}; std::uint64_t at = 0; };
+    VrvGotoRecord        recentVrvGotos[64] = {};
+    int                  recentVrvGotoNext  = 0;
+    Vec3                 lastFormationOrigin = {};
+    std::uint64_t        lastFormationOriginAt = 0;
 
     std::atomic<bool>    comBunkerKey4Enabled{false};
     std::atomic<bool>    comBunkerTogglePending{false};
@@ -328,6 +366,11 @@ struct RuntimeHostState {
     OverlayUnitPath      overlayPaths[64] = {};
     int                  overlayCount     = 0;
     int                  overlayTeam      = 1;
+    std::vector<formation::Slot> formationPlaces;
+    std::vector<OrderCue> orderCues;
+    std::vector<PoolOrderCue> poolOrders;
+    unsigned routeBudget = 0;
+    unsigned routeGeneration = 0;
 
     float              (*prefReader)(const char *) = nullptr;
     bool                 fallbackLoaded   = false;
@@ -340,6 +383,9 @@ struct RuntimeHostState {
         pendingRmbClickOrder = false;
         pendingRmbShift = false;
         pendingRmbAlt = false;
+        groundOrder.count = 0;
+        groundOrderSpaceDown = false;
+        groundOrderSpaceQueuedAt.store(0, std::memory_order_relaxed);
         camSynced = false;
         lastFocusValid = false;
         wheelNotchQ120.store(0, std::memory_order_relaxed);
@@ -530,6 +576,21 @@ ContextSnapshot CaptureContext(unsigned char *image) {
 void PushOrderRequest(const HostOrderRequest &req) {
     RuntimeHostState &h = Host();
     std::lock_guard<std::mutex> lock(h.reqMutex);
+    // A newer ground formation replace supersedes any unconsumed older ground
+    // replace already queued, preventing rapid Space/click spam from replaying
+    // a stale destination after the latest order.
+    if (req.kind == HREQ_WAYPOINT_REPLACE && req.targetHandle == 0 && h.reqCount > 0) {
+        HostOrderRequest kept[16] = {};
+        int keptCount = 0;
+        for (int i = 0; i < h.reqCount; ++i) {
+            const auto &old = h.requests[(h.reqHead + i) % 16];
+            if (old.kind == HREQ_WAYPOINT_REPLACE && old.targetHandle == 0) continue;
+            kept[keptCount++] = old;
+        }
+        for (int i = 0; i < keptCount; ++i) h.requests[i] = kept[i];
+        h.reqHead = 0;
+        h.reqCount = keptCount;
+    }
     if (h.reqCount >= 16) {
         h.reqHead = (h.reqHead + 1) % 16;
         --h.reqCount;
@@ -695,6 +756,207 @@ bool ReadCursorGroundOrTarget(unsigned char *image, Vec3 &outGround, int &outHan
     return false;
 }
 
+// FPS-view reticle terrain raycast when kRvaTerrainHitValid (Satellite pick)
+// is unavailable. Reads the same live camera record as KeepObjectsInView.
+bool RaycastReticleGround(unsigned char *image, Vec3 &outGround) {
+    outGround = {};
+    if (!image) return false;
+    const bool live = image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    const auto *camera = *reinterpret_cast<const unsigned char *const *>(image + kRvaCameraRecord);
+    if (!camera || (live ? (reinterpret_cast<std::uintptr_t>(camera) < 0x10000u) : !vrv::messages::Readable(camera, 0x90)))
+        return false;
+    Vec3 camDir{}, camPos{};
+    std::memcpy(&camDir, camera + 0x70, sizeof(camDir));
+    std::memcpy(&camPos, camera + 0x80, sizeof(camPos));
+    const float len = std::sqrt(camDir.x * camDir.x + camDir.y * camDir.y + camDir.z * camDir.z);
+    if (!std::isfinite(len) || len < 0.01f || !std::isfinite(camPos.x) || !std::isfinite(camPos.y) || !std::isfinite(camPos.z))
+        return false;
+    camDir.x /= len; camDir.y /= len; camDir.z /= len;
+    float prevT = 4.0f;
+    for (float t = 4.0f; t <= 500.0f; t += 3.0f) {
+        const float px = camPos.x + camDir.x * t;
+        const float py = camPos.y + camDir.y * t;
+        const float pz = camPos.z + camDir.z * t;
+        const float floorY = TerrainFindFloor(px, pz);
+        if (std::isfinite(floorY) && py - floorY <= 0.0f) {
+            float lo = prevT, hi = t;
+            for (int k = 0; k < 6; ++k) {
+                const float mid = 0.5f * (lo + hi);
+                const float mx = camPos.x + camDir.x * mid;
+                const float my = camPos.y + camDir.y * mid;
+                const float mz = camPos.z + camDir.z * mid;
+                const float fy = TerrainFindFloor(mx, mz);
+                if (std::isfinite(fy) && my - fy > 0.0f) lo = mid; else hi = mid;
+            }
+            const float hitT = 0.5f * (lo + hi);
+            outGround.x = camPos.x + camDir.x * hitT;
+            outGround.z = camPos.z + camDir.z * hitT;
+            outGround.y = TerrainFindFloor(outGround.x, outGround.z);
+            return std::isfinite(outGround.x) && std::isfinite(outGround.y) && std::isfinite(outGround.z);
+        }
+        prevT = t;
+    }
+    return false;
+}
+
+GroundOrderWatch::Unit GroundOrderOf(Handle handle) {
+    const Vector where = GetCurrentCommandWhere(handle);
+    return {handle, GetCurrentCommand(handle), GetCurrentWho(handle), {where.x, where.y, where.z}};
+}
+
+bool IsRecentVrvGoto(Handle unit, vrv::marker::Point pt, std::uint64_t now) {
+    RuntimeHostState &h = Host();
+    {
+        std::lock_guard<std::mutex> lock(h.reqMutex);
+        for (const auto &rec : h.recentVrvGotos) {
+            if (rec.unit != unit || rec.at == 0 || now < rec.at || now - rec.at > 6000) continue;
+            const float dx = rec.pos.x - pt.x, dz = rec.pos.z - pt.z;
+            if (dx * dx + dz * dz <= 6.25f) return true;
+        }
+    }
+    for (const auto &slot : h.formationPlaces) {
+        if (slot.unit == unit) {
+            const float dx = slot.destination.x - pt.x, dz = slot.destination.z - pt.z;
+            if (dx * dx + dz * dz <= 4.0f) return true;
+        }
+    }
+    return false;
+}
+
+void ObserveGroundOrder(GroundOrderWatch& watch, std::uint64_t now) {
+    if(watch.count == 0) return;
+    if(now - watch.at > 1000) {
+        watch.count = 0;
+        return;
+    }
+    Vec3 prevOrigin{};
+    bool hasPrevOrigin = false;
+    {
+        RuntimeHostState &h = Host();
+        std::lock_guard<std::mutex> lock(h.reqMutex);
+        if(h.lastFormationOriginAt != 0 && now >= h.lastFormationOriginAt && now - h.lastFormationOriginAt <= 1500) {
+            prevOrigin = h.lastFormationOrigin;
+            hasPrevOrigin = true;
+        }
+    }
+    const auto isStaleOrigin = [&](vrv::marker::Point pt) {
+        if(!hasPrevOrigin) return false;
+        const float dx = prevOrigin.x - pt.x, dz = prevOrigin.z - pt.z;
+        if(dx * dx + dz * dz > 16.0f) return false;
+        if(watch.order == formation::ForcedMove) return false;
+        if(watch.hasRequested && vrv::marker::NearGround(pt, watch.requested, 16.0f)) return false;
+        return true;
+    };
+    struct Sample {
+        GroundOrderWatch::Unit after{};
+        bool alive = false;
+        bool ground = false;
+        bool changed = false;
+        bool vrvOwn = false;
+        bool staleOrigin = false;
+    };
+    std::array<Sample, formation::kMaxUnits> samples{};
+    int aliveCount = 0;
+    for(int i = 0; i < watch.count; ++i) {
+        const auto& before = watch.units[i];
+        if(!IsAround(before.handle) || !IsAlive2(before.handle)) continue;
+        ++aliveCount;
+        auto& s = samples[i];
+        s.alive = true;
+        s.after = GroundOrderOf(before.handle);
+        const int cmd = s.after.command;
+        s.ground = !s.after.target && (cmd == CMD_GO || cmd == CMD_DEPLOY ||
+            cmd == CMD_ATTACK || cmd == CMD_DEFEND || cmd == CMD_PATROL) &&
+            std::isfinite(s.after.point.x) && std::isfinite(s.after.point.z);
+        s.changed = !(before.command == s.after.command && before.target == s.after.target &&
+            vrv::marker::NearGround(before.point, s.after.point, 0.05f));
+        s.vrvOwn = (cmd == CMD_GO) && IsRecentVrvGoto(before.handle, s.after.point, now);
+        s.staleOrigin = (cmd == CMD_GO) && isStaleOrigin(s.after.point);
+    }
+
+    int chosen = -1;
+    // Multi-unit consensus: native BZCC group Go To sends 2+ units to the exact
+    // same point, whereas VRV formations give each unit a distinct spaced seat.
+    if(aliveCount >= 2) {
+        int bestAgree = 1;
+        int bestChanged = 0;
+        for(int i = 0; i < watch.count; ++i) {
+            const auto& si = samples[i];
+            if(!si.alive || !si.ground || si.after.command != CMD_GO || si.staleOrigin) continue;
+            int agree = 0, changedAgree = 0, nonVrvAgree = 0;
+            for(int j = 0; j < watch.count; ++j) {
+                const auto& sj = samples[j];
+                if(!sj.alive || !sj.ground || sj.after.command != CMD_GO) continue;
+                if(vrv::marker::NearGround(sj.after.point, si.after.point, 1.5f)) {
+                    ++agree;
+                    if(sj.changed) ++changedAgree;
+                    if(!sj.vrvOwn) ++nonVrvAgree;
+                }
+            }
+            if(agree < 2) continue;
+            if(changedAgree == 0) {
+                const bool nearAim = watch.hasRequested && vrv::marker::NearGround(si.after.point, watch.requested, 16.0f);
+                const bool sameAim = watch.repeat && (nearAim || (watch.order == formation::ForcedMove && !watch.hasRequested));
+                if(!sameAim) continue;
+            }
+            if(nonVrvAgree == 0 && !watch.repeat) continue;
+            if(agree > bestAgree || (agree == bestAgree && changedAgree > bestChanged)) {
+                bestAgree = agree;
+                bestChanged = changedAgree;
+                chosen = i;
+            }
+        }
+    }
+
+    // First staggered unit (or single-unit / non-CMD_GO) path: ignores VRV's
+    // own formation slots and stale delayed CMD_GO from the prior Space press.
+    if(chosen < 0) {
+        for(int i = 0; i < watch.count; ++i) {
+            const auto& s = samples[i];
+            if(!s.alive || !s.ground) continue;
+            if(s.after.command == CMD_GO) {
+                if(s.staleOrigin) continue;
+                if(s.vrvOwn && !(watch.hasRequested && vrv::marker::NearGround(s.after.point, watch.requested, 12.0f)))
+                    continue;
+            }
+            if(!s.changed) {
+                bool converged = false;
+                if(s.after.command == CMD_GO && watch.repeat) {
+                    const bool nearAim = watch.hasRequested && vrv::marker::NearGround(s.after.point, watch.requested, 16.0f);
+                    converged = nearAim || (watch.order == formation::ForcedMove && !watch.hasRequested);
+                }
+                if(!converged) continue;
+            }
+            chosen = i;
+            break;
+        }
+    }
+
+    if(chosen < 0) return;
+    const auto& picked = samples[chosen].after;
+    const vrv::marker::Point targetPt = picked.point;
+    bool pushedFormation = false;
+    if(picked.command == CMD_GO) {
+        HostOrderRequest req{};
+        req.kind = HREQ_WAYPOINT_REPLACE;
+        req.wpKind = watch.order == formation::AttackMove ? WP_ATTACK : WP_MOVE;
+        req.groundOrder = watch.order;
+        req.pos = {targetPt.x, targetPt.y, targetPt.z};
+        for(int n = 0; n < watch.count; ++n) {
+            const Handle u = watch.units[n].handle;
+            if(!IsAround(u) || !IsAlive2(u)) continue;
+            req.units[req.unitCount++] = u;
+        }
+        if(req.unitCount > 0) {
+            PushOrderRequest(req);
+            pushedFormation = true;
+        }
+    }
+    if(!(watch.repeat && pushedFormation))
+        vrv::marker::NoteGroundOrder(targetPt);
+    watch.count = 0;
+}
+
 LRESULT CALLBACK ThreadGetMsgHook(int code, WPARAM wParam, LPARAM lParam) {
     RuntimeHostState &h = Host();
     if (code == HC_ACTION && wParam == PM_REMOVE && lParam != 0) {
@@ -704,6 +966,9 @@ LRESULT CALLBACK ThreadGetMsgHook(int code, WPARAM wParam, LPARAM lParam) {
             if (delta != 0) {
                 h.wheelNotchQ120.fetch_add(static_cast<int>(delta), std::memory_order_relaxed);
             }
+        } else if (msg->message == WM_KEYDOWN && msg->wParam == VK_SPACE && (msg->lParam & 0x40000000) == 0) {
+            h.groundOrderSpaceCtrl.store((GetKeyState(VK_CONTROL) & 0x8000) != 0, std::memory_order_relaxed);
+            h.groundOrderSpaceQueuedAt.store(GetTickCount64(), std::memory_order_release);
         }
     }
     return CallNextHookEx(h.msgHook, code, wParam, lParam);
@@ -730,6 +995,7 @@ void __cdecl OnBeforePlayerWasd() {
     const InputOwner owner = ResolveInputOwner(ctx);
     h.owner = owner;
     const std::uint32_t raw = SamplePhysicalKeys();
+    if ((raw & KM_SPACE) == 0) h.groundOrderSpaceDown = false;
     unsigned orbit = 0;
     for (unsigned i = 0; i < 9; ++i) if (image[kRvaOrbitInput + i]) orbit |= 1u << i;
     if (KeyDown(VK_OEM_PLUS) || KeyDown(VK_ADD)) orbit |= 1u << 6;
@@ -776,6 +1042,14 @@ void __cdecl OnBeforePlayerWasd() {
         if (blocked & KM_D) image[kRvaInputStrafeRight]  = 0;
         if (blocked & KM_A) image[kRvaInputStrafeLeft]   = 0;
     }
+}
+
+formation::Order DefaultGroundOrder(bool ctrlDown) {
+    if (ctrlDown) return formation::ForcedMove;
+    const int mode = static_cast<int>(QueryPref("command.gotomode", 2.0f) + 0.5f);
+    if (mode <= 0) return formation::ForcedMove;
+    if (mode == 1) return formation::Move;
+    return formation::AttackMove;
 }
 
 void HandleSatelliteHotkeys(RuntimeHostState &h, unsigned char *image, const ContextSnapshot &ctx,
@@ -941,9 +1215,15 @@ void HandleSatelliteHotkeys(RuntimeHostState &h, unsigned char *image, const Con
         req.wpKind       = wpKind;
         req.pos          = ground;
         req.targetHandle = target;
-        req.unitCount    = selCount;
-        std::memcpy(req.units, selUnits, sizeof(selUnits));
-        std::memcpy(req.unitPos, selPos, sizeof(selPos));
+        if(!target && wpKind == WP_MOVE)
+            req.groundOrder = DefaultGroundOrder(KeyDown(VK_CONTROL));
+        if(!target && (wpKind == WP_MOVE || wpKind == WP_ATTACK)) {
+            req.unitCount = ReadSelectedUnits(image, req.units, nullptr, formation::kMaxUnits);
+        } else {
+            req.unitCount = selCount;
+            std::memcpy(req.units, selUnits, sizeof(selUnits));
+            std::memcpy(req.unitPos, selPos, sizeof(selPos));
+        }
         PushOrderRequest(req);
     };
 
@@ -1490,6 +1770,8 @@ void __cdecl HookedCommandProcess() {
                     !IsTeamAllied(GetTeamNum(pointed), localTeam) ? WP_ATTACK : WP_MOVE;
                 req.pos = ground;
                 req.targetHandle = req.wpKind == WP_ATTACK ? pointed : 0;
+                if(req.wpKind == WP_MOVE && req.targetHandle == 0)
+                    req.groundOrder = DefaultGroundOrder(KeyDown(VK_CONTROL));
                 req.unitCount = selCount;
                 std::memcpy(req.units, selUnits, sizeof(selUnits));
                 std::memcpy(req.unitPos, selPos, sizeof(selPos));
@@ -1516,6 +1798,8 @@ void __cdecl HookedCommandProcess() {
                                        (pointed > 0 && !IsTeamAllied(GetTeamNum(pointed), localTeam) ? WP_ATTACK : WP_MOVE);
                     req.pos          = ground;
                     req.targetHandle = (req.wpKind == WP_ATTACK) ? pointed : 0;
+                    if(req.wpKind == WP_MOVE && req.targetHandle == 0)
+                        req.groundOrder = DefaultGroundOrder(KeyDown(VK_CONTROL));
                     req.unitCount    = selCount;
                     std::memcpy(req.units, selUnits, sizeof(selUnits));
                     std::memcpy(req.unitPos, selPos, sizeof(selPos));
@@ -1548,6 +1832,8 @@ void __cdecl HookedCommandProcess() {
                                    (pointed > 0 && !IsTeamAllied(GetTeamNum(pointed), localTeam) ? WP_ATTACK : WP_MOVE);
                 req.pos          = ground;
                 req.targetHandle = (req.wpKind == WP_ATTACK) ? pointed : 0;
+                if(req.wpKind == WP_MOVE && req.targetHandle == 0)
+                    req.groundOrder = DefaultGroundOrder(KeyDown(VK_CONTROL));
                 req.unitCount    = selCount;
                 std::memcpy(req.units, selUnits, sizeof(selUnits));
                 std::memcpy(req.unitPos, selPos, sizeof(selPos));
@@ -1579,7 +1865,87 @@ void __cdecl HookedCommandProcess() {
         }
     }
 
+    const bool spaceDown = KeyDown(VK_SPACE);
+    const auto spaceNow = GetTickCount64();
+    const auto queuedAt = h.groundOrderSpaceQueuedAt.exchange(0, std::memory_order_acq_rel);
+    const bool queuedSpace = queuedAt != 0 && spaceNow >= queuedAt && (spaceNow - queuedAt) <= 300;
+    const bool queuedCtrl = queuedSpace && h.groundOrderSpaceCtrl.load(std::memory_order_relaxed);
+    const bool pressedSpace = queuedSpace || (spaceDown && !h.groundOrderSpaceDown);
+    h.groundOrderSpaceDown = spaceDown;
+    const bool orderInput = inSatellite ? h.owner == OWNER_SATELLITE : fpsInput;
+    if(!orderInput) h.groundOrder.count = 0;
+    GroundOrderWatch preSnap{};
+    bool havePreSnap = false;
+    if(orderInput) {
+        const auto now = GetTickCount64();
+        ObserveGroundOrder(h.groundOrder, now);
+        const bool clickOrder = image[kRvaCmdLClick] && !CameraCursorOverUi(image);
+        const bool satDragOrRmb = inSatellite && (image[kRvaCmdRClick] || image[kRvaDragBoxActive]);
+        // Alt is a waypoint queue modifier in Satellite only; in FPS Alt is
+        // commonly bound to Jet and must never disable ground formations.
+        const bool queueGesture = inSatellite ? (KeyDown(VK_SHIFT) || KeyDown(VK_MENU)) : KeyDown(VK_SHIFT);
+        if(!satDragOrRmb && !queueGesture) {
+            int selected[formation::kMaxUnits]{};
+            const int count = ReadSelectedUnits(image, selected, nullptr, formation::kMaxUnits);
+            if(count > 0) {
+                auto fillWatch = [&](GroundOrderWatch &dst, bool repeat, bool ctrl) {
+                    dst = {};
+                    Vec3 hint{};
+                    int ignoredTarget = 0;
+                    if(inSatellite ? ReadCursorGroundOrTarget(image, hint, ignoredTarget) : RaycastReticleGround(image, hint)) {
+                        dst.hasRequested = true;
+                        dst.requested = {hint.x, hint.y, hint.z};
+                    } else {
+                        dst.hasRequested = false;
+                    }
+                    dst.at = now;
+                    dst.repeat = repeat;
+                    dst.order = DefaultGroundOrder(ctrl);
+                    for(int i = 0; i < count; ++i) {
+                        if(selected[i] && IsAlive2(selected[i]) && IsCraftButNotPerson(selected[i]) && !IsPlayer(selected[i]))
+                            dst.units[dst.count++] = GroundOrderOf(selected[i]);
+                    }
+                };
+                if(pressedSpace || clickOrder) {
+                    fillWatch(h.groundOrder, pressedSpace, queuedCtrl || KeyDown(VK_CONTROL));
+                } else if(h.groundOrder.count == 0) {
+                    fillWatch(preSnap, false, KeyDown(VK_CONTROL));
+                    havePreSnap = preSnap.count > 0;
+                }
+            }
+        }
+    }
+
     orig();
+    if(orderInput) {
+        const auto afterNow = GetTickCount64();
+        if(h.groundOrder.count > 0) {
+            ObserveGroundOrder(h.groundOrder, afterNow);
+        } else if(havePreSnap) {
+            // Even when a rapid Space tap or custom binding escapes GetAsyncKeyState,
+            // catch any native ground CMD_GO orig() just wrote—or if orig() closed
+            // selection (deferred native dispatch), arm h.groundOrder so
+            // PollGroundOrderWatch catches the staggered CMD_GO on the next sim tick.
+            bool anyChanged = false;
+            for(int i = 0; i < preSnap.count; ++i) {
+                const auto &before = preSnap.units[i];
+                if(!IsAround(before.handle) || !IsAlive2(before.handle)) continue;
+                const auto after = GroundOrderOf(before.handle);
+                if(!(before.command == after.command && before.target == after.target &&
+                     vrv::marker::NearGround(before.point, after.point, 0.05f))) {
+                    anyChanged = true;
+                    break;
+                }
+            }
+            if(anyChanged) {
+                ObserveGroundOrder(preSnap, afterNow);
+            } else if(*reinterpret_cast<const int *>(image + kRvaSelectedCount) == 0 &&
+                      !KeyDown(VK_TAB) && !KeyDown(VK_ESCAPE) && !KeyDown(VK_RBUTTON)) {
+                h.groundOrder = preSnap;
+                h.groundOrder.at = afterNow;
+            }
+        }
+    }
 
     if(h.productionKeeper.count) {
         if(KeyDown(VK_TAB) || KeyDown(VK_ESCAPE) || KeyDown(VK_RBUTTON) ||
@@ -1598,11 +1964,61 @@ void __cdecl HookedCommandProcess() {
     }
 }
 
+// Pure terrain heightmap at 2 m cell vertices (0x27254d), ignoring building
+// collision roofs so path ribbons and target rings never drape up structures.
+__declspec(noinline) float PathTerrainCell(const void *fn, int gx, int gz) {
+    float height = 0.0f;
+    __asm {
+        mov eax, fn
+        mov ecx, gx
+        mov edx, gz
+        call eax
+        movss height, xmm0
+    }
+    return height;
+}
+
+float PathTerrainHeight(const unsigned char *image, float x, float z) {
+    static const unsigned char *checkedImage = nullptr;
+    static bool directOk = false;
+    if (image && image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr))) {
+        if (checkedImage != image) {
+            constexpr unsigned char sig[] = { 0x56, 0x57, 0x8b, 0xf2, 0x8b, 0xf9, 0xe8 };
+            directOk = vrv::messages::Readable(image + 0x27254d, sizeof(sig)) &&
+                std::memcmp(image + 0x27254d, sig, sizeof(sig)) == 0;
+            checkedImage = image;
+        }
+        if (directOk && std::isfinite(x) && std::isfinite(z)) {
+            const float sx = x * 0.5f, sz = z * 0.5f;
+            if (sx >= -2048.0f && sx < 2047.0f && sz >= -2048.0f && sz < 2047.0f) {
+                const int gx = static_cast<int>(std::floor(sx));
+                const int gz = static_cast<int>(std::floor(sz));
+                if (static_cast<unsigned>(gx + 0x800) <= 0xffeu && static_cast<unsigned>(gz + 0x800) <= 0xffeu) {
+                    const void *fn = image + 0x27254d;
+                    const float h00 = PathTerrainCell(fn, gx, gz);
+                    const float h10 = PathTerrainCell(fn, gx + 1, gz);
+                    const float h01 = PathTerrainCell(fn, gx, gz + 1);
+                    const float h11 = PathTerrainCell(fn, gx + 1, gz + 1);
+                    if (std::isfinite(h00) && std::isfinite(h10) && std::isfinite(h01) && std::isfinite(h11)) {
+                        const float fx = sx - static_cast<float>(gx);
+                        const float fz = sz - static_cast<float>(gz);
+                        const float y = (h00 + (h10 - h00) * fx) * (1.0f - fz) +
+                                        (h01 + (h11 - h01) * fx) * fz;
+                        if (std::isfinite(y)) return y;
+                    }
+                }
+            }
+        }
+    }
+    return TerrainFindFloor(x, z);
+}
+
 // Hook 4: 3D terrain-draped waypoint markers and connecting path ribbons.
 void AppendTerrainQuad(vrv::marker::Mesh &mesh, int texture, unsigned flags,
                        float x0, float z0, float x1, float z1,
                        float x2, float z2, float x3, float z3,
-                       const float rgba[4], float u, float v) {
+                       const float rgba[4], float u, float v,
+                       const float *precomputedYs = nullptr) {
     if (mesh.vertexCount + 4 > static_cast<int>(mesh.vertices.size()) ||
         mesh.indexCount + 6 > static_cast<int>(mesh.indices.size())) {
         if (mesh.vertexCount > 0) {
@@ -1613,12 +2029,19 @@ void AppendTerrainQuad(vrv::marker::Mesh &mesh, int texture, unsigned flags,
     }
     const float xs[4] = { x0, x1, x2, x3 };
     const float zs[4] = { z0, z1, z2, z3 };
+    float ys[4];
+    float minY = 1e30f, maxY = -1e30f;
+    for (int i = 0; i < 4; ++i) {
+        ys[i] = precomputedYs ? precomputedYs[i] : TerrainFindFloor(xs[i], zs[i]);
+        if (!std::isfinite(ys[i])) return;
+        if (ys[i] < minY) minY = ys[i];
+        if (ys[i] > maxY) maxY = ys[i];
+    }
+    if (maxY - minY > 8.0f) return;
     const int base = mesh.vertexCount;
     for (int i = 0; i < 4; ++i) {
-        const float y = TerrainFindFloor(xs[i], zs[i]);
-        if (!std::isfinite(y)) return;
         mesh.vertices[mesh.vertexCount++] = {
-            xs[i], y + 0.30f, zs[i], rgba[0], rgba[1], rgba[2], rgba[3], u, v
+            xs[i], ys[i] + 0.30f, zs[i], rgba[0], rgba[1], rgba[2], rgba[3], u, v
         };
     }
     const int tris[6] = { 0, 1, 2, 0, 2, 3 };
@@ -1644,10 +2067,189 @@ void WaypointColor(WaypointKind kind, float outRgba[4], UnitRole role = UNIT_COM
     }
 }
 
+// The Paths page (Ctrl+. > Paths): the line's look and the units and orders
+// it covers. Read live, so every value applies to the next frame.
+struct PathLook {
+    int show = 2, colour = 0, sat = 100, alpha = 68, width = 100;
+    int style = 0, end = 1, endSize = 2, idleAlpha = 45;
+    int endColour = 0, endAlpha = 85;
+    int movePaths = 1, attackPaths = 1, queuedPaths = 1;
+    int combat = 1, service = 1, scav = 1, builders = 1;
+    int buildPaths = 1, poolPaths = 1;
+    int rings = 2, attackRing = 1, followRing = 1, buildRing = 1, poolRing = 1, scavRing = 1;
+    int ringColour = 0, ringAlpha = 100, ringIdleAlpha = 100, ringSize = 100, allies = 1;
+    int RuleFor(UnitRole role) const {
+        switch(role) {
+        case UNIT_COMBAT:    return combat;
+        case UNIT_SERVICE:   return service;
+        case UNIT_SCAVENGER: return scav;
+        case UNIT_UTILITY:   return builders;
+        default:             return 0;
+        }
+    }
+    bool Wants(UnitRole role) const { return RuleFor(role) != 0; }
+};
+
+PathLook ReadPathLook() {
+    PathLook p;
+    const auto pref = [](const char *key, float fallback) {
+        const float v = QueryPref(key, fallback);
+        return std::isfinite(v) ? v : fallback;
+    };
+    const auto rule = [&](const char *key, float fallback) {
+        return (std::clamp)(static_cast<int>(std::lround(pref(key, fallback))), 0, 2);
+    };
+    p.show          = rule("path.show", 2.0f);
+    p.colour        = (std::clamp)(static_cast<int>(std::lround(pref("path.color", 0.0f))), 0, 7);
+    p.sat           = (std::clamp)(static_cast<int>(std::lround(pref("path.sat", 100.0f))), 0, 200);
+    p.alpha         = (std::clamp)(static_cast<int>(std::lround(pref("path.alpha", 68.0f))), 0, 100);
+    p.width         = (std::clamp)(static_cast<int>(std::lround(pref("path.width", 100.0f))), 10, 200);
+    p.style         = (std::clamp)(static_cast<int>(std::lround(pref("path.style", 0.0f))), 0, 3);
+    p.end           = (std::clamp)(static_cast<int>(std::lround(pref("path.end", 1.0f))), 0, 3);
+    p.endSize       = (std::clamp)(static_cast<int>(std::lround(pref("path.endsize", 2.0f))), 1, 8);
+    p.idleAlpha     = (std::clamp)(static_cast<int>(std::lround(pref("path.idlealpha", 45.0f))), 10, 100);
+    p.endColour     = (std::clamp)(static_cast<int>(std::lround(pref("path.endcolor", 0.0f))), 0, 7);
+    p.endAlpha      = (std::clamp)(static_cast<int>(std::lround(pref("path.endalpha", 85.0f))), 10, 100);
+    p.movePaths     = pref("path.move", 1.0f) > 0.5f;
+    p.attackPaths   = pref("path.attack", 1.0f) > 0.5f;
+    p.queuedPaths   = pref("path.queued", 1.0f) > 0.5f;
+    p.combat        = rule("path.combat", 1.0f);
+    p.service       = rule("path.service", 1.0f);
+    p.scav          = rule("path.scav", 1.0f);
+    p.builders      = rule("path.builders", 1.0f);
+    p.buildPaths    = rule("path.buildpaths", 1.0f);
+    p.poolPaths     = rule("path.pool", 1.0f);
+    p.rings         = rule("path.rings", 2.0f);
+    p.attackRing    = rule("path.attackring", 1.0f);
+    p.followRing    = rule("path.followring", 1.0f);
+    p.buildRing     = rule("path.buildring", 1.0f);
+    p.poolRing      = rule("path.poolring", 1.0f);
+    p.scavRing      = rule("path.scavring", 1.0f);
+    p.ringColour    = (std::clamp)(static_cast<int>(std::lround(pref("path.ringcolor", 0.0f))), 0, 7);
+    p.ringAlpha     = (std::clamp)(static_cast<int>(std::lround(pref("path.ringalpha", 100.0f))), 10, 100);
+    p.ringIdleAlpha = (std::clamp)(static_cast<int>(std::lround(pref("path.ringidle", 100.0f))), 10, 100);
+    p.ringSize      = (std::clamp)(static_cast<int>(std::lround(pref("path.ringsize", 100.0f))), 25, 200);
+    p.allies        = pref("path.allies", 1.0f) > 0.5f;
+    return p;
+}
+
+void ApplyColourPalette(float rgba[4], int colour, int sat, int alpha) {
+    static const float kCOLOURS[8][3] = {
+        {}, // Kind: WaypointColor's own
+        { 1.00f, 1.00f, 1.00f }, { 0.20f, 1.00f, 0.32f }, { 0.20f, 0.85f, 1.00f },
+        { 1.00f, 0.85f, 0.20f }, { 1.00f, 0.24f, 0.18f }, { 1.00f, 0.55f, 0.15f },
+        { 0.72f, 0.40f, 1.00f },
+    };
+    if(colour > 0 && colour < 8) {
+        rgba[0] = kCOLOURS[colour][0];
+        rgba[1] = kCOLOURS[colour][1];
+        rgba[2] = kCOLOURS[colour][2];
+    }
+    const float luma = 0.299f * rgba[0] + 0.587f * rgba[1] + 0.114f * rgba[2];
+    const float s = static_cast<float>(sat) / 100.0f;
+    for(int i = 0; i < 3; ++i)
+        rgba[i] = (std::clamp)(luma + (rgba[i] - luma) * s, 0.0f, 1.0f);
+    rgba[3] = (std::clamp)(rgba[3] * (static_cast<float>(alpha) / 100.0f), 0.0f, 1.0f);
+}
+
+void PathColour(float rgba[4], const PathLook &look) {
+    ApplyColourPalette(rgba, look.colour, look.sat, look.alpha);
+}
+
+// An end marker of the Paths page's shape, laid on the terrain: a diamond, a
+// circle (an eight-sided fan) or a square.
+void AppendTerrainMark(vrv::marker::Mesh &mesh, int texture, unsigned flags,
+                       float cx, float cz, float r, int style,
+                       const float rgba[4], float u, float v)
+{
+    if(style <= 0 || !(r > 0.0f)) return;
+    const int neededVerts = style == 2 ? 9 : 4;
+    const int neededIndices = style == 2 ? 24 : 6;
+    if(mesh.vertexCount + neededVerts > static_cast<int>(mesh.vertices.size()) ||
+       mesh.indexCount + neededIndices > static_cast<int>(mesh.indices.size())) {
+        if(mesh.vertexCount > 0) vrv::marker::Submit(mesh, texture, flags);
+        mesh.vertexCount = 0;
+        mesh.indexCount = 0;
+    }
+    float xs[9], zs[9];
+    int count = 4;
+    if(style == 2) {
+        count = 9;
+        xs[0] = cx; zs[0] = cz;
+        for(int i = 0; i < 8; ++i) {
+            const float a = static_cast<float>(i) * 6.283185307f / 8.0f;
+            xs[i + 1] = cx + std::cos(a) * r;
+            zs[i + 1] = cz + std::sin(a) * r;
+        }
+    } else if(style == 3) {
+        xs[0] = cx - r; zs[0] = cz - r;
+        xs[1] = cx + r; zs[1] = cz - r;
+        xs[2] = cx + r; zs[2] = cz + r;
+        xs[3] = cx - r; zs[3] = cz + r;
+    } else {
+        xs[0] = cx;     zs[0] = cz - r;
+        xs[1] = cx + r; zs[1] = cz;
+        xs[2] = cx;     zs[2] = cz + r;
+        xs[3] = cx - r; zs[3] = cz;
+    }
+    float ys[9];
+    float minY = 1e30f, maxY = -1e30f;
+    const unsigned char *image = Host().image;
+    for(int i = 0; i < count; ++i) {
+        ys[i] = PathTerrainHeight(image, xs[i], zs[i]);
+        if(!std::isfinite(ys[i])) return;
+        if(ys[i] < minY) minY = ys[i];
+        if(ys[i] > maxY) maxY = ys[i];
+    }
+    if(maxY - minY > 8.0f) return;
+    const int base = mesh.vertexCount;
+    for(int i = 0; i < count; ++i)
+        mesh.vertices[mesh.vertexCount++] = { xs[i], ys[i] + 0.30f, zs[i], rgba[0], rgba[1], rgba[2], rgba[3], u, v };
+    if(style == 2) {
+        for(int i = 0; i < 8; ++i) {
+            mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base);
+            mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base + 1 + i);
+            mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base + 1 + (i + 1) % 8);
+        }
+    } else {
+        const int tris[6] = { 0, 1, 2, 0, 2, 3 };
+        for(int idx : tris) mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base + idx);
+    }
+}
+
+bool GroundLegPassable(Vec3 from, Vec3 goal, float maxGrade, float spanLimit, float stepSize) {
+    const float distance = std::sqrt(formation::DistanceSq(from, goal));
+    if(!std::isfinite(distance) || !std::isfinite(goal.y)) return false;
+    const float span = (std::min)(spanLimit, distance);
+    if(span <= 0.1f) return true;
+    const int steps = (std::clamp)(static_cast<int>(std::ceil(span / stepSize)), 1, 128);
+    const float interval = span / steps;
+    float previous = goal.y;
+    for(int i = 1; i <= steps; ++i) {
+        const float t = i * interval / distance;
+        const float y = TerrainFindFloor(goal.x + (from.x - goal.x) * t, goal.z + (from.z - goal.z) * t);
+        if(!std::isfinite(y) || std::abs(y - previous) > interval * maxGrade) return false;
+        previous = y;
+    }
+    return true;
+}
+
+bool UnitSelectedNow(unsigned char *image, Handle unit) {
+    if (!unit) return false;
+    if (IsSelected(unit)) return true;
+    if (!image) return false;
+    const int rawCount = *reinterpret_cast<const int *>(image + kRvaSelectedCount);
+    const int *arr     = reinterpret_cast<const int *>(image + kRvaSelectedUnits);
+    const int limit = rawCount < 0 ? 0 : (rawCount > 255 ? 255 : rawCount);
+    for (int i = 0; i < limit; ++i) {
+        if (arr[i] == unit) return true;
+    }
+    return false;
+}
+
 void __cdecl RenderWaypointOverlays() {
     RuntimeHostState &h = Host();
-    if (!h.image || h.overlayCount <= 0) return;
-    if (ReadLiveSettings().queuePath == 0) return;
+    if (!h.image || (h.overlayCount <= 0 && h.formationPlaces.empty() && h.orderCues.empty())) return;
     if (!vrv::marker::markerImage || !vrv::marker::backend.findSprite) return;
 
     const int spriteCount = *reinterpret_cast<const int *>(vrv::marker::markerImage + 0xa8b2ecc);
@@ -1667,15 +2269,135 @@ void __cdecl RenderWaypointOverlays() {
     const unsigned flags = *reinterpret_cast<const unsigned *>(sprite + 44);
 
     vrv::marker::Mesh mesh;
+    const int team = h.overlayTeam;
+    const auto* image = h.image;
+    if(team <= 0 || team != *reinterpret_cast<const int *>(image + kRvaLocalTeam)) return;
+    const PathLook pathLook = ReadPathLook();
+    if(QueryPref("formation.places", 1.0f) > 0.5f && pathLook.show != 0) {
+        const float r = (std::clamp)(QueryPref("formation.marker", 2.0f), 1.0f, 6.0f);
+        for(const auto& slot : h.formationPlaces) {
+            if(!IsAround(slot.unit) || GetTeamNum(slot.unit) != team) continue;
+            if(pathLook.show == 1 && !UnitSelectedNow(h.image, slot.unit)) continue;
+            const Vec3 p = slot.destination;
+            const float green[] = {0.20f, 1.0f, 0.30f, 0.82f};
+            const float fy[4] = {
+                PathTerrainHeight(image, p.x - r, p.z + r), PathTerrainHeight(image, p.x + r, p.z + r),
+                PathTerrainHeight(image, p.x + r, p.z - r), PathTerrainHeight(image, p.x - r, p.z - r)
+            };
+            AppendTerrainQuad(mesh, texture, flags,
+                p.x-r, p.z+r, p.x+r, p.z+r, p.x+r, p.z-r, p.x-r, p.z-r, green, u, v, fy);
+        }
+        if(mesh.vertexCount > 0) {
+            vrv::marker::Submit(mesh, texture, flags);
+            mesh.vertexCount = mesh.indexCount = 0;
+        }
+    }
+    if(QueryPref("formation.targets", 1.0f) > 0.5f && pathLook.rings != 0) {
+        const float wave = 0.5f + 0.5f * std::sin(float(GetTickCount64() % 2200) * (6.283185307f / 2200.0f));
+        const float sizeScale = static_cast<float>(pathLook.ringSize) / 100.0f;
+        std::set<std::pair<Handle, OrderCue::Kind>> drawn;
+        for(const auto& cue : h.orderCues) {
+            if(!IsAlive2(cue.unit)) continue;
+            const bool hasTarget = cue.target > 0 && IsAround(cue.target);
+            if(cue.kind != OrderCue::Build && !hasTarget) continue;
+            const int owner = GetTeamNum(cue.unit);
+            if(owner != team && (!pathLook.allies || !IsTeamAllied(team, owner))) continue;
+            const int roleRule = pathLook.RuleFor(cue.role);
+            int ringRule = 0;
+            if(cue.kind == OrderCue::Attack) {
+                if(!pathLook.attackRing || !roleRule) continue;
+                ringRule = (std::max)(pathLook.attackRing, roleRule);
+            } else if(cue.kind == OrderCue::Follow) {
+                if(!pathLook.followRing) continue;
+                ringRule = pathLook.followRing;
+            } else if(cue.kind == OrderCue::Build) {
+                if(!pathLook.buildRing || !pathLook.builders) continue;
+                ringRule = (std::max)(pathLook.buildRing, pathLook.builders);
+            } else if(cue.kind == OrderCue::Pool) {
+                if(!pathLook.poolRing || !pathLook.scav) continue;
+                ringRule = (std::max)(pathLook.poolRing, pathLook.scav);
+            } else if(cue.kind == OrderCue::Scavenger) {
+                if(!pathLook.scavRing || !pathLook.scav) continue;
+                ringRule = (std::max)(pathLook.scavRing, pathLook.scav);
+            }
+            const bool selected = (owner == team) && UnitSelectedNow(h.image, cue.unit);
+            const bool forceAlways = (ringRule == 2);
+            if(pathLook.rings == 1 && !selected && !forceAlways) continue;
+            const int command = GetCurrentCommand(cue.unit);
+            if(cue.kind == OrderCue::Follow && (command != CMD_FOLLOW || owner != team ||
+                (!selected && !forceAlways) || GetCurrentWho(cue.unit) != cue.target)) continue;
+            if(cue.kind == OrderCue::Attack && (command != CMD_ATTACK || GetCurrentWho(cue.unit) != cue.target ||
+                !IsAlive2(cue.target) || !IsVisibleTo(cue.target, team))) continue;
+            if(cue.kind == OrderCue::Pool && command != CMD_GO && command != CMD_DEPLOY && command != CMD_UNDEPLOY) continue;
+            if(cue.kind == OrderCue::Scavenger && command != CMD_GO && command != CMD_DEPLOY && command != CMD_UNDEPLOY) continue;
+            if(cue.kind == OrderCue::Build && command != CMD_BUILD && command != CMD_DROPOFF && command != CMD_UPGRADE) continue;
+            if(!drawn.emplace(cue.target, cue.kind).second) continue;
+            Vector p = hasTarget ? GetPosition(cue.target) : GetPosition(cue.unit);
+            if(!hasTarget) { p.x = cue.pos.x; p.y = cue.pos.y; p.z = cue.pos.z; }
+            const float attack[] = {1.0f, 0.08f, 0.06f, 0.94f};
+            const float follow[] = {0.24f, 0.92f, 1.0f, 0.76f};
+            const float pool[] = {1.0f, 0.83f, 0.22f, 0.28f + wave * 0.25f};
+            const float scav[] = {1.0f, 0.86f, 0.28f, 0.45f + wave * 0.30f};
+            const float build[] = {0.40f, 0.84f, 1.0f, 0.82f};
+            const float baseRadius = cue.kind == OrderCue::Pool ? 9.0f + wave * 1.5f :
+                cue.kind == OrderCue::Scavenger ? 4.8f + wave * 0.6f :
+                cue.kind == OrderCue::Build ? (hasTarget && IsBuilding(cue.target) ? 10.0f : 7.0f) : IsBuilding(cue.target) ? 12.0f : 5.0f;
+            const float radius = baseRadius * sizeScale;
+            auto height = [image](float x, float z) { return PathTerrainHeight(image, x, z); };
+            const float* baseColor = cue.kind == OrderCue::Attack ? attack : cue.kind == OrderCue::Follow ? follow :
+                cue.kind == OrderCue::Build ? build : cue.kind == OrderCue::Scavenger ? scav : pool;
+            float color[4] = { baseColor[0], baseColor[1], baseColor[2], baseColor[3] };
+            ApplyColourPalette(color, pathLook.ringColour, pathLook.sat, pathLook.ringAlpha);
+            if(!selected) color[3] *= static_cast<float>(pathLook.ringIdleAlpha) / 100.0f;
+            if(vrv::marker::BuildOrderRing({p.x, p.y, p.z}, radius, color, u, v, height, mesh))
+                vrv::marker::Submit(mesh, texture, flags);
+        }
+        mesh.vertexCount = mesh.indexCount = 0;
+    }
+    const bool queuePaths = QueryPref("sat.qpath", 1.0f) > 0.5f && pathLook.queuedPaths != 0;
+    const bool directPaths = QueryPref("formation.paths", 1.0f) > 0.5f;
+    const int world = *reinterpret_cast<const int *>(image + kRvaCurWorld);
+    const bool inSat = *reinterpret_cast<const std::uint32_t *>(
+        image + kRvaViewModeTable + ((world >= 0 && world < 4) ? world : 0) * 4) == 4u;
+    if(pathLook.show == 0) {
+        if (mesh.vertexCount > 0) vrv::marker::Submit(mesh, texture, flags);
+        return;
+    }
     for (int i = 0; i < h.overlayCount; ++i) {
         const OverlayUnitPath &up = h.overlayPaths[i];
         if (up.unit <= 0 || up.count <= 0 || !IsAround(up.unit)) continue;
-        // Draw queued paths for selected units (or all owned queued units while in Satellite).
-        const int curWorld = *reinterpret_cast<const int *>(h.image + kRvaCurWorld);
-        const bool inSat = (*reinterpret_cast<const std::uint32_t *>(
-            h.image + kRvaViewModeTable + ((curWorld >= 0 && curWorld < 4) ? curWorld : 0) * 4) == 4u);
-        if (!IsSelected(up.unit) && !inSat) continue;
-        const float alphaBoost = IsSelected(up.unit) ? 1.0f : 0.45f;
+        const int owner = GetTeamNum(up.unit);
+        if (owner != team && !(up.kind == OverlayUnitPath::PathPool && pathLook.allies && IsTeamAllied(team, owner))) continue;
+        int pathRule = 0;
+        if (up.kind == OverlayUnitPath::PathPool) {
+            if (!directPaths || !pathLook.poolPaths || !pathLook.scav) continue;
+            pathRule = (std::max)(pathLook.poolPaths, pathLook.scav);
+        } else if (up.kind == OverlayUnitPath::PathBuild) {
+            if (!directPaths || !pathLook.buildPaths || !pathLook.builders) continue;
+            pathRule = (std::max)(pathLook.buildPaths, pathLook.builders);
+        } else if (up.direct) {
+            const int roleRule = pathLook.RuleFor(up.role);
+            if (!directPaths || !roleRule) continue;
+            const bool isAttack = (up.nodes[0].kind == WP_ATTACK);
+            if (isAttack ? !pathLook.attackPaths : !pathLook.movePaths) continue;
+            pathRule = roleRule;
+        } else {
+            const int roleRule = pathLook.RuleFor(up.role);
+            if (!queuePaths || !roleRule) continue;
+            pathRule = roleRule;
+        }
+        const bool selected = (owner == team) && UnitSelectedNow(h.image, up.unit);
+        const bool forceAlways = (pathRule == 2);
+        if (pathLook.show == 1 && !selected && !forceAlways) continue;
+        if (!up.direct && !selected && !inSat && !forceAlways) continue;
+        const float widthScale = static_cast<float>(pathLook.width) / 100.0f;
+        const float alphaBoost = selected ? 1.0f : static_cast<float>(pathLook.idleAlpha) / 100.0f;
+        const int style = pathLook.style;
+        const float dash = style == 1 ? 3.0f : style == 2 ? 0.9f : 3.4f;
+        const float gap = style == 1 ? 2.2f : style == 2 ? 1.8f : 1.4f;
+        const float dot = 0.9f;
+        const float period = style == 3 ? (dash + gap + dot + gap) : (dash + gap);
+        float pattern = 0.0f;
 
         // Subdivided terrain-draped ribbon between two points. The actual
         // engine route is fed through this span by span, so corners and
@@ -1684,54 +2406,88 @@ void __cdecl RenderWaypointOverlays() {
             const float dx = b.x - a.x;
             const float dz = b.z - a.z;
             const float len = std::sqrt(dx * dx + dz * dz);
-            if (len <= 0.75f || len >= 8192.0f) return;
-            const float nx = (dz / len) * 0.35f;
-            const float nz = (-dx / len) * 0.35f;
-            const int segs = len > 96.0f ? 12 : (static_cast<int>(len / 8.0f) + 1);
+            if (len <= 0.75f || len >= 8192.0f) { pattern += len; return; }
+            const float half = (std::clamp)(0.35f * widthScale, 0.04f, 1.5f);
+            const float nx = (dz / len) * half;
+            const float nz = (-dx / len) * half;
+            const int segs = (std::min)(style == 0 ? 128 : 256, static_cast<int>(len / (style == 0 ? 8.0f : 1.2f)) + 1);
+            const float segment = len / static_cast<float>(segs);
             for (int s = 0; s < segs; ++s) {
                 const float t0 = static_cast<float>(s) / static_cast<float>(segs);
                 const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
                 const float ax = a.x + dx * t0, az = a.z + dz * t0;
                 const float bx = a.x + dx * t1, bz = a.z + dz * t1;
-                AppendTerrainQuad(mesh, texture, flags,
-                                  ax - nx, az - nz, ax + nx, az + nz,
-                                  bx + nx, bz + nz, bx - nx, bz - nz,
-                                  lineRgba, u, v);
+                const float phase = style == 0 ? 0.0f : std::fmod(pattern + (static_cast<float>(s) + 0.5f) * segment, period);
+                const bool on = style == 0 ||
+                    (style == 3 ? (phase < dash || (phase >= dash + gap && phase < dash + gap + dot)) : phase < dash);
+                if(on) {
+                    const float ry[4] = {
+                        PathTerrainHeight(image, ax - nx, az - nz), PathTerrainHeight(image, ax + nx, az + nz),
+                        PathTerrainHeight(image, bx + nx, bz + nz), PathTerrainHeight(image, bx - nx, bz - nz)
+                    };
+                    AppendTerrainQuad(mesh, texture, flags,
+                                      ax - nx, az - nz, ax + nx, az + nz,
+                                      bx + nx, bz + nz, bx - nx, bz - nz,
+                                      lineRgba, u, v, ry);
+                }
             }
+            pattern += len;
         };
 
         Vector prev = GetPosition(up.unit);
         for (int n = 0; n < up.count; ++n) {
             const WaypointNode &wp = up.nodes[n];
+            if(wp.kind == WP_FOLLOW || (wp.kind == WP_ATTACK && up.role == UNIT_SCAVENGER)) break;
             Vector goal = { wp.pos.x, wp.pos.y, wp.pos.z };
-            if (wp.target > 0 && IsAround(wp.target)) {
+            if (wp.target > 0) {
+                if(!IsAround(wp.target) || (wp.kind == WP_ATTACK && !IsVisibleTo(wp.target, team))) break;
                 goal = GetPosition(wp.target);
             }
-            float rgba[4] = {};
-            WaypointColor(wp.kind, rgba, up.role);
+            float baseRgba[4] = {};
+            WaypointColor(wp.kind, baseRgba, up.role);
+            float rgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
+            PathColour(rgba, pathLook);
             rgba[3] *= alphaBoost;
-            float lineRgba[4] = { rgba[0], rgba[1], rgba[2], rgba[3] * 0.68f };
+            float lineRgba[4] = { rgba[0], rgba[1], rgba[2], rgba[3] };
 
             const OverlayUnitPath::Route &route = up.routes[n];
             if (route.count >= 2) {
-                for (int r = 0; r < route.count; ++r) {
+                // Skip leading route points the craft has already driven past
+                // since the last publish, so the line never hooks backwards.
+                int startIdx = 0;
+                if (n == 0) {
+                    while (startIdx < route.count) {
+                        const Vec3 &pt = route.points[startIdx];
+                        const Vec3 next = (startIdx + 1 < route.count)
+                            ? route.points[startIdx + 1]
+                            : Vec3{ goal.x, goal.y, goal.z };
+                        const float ux = prev.x - pt.x, uz = prev.z - pt.z;
+                        const float distSq = ux * ux + uz * uz;
+                        if (distSq <= 36.0f) { ++startIdx; continue; }
+                        const float sx = next.x - pt.x, sz = next.z - pt.z;
+                        const float segSq = sx * sx + sz * sz;
+                        if (segSq > 1.0f && (ux * sx + uz * sz) > 0.0f) {
+                            const float dxNext = prev.x - next.x, dzNext = prev.z - next.z;
+                            if (dxNext * dxNext + dzNext * dzNext < segSq) { ++startIdx; continue; }
+                        }
+                        break;
+                    }
+                }
+                for (int r = startIdx; r < route.count; ++r) {
                     const Vector p = { route.points[r].x, route.points[r].y, route.points[r].z };
                     drawRibbon(prev, p, lineRgba);
                     prev = p;
                 }
                 drawRibbon(prev, goal, lineRgba);
-            } else {
+            } else if(!up.direct || route.straight) {
                 drawRibbon(prev, goal, lineRgba);
             }
 
-            // Crisp diamond waypoint marker at goal.
-            const float r = IsSelected(up.unit) ? 2.1f : 1.4f;
-            AppendTerrainQuad(mesh, texture, flags,
-                              goal.x,     goal.z + r,
-                              goal.x + r, goal.z,
-                              goal.x,     goal.z - r,
-                              goal.x - r, goal.z,
-                              rgba, u, v);
+            float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
+            ApplyColourPalette(endRgba, pathLook.endColour ? pathLook.endColour : pathLook.colour, pathLook.sat, pathLook.endAlpha);
+            endRgba[3] *= alphaBoost;
+            const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
+            AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, pathLook.end, endRgba, u, v);
             prev = goal;
         }
     }
@@ -1824,6 +2580,10 @@ void RemoveHooks() {
     h.comBunkerTogglePending.store(false, std::memory_order_relaxed);
     vrv::input::SatelliteLogoutRequests() = 0;
     h.overlayCount = 0;
+    h.formationPlaces.clear();
+    h.orderCues.clear();
+    h.poolOrders.clear();
+    ++h.routeGeneration;
     h.camSynced    = false;
     h.lastFocusValid = false;
     h.installed    = false;
@@ -1864,13 +2624,51 @@ bool PopOrderRequest(HostOrderRequest &outReq) {
     return true;
 }
 
-// Actual native route for a Satellite leg (Public 2.0.185 AiPath): vtable,
-// name, point count at +0x8, interleaved XZ points at +0xc, path type at
-// +0x10 (3 = BAD_PATH, the engine's straight two-point fallback). Resolved by
-// its exported name so the mission DLL gains no link dependency and the
-// standalone fixture stays inert.
-bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
-    out.count = 0;
+void NoteVrvGoto(int handle, Vec3 pos) {
+    if (handle <= 0 || !std::isfinite(pos.x) || !std::isfinite(pos.z)) return;
+    RuntimeHostState &h = Host();
+    const auto now = GetTickCount64();
+    std::lock_guard<std::mutex> lock(h.reqMutex);
+    h.recentVrvGotos[h.recentVrvGotoNext++ % 64] = { handle, pos, now };
+}
+
+void NoteFormationOrigin(Vec3 origin) {
+    if (!std::isfinite(origin.x) || !std::isfinite(origin.z)) return;
+    RuntimeHostState &h = Host();
+    const auto now = GetTickCount64();
+    std::lock_guard<std::mutex> lock(h.reqMutex);
+    h.lastFormationOrigin = origin;
+    h.lastFormationOriginAt = now;
+}
+
+void PollGroundOrderWatch() {
+    RuntimeHostState &h = Host();
+    if (!KeyDown(VK_SPACE)) h.groundOrderSpaceDown = false;
+    if (!h.image || h.groundOrder.count == 0) return;
+    ObserveGroundOrder(h.groundOrder, GetTickCount64());
+}
+
+int PathRefreshDivisor(int TPS) {
+    const float rate = QueryPref("path.rate", 8.0f);
+    const int perSecond = std::isfinite(rate) ? (std::clamp)(static_cast<int>(std::lround(rate)), 1, 20) : 8;
+    return (std::max)(1, TPS / perSecond);
+}
+
+formation::Settings ReadFormationSettings() {
+    formation::Settings result{};
+    for(int i = 0; i < formation::SettingCount; ++i) {
+        const auto& range = formation::settings[i];
+        const float value = QueryPref(range.key, static_cast<float>(range.initial));
+        result[i] = std::isfinite(value)
+            ? static_cast<int>(std::lround((std::clamp)(value, float(range.minimum), float(range.maximum))))
+            : range.initial;
+    }
+    return result;
+}
+
+namespace {
+// Public 2.0.185's BAD_PATH is a two-point fallback through the obstruction.
+struct NativeAiRoutes {
     struct AiPathImage {
         void        *vtable;
         const char  *name;
@@ -1881,11 +2679,10 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
     };
     typedef AiPathImage *(__cdecl *FindAiPathFn)(const Vec3 &, const Vec3 &);
     typedef void (__cdecl *FreeAiPathFn)(AiPathImage *);
-    static FindAiPathFn find = nullptr;
-    static FreeAiPathFn release = nullptr;
-    static bool resolved = false;
-    if (!resolved) {
-        resolved = true;
+    FindAiPathFn find = nullptr;
+    FreeAiPathFn release = nullptr;
+
+    NativeAiRoutes() {
         HMODULE game = GetModuleHandleW(nullptr);
         if (game) {
             find = reinterpret_cast<FindAiPathFn>(GetProcAddress(game,
@@ -1894,45 +2691,104 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
                 "?FreeAiPath@@YAXPAVAiPath@@@Z"));
         }
     }
+    bool Available() const { return find && release; }
+    static bool Usable(const AiPathImage& path) {
+        return path.pathType != 3 && path.count >= 2 && path.count <= 4096 && path.points;
+    }
+};
+
+const NativeAiRoutes& NativeRoutes() {
+    static const NativeAiRoutes routes;
+    return routes;
+}
+}
+
+bool FormationReachable(Vec3 from, Vec3 goal, float maxGrade) {
+    const auto& routes = NativeRoutes();
+    if(formation::DistanceSq(from, goal) < 1.0f) return true;
+    if(routes.Available()) {
+        auto* path = routes.find(from, goal);
+        if(!path) return false;
+        const bool usable = routes.Usable(*path);
+        if(usable) {
+            // Validate the actual final approach against the chosen slope limit.
+            const float* end = path->points + (path->count - 1) * 2;
+            if(formation::DistanceSq(goal, {end[0], 0, end[1]}) <= 4.0f) end -= 2;
+            from = {end[0], 0, end[1]};
+        }
+        routes.release(path);
+        if(!usable && formation::DistanceSq(from, goal) > 64.0f) return false;
+    }
+    return GroundLegPassable(from, goal, maxGrade, 24.0f, 3.0f);
+}
+
+bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
+    out.count = 0;
+    const auto& routes = NativeRoutes();
     static bool noted = false;
     if (!noted) {
         noted = true;
-        VrvLog("Satellite route: %s", find && release
+        VrvLog("Satellite route: %s", routes.Available()
             ? "native FindAiPath available" : "native FindAiPath unavailable (straight lines)");
     }
-    if (!find || !release) return false;
+    if (!routes.Available()) return false;
 
     struct CacheEntry {
         int          sx = 0, sz = 0, gx = 0, gz = 0;
+        float        startX = 0.0f, startZ = 0.0f;
         unsigned     stamp = 0;
+        unsigned     generation = 0;
         RouteSamples samples;
     };
-    static CacheEntry cache[32];
-    static unsigned calls = 0, windowCalls = 0, computed = 0;
+    static CacheEntry cache[128];
+    static unsigned calls = 0;
+    auto& host = Host();
+    constexpr int cacheGrid = 8;
     ++calls;
-    // Bound pathfinder work per overlay publish; cached legs fill in first.
-    if (calls - windowCalls >= 256) { windowCalls = calls; computed = 0; }
-    const int sx = static_cast<int>(std::lround(start.x * 0.5f));
-    const int sz = static_cast<int>(std::lround(start.z * 0.5f));
-    const int gx = static_cast<int>(std::lround(goal.x * 0.5f));
-    const int gz = static_cast<int>(std::lround(goal.z * 0.5f));
+    const int sx = static_cast<int>(std::lround(start.x / cacheGrid));
+    const int sz = static_cast<int>(std::lround(start.z / cacheGrid));
+    const int gx = static_cast<int>(std::lround(goal.x / cacheGrid));
+    const int gz = static_cast<int>(std::lround(goal.z / cacheGrid));
     for (const CacheEntry &entry : cache) {
-        if (entry.stamp == 0 || entry.sx != sx || entry.sz != sz ||
+        if (entry.stamp == 0 || entry.generation != host.routeGeneration || entry.sx != sx || entry.sz != sz ||
             entry.gx != gx || entry.gz != gz) continue;
         if (calls - entry.stamp > 4096) continue;
+        // A route cached from an older position bends back to where the craft
+        // used to be, which drew as a knot or a kink across the terrain.
+        if (formation::DistanceSq({entry.startX, 0, entry.startZ}, start) > 36.0f) continue;
         out = entry.samples;
         return out.count >= 2;
     }
-    if (computed >= 8) return false;
-    ++computed;
+    if (!host.routeBudget) return false;
+    --host.routeBudget;
 
-    AiPathImage *path = find(start, goal);
+    auto* path = routes.find(start, goal);
     if (!path) return false;
     int copied = 0;
-    if (path->count >= 2 && path->count <= 4096 && path->points) {
+    if (routes.Usable(*path)) {
         copied = ThinRoute(path->points, path->count, goal, out);
     }
-    release(path);
+    routes.release(path);
+    if (copied < 2) return false;
+    // Drop leading points right on top of start or already behind the first
+    // route segment so detours stay intact while start-point kinks disappear,
+    // without discarding a valid 2-point route.
+    {
+        int skip = 0;
+        while (copied - skip > 2) {
+            const Vec3 &p = out.points[skip], &next = out.points[skip + 1];
+            const float ux = start.x - p.x, uz = start.z - p.z;
+            if (ux * ux + uz * uz <= 9.0f) { ++skip; continue; }
+            const float sxSeg = next.x - p.x, szSeg = next.z - p.z;
+            if (ux * sxSeg + uz * szSeg > 0.0f) { ++skip; continue; }
+            break;
+        }
+        if (skip > 0) {
+            for (int i = skip; i < copied; ++i) out.points[i - skip] = out.points[i];
+            copied -= skip;
+            out.count = copied;
+        }
+    }
     if (copied < 2) return false;
     static bool routed = false;
     if (!routed) {
@@ -1943,9 +2799,11 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
         const float y = TerrainFindFloor(out.points[i].x, out.points[i].z);
         out.points[i].y = std::isfinite(y) ? y : goal.y;
     }
-    CacheEntry &slot = cache[calls % 32];
+    CacheEntry &slot = cache[calls % 128];
     slot.sx = sx; slot.sz = sz; slot.gx = gx; slot.gz = gz;
+    slot.startX = start.x; slot.startZ = start.z;
     slot.stamp = calls;
+    slot.generation = host.routeGeneration;
     slot.samples = out;
     return true;
 }
@@ -1953,40 +2811,147 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
 void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
     RuntimeHostState &h = Host();
     h.overlayTeam  = localTeam;
+    h.routeBudget = 64;
+    h.formationPlaces.clear();
+    h.orderCues.clear();
+    const PathLook look = ReadPathLook();
+    h.overlayCount = 0;
+    std::set<Handle> poolScavengers;
+    for(const auto& pool : h.poolOrders) {
+        if(look.poolRing) h.orderCues.push_back({pool.scavenger, pool.pool, OrderCue::Pool, UNIT_SCAVENGER, {}});
+        if(look.scavRing) h.orderCues.push_back({pool.scavenger, pool.scavenger, OrderCue::Scavenger, UNIT_SCAVENGER, {}});
+        poolScavengers.insert(pool.scavenger);
+    }
+    const bool showDirectPaths = QueryPref("formation.paths", 1.0f) > 0.5f;
+    const bool showQueuePaths = QueryPref("sat.qpath", 1.0f) > 0.5f && look.queuedPaths != 0;
+    const auto sampleRoute = [&](Vec3 from, Vec3 goal, OverlayUnitPath::Route& route) {
+        route.count = 0;
+        route.straight = false;
+        if(!std::isfinite(from.x) || !std::isfinite(from.z) || !std::isfinite(goal.x) || !std::isfinite(goal.z))
+            return;
+        RouteSamples samples;
+        if(EngineAiRoute(from, goal, samples) && samples.count >= 2 && samples.count <= kOverlayRoutePoints) {
+            route.count = static_cast<unsigned char>(samples.count);
+            std::copy_n(samples.points, samples.count, route.points);
+        } else {
+            route.straight = true;
+        }
+    };
     int outIdx     = 0;
     const int n    = planner.TrackedUnitCount();
-    for (int i = 0; i < n && outIdx < 64; ++i) {
+    for (int i = 0; i < n; ++i) {
         const UnitQueue *q = planner.TrackedSlot(i);
-        if (!q || q->unit <= 0 || q->count <= 0) continue;
-        if (localTeam > 0 && q->team > 0 && q->team != localTeam) continue;
+        if (!q || q->unit <= 0 || q->count <= 0 || q->team != localTeam || !IsAround(q->unit)) continue;
+        if(!look.Wants(q->role)) continue;
+        const bool formationLeg = IsFormationLeg(q->nodes[0].kind);
+        if(formationLeg) h.formationPlaces.push_back({q->unit, q->nodes[0].pos});
+        const bool direct = formationLeg || (q->nodes[0].kind == WP_ATTACK && q->nodes[0].target > 0);
+        if(outIdx >= 64 || (direct ? !showDirectPaths : !showQueuePaths)) continue;
         OverlayUnitPath &dst = h.overlayPaths[outIdx++];
-        dst.unit  = q->unit;
-        dst.role  = q->role;
-        dst.count = q->count > 16 ? 16 : q->count;
+        dst.unit   = q->unit;
+        dst.role   = q->role;
+        dst.direct = direct;
+        dst.kind   = OverlayUnitPath::PathNormal;
+        dst.count  = q->count > 16 ? 16 : q->count;
         const Vector unit = GetPosition(q->unit);
         Vec3 from = { unit.x, unit.y, unit.z };
         for (int k = 0; k < dst.count; ++k) {
             dst.nodes[k]  = q->nodes[k];
             dst.routes[k].count = 0;
-            Vec3 goal = q->nodes[k].pos;
-            if (q->nodes[k].target > 0 && IsAround(q->nodes[k].target)) {
-                const Vector target = GetPosition(q->nodes[k].target);
+            if(k == 0 && q->engagedTarget > 0)
+                dst.nodes[k] = {WP_ATTACK, q->engagedTarget, {}};
+            const auto& leg = dst.nodes[k];
+            if(leg.kind == WP_FOLLOW || (leg.kind == WP_ATTACK && dst.role == UNIT_SCAVENGER)) {
+                dst.count = k;
+                break;
+            }
+            Vec3 goal = leg.pos;
+            if (leg.target > 0) {
+                if(!IsAround(leg.target) || (leg.kind == WP_ATTACK && !IsVisibleTo(leg.target, localTeam))) {
+                    dst.count = k;
+                    break;
+                }
+                const Vector target = GetPosition(leg.target);
                 goal = { target.x, target.y, target.z };
             }
-            // Target-order legs move with the target; only ground legs have a
-            // stable route the engine can draw.
-            if (q->nodes[k].target == 0) {
-                RouteSamples samples;
-                if (EngineAiRoute(from, goal, samples) &&
-                    samples.count >= 2 && samples.count <= kOverlayRoutePoints) {
-                    dst.routes[k].count = static_cast<unsigned char>(samples.count);
-                    for (int r = 0; r < samples.count; ++r) dst.routes[k].points[r] = samples.points[r];
-                }
-            }
+            sampleRoute(from, goal, dst.routes[k]);
             from = goal;
+        }
+        if(!dst.count) --outIdx;
+    }
+    for(Handle unit : AllObjects()) {
+        if(!IsAround(unit) || !IsAlive2(unit) || !IsCraftButNotPerson(unit) || IsPlayer(unit)) continue;
+        const int team = GetTeamNum(unit);
+        if(team <= 0 || (team != localTeam && !IsTeamAllied(team, localTeam))) continue;
+        char cls[64] = {};
+        GetObjInfo(unit, Get_GOClass, cls);
+        const UnitRole role = RoleForClass(cls);
+        const auto command = GetCurrentCommand(unit);
+        const auto target = GetCurrentWho(unit);
+        if(target && IsAround(target)) {
+            if(command == CMD_ATTACK && IsVisibleTo(target, localTeam)) h.orderCues.push_back({unit, target, OrderCue::Attack, role, {}});
+            if(command == CMD_FOLLOW && team == localTeam) h.orderCues.push_back({unit, target, OrderCue::Follow, role, {}});
+        }
+        if(!showDirectPaths || outIdx >= 64 || team != localTeam || planner.HasActiveQueue(unit) ||
+           poolScavengers.count(unit) || (command != CMD_GO && command != CMD_ATTACK)) continue;
+        if(!look.Wants(role)) continue;
+        const bool attack = command == CMD_ATTACK;
+        if(attack ? !look.attackPaths : !look.movePaths) continue;
+        if(attack && (!target || !IsAlive2(target) || !IsVisibleTo(target, localTeam))) continue;
+        const Vector p = GetPosition(unit);
+        const Vector g = target && IsAround(target) ? GetPosition(target) : GetCurrentCommandWhere(unit);
+        auto& dst = h.overlayPaths[outIdx++];
+        dst.unit = unit;
+        dst.count = 1;
+        dst.role = role;
+        dst.direct = true;
+        dst.kind = OverlayUnitPath::PathNormal;
+        dst.nodes[0] = {attack ? WP_ATTACK : WP_MOVE, target, {g.x, g.y, g.z}};
+        sampleRoute({p.x, p.y, p.z}, {g.x, g.y, g.z}, dst.routes[0]);
+    }
+    if(look.poolPaths && look.scav && showDirectPaths) {
+        for(const auto& pool : h.poolOrders) {
+            if(outIdx >= 64) break;
+            const Handle scav = pool.scavenger, poolUnit = pool.pool;
+            if(!scav || !poolUnit || !IsAround(scav) || !IsAlive2(scav) || !IsAround(poolUnit)) continue;
+            const int team = GetTeamNum(scav);
+            if(team != localTeam && (!look.allies || !IsTeamAllied(team, localTeam))) continue;
+            const Vector from = GetPosition(scav), to = GetPosition(poolUnit);
+            auto& dst = h.overlayPaths[outIdx++];
+            dst.unit = scav; dst.role = UNIT_SCAVENGER; dst.direct = true; dst.kind = OverlayUnitPath::PathPool; dst.count = 1;
+            dst.nodes[0] = {WP_MOVE, 0, {to.x, to.y, to.z}};
+            sampleRoute({from.x, from.y, from.z}, {to.x, to.y, to.z}, dst.routes[0]);
+        }
+    }
+    if(look.builders && (look.buildPaths || look.buildRing)) {
+        for(Handle unit : AllObjects()) {
+            if(!IsAround(unit) || !IsAlive2(unit) || !IsCraftButNotPerson(unit) || IsPlayer(unit)) continue;
+            if(GetTeamNum(unit) != localTeam) continue;
+            char cls[64] = {};
+            if(!GetObjInfo(unit, Get_GOClass, cls) ||
+               (_stricmp(cls, "CLASS_CONSTRUCTIONRIG") && _stricmp(cls, "CLASS_CONSTRUCTIONRIGT"))) continue;
+            const int command = GetCurrentCommand(unit);
+            if(command != CMD_BUILD && command != CMD_DROPOFF && command != CMD_UPGRADE) continue;
+            const Handle target = GetCurrentWho(unit);
+            Vector to = target && IsAround(target) ? GetPosition(target) : GetCurrentCommandWhere(unit);
+            const Vector from = GetPosition(unit);
+            if(!std::isfinite(to.x) || !std::isfinite(to.z)) continue;
+            if(std::abs(to.x - from.x) < 0.5f && std::abs(to.z - from.z) < 0.5f) continue;
+            if(look.buildRing)
+                h.orderCues.push_back({unit, target, OrderCue::Build, UNIT_UTILITY, {to.x, to.y, to.z}});
+            if(look.buildPaths && showDirectPaths && outIdx < 64) {
+                auto& dst = h.overlayPaths[outIdx++];
+                dst.unit = unit; dst.role = UNIT_UTILITY; dst.direct = true; dst.kind = OverlayUnitPath::PathBuild; dst.count = 1;
+                dst.nodes[0] = {WP_MOVE, target, {to.x, to.y, to.z}};
+                sampleRoute({from.x, from.y, from.z}, {to.x, to.y, to.z}, dst.routes[0]);
+            }
         }
     }
     h.overlayCount = outIdx;
+}
+
+void PublishPoolOrders(const PoolOrderCue *pools, int count) {
+    Host().poolOrders.assign(pools, pools + count);
 }
 
 SelectionController &Groups() {

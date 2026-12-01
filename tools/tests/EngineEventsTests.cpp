@@ -510,6 +510,16 @@ int main() {
     Check(!Vrv185GetEntityOdf(99,sourceName,sizeof(sourceName)),"unterminated source ODF is rejected");
     strcpy_s(reinterpret_cast<char*>(kind+0x68),64,"xbmbxpl");
     Check(!Vrv185GetEntityOdf(99,sourceName,4),"short source output buffer cannot truncate into a different ODF");
+    void* inaccessible=VirtualAlloc(nullptr,4096,MEM_RESERVE|MEM_COMMIT,PAGE_NOACCESS);
+    Check(inaccessible!=nullptr,"allocate an inaccessible class page");
+    if(inaccessible) {
+        *reinterpret_cast<void**>(actor+0x400)=inaccessible;
+        sourceName[0]='x';
+        Check(!Vrv185GetEntityOdf(99,sourceName,sizeof(sourceName))&&!sourceName[0],
+              "an inaccessible damage class yields no ODF without crashing");
+        *reinterpret_cast<unsigned char**>(actor+0x400)=kind;
+        VirtualFree(inaccessible,0,MEM_RELEASE);
+    }
     auto* pickupStart=image+0x1745c0;
     std::memset(pickupStart,0x90,80);
     // EBP+8 is the recipient, EBX is the powerup, EAX is the virtual

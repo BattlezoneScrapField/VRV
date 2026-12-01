@@ -5,6 +5,35 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.8 — Satellite formations, Go To modes, AutoBuild & battle FPS
+
+- Satellite RTS & tactical orders: 3-way Go To mode (`Forced` / `React` / `Attack`,
+  default `Attack`) in Game Prefs Sat page; Go To Nav supports attack-move;
+  reliable group formation targeting on rapid re-orders (eliminated 50/50
+  single-point collapse), per-unit arrival pulse markers, and full-cohort
+  simultaneous engagement in Destroy Hunt.
+- Satellite path visibility: `Picked` mode honors explicit per-role exceptions
+  (such as scavengers going to pools and constructors moving to build) and
+  suppresses zero-shield bars.
+- Constructor `Build Empty Scout` (20 scrap): works on stock/VSR constructors
+  without "Impossible!" via direct field assembly fallback and pilot-AI cleanup.
+- AutoBuild & scavengers: fixed 15 s open-menu `CMD_DONE` deadlock, allowed
+  `CMD_GO`/`CMD_STOP` rally points as idle, added `BUILD_QUEUED` timeout and
+  fast rejected-order recovery, prevented duplicate scavenger queues on spawn
+  ticks, and kept scavengers #2+ claiming free pools automatically.
+- Balance & performance: excluded active `magnet` mines (activated MFF / MITS
+  stage 2) from the 600 s dormant mine timer; capped per-frame bullet-hole draw
+  budget to ~6 ms during heavy battles; pre-warmed common VSR/Hadean killfeed
+  units before mission start to eliminate mid-match UI stalls; fixed corrupted
+  animated loading logo texture binding.
+
+## VRV 0.4.7b — Air Roll menu and multiplayer
+
+- Keep the Hotkeys introduction on its own page so the Air Roll heading has
+  room in both Options menus.
+- Open Hotkeys from Game in network Strategy, ST Capture and MPI. Carry
+  each player's Air Roll tuning from the main menu into the match.
+
 ## VRV 0.4.7a — Smoother Air Roll
 
 - Short jumps stay below the default Air Roll start height. Pushing Q or E

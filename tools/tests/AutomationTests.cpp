@@ -8,7 +8,7 @@
 #undef private
 #include "ControllerFixtureInit.h"
 enum { DLL_TEAM_SLOT_RECYCLER,DLL_TEAM_SLOT_FACTORY,DLL_TEAM_SLOT_SERVICE,Get_GOClass,Get_CFG };
-enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY,CMD_BUILD };
+enum { CMD_NONE,CMD_DONE,CMD_GO,CMD_DROPOFF,CMD_DEPLOY,CMD_BUILD,CMD_STOP };
 struct Object { bool alive=true,busy=false,powered=true,deployed=false;int cmd=0,group=0,team=1,hp=100;const char *cls="CLASS_RECYCLER",*cfg="recycler"; };
 struct CachedODFInfo {
     bool exists=true,isBuilding=false,isScout=false;
@@ -270,6 +270,32 @@ int main() {
     Check(buildCalls==0,"a composing command menu holds automatic production");
     immediate.m_TurnCounter=150;immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==2,"production resumes after a command menu stays open (T-929)");
+    immediate.m_TurnCounter=151;immediate.AutoBuildDone();
+    Check(objects[2].cmd==CMD_DONE&&immediate.m_Build.state==UnitOrders::BUILD_DONE_SENT,"paired CMD_DONE runs immediately after 15 s menu breakthrough instead of deadlocking");
+    // Menu opening right after Build() holds briefly, then flushes within 2 s before the native queue cancels.
+    Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;
+    immediate.m_TurnCounter=100;immediate.AutoBuildStep(10);
+    commandPanel=true;immediate.m_TurnCounter=101;immediate.AutoBuildDone();
+    Check(objects[2].cmd!=CMD_DONE&&immediate.m_Build.state==UnitOrders::BUILD_QUEUED,"newly opened menu briefly holds CMD_DONE");
+    immediate.m_TurnCounter=120;immediate.AutoBuildDone();
+    Check(objects[2].cmd==CMD_DONE&&immediate.m_Build.state==UnitOrders::BUILD_DONE_SENT,"CMD_DONE flushes after 2 s even if menu stays open");
+    // Producer with CMD_GO / CMD_STOP rally point and !busy is idle and must still build.
+    for(int rallyCmd : {CMD_GO, CMD_STOP}) {
+        Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;objects[2].cmd=rallyCmd;immediate.m_ImmediateBuild[1]=1;
+        immediate.AutoBuildStep(10);
+        Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"factory with CMD_GO/CMD_STOP rally point still runs AutoBuild");
+    }
+    // BUILD_QUEUED timeout recovers to BUILD_IDLE if CMD_DONE never runs.
+    Reset(immediate);bases[1]=2;scrap=20;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;
+    immediate.m_TurnCounter=100;immediate.AutoBuildStep(10);
+    immediate.m_TurnCounter=200;immediate.AutoBuildStep(10);
+    Check(buildCalls==2&&immediate.m_Build.state==UnitOrders::BUILD_QUEUED,"stale BUILD_QUEUED recovers after kBUILD_START_SECONDS and requeues");
+    // Post-scavenger grace avoids double-queuing a scavenger on the tick the previous one finishes.
+    Reset(immediate);scavCount=0;immediate.m_MinScavengers=1;immediate.AutoBuildStep(10);
+    ++immediate.m_TurnCounter;immediate.AutoBuildDone();immediate.AutoBuildStep(10);
+    objects[1].busy=false;objects[1].cmd=CMD_NONE;immediate.AutoBuildStep(10);
+    ++immediate.m_TurnCounter;immediate.AutoBuildStep(10);
+    Check(strcmp(builtODF,"scav")!=0,"post-scavenger grace prevents immediate duplicate scavenger before new unit registers");
     UnitOrders u;Reset(u);u.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==1&&!strcmp(builtODF,"scout"),"missing factory at Cap queues recycler Scout2");
     Check(u.m_Build.producer==UnitOrders::AUTOBUILD_FACTORY&&u.m_Build.item==3&&u.m_Build.kind==UnitOrders::AUTOBUILD_RECYCLER,"fallback retains selected Factory Tank while saving actual recycler producer");

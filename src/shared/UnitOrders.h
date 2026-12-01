@@ -24,6 +24,8 @@
 #include "EditorKey.h"
 #include "SatelliteRts.h"
 
+namespace vrv { namespace satrts { struct HostOrderRequest; } }
+
 // Stamped by build.cmd from VERSION; "dev" for an ad-hoc compile.
 #ifndef VRV_VERSION_STR
 #define VRV_VERSION_STR "dev"
@@ -279,6 +281,7 @@ private:
 	void ResumeGoto(int f);
 	void UpdateHunter(int f, int TPS);
 	bool UpdateBaseReturn(int f);
+	bool UpdateFighterResupply(int f, int TPS);
 	bool HuntLookAround(int f, Handle Current);
 	bool HuntStands(int f, int TPS);
 	bool HuntNearest(int f);
@@ -547,6 +550,9 @@ private:
 	void UntouchableStep(int TPS);
 	void UntouchableHud(void);
 	void TargetHud(bool Hud);
+	float TargetShieldFraction(Handle target) const;
+	void StartConstructorScout();
+	void UpdateConstructorScouts();
 	bool TransferShields(bool Loading);
 	// Pocket service charges (PocketService.h, T-911, SRC-794; T-914,
 	// SRC-796): the player's pool, refilled at a friendly service pod with
@@ -656,11 +662,23 @@ private:
 	Handle m_SatelliteTerminal = 0;
 	void ProcessSatelliteWaypoints(int TPS);
 	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
+	void SubmitFormationOrder(int Team, const vrv::satrts::HostOrderRequest &Request, bool Network);
+	void ApplyFormationOrder(int Team, const std::vector<int>& Words, bool Network);
+	void PublishOrderVisuals(int localTeam);
 	bool TransferWaypoints(bool Loading);
 	// Health and ammo multipliers in percent, 100 = unchanged (DoubleStats.h).
 	int m_HpPercent = 100, m_AmmoPercent = 100;
 	Handle m_FighterHeavyHandle[MAX_FIGHTERS]{};
 	bool m_FighterHeavyValue[MAX_FIGHTERS]{};
+	Handle m_ConstructorScoutOffer = 0;
+	Handle m_ConstructorScoutPending = 0;
+	Vector m_ConstructorScoutSite = {};
+	Handle m_ConstructorScoutFallbackRig = 0;
+	int m_ConstructorScoutFallbackDoneTurn = 0;
+	char m_ConstructorScoutFallbackOdf[64] = {};
+	int m_LastAutoScavTurn = -10000;
+	int m_AutoScavPendingSpawn = 0;
+	std::vector<Handle> m_ConstructorScoutDeliveries;
 };
 
 #endif // UNIT_ORDERS_H__

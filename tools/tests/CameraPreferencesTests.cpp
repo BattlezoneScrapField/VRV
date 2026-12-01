@@ -45,13 +45,21 @@ static std::map<std::string,std::string> strings;
 static std::set<std::string> active;
 static std::string Strip(const char *s){return s&&s[0]=='|'?s+1:s?s:"";}
 static std::string executedPanel;
+static bool executedAsMenu=false;
 static std::string activeStream="vrv_radar_preview_fixture";
 static bool previewFileGone=false;
 static bool DoesFileExist(const char *name){
     if(std::string(name)=="fixture_radar_preview.cfg")return !previewFileGone&&activeStream=="vrv_radar_preview_fixture";
     return true;
 }
-void IFace_Exec(const char *name){executedPanel=DoesFileExist(name)?name:std::string("ABORT ")+name;}
+void IFace_Exec(const char *name){
+    executedPanel=DoesFileExist(name)?name:std::string("ABORT ")+name;
+    executedAsMenu=false;
+}
+[[maybe_unused]] static void IFace_ExecScaled(const char *name,bool menu){
+    IFace_Exec(name);
+    executedAsMenu=menu;
+}
 static bool ExecRuntimeCfg(const std::string &text){
     if(text.size()+4>4096)return false;
     const std::string key="SetActiveStream(\"";const size_t at=text.rfind(key);
@@ -75,7 +83,7 @@ static bool ExperimentalPrimed(){return true;}
 static bool PollExperimental(){++experimentalSaves;return true;}
 }
 #endif
-static float RuntimeHudScale(){return 1;}
+[[maybe_unused]] static float RuntimeHudScale(){return 1;}
 static void VrvLog(const char*,...){}
 namespace vrv {namespace video {[[maybe_unused]] static void Open(float){} }}
 namespace vrv {namespace crosshair {struct Snapshot {int pack=0,size=4,cursorSize=4,cursorSource=0;Tint reticleTint,cursorTint;}; [[maybe_unused]] static Snapshot CurrentSnapshot(){return {};}}}
@@ -151,22 +159,35 @@ static std::string Saved(){std::ifstream in(root/L"VRV-prefs.txt",std::ios::bina
 int main(int argc,char **argv){
     Check(argc==2,"isolated fixture directory supplied");root=fs::path(argv[1]);
     using namespace vrv::gameprefs;
-    auto&s=Current();s.made=s.restored=true;s.page=6;
+    auto&s=Current();s.restored=true;s.page=6;
     for(int i=0;i<kLINE_COUNT;++i)s.game[i]=kLINES[i].game;
-    IFace_Activate(kWINDOW);
+    Check(Show(6),"open the preferences panel through the host");
+#ifdef VRV_HAS_SCALED_PREFS_PANEL
+    Check(!executedAsMenu,"preferences panel uses HUD scale while playing (Ctrl+.)");
+#endif
+    // Model the centre of a 1708x960 client at 2x menu scale when menuScaled,
+    // or direct HUD coordinates (820x420) while playing.
+    const auto clickPanel=[](int x,int y){
+        if(executedAsMenu)Click(34+2*x,78+2*y,1708,960);
+        else Click(x,y,820,420);
+    };
+    const auto dragPanel=[](bool held,int x,int y){
+        if(executedAsMenu)Drag(held,34+2*x,78+2*y,1708,960);
+        else Drag(held,x,y,820,420);
+    };
     // Click/hold/release: actual host route, no Save on every mouse movement.
     const int row=LineOf("sat.smooth");const auto b=SliderBox(kLINES[row]);
-    Click(b.x+3,b.y+4,820,420);
+    clickPanel(b.x+3,b.y+4);
     Check(LiveValue("sat.smooth")==0,"live movement slider press applies its left endpoint");
     Check(menuWrites==0&&!fs::exists(root/L"VRV-prefs.txt"),"drag start does not persist intermediate value");
-    Drag(true,b.x+b.w-3,b.y+4,820,420);
+    dragPanel(true,b.x+b.w-3,b.y+4);
     Check(LiveValue("sat.smooth")==200,"held pointer updates live movement amount");
-    const int writes=floatWrites;Drag(true,b.x+b.w-3,b.y+4,820,420);
+    const int writes=floatWrites;dragPanel(true,b.x+b.w-3,b.y+4);
     Check(floatWrites==writes&&menuWrites==0,"unchanged held pointer causes no UI or disk writes");
-    Drag(false,0,0,820,420);
+    dragPanel(false,0,0);
     Check(menuWrites==1&&!Saved().empty(),"release saves the final value once");
     Values loaded;Check(Parse(Saved(),loaded)&&ValueOf(loaded,row)==200,"final slider value round-trips through actual profile serializer");
-    Drag(false,0,0,820,420);Check(menuWrites==1,"repeated release does not write again");
+    dragPanel(false,0,0);Check(menuWrites==1,"repeated release does not write again");
     const int preset=LineOf("sat.view");Press(s,preset,1);
     Check(LiveValue("sat.pitch")==90&&LiveValue("sat.fov")==60&&LiveValue("sat.height")==400,"Top preset updates the same live/persisted fields");
     const float stamp=LiveValue("sat.viewstamp");Press(s,preset,1);
@@ -175,15 +196,31 @@ int main(int argc,char **argv){
     Check(LiveValue("sat.viewstamp")==resetStamp&&LiveValue("sat.view")==1,"unrelated page Reset never reapplies camera preset");
     s.page=6;
     const int pitch=LineOf("sat.pitch");const auto p=SliderBox(kLINES[pitch]);
-    Click(p.x+3,p.y+4,820,420);
+    clickPanel(p.x+3,p.y+4);
     Check(LiveValue("sat.view")==3&&LiveValue("sat.pitch")==0&&LiveValue("sat.fov")==60,"editing angle chooses Own while preserving other view settings");
     const int beforeHide=menuWrites;Hide();
     Check(menuWrites==beforeHide+1&&!Shown(),"closing a panel completes and saves its active gesture");
-    Drag(true,p.x+p.w,p.y+4,820,420);Check(LiveValue("sat.pitch")==0,"closed gesture never resumes");
-    Show(6);Click(p.x+p.w-3,p.y+4,820,420);const int beforePage=menuWrites;Show(4);
+    dragPanel(true,p.x+p.w,p.y+4);Check(LiveValue("sat.pitch")==0,"closed gesture never resumes");
+    Show(6);clickPanel(p.x+p.w-3,p.y+4);const int beforePage=menuWrites;Show(4);
     Check(menuWrites==beforePage+1,"changing pages commits the captured gesture");
+#ifdef VRV_HAS_SCALED_PREFS_PANEL
+    ShowScaled(16,true);
+    Check(executedAsMenu,"preferences panel uses the menu canvas when opened from Escape");
+    const int tadLine=LineOf("avionics.tadstyle");
+    const auto radarButtons=Buttons(16);
+    const auto full=std::find_if(radarButtons.begin(),radarButtons.end(),
+        [tadLine](const auto& button){return button.code==Code(tadLine,1);});
+    Check(full!=radarButtons.end(),"Tactical Radar has a Full contact list button");
+    const int beforeRadarClick=floatWrites;
+    clickPanel(full->x+full->w/2,full->y+full->h/2);
+    Check(LiveValue("avionics.tadstyle")==1&&floatWrites==beforeRadarClick,
+          "Tactical Radar Full button uses menu coordinates and updates the local preference");
+#endif
     // Cross-field safety is persisted and every live numeric row is captured.
     Show(6);
+#ifdef VRV_HAS_SCALED_PREFS_PANEL
+    Check(!executedAsMenu,"returning to play remounts the preferences panel at HUD scale");
+#endif
     for(const auto &l:kLINES)if(HasLiveSlider(l)){
         const auto box=SliderBox(l);Check(SliderLineAt(l.page,static_cast<float>(box.x+5),static_cast<float>(box.y+5))==LineOf(l.key),"each drawn live slider maps to its own row");
     }
@@ -210,7 +247,7 @@ int main(int argc,char **argv){
     Reset(s,laser);Reset(s,single);Reset(s,pitch3);
     Check(!vrv::thirdperson::views[1].laser && vrv::thirdperson::views[0].single==1 && vrv::thirdperson::views[1].pitch==30,"T-811 rows reset to their defaults");
     const int size2=LineOf("third.f2.size");const auto sizeSlider=SliderBox(kLINES[size2]);
-    Click(sizeSlider.x+sizeSlider.w-3,sizeSlider.y+4,820,420);Drag(false,0,0,820,420);
+    clickPanel(sizeSlider.x+sizeSlider.w-3,sizeSlider.y+4);dragPanel(false,0,0);
     Check(vrv::thirdperson::views[0].size==400 && vrv::thirdperson::views[1].size==100,"ring size slider drags live for its own view");
     Reset(s,size2);
     Check(vrv::thirdperson::views[0].bobble==1 && vrv::thirdperson::views[1].bobble==0,"actual UI edits camera bobble independently per third-person view");
@@ -219,8 +256,8 @@ int main(int argc,char **argv){
     Check(vrv::thirdperson::views[0].yUnlock==1 && !vrv::thirdperson::views[1].yUnlock &&
         !vrv::thirdperson::views[0].rigid && vrv::thirdperson::views[1].rigid==1,
         "actual UI applies vertical aim and rigid camera independently to each view");
-    const auto thirdSlider=SliderBox(kLINES[range3]);Click(thirdSlider.x+thirdSlider.w-3,thirdSlider.y+4,820,420);
-    Drag(false,0,0,820,420);
+    const auto thirdSlider=SliderBox(kLINES[range3]);clickPanel(thirdSlider.x+thirdSlider.w-3,thirdSlider.y+4);
+    dragPanel(false,0,0);
     Check(vrv::thirdperson::views[1].distance==1000 && vrv::thirdperson::views[0].distance==150,"third-person range drag applies live without changing the other view");
     Values thirdSaved;Check(Parse(Saved(),thirdSaved),"third-person settings serialize successfully");
     vrv::thirdperson::SetValues({});vrv::thirdperson::SetValues(thirdSaved);
@@ -237,15 +274,15 @@ int main(int argc,char **argv){
     const auto redBox=SliderBox(kLINES[redRow]),alphaBox=SliderBox(kLINES[alphaRow]),lifeBox=SliderBox(kLINES[lifeRow]),fadeBox=SliderBox(kLINES[fadeRow]),rangeBox=SliderBox(kLINES[rangeRow]);
     const int beforeBlood=menuWrites;
     Check(LiveValue("holes.bloodteam")==2 && LiveValue("holes.bloodalpha")==80 && LiveValue("holes.bloodlife")==600 && LiveValue("holes.bloodfade")==600 && LiveValue("holes.bloodrange")==600,"Blood colour defaults to Race, Opacity to 80%, and Lifetime/Fade/Range to 600");
-    Click(redBox.x+redBox.w-3,redBox.y+4,820,420);
+    clickPanel(redBox.x+redBox.w-3,redBox.y+4);
     Check(LiveValue("holes.bloodr")==255 && LiveValue("holes.bloodteam")==0 && menuWrites==beforeBlood,"Blood page RGB slider drags live and switches Blood colour to Custom before release");
-    Drag(false,0,0,820,420);
+    dragPanel(false,0,0);
     Check(menuWrites==beforeBlood+1,"releasing Blood page live slider saves once");
-    Click(alphaBox.x+3,alphaBox.y+4,820,420);Drag(false,0,0,820,420);
+    clickPanel(alphaBox.x+3,alphaBox.y+4);dragPanel(false,0,0);
     Check(LiveValue("holes.bloodalpha")==0,"Blood opacity slider updates live and saves");
-    Click(lifeBox.x+lifeBox.w-3,lifeBox.y+4,820,420);Drag(false,0,0,820,420);
-    Click(fadeBox.x+3,fadeBox.y+4,820,420);Drag(false,0,0,820,420);
-    Click(rangeBox.x+rangeBox.w-3,rangeBox.y+4,820,420);Drag(false,0,0,820,420);
+    clickPanel(lifeBox.x+lifeBox.w-3,lifeBox.y+4);dragPanel(false,0,0);
+    clickPanel(fadeBox.x+3,fadeBox.y+4);dragPanel(false,0,0);
+    clickPanel(rangeBox.x+rangeBox.w-3,rangeBox.y+4);dragPanel(false,0,0);
     Check(LiveValue("holes.bloodlife")==3600 && LiveValue("holes.bloodfade")==0 && LiveValue("holes.bloodrange")==2000,"Blood Lifetime/Fade/Range sliders update live and save");
     Reset(s,redRow);Reset(s,colorRow);Reset(s,alphaRow);Reset(s,lifeRow);Reset(s,fadeRow);Reset(s,rangeRow);
     Check(LiveValue("holes.bloodr")==80 && LiveValue("holes.bloodteam")==2 && LiveValue("holes.bloodalpha")==80 &&
@@ -255,10 +292,10 @@ int main(int argc,char **argv){
         "Blood page row resets restore defaults including 5s cooldown, 200 HP ref and 8%/35% damage floors");
     const int cdRow=LineOf("holes.bloodcd"),refRow=LineOf("holes.bloodref"),minAlphaRow=LineOf("holes.bloodminalpha"),minSizeRow=LineOf("holes.bloodminsize");
     const auto cdBox=SliderBox(kLINES[cdRow]),refBox=SliderBox(kLINES[refRow]),minAlphaBox=SliderBox(kLINES[minAlphaRow]),minSizeBox=SliderBox(kLINES[minSizeRow]);
-    Click(cdBox.x+cdBox.w-3,cdBox.y+4,820,420);Drag(false,0,0,820,420);
-    Click(refBox.x+refBox.w-3,refBox.y+4,820,420);Drag(false,0,0,820,420);
-    Click(minAlphaBox.x+minAlphaBox.w-3,minAlphaBox.y+4,820,420);Drag(false,0,0,820,420);
-    Click(minSizeBox.x+minSizeBox.w-3,minSizeBox.y+4,820,420);Drag(false,0,0,820,420);
+    clickPanel(cdBox.x+cdBox.w-3,cdBox.y+4);dragPanel(false,0,0);
+    clickPanel(refBox.x+refBox.w-3,refBox.y+4);dragPanel(false,0,0);
+    clickPanel(minAlphaBox.x+minAlphaBox.w-3,minAlphaBox.y+4);dragPanel(false,0,0);
+    clickPanel(minSizeBox.x+minSizeBox.w-3,minSizeBox.y+4);dragPanel(false,0,0);
     Check(LiveValue("holes.bloodcd")==120 && LiveValue("holes.bloodref")==2000 && LiveValue("holes.bloodminalpha")==100 && LiveValue("holes.bloodminsize")==100,
         "Blood cooldown, Full dmg HP and Min dmg opac/size sliders update live and save");
     Reset(s,cdRow);Reset(s,refRow);Reset(s,minAlphaRow);Reset(s,minSizeRow);
@@ -279,10 +316,10 @@ int main(int argc,char **argv){
     Show(14);const int pRed=LineOf("holes.pilotr"),pColor=LineOf("holes.pilotteam"),pAlpha=LineOf("holes.pilotalpha");
     const auto pRedBox=SliderBox(kLINES[pRed]),pAlphaBox=SliderBox(kLINES[pAlpha]);
     Check(LiveValue("holes.pilotteam")==2 && LiveValue("holes.pilotalpha")==80,"Pilots colour defaults to Race and Opacity to 80%");
-    Click(pRedBox.x+pRedBox.w-3,pRedBox.y+4,820,420);
+    clickPanel(pRedBox.x+pRedBox.w-3,pRedBox.y+4);
     Check(LiveValue("holes.pilotr")==255 && LiveValue("holes.pilotteam")==0,"Pilots RGB slider switches Pilot colour to Custom without altering Blood colour");
-    Drag(false,0,0,820,420);
-    Click(pAlphaBox.x+pAlphaBox.w-3,pAlphaBox.y+4,820,420);Drag(false,0,0,820,420);
+    dragPanel(false,0,0);
+    clickPanel(pAlphaBox.x+pAlphaBox.w-3,pAlphaBox.y+4);dragPanel(false,0,0);
     Check(LiveValue("holes.pilotalpha")==100 && LiveValue("holes.bloodteam")==2,"Pilots opacity slider and colour remain independent of hit blood");
     Reset(s,pRed);Reset(s,pColor);Reset(s,pAlpha);
     Check(LiveValue("holes.pilotr")==80 && LiveValue("holes.pilotteam")==2 && LiveValue("holes.pilotalpha")==80,"Pilots row resets restore defaults");
@@ -310,7 +347,7 @@ int main(int argc,char **argv){
     shell();integers[kMENU_VIEW_PICK]=0;integers[MenuVar(preset)]=0;
     Check(AdoptMenu(s)>0&&LiveValue("sat.view")==0,"explicit shell Game selection wins over retained custom pose");
     // Actual write error must not be shown as saved.
-    const auto realRoot=root;root/=L"missing-folder";Show(6);Click(b.x+3,b.y+4,820,420);Drag(false,0,0,820,420);
+    const auto realRoot=root;root/=L"missing-folder";Show(6);clickPanel(b.x+3,b.y+4);dragPanel(false,0,0);
     Check(strings[kSTATUS_VAR].find("could not be saved")!=std::string::npos,"failed profile write reports live-only value");root=realRoot;
     // Incoming damage uses the real press/reset/adopt paths, not camera variables.
     Show(7);integers["vrv.view.hitflash"]=17;

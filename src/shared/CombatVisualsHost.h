@@ -1425,7 +1425,10 @@ inline void __cdecl Draw() {
                 // T-912: every parent-less mark's pose is fixed, grid or flat.
                 if(!mark.parent)groundGeometry.Emit(id,mark,colour,decalPass);
                 else Decal(decalPass,point,normal,mark.radius,colour,mark.seed,mark.decal,mark.grid?mark.lift:nullptr);
-                ++decalPass.marks;++decalShown;++shown;return ++total<s.holeDraw;
+                ++decalPass.marks;++decalShown;++shown;
+                if(clipDecals && shown>=256 && (shown&127)==0 &&
+                    std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()>=6.0)return false;
+                return ++total<s.holeDraw;
             }
             // T-842: its category's plain or metal holes' settings, live.
             const float radius=mark.radius*look.size,across=2*radius*focal;
@@ -1479,7 +1482,10 @@ inline void __cdecl Draw() {
                     if(shade.multiply[3]<=.001f)++batch.marks;
                 }
             }
-            ++shown;return ++total<s.holeDraw;
+            ++shown;
+            if(clipDecals && shown>=256 && (shown&127)==0 &&
+                std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()>=6.0)return false;
+            return ++total<s.holeDraw;
         },acceptCell);
     }
     if(s.numbers)for(const auto& number:state.numbers.Visible()) {
@@ -1511,6 +1517,7 @@ inline void __cdecl Draw() {
 }
 inline void __cdecl DrawFrame() {
     if(started) {
+        marker::DrawGroundOrders();
         mortarladder::Draw();
         combat::NotifyRenderObservers();
     }

@@ -14,6 +14,8 @@ try {
     $capture = Join-Path (Split-Path $repo -Parent) '.freebuff/public-port-185/public-2.0.185-live.exe'
     $haveCapture = Test-Path -LiteralPath $capture
     if (-not $haveCapture) { Write-Output 'NOT RUN: the code sites against the recorded image (capture absent)' }
+    $atlas = Join-Path $repo 'mod/Data/UI/vrv_load_saipelion.dds'
+    [IO.File]::WriteAllText((Join-Path $work 'ScriptUtils.h'), "#include <cstddef>`ninline bool DoesFileExist(const char*) { return false; }`ninline bool LoadFile(const char*, void*, size_t&) { return false; }`n")
     $vcvars = $env:VCVARS
     if (-not $vcvars) {
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
@@ -26,10 +28,10 @@ try {
     foreach ($flags in @('/Od /MTd /D _DEBUG', '/O2 /Oy- /MT /D NDEBUG')) {
         $exe = Join-Path $work 'loadbar.exe'
         $runner = Join-Path $work 'build.cmd'
-        [IO.File]::WriteAllText($runner, "@echo off`r`ncd /d `"$work`"`r`ncall `"$vcvars`" >nul 2>nul`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$repo\src\shared`" `"$source`" /Fe:`"$exe`" >cl.log 2>&1 || (type cl.log & exit /b 1)`r`n")
+        [IO.File]::WriteAllText($runner, "@echo off`r`ncd /d `"$work`"`r`ncall `"$vcvars`" >nul 2>nul`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$repo\src\shared`" `"$source`" /Fe:`"$exe`" >cl.log 2>&1 || (type cl.log & exit /b 1)`r`n")
         & $env:ComSpec /d /c $runner
         if ($LASTEXITCODE) { throw "The load bar test did not compile with $flags." }
-        if ($haveCapture) { & $exe $capture } else { & $exe }
+        if ($haveCapture) { & $exe $atlas $capture } else { & $exe $atlas }
         if ($LASTEXITCODE) { throw "The load bar test failed with $flags." }
     }
     $prepare = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/MapPreparation.cpp'))

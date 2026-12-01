@@ -266,7 +266,7 @@ void EditorKeyboard(const hudtune::Keys&k) {
 }
 void EditorClick(int x,int y,int width,int height) {
     const float scale=RuntimeHudScale();if(width<=0 || height<=0 || !(scale>0))return;
-    float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,xx,yy);
+    float xx=0,yy=0;hudtune::ToPanel(x,y,width,height,scale,false,xx,yy);
     auto buttons=gameprefs::EditorButtons(kEDITOR_ROWS,0,474,506);
     for(int i=0;i<kEDITOR_SECTIONS;++i)buttons.push_back({i*94,hudtune::kTAB_Y,92,gameprefs::kBUTTON_H,10+i});
     for(int i=0;i<3;++i)buttons.push_back({340+i*75,280,72,gameprefs::kBUTTON_H,20+i});

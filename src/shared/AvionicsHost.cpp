@@ -17,8 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace vrv { namespace avionics {
@@ -40,6 +40,8 @@ struct BracketTarget {
     int kind=BracketTad;
     bool designated=false;
     bool missile=false;
+    bool hostile=false;
+    float shield=-1.0f;
     float lo[3]={-2.4f,-0.9f,-3.2f};
     float hi[3]={2.4f,1.6f,3.2f};
 };
@@ -51,6 +53,7 @@ struct State {
     AudioGate gate,missileGate;
     bool started=false,ready=false,failed=false,announced=false,apdShown=false,warnShown=false,tadShown=false,boxShown=false;
     bool hudVisible=false,overlayActive=false;
+    bool radarActive=false;
     bool nextDown=false,clearDown=false,cmsDown=false,modeDown=false;
     int generation=0,ship=0,viewportWidth=0,viewportHeight=0,warn=NoWarning,arrow=0,boxKind=-1,radarMode=RadarDem;
     int lastDefaultRlMode=-1;
@@ -61,21 +64,22 @@ struct State {
     int cmsCharges=0,restarted=0,injected=-1,lastTestFail=0;
     int designation=0;
     double lostAt=-1,cmsLast=-1,injectedAt=-1,modeBannerUntil=-1;
-    float scale=0;
-    double last=-1,lastRead=-1,lastSample=-1;
+    float scale=0,mountedScale=0;
+    double last=-1,lastRead=-1,lastSample=-1,lastTad=-1;
     std::string apdRoot,warnRoot,tadRoot,boxRoot,tone,missileTone,warnText;
+    std::unordered_map<std::string,std::string> unitNames;
+    int unitNameBudget=1;
+    int tadWidth=0;
     std::array<std::string,kTAD_MAX_ROWS> tadText;
     std::array<int,kTAD_MAX_ROWS> tadRowColor{{-1,-1,-1,-1,-1,-1}};
-    std::array<int,kTAD_MAX_ROWS> tadRowBg{};
+    std::array<bool,kTAD_MAX_ROWS> tadRowBg{};
+    std::array<int,kTAD_MAX_ROWS> tadRowArrow{};
     std::array<int,SubsystemCount> cell{{-1,-1,-1,-1,-1}},logged{{-1,-1,-1,-1,-1}};
     // Render-frame 3D overlay state (populated in Update, painted every frame at 144+ FPS).
     std::array<BracketTarget,kMAX_BRACKETS> brackets{};
     int bracketCount=0;
-    Handle leadTarget=0;
     Handle offScreenTarget=0;
     int offScreenKind=BracketThreat;
-    float weaponSpeed=160.0f;
-    std::map<std::string,float> speedCache;
 };
 State& S() {static State state;return state;}
 
@@ -93,7 +97,7 @@ void HideApd() {
 void HideTad() {
     auto& s=S();if(!s.ready||!s.tadShown)return;
     IFace_Deactivate(s.tadRoot.c_str());
-    s.tadRowColor.fill(-1);s.tadRowBg.fill(0);s.tadShown=false;
+    s.tadRowColor.fill(-1);s.tadRowBg.fill(false);s.tadRowArrow.fill(0);s.tadShown=false;s.lastTad=-1;
     s.tadPosX=s.tadPosY=-99999;
 }
 void HideBox() {
@@ -102,7 +106,7 @@ void HideBox() {
 }
 void Hide() {
     auto& s=S();
-    s.hudVisible=false;s.bracketCount=0;s.leadTarget=0;s.offScreenTarget=0;
+    s.hudVisible=false;s.bracketCount=0;s.offScreenTarget=0;
     HideApd();HideWarn();HideTad();HideBox();
 }
 // Activating a window activates every control in it (probe 13.11.2026: all
@@ -127,11 +131,11 @@ void ShowTad() {
     auto& s=S();if(s.tadShown&&IFace_IsActive(s.tadRoot.c_str()))return;
     IFace_Activate(s.tadRoot.c_str());
     for(int row=0;row<kTAD_MAX_ROWS;++row) {
-        if(s.rendered.opacity>0)for(int width=kTAD_MIN_W;width<=TadWidth(s.rendered);width+=kTAD_WIDTH_STEP)
-            IFace_Deactivate(TadBgName(s.tadRoot,row,width).c_str());
+        if(s.rendered.opacity>0)IFace_Deactivate(TadBgName(s.tadRoot,row).c_str());
         for(int c=0;c<kTAD_COLOR_COUNT;++c)IFace_Deactivate(TadRowColorName(s.tadRoot,row,c).c_str());
+        if(s.rendered.tadArrow)for(int hour=1;hour<=12;++hour)IFace_Deactivate(TadArrowName(s.tadRoot,row,hour).c_str());
     }
-    s.tadRowColor.fill(-1);s.tadRowBg.fill(0);s.tadShown=true;
+    s.tadRowColor.fill(-1);s.tadRowBg.fill(false);s.tadRowArrow.fill(0);s.tadShown=true;
 }
 void ShowBox(int kind) {
     auto& s=S();if(s.boxRoot.empty()||kind<0||kind>=BracketKindCount)return;
@@ -161,7 +165,7 @@ void ShowArrow(int hour) {
 Settings Read() {
     Settings s;
     for(const auto& f:Fields)s.*(f.member)=static_cast<int>(std::lround(gameprefs::LiveValue(f.key)));
-    if(IsNetworkOn())s.on=0;
+    if(IsNetworkOn()){s.on=0;s.boxOn=0;}
     return Clamped(s);
 }
 bool Rebuild(float scale,int width,int height) {
@@ -169,7 +173,8 @@ bool Rebuild(float scale,int width,int height) {
     const auto id=std::to_string(s.generation+1);
     const std::string apd="VrvAvionicsApd"+id,warn="VrvAvionicsWarn"+id,tad="VrvAvionicsTad"+id,box="VrvAvionicsBox"+id,
         cfg="vrv_avionics"+id+".cfg",tone="vrv_avionics_track"+id+".wav";
-    if(!MountAvionicsFiles(PresentationFiles(s.settings,apd,warn,tad,cfg,tone,scale,box),cfg,s.generation+1))return false;
+    const int tadWidth=std::clamp(static_cast<int>(width/scale),kTAD_MIN_W,TadWidth(s.settings));
+    if(!MountAvionicsFiles(PresentationFiles(s.settings,apd,warn,tad,cfg,tone,scale,box,tadWidth),cfg,s.generation+1))return false;
     // Indexed CFG bytes do not prove the native controls exist: name the root
     // that is missing, so a name the adapter forgets is not a silent blackout.
     const bool apdOk=Vrv185IFaceSetPosition(("|"+apd).c_str(),0,0),warnOk=Vrv185IFaceSetPosition(("|"+warn).c_str(),0,0),
@@ -178,10 +183,11 @@ bool Rebuild(float scale,int width,int height) {
     Hide();
     s.apdRoot="|"+apd;s.warnRoot="|"+warn;s.tadRoot="|"+tad;s.boxRoot=boxOk?("|"+box):std::string();
     s.tone=tone;s.missileTone=MissileToneName(tone);s.ready=true;++s.generation;
-    s.scale=scale;s.viewportWidth=width;s.viewportHeight=height;s.rendered=s.settings;
+    s.mountedScale=scale;s.viewportWidth=width;s.viewportHeight=height;s.rendered=s.settings;
+    s.tadWidth=tadWidth;
     // A freshly mounted CFG may declare its string vars again: forget the sent
     // texts so the next frame pushes them into the new vars.
-    s.warnText.clear();s.tadText.fill(std::string());
+    s.warnText.clear();s.tadText.fill(std::string());s.lastTad=-1;
     Hide();return true;
 }
 // The viewing camera's basis (the four-row transform the SDK's camera
@@ -255,41 +261,10 @@ void FallbackTargetBounds(Handle h,bool isMissile,float lo[3],float hi[3]) {
     }
     lo[0]=-2.4f;lo[1]=-0.8f;lo[2]=-3.1f;hi[0]=2.4f;hi[1]=1.5f;hi[2]=3.1f;
 }
-// Read the player's currently selected primary weapon projectile speed (cached
-// per weapon ODF) for the first-order ballistic velocity lead pip.
-float ReadSelectedWeaponSpeed(Handle ship) {
-    auto& s=S();
-    const unsigned mask=static_cast<unsigned>(Vrv185GetSelectedWeaponMask(ship));
-    float best=0.0f;
-    for(int slot=0;slot<5;++slot) {
-        if(mask&&!(mask&(1u<<slot)))continue;
-        char wpn[64]="";
-        if(!GetObjInfo(ship,static_cast<ObjectInfoType>(Get_Weapon0Config+slot),wpn)||!wpn[0])continue;
-        CleanODFName(wpn);
-        if(!wpn[0])continue;
-        const std::string key(wpn);
-        float speed=0.0f;
-        if(const auto it=s.speedCache.find(key);it!=s.speedCache.end()) {
-            speed=it->second;
-        } else {
-            char ord[64]="";
-            if(GetODFStringInherited(wpn,"WeaponClass","ordName",ord,sizeof(ord),"WeaponClass")&&ord[0]) {
-                CleanODFName(ord);
-                char value[64]="";
-                if(GetODFStringInherited(ord,"OrdnanceClass","shotSpeed",value,sizeof(value),"OrdnanceClass"))
-                    speed=std::strtof(value,nullptr);
-            }
-            if(!std::isfinite(speed)||speed<20.0f||speed>2500.0f)speed=0.0f;
-            if(s.speedCache.size()<128)s.speedCache[key]=speed;
-        }
-        if(speed>best)best=speed;
-    }
-    return best>=20.0f?best:160.0f;
-}
-// Draw brackets, health, lead and off-screen hints once per IFace paint.
+// Draw brackets, target aim direction and off-screen hints once per IFace paint.
 void RenderOverlay(hudcursor::FillRectFn fill) {
     auto& s=S();
-    if(!fill||!s.started||!s.settings.on||!s.hudVisible||IsNetworkOn())return;
+    if(!fill||!s.started||!s.hudVisible)return;
     if(!s.settings.boxOn&&!s.settings.offScreen)return;
     auto* cam=thirdperson::ViewCamera();
     auto* img=thirdperson::image;
@@ -323,28 +298,14 @@ void RenderOverlay(hudcursor::FillRectFn fill) {
         return true;
     };
 
-    const Handle ship=static_cast<Handle>(s.ship);
-    Vec playerPos{},playerVel{};
-    bool havePlayer=false;
-    if(s.settings.leadPip&&s.leadTarget&&ship&&IsAround(ship)) {
-        float pBody[16];
-        if(readRenderedBody(ship,pBody,playerPos)) {
-            const Vector pv=GetVelocity(ship);
-            playerVel={pv.x,pv.y,pv.z};
-            havePlayer=Finite(playerPos)&&Finite(playerVel);
-        }
-    }
-
     if(s.settings.boxOn) {
         for(int idx=0;idx<s.bracketCount;++idx) {
             const auto& bt=s.brackets[idx];
             if(!bt.handle||!IsAround(bt.handle))continue;
             float body[16];Vec bodyOrigin{};
             if(!readRenderedBody(bt.handle,body,bodyOrigin))continue;
-            float meshLo[3],meshHi[3];
-            const bool haveMesh=!bt.missile&&combat::QueryMeshBounds(static_cast<int>(bt.handle),meshLo,meshHi);
-            const float* lo=haveMesh?meshLo:bt.lo;
-            const float* hi=haveMesh?meshHi:bt.hi;
+            const float* lo=bt.lo;
+            const float* hi=bt.hi;
             const Vec rx{body[0],body[1],body[2]},ry{body[4],body[5],body[6]},rz{body[8],body[9],body[10]};
             Point projected[8];int pCount=0;
             for(int c=0;c<8;++c) {
@@ -375,31 +336,33 @@ void RenderOverlay(hudcursor::FillRectFn fill) {
             }
             const int style=bt.missile?StyleDiamond:s.settings.boxStyle;
             DrawBracket2D(fill,box.l,box.t,box.r,box.b,style,s.settings.boxThick,col,shadow,
-                bt.designated,hpRatio,0.0f,showHp,vl,vt,vr,vb);
-            // Ballistic velocity lead pip for the active hostile target.
-            if(havePlayer&&bt.handle==s.leadTarget&&!bt.missile) {
+                bt.designated,hpRatio,bt.shield,showHp,vl,vt,vr,vb);
+            if(s.settings.aimLine&&bt.hostile) {
                 const float cx=(lo[0]+hi[0])*0.5f,cy=(lo[1]+hi[1])*0.5f,cz=(lo[2]+hi[2])*0.5f;
-                const Vec targetCenter{
+                const Vec center{
                     bodyOrigin.x+rx.x*cx+ry.x*cy+rz.x*cz,
                     bodyOrigin.y+rx.y*cx+ry.y*cy+rz.y*cz,
                     bodyOrigin.z+rx.z*cx+ry.z*cy+rz.z*cz
                 };
-                const Vector tv=GetVelocity(bt.handle);
-                Vec leadWorld{};
-                if(LeadPoint(playerPos,playerVel,targetCenter,{tv.x,tv.y,tv.z},s.weaponSpeed,leadWorld)) {
-                    marker::Point leadPx{};
-                    if(thirdperson::ProjectWith(cam,{leadWorld.x,leadWorld.y,leadWorld.z},leadPx)&&
-                       leadPx.x>=vl&&leadPx.x<=vr&&leadPx.y>=vt&&leadPx.y<=vb) {
-                        const unsigned pipCol=Argb(255,220,90,alpha);
-                        DrawLeadPip2D(fill,static_cast<int>(std::lround(leadPx.x)),static_cast<int>(std::lround(leadPx.y)),
-                            (box.l+box.r)/2,(box.t+box.b)/2,s.settings.boxThick,pipCol,shadow,vl,vt,vr,vb);
-                    }
+                const Vector look=GetLookFront(bt.handle);
+                Vec ray{};
+                if(!Unit({look.x,look.y,look.z},ray))continue;
+                float distance=static_cast<float>(s.settings.aimLength);
+                const float depth=Dot({center.x-camPos.x,center.y-camPos.y,center.z-camPos.z},camFront);
+                const float slope=Dot(ray,camFront);
+                if(slope<0.0f)distance=(std::min)(distance,depth*0.75f/-slope);
+                const marker::Point end{center.x+ray.x*distance,center.y+ray.y*distance,center.z+ray.z*distance};
+                marker::Point startPx{},endPx{};
+                if(distance>0.0f&&thirdperson::ProjectUnclippedWith(cam,{center.x,center.y,center.z},startPx)&&
+                    thirdperson::ProjectUnclippedWith(cam,end,endPx)) {
+                    DrawAimHeading2D(fill,{startPx.x,startPx.y},{endPx.x,endPx.y},
+                        s.settings.boxThick,Argb(255,220,90,alpha),shadow,vl,vt,vr,vb);
                 }
             }
         }
     }
     // Off-screen directional chevron for the highest-priority missile, RWR tracker, or TAD target.
-    if(s.settings.offScreen&&s.offScreenTarget&&IsAround(s.offScreenTarget)) {
+    if(s.radarActive&&s.settings.offScreen&&s.offScreenTarget&&IsAround(s.offScreenTarget)) {
         float body[16];Vec targetPos{};
         if(readRenderedBody(s.offScreenTarget,body,targetPos)) {
             marker::Point px{};
@@ -426,32 +389,65 @@ void RenderOverlay(hudcursor::FillRectFn fill) {
 // a redirected missile must remain visible long enough to be reported as no
 // longer a threat instead of silently disappearing.
 struct Scan {std::vector<Contact> seen,threats;std::vector<MissileContact> missiles;};
-Scan ReadContacts(Handle ship,int team) {
+std::string ContactUnitName(Handle h) {
+    char odf[64]="";
+    if(!GetObjInfo(h,Get_CFG,odf))return {};
+    CleanODFName(odf);
+    if(!odf[0])return {};
+    for(char& c:odf)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+    auto& state=S();
+    auto& names=state.unitNames;
+    const auto found=names.find(odf);
+    if(found!=names.end())return found->second;
+    if(state.unitNameBudget<=0)return odf;
+    --state.unitNameBudget;
+    char name[96]="";
+    if(GetODFStringInherited(odf,"GameObjectClass","unitName",name,sizeof(name)))
+        for(char& c:name)if(c&&static_cast<unsigned char>(c)<32)c=' ';
+    return names.emplace(odf,name[0]?name:odf).first->second;
+}
+std::string CachedUnitName(Handle h) {
+    char odf[64]="";
+    if(!GetObjInfo(h,Get_CFG,odf))return {};
+    CleanODFName(odf);
+    if(!odf[0])return {};
+    for(char& c:odf)if(c>='A'&&c<='Z')c=static_cast<char>(c-'A'+'a');
+    const auto& names=S().unitNames;
+    const auto found=names.find(odf);
+    return found!=names.end()?found->second:std::string();
+}
+Scan ReadContacts(Handle ship,int team,bool readMissiles,bool readTrackers) {
     Scan out;
     size_t count=0;GetAllGameObjectHandles(count,nullptr);
     if(!count||count>65536)return out;
     std::vector<Handle> all(count);
     if(!GetAllGameObjectHandles(count,all.data()))return out;
+    const Vector origin=GetPosition(ship);
+    const Vector playerVelocity=readMissiles?GetVelocity(ship):Vector(0,0,0);
+    const auto offsetFromShip=[&](Handle h) {
+        const Vector pos=GetPosition(h);
+        return Vec{pos.x-origin.x,pos.y-origin.y,pos.z-origin.z};
+    };
     for(size_t i=0;i<count&&i<all.size();++i) {
         const Handle h=all[i];
         if(!h||h==ship)continue;
         char cls[64]="";
-        if(GetObjInfo(h,Get_GOClass,cls)&&GuidedMissile(cls)) {
-            const Vec offset=Offset(ship,h);
+        if(readMissiles&&GetObjInfo(h,Get_GOClass,cls)&&GuidedMissile(cls)) {
+            const Vec offset=offsetFromShip(h);
             const float range=std::sqrt(Dot(offset,offset));
             if(!Finite(offset)||range<=0||range>kMWS_RANGE||!HostileProjectile(ship,h))continue;
-            const Vector missile=GetVelocity(h),player=GetVelocity(ship);
+            const Vector missile=GetVelocity(h);
             MissileContact m;
             m.handle=static_cast<int>(h);m.offset=offset;
-            m.velocity={missile.x-player.x,missile.y-player.y,missile.z-player.z};
+            m.velocity={missile.x-playerVelocity.x,missile.y-playerVelocity.y,missile.z-playerVelocity.z};
             m.team=GetTeamNum(h);m.kind=cls;m.targeting=GetTarget(h)==ship;
             out.missiles.push_back(m);
             continue;
         }
         if(!IsAround(h)||!IsCraftButNotPerson(h)||!IsVisibleTo(h,team))continue;
-        const Contact contact{static_cast<int>(h),Offset(ship,h),IdentityOf(ship,h),GetTeamNum(h)};
+        const Contact contact{static_cast<int>(h),offsetFromShip(h),IdentityOf(ship,h),GetTeamNum(h),CachedUnitName(h)};
         out.seen.push_back(contact);
-        if(contact.identity!=Friendly&&GetTarget(h)==ship)out.threats.push_back(contact);
+        if(readTrackers&&contact.identity!=Friendly&&GetTarget(h)==ship)out.threats.push_back(contact);
     }
     return out;
 }
@@ -552,12 +548,86 @@ void InjectFailure(int subsystem,double now) {
     VrvLog("Avionics: SUBSYSTEM_FAILED %s (injected by the local test control; presentation diagnostics only, no world damage)",
         SubsystemName(subsystem));
 }
-void BuildBracketList(Handle ship,int team,const Panel& panel) {
+void UpdateTad(double now,int team,const Panel& panel,Vec right,Vec up,Vec front) {
+    auto& s=S();
+    if(s.settings.tadStyle==TadOff) {HideTad();return;}
+    if(s.lastTad>=0&&now-s.lastTad<0.12)return;
+    s.lastTad=now;
+    const auto apd=ApdPlacement(s.settings,s.scale,s.left,s.top,s.right,s.bottom);
+    const int available=s.settings.tadY==0?apd.y-s.top-Pixels(kTAD_GAP,s.scale):s.bottom-s.top;
+    int slots=kTAD_MAX_ROWS;
+    while(slots>0&&Pixels(slots*kTAD_ROW_H,s.scale)>available)--slots;
+    const bool compact=s.settings.tadStyle==TadCompact;
+    auto rows=TargetRowsRich(s.contacts,panel,s.designation,right,up,front,s.radarMode,
+        (std::min)(slots,s.settings.tadRows),compact,false);
+    if(rows.empty()&&s.settings.tadIdle)rows.push_back({std::string("RLD ")+RadarModeName(s.radarMode)+" CLEAR"});
+    if(rows.empty()) {
+        // Keep tadRoot active once mounted and only deactivate active child rows,
+        // avoiding a 102-control ShowTad() burst on every 0->1 contact transition.
+        if(!s.tadShown)return;
+        for(int row=0;row<kTAD_MAX_ROWS;++row) {
+            if(s.tadRowBg[row]){IFace_Deactivate(TadBgName(s.tadRoot,row).c_str());s.tadRowBg[row]=false;}
+            if(s.tadRowColor[row]>=0){IFace_Deactivate(TadRowColorName(s.tadRoot,row,s.tadRowColor[row]).c_str());s.tadRowColor[row]=-1;}
+            if(s.tadRowArrow[row]){IFace_Deactivate(TadArrowName(s.tadRoot,row,s.tadRowArrow[row]).c_str());s.tadRowArrow[row]=0;}
+        }
+        return;
+    }
+    const int activeRows=static_cast<int>(rows.size());
+    const Rect at=TadPlacement(s.settings,s.scale,s.left,s.top,s.right,s.bottom,activeRows,s.tadWidth);
+    if(!at.w){HideTad();return;}
+    if(at.x!=s.tadPosX||at.y!=s.tadPosY) {
+        if(!Vrv185IFaceSetPosition(s.tadRoot.c_str(),at.x,at.y)){HideTad();return;}
+        s.tadPosX=at.x;s.tadPosY=at.y;
+    }
+    ShowTad();
+    // Keep row indices 0..activeRows-1 stable while TadPlacement moves tadRoot Y:
+    // adding or removing one contact only toggles that row instead of shifting all rows.
+    const int width=s.tadWidth-2*kTAD_INSET-(s.rendered.tadArrow?kTAD_ARROW_SPACE:0);
+    const bool iff=panel.status[IFF]==Nominal;
+    s.unitNameBudget=1;
+    for(int row=0;row<kTAD_MAX_ROWS;++row) {
+        const bool active=row<activeRows;
+        const TargetRow* entry=active?&rows[row]:nullptr;
+        const auto* contact=entry&&entry->handle?s.contacts.Find(entry->handle):nullptr;
+        const bool wantBg=active&&s.rendered.opacity>0;
+        if(s.tadRowBg[row]!=wantBg) {
+            const auto name=TadBgName(s.tadRoot,row);
+            if(wantBg)IFace_Activate(name.c_str());else IFace_Deactivate(name.c_str());
+            s.tadRowBg[row]=wantBg;
+        }
+        const int wantColor=contact?TargetRowColor(*contact,iff,false):active?0:-1;
+        if(s.tadRowColor[row]!=wantColor) {
+            if(s.tadRowColor[row]>=0)IFace_Deactivate(TadRowColorName(s.tadRoot,row,s.tadRowColor[row]).c_str());
+            if(wantColor>=0)IFace_Activate(TadRowColorName(s.tadRoot,row,wantColor).c_str());
+            s.tadRowColor[row]=wantColor;
+        }
+        const int wantArrow=entry&&s.rendered.tadArrow?entry->bearing:0;
+        if(s.tadRowArrow[row]!=wantArrow) {
+            if(s.tadRowArrow[row])IFace_Deactivate(TadArrowName(s.tadRoot,row,s.tadRowArrow[row]).c_str());
+            if(wantArrow)IFace_Activate(TadArrowName(s.tadRoot,row,wantArrow).c_str());
+            s.tadRowArrow[row]=wantArrow;
+        }
+        if(!entry)continue;
+        std::string name;
+        if(contact&&contact->state!=LastKnown&&IsAround(contact->handle)&&IsVisibleTo(contact->handle,team)) {
+            name=ContactUnitName(contact->handle);
+            if(!name.empty())s.contacts.SetUnitName(contact->handle,name);
+        }
+        const std::string text=contact?FitContactLabel(*contact,name,contact->handle==s.designation,
+            compact,row==0?s.radarMode:RadarDem,width):uitext::Fit(entry->text,width);
+        if(s.tadText[row]!=text) {
+            s.tadText[row]=text;
+            IFace_SetString(kTAD_VAR[row],iface::Fit(text).c_str());
+        }
+    }
+}
+void BuildBracketList(Handle ship,int team,const Panel& panel,const ShieldReader& shieldOf) {
     auto& s=S();
     s.bracketCount=0;
-    s.leadTarget=0;
+
     s.offScreenTarget=0;
     s.offScreenKind=BracketThreat;
+    if(!s.settings.boxOn && !(s.radarActive&&s.settings.offScreen)) return;
     const int limit=std::clamp(s.settings.boxMax,1,kMAX_BRACKETS);
     const int filter=s.settings.boxFilter;
     const bool iffOn=panel.status[IFF]==Nominal;
@@ -571,14 +641,28 @@ void BuildBracketList(Handle ship,int team,const Panel& panel) {
         }
         auto& dst=s.brackets[s.bracketCount++];
         dst.handle=h;dst.kind=kind;dst.designated=desig;dst.missile=isMissile;
-        if(s.settings.boxOn)FallbackTargetBounds(h,isMissile,dst.lo,dst.hi);
+        dst.hostile=!isMissile&&IsCraftButNotPerson(h)&&IdentityOf(ship,h)==Hostile;
+        dst.shield=s.settings.boxShield&&!isMissile&&shieldOf?shieldOf(h):-1.0f;
+        if(s.settings.boxOn && (isMissile || !combat::QueryMeshBounds(h,dst.lo,dst.hi)))
+            FallbackTargetBounds(h,isMissile,dst.lo,dst.hi);
     };
+    // The user's T selection reserves a bracket independently of radar contacts,
+    // including empty/unpiloted craft that have positive health.
+    if(s.settings.boxOn) {
+        const Handle engineTarget=GetUserTarget();
+        if(engineTarget && engineTarget!=ship && IsAround(engineTarget) &&
+            (GetMaxHealth(engineTarget)<=0 || GetCurHealth(engineTarget)>0) &&
+            IsVisibleTo(engineTarget,team)) {
+            const Identity id=IdentityOf(ship,engineTarget);
+            const int kind=id==Hostile?BracketThreat:id==Friendly?BracketFriendly:BracketTad;
+            push(engineTarget,kind,static_cast<int>(engineTarget)==s.designation,false);
+        }
+    }
+    if(!s.radarActive) return;
+
     const MissileTrack* missilePri=s.settings.mws?s.missiles.Priority():nullptr;
     const Track* trackPri=s.settings.rwr?s.tracker.Priority():nullptr;
     const ContactEntry* desigEntry=s.designation?s.contacts.Find(s.designation):nullptr;
-    const Handle engineTarget=GetTarget(ship);
-    const bool engineTargetValid=engineTarget&&engineTarget!=ship&&IsAround(engineTarget)&&
-        IsCraftButNotPerson(engineTarget)&&IsVisibleTo(engineTarget,team);
 
     // Off-screen directional priority: inbound missile > RWR threat > TAD designation.
     if(missilePri&&IsAround(static_cast<Handle>(missilePri->handle))) {
@@ -589,15 +673,9 @@ void BuildBracketList(Handle ship,int team,const Panel& panel) {
         s.offScreenTarget=static_cast<Handle>(desigEntry->handle);
         s.offScreenKind=(iffOn&&desigEntry->identity==Friendly)?BracketFriendly:BracketTad;
     }
+    if(!s.settings.boxOn)return;
 
-    // Active ballistic lead target: engine target if hostile, else TAD designated hostile, else RWR tracker.
-    if(engineTargetValid&&IdentityOf(ship,engineTarget)==Hostile)s.leadTarget=engineTarget;
-    else if(desigEntry&&desigEntry->state!=LastKnown&&desigEntry->identity==Hostile&&IsAround(static_cast<Handle>(desigEntry->handle)))
-        s.leadTarget=static_cast<Handle>(desigEntry->handle);
-    else if(trackPri&&IsAround(static_cast<Handle>(trackPri->handle)))
-        s.leadTarget=static_cast<Handle>(trackPri->handle);
-
-    // 1. Confirmed targeting missiles always get highest priority.
+    // 1. Confirmed targeting missiles get first choice of the remaining slots.
     if(s.settings.mws) {
         if(missilePri)push(static_cast<Handle>(missilePri->handle),BracketThreat,false,true);
         if(filter!=FilterPriority) {
@@ -619,18 +697,12 @@ void BuildBracketList(Handle ship,int team,const Panel& panel) {
                 push(static_cast<Handle>(t.handle),BracketThreat,t.handle==s.designation,false);
         }
     }
-    // 4. Player's own engine target.
-    if(engineTargetValid) {
-        const Identity id=iffOn?IdentityOf(ship,engineTarget):Unknown;
-        const int kind=id==Hostile?BracketThreat:id==Friendly?BracketFriendly:BracketTad;
-        push(engineTarget,kind,static_cast<int>(engineTarget)==s.designation,false);
-    }
     if(filter==FilterPriority) {
         if(s.bracketCount>1)s.bracketCount=1;
         return;
     }
     // 5. Additional contacts in distance order for Hostiles / All filters (or TSM/THR fallback).
-    if(filter>=FilterHostiles||(s.radarMode!=RadarDem&&s.bracketCount==0)) {
+    if(s.bracketCount<limit&&(filter>=FilterHostiles||(s.radarMode!=RadarDem&&s.bracketCount==0))) {
         std::vector<const ContactEntry*> sorted;
         for(const auto& e:s.contacts.Entries()) {
             if(e.state==LastKnown)continue;
@@ -660,38 +732,40 @@ void Begin() {
     if(GetCurWorld()!=0)return;
     Release();S().started=true;
 }
-void Update() {
-    auto& s=S();if(!s.started||GetCurWorld()!=0||s.failed)return;
+void Update(const ShieldReader& shieldOf) {
+    auto& s=S();if(!s.started||GetCurWorld()!=0)return;
     const double now=GetTime();
     if(s.last>=0&&now<s.last){
         s.tracker.Reset();s.contacts.Reset();s.missiles.Reset();s.gate.Reset();s.missileGate.Reset();
         s.designation=0;s.lostAt=-1;s.cmsLast=-1;s.injected=-1;s.restarted=0;s.lastTestFail=0;s.modeBannerUntil=-1;
-        s.nextDown=s.clearDown=s.cmsDown=s.modeDown=false;s.lastRead=s.lastSample=-1;
-        s.speedCache.clear();
+        s.nextDown=s.clearDown=s.cmsDown=s.modeDown=false;s.lastRead=s.lastSample=s.lastTad=-1;
     }
     s.last=now;
-    if(s.lastRead<0||now-s.lastRead>=kSAMPLE){
+    {
         s.settings=Read();s.lastRead=now;
-        if(s.settings.on&&s.settings.rlMode!=s.lastDefaultRlMode) {
+        if(s.settings.on&&!s.failed&&s.settings.rlMode!=s.lastDefaultRlMode) {
             s.lastDefaultRlMode=s.settings.rlMode;
             s.radarMode=s.settings.rlMode;
             gameprefs::SetAvionicsGridOverride(RadarModeGridDensity(s.radarMode));
         }
     }
-    if(!s.settings.on){
-        if(s.overlayActive){hudcursor::SetHudOverlay(nullptr);s.overlayActive=false;}
-        Hide();gameprefs::SetAvionicsGridOverride(0);s.radarMode=RadarDem;s.lastDefaultRlMode=-1;s.modeBannerUntil=-1;
-        s.tracker.Reset();s.contacts.Reset();s.missiles.Reset();s.designation=0;s.lostAt=-1;return;
+    const bool radar=s.settings.on&&!s.failed;
+    if(s.radarActive&&!radar) {
+        HideApd();HideWarn();HideTad();HideBox();gameprefs::SetAvionicsGridOverride(0);
+        s.radarMode=RadarDem;s.lastDefaultRlMode=-1;s.modeBannerUntil=-1;
+        s.tracker.Reset();s.contacts.Reset();s.missiles.Reset();s.designation=0;s.lostAt=-1;
+        s.lastSample=s.lastTad=-1;
     }
-    if(!s.announced){s.announced=true;VrvLog("Avionics: on (APD %d, RWR %d, MWS %d, IFF %d, banner %d, tone %d, CMS %d, 3D %d)",
+    s.radarActive=radar;
+    if(radar&&!s.announced){s.announced=true;VrvLog("Avionics: on (APD %d, RWR %d, MWS %d, IFF %d, banner %d, tone %d, CMS %d, 3D %d)",
         s.settings.apd,s.settings.rwr,s.settings.mws,s.settings.iff,s.settings.banner,s.settings.audio,s.settings.cms,s.settings.boxOn);}
     // The diagnostic failure control: a changed value injects once, and the
     // host makes its single bounded restart attempt after kFAIL_RESTART.
-    if(s.settings.testFail!=s.lastTestFail) {
+    if(radar&&s.settings.testFail!=s.lastTestFail) {
         s.lastTestFail=s.settings.testFail;
         if(s.settings.testFail>0)InjectFailure(s.settings.testFail-1,now);
     }
-    if(s.injected>=0&&s.injectedAt>=0&&now-s.injectedAt>=kFAIL_RESTART) {
+    if(radar&&s.injected>=0&&s.injectedAt>=0&&now-s.injectedAt>=kFAIL_RESTART) {
         const int at=s.injected;
         if(at>=0&&at<SubsystemCount)s.restarted|=1<<at;
         VrvLog("Avionics: SUBSYSTEM_RESTARTED %s after the one bounded restart attempt (diagnostics only)",
@@ -715,31 +789,36 @@ void Update() {
     const float scale=RuntimeHudScale();
     int left=0,top=0,right=0,bottom=0;
     if(!std::isfinite(scale)||scale<.5f||scale>8||!Vrv185GetHudViewport(left,top,right,bottom)||right<=left||bottom<=top){Hide();return;}
-    s.left=left;s.top=top;s.right=right;s.bottom=bottom;
-    if(!s.ready||scale!=s.scale||right-left!=s.viewportWidth||bottom-top!=s.viewportHeight||!SameLook(s.settings,s.rendered)) {
-        if(!Rebuild(scale,right-left,bottom-top)) {
-            Hide();s.failed=true;
-            VrvLog("Avionics: HUD files unavailable (runtime stream or controls); avionics stay off this mission");return;
-        }
-        VrvLog("Avionics: APD and track alert built (HUD scale %.2f, view %dx%d)",scale,right-left,bottom-top);
-    }
-    // Bind render-frame 2D HUD overlay for zero-lag 144+ FPS 3D brackets/lead/arrows.
-    const bool wantOverlay=s.settings.boxOn||s.settings.offScreen;
+    s.left=left;s.top=top;s.right=right;s.bottom=bottom;s.scale=scale;
+    const bool wantOverlay=s.settings.boxOn||(radar&&s.settings.offScreen);
     if(wantOverlay&&!s.overlayActive) {
         s.overlayActive=hudcursor::SetHudOverlay(&RenderOverlay);
     } else if(!wantOverlay&&s.overlayActive) {
         hudcursor::SetHudOverlay(nullptr);s.overlayActive=false;
+    }
+    if(!radar) {
+        BuildBracketList(ship,team,Panel{},shieldOf);
+        return;
+    }
+    if(!s.ready||scale!=s.mountedScale||right-left!=s.viewportWidth||bottom-top!=s.viewportHeight||!SameLook(s.settings,s.rendered)) {
+        if(!Rebuild(scale,right-left,bottom-top)) {
+            HideApd();HideWarn();HideTad();HideBox();s.failed=true;s.radarActive=false;
+            gameprefs::SetAvionicsGridOverride(0);
+            BuildBracketList(ship,team,Panel{},shieldOf);
+            VrvLog("Avionics: radar HUD files unavailable; native target brackets remain active");return;
+        }
+        s.hudVisible=facts.hud;
+        VrvLog("Avionics: APD and track alert built (HUD scale %.2f, view %dx%d)",scale,right-left,bottom-top);
     }
     Vec camRight,camUp,camFront;
     facts.camera=Camera(camRight,camUp,camFront);
     // One bounded scan per sample feeds ATR and RWR; a key press never scans.
     if(s.lastSample<0||now-s.lastSample>=kSAMPLE) {
         s.lastSample=now;++s.samples;
-        const Scan scan=ReadContacts(ship,team);
+        const Scan scan=ReadContacts(ship,team,s.settings.mws!=0,s.settings.rwr!=0);
         s.contacts.Observe(now,scan.seen);
         for(const auto& e:std::vector<ContactEntry>(s.contacts.Entries()))
             if(!IsAround(e.handle)) s.contacts.Forget(e.handle);
-        if(s.settings.leadPip)s.weaponSpeed=ReadSelectedWeaponSpeed(ship);
         // MWS: a hostile guided projectile whose own engine target is the
         // player. A missile that stops targeting or disappears gets one clear
         // line; the banner follows the pure state machine.
@@ -859,58 +938,9 @@ void Update() {
             }
         }
     } else HideApd();
-    // The TAD list shares one text-fitted width across its active rows.
-    if(s.settings.apd&&s.settings.tadStyle!=TadOff) {
-        const bool compact=s.settings.tadStyle==TadCompact;
-        std::vector<TargetRow> rows;
-        if(s.contacts.Visible()>0||s.designation)
-            rows=TargetRowsRich(s.contacts,panel,s.designation,camRight,camUp,camFront,
-                s.radarMode,s.settings.tadRows,compact);
-        const bool idle=rows.empty()&&s.settings.tadIdle;
-        if(idle)rows.push_back({std::string("RLD ")+RadarModeName(s.radarMode)+" CLEAR",0});
-        const Rect apd=ApdPlacement(s.settings,scale,left,top,right,bottom);
-        const int availableHeight=apd.y-top-Pixels(kTAD_GAP,scale);
-        while(!rows.empty()&&Pixels(static_cast<int>(rows.size())*kTAD_ROW_H,scale)>availableHeight)
-            rows.pop_back();
-        const int widthLimit=(std::min)(TadWidth(s.settings),static_cast<int>((right-left)/scale));
-        const int width=FitTadRows(rows,idle?RadarDem:s.radarMode,widthLimit);
-        if(rows.empty()) {
-            HideTad();
-        } else {
-            const int activeRows=static_cast<int>(rows.size());
-            const Rect tat=TadPlacement(s.settings,scale,left,top,right,bottom,activeRows,width);
-            bool posOk=tat.w>0;
-            if(posOk&&(tat.x!=s.tadPosX||tat.y!=s.tadPosY)) {
-                posOk=Vrv185IFaceSetPosition(s.tadRoot.c_str(),tat.x,tat.y);
-                if(posOk){s.tadPosX=tat.x;s.tadPosY=tat.y;}
-            }
-            if(!posOk)HideTad();
-            else {
-                ShowTad();
-                for(int row=0;row<kTAD_MAX_ROWS;++row) {
-                    const bool active=row<activeRows;
-                    const int wantBg=active&&s.rendered.opacity>0?width:0;
-                    if(s.tadRowBg[row]!=wantBg) {
-                        if(s.tadRowBg[row])IFace_Deactivate(TadBgName(s.tadRoot,row,s.tadRowBg[row]).c_str());
-                        if(wantBg)IFace_Activate(TadBgName(s.tadRoot,row,wantBg).c_str());
-                        s.tadRowBg[row]=wantBg;
-                    }
-                    const int wantCol=active?std::clamp(rows[row].color,0,kTAD_COLOR_COUNT-1):-1;
-                    if(s.tadRowColor[row]!=wantCol) {
-                        if(s.tadRowColor[row]>=0)IFace_Deactivate(TadRowColorName(s.tadRoot,row,s.tadRowColor[row]).c_str());
-                        if(wantCol>=0)IFace_Activate(TadRowColorName(s.tadRoot,row,wantCol).c_str());
-                        s.tadRowColor[row]=wantCol;
-                    }
-                    if(active&&s.tadText[row]!=rows[row].text) {
-                        s.tadText[row]=rows[row].text;
-                        IFace_SetString(kTAD_VAR[row],iface::Fit(rows[row].text).c_str());
-                    }
-                }
-            }
-        }
-    } else HideTad();
+    UpdateTad(now,team,panel,camRight,camUp,camFront);
     // Populate cached bracket target list for the 144+ FPS RenderOverlay pass.
-    BuildBracketList(ship,team,panel);
+    BuildBracketList(ship,team,panel,shieldOf);
     // Keep the legacy IFace bracket hidden when the 144+ FPS vector overlay is active;
     // only fall back to it if the paint hook could not bind on an exotic build.
     if(s.overlayActive||!s.settings.boxOn||s.bracketCount==0) {

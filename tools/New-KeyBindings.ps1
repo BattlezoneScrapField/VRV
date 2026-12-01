@@ -117,6 +117,7 @@ if ($nativePanel) {
 		@{ Key = 6; PosY = 211; Text = 'Defend medics'; Var = 'hunttrigger'; Suffix = 'Medic' },
 		@{ Key = 6; PosY = 211; Text = 'Find Pool'; Var = 'hunttrigger'; Suffix = 'Scavenger' },
 		@{ Key = 6; PosY = 211; Text = 'Air Raid'; Var = 'hunttrigger'; Suffix = 'Apc' },
+		@{ Key = 6; PosY = 211; Text = 'Build Empty Scout 20'; Suffix = 'Scout' },
 		@{ Key = 7; PosY = 228; Text = 'Defend'; Var = 'bool30'; Suffix = '' },
 		@{ Key = 7; PosY = 228; Text = 'Base medics'; Var = 'bool30'; Suffix = 'Medic' },
 		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29'; Suffix = '' },

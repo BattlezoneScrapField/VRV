@@ -17,6 +17,8 @@ void Update(const Keys &keys);
 // "Ctrl+. menu >>" on the Esc menu's VRV Screen (T-507): the page Ctrl+.
 // shows, once the menu has closed (the panel steps aside while it is open).
 void ShowAfterEscape();
+bool ShowInEscape(int page);
+void HideInEscape();
 // The player's values in the profile (VRV-hud.txt), for what is built before
 // the mission's first UI tick sets them (the target view's bars, TargetHud.h).
 Values Stored();

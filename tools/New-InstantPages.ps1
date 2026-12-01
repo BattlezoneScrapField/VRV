@@ -976,8 +976,10 @@ function Write-EscapeAces([string]$Path) {
 		CreateControl("RagdollTitle", "STATIC")
 		{
 			Position(0, 0); Size(200, 8); Font("Small"); JustifyText("LEFT");
-			Text("Experimental (IA): Ragdoll"); Style("TRANSPARENT");
+			Text("Ragdoll (IA)"); Style("TRANSPARENT");
 		}
+		CreateControl("OpenRoll", "BUTTON") { Position(125, 0); Size(70, 12); Font("TINY"); Text("Air Roll >>"); NotifyParent("Button::Press", "OpenRoll"); }
+		OnEvent("OpenRoll") { Cmd("script.vrv.escape.openroll"); }
 		CreateControl("RagdollOff", "BUTTON")
 		{
 			ColorGroup("LISTBOX"); Position(5, 16); Size(65, 4);
@@ -995,8 +997,10 @@ function Write-EscapeAces([string]$Path) {
 		CreateControl("RadarTitle", "STATIC")
 		{
 			Position(0, 30); Size(200, 8); Font("Small"); JustifyText("LEFT");
-			Text("Experimental (IA): Tactical Radar"); Style("TRANSPARENT");
+			Text("Tactical Radar (IA)"); Style("TRANSPARENT");
 		}
+		CreateControl("OpenTactical", "BUTTON") { Position(125, 30); Size(70, 12); Font("TINY"); Text("Settings >>"); NotifyParent("Button::Press", "OpenTactical"); }
+		OnEvent("OpenTactical") { Cmd("script.vrv.escape.opentactical"); }
 		CreateControl("RadarOff", "BUTTON")
 		{
 			ColorGroup("LISTBOX"); Position(5, 46); Size(65, 4);
@@ -1022,9 +1026,14 @@ CreateControl("VrvEscapeNetwork", "WINDOW")
 	Style("TRANSPARENT", "INERT");
 	CreateControl("Navigation", "WINDOW")
 	{
-		Position(505, 10); Size(230, 16); Style("TRANSPARENT", "INERT");
+		Position(125, 10); Size(610, 16); Style("TRANSPARENT", "INERT");
 '@
-	foreach($link in @(@{Name='Orders'; X=0; Text='VRV Orders'; Cmd='openorders'}, @{Name='Heal'; X=80; Text='Heal All'; Cmd='openheal'}, @{Name='Aces'; X=160; Text='Aces'; Cmd='openaces'})) {
+	# Hotkeys fits between the stock chat heading and match timer.
+	foreach($link in @(
+		@{Name='OpenNetworkKeys'; X=0; Text='Hotkeys'; Cmd='openkeys'},
+		@{Name='Orders'; X=380; Text='VRV Orders'; Cmd='openorders'},
+		@{Name='Heal'; X=460; Text='Heal All'; Cmd='openheal'},
+		@{Name='Aces'; X=540; Text='Aces'; Cmd='openaces'})) {
 		W @"
 		CreateControl("$($link.Name)", "BUTTON")
 		{
@@ -2205,15 +2214,16 @@ $Hotkeys = @(
 		@{ Key = '4'; Text = 'Toggle enter Com Bunker / Satellite (if bunker exists; exits from Satellite)'; Where = 'All Games' },
 		@{ Key = 'Alt'; Text = 'Jet: your hover craft pushes off along its own up (keys: Esc > Play > Jet >>)'; Where = 'Local Games' },
 		@{ Key = 'Spec. Weapon'; Text = 'Jet online: the game''s Special Weapon key, on a craft without a special weapon'; Where = 'Network Games' },
-		@{ Key = '6'; Text = 'Hunt; scavengers Find Pool, trucks Heal All, turrets Defend Pools, APCs Air Raid'; Where = 'IA and MPI' },
+		@{ Key = '6'; Text = 'Hunt / role orders. Constructor builds an empty Scout (IA).'; Where = 'IA and MPI' },
 		@{ Key = '7'; Text = 'Defend: craft guard pools, scavengers and base; turrets take perimeter stations'; Where = 'IA and MPI' },
 		@{ Key = '8'; Text = 'Secure Pools: craft and turrets take the forward pools (mode: Esc > VRV Orders)'; Where = 'IA and MPI' },
 		@{ Key = '9'; Text = 'With your recycler selected: Auto Service Pod on / off'; Where = 'IA and MPI' },
 		@{ Key = '0'; Text = 'With a recycler or factory selected: AutoBuild on / off'; Where = 'IA and MPI' },
 		@{ Key = 'CapsLock'; Text = 'Portable Service Pod: repair and reload with one of two charges (rebind below)'; Where = 'IA and MPI' },
-		@{ Key = 'Q / E'; Text = 'Air roll left / right around the nose-to-tail axis (rebind in Air Roll)'; Where = 'IA and MPI' },
+		@{ Key = 'Q / E'; Text = 'Air roll left / right around the nose-to-tail axis (rebind in Air Roll)'; Where = 'IA / MP' },
 		@{ Key = 'F'; Text = 'Aiming at a craft of yours: it follows you (Follow Me)'; Where = 'IA and MPI' },
-		@{ Key = 'Ctrl+Space'; Text = 'Go To that does not stop to answer fire'; Where = 'Local Games' },
+		@{ Key = 'Space'; Text = 'Attack-move to individual formation places (Ctrl+. > Form)'; Where = 'IA / MP' },
+		@{ Key = 'Ctrl+Space'; Text = 'Forced Go To in formation, without stopping to answer fire'; Where = 'IA / MP' },
 		@{ Key = 'Ctrl+2, nav'; Text = 'Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav''s number)'; Where = 'Local Games' },
 		@{ Key = 'Ctrl+,'; Text = 'The game''s five test cheats on / off at once, the map editor''s among them'; Where = 'Local Games' }) },
 	@{ Section = 'Map editor'; Keys = @(
@@ -2268,10 +2278,10 @@ function Write-EscapeKeys([string]$Path) {
 		param([string]$Name, [int]$X, [int]$Y, [int]$Width, [string]$Font, [string]$Text)
 		W "`t`tCreateControl(`"$Name`", `"STATIC`") { Position($X, $Y); Size($Width, 8); Font(`"$Font`"); JustifyText(`"LEFT`"); Text(`"$Text`"); Style(`"TRANSPARENT`"); }"
 	}
-	& $title "Title" 0 "VRV's keys and where they work. Local games: Instant Action, or multiplayer with networking off." $null
 	$y = 20
 	$row = 0
 	W '		CreateControl("Page0", "STATIC") { Position(0,0); Size(660,350); Style("TRANSPARENT");'
+	& $title "Title" 0 "VRV's keys and where they work. Local games: Instant Action, or multiplayer with networking off." $null
 	foreach ($section in $Hotkeys) {
 		if($section.Section -eq "Video filming") {
 			if($y -gt 328){throw "Hotkeys game page overlaps navigation."}
@@ -2303,7 +2313,7 @@ function Write-EscapeKeys([string]$Path) {
 			& $cell "Key$row" 5 $y 100 "Small" $k.Key
 			& $cell "What$row" 110 $y 465 "TINY" $k.Text
 			& $cell "Where$row" 580 $y 80 "TINY" $k.Where
-			$y += 11
+			$y += 10
 		}
 		$y += 4
 	}
@@ -2345,7 +2355,7 @@ function Write-EscapeKeys([string]$Path) {
 	W 'OnEvent("RollGameKeys") { Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page2"); Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); }'
 	W '}'
 	W 'OnEvent("Control::ActivateSelf") { Cmd("iface.activate |VrvEscapeKeys.Keys.Page0"); Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page1"); Cmd("iface.deactivate |VrvEscapeKeys.Keys.Page2"); }'
-	& $button "BackToGame" 5 336 65 "<< Play" $null 0 "BackToGame"
+	& $button "BackToGame" 5 336 65 "<< Back" $null 0 "BackToGame"
 	W '`t`tOnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }'.Replace('`t',"`t")
 	W "`t}"
 	W "}"
@@ -2477,6 +2487,9 @@ CreateControl("VrvShellPlay", "WINDOW")
 	& $blockButton "LandPlay" 5 76 "Play" "vrv.escape.landing" 0
 	& $blockButton "LandOrders" 85 76 "VRV Orders" "vrv.escape.landing" 1
 	& $blockButton "LandHeal" 5 106 "Heal All" "vrv.escape.landing" 2
+	# T-1057: the Air Roll page one click from Play, where the panel's other
+	# doors stand, instead of only through Hotkeys >>.
+	& $blockButton "OpenRoll" 85 106 "Air Roll >>" $null 0
 	# The block is 200 wide: about 47 TINY characters (the longer note was
 	# cut at "Instant Acti", owner screenshot 28.10.2026).
 	& $blockTitle "Note" 120 "From the next mission. Aces: IA page 2." "TINY"
@@ -2487,6 +2500,7 @@ CreateControl("VrvShellPlay", "WINDOW")
 		W "`t`tOnEvent(`"Open$page`") { $(Get-ShellOpen $page) }"
 	}
 	W "`t`tOnEvent(`"OpenPrefs`") { $(Get-ShellOpen 'Prefs1') }"
+	W "`t`tOnEvent(`"OpenRoll`") { $(Get-ShellOpen 'Keys') Cmd(`"iface.deactivate |VrvShellKeys.Keys.Page0`"); Cmd(`"iface.activate |VrvShellKeys.Keys.Page2`"); }"
 	W "`t}"
 	# T-1018 (SRC-891): Experimental (IA Only) Play settings switches under the
 	# left column (LanguageSelection ends at y 274; RightPlayOptionsPanel starts at x 390).
@@ -2512,6 +2526,7 @@ CreateControl("VrvShellPlay", "WINDOW")
 			UseVar("vrv.exp.ragdoll"); Value(1);
 		}
 		CreateControl("RadarTitle", "STATIC") { Position(0, 30); Size(320, 8); Font("Small"); JustifyText("LEFT"); Text("Experimental (IA Only): Tactical Radar"); Style("TRANSPARENT"); }
+		CreateControl("OpenTactical", "BUTTON") { Position(165, 42); Size(105, 12); Font("TINY"); Text("Radar settings >>"); NotifyParent("Button::Press", "OpenTactical"); }
 		CreateControl("RadarOff", "BUTTON")
 		{
 			ColorGroup("LISTBOX"); Position(5, 46); Size(65, 4);
@@ -2526,8 +2541,9 @@ CreateControl("VrvShellPlay", "WINDOW")
 			Font("TINY"); Text("On"); Cursor("Highlight");
 			UseVar("vrv.exp.radar"); Value(1);
 		}
-	}
 '@
+	W "`t`tOnEvent(`"OpenTactical`") { $(Get-ShellOpen 'Prefs16') }"
+	W "`t}"
 	W "}"
 	W ""
 	foreach ($page in $ShellPages) {

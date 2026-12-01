@@ -169,8 +169,11 @@ static int brushReleases=0; // EditorBrushHost.h: the mission's end takes the li
 namespace vrv { namespace editorbrush { static void Release() { ++brushReleases; } static void RememberLastFolder(bool) {} static void BoostPressure(bool) {} } }
 #include "HudTuner.h"
 static int hudBegins=0,hudKey=-1,hudKeys=-1,hudOpenRequests=0; // HudTunerHost.h: what the UI tick gave the HUD layout panel
+static int pausePrefsPage=0;
 namespace vrv { namespace hudtune { static void Begin() { ++hudBegins; }
     static void ShowAfterEscape() { ++hudOpenRequests; }
+    static bool ShowInEscape(int page) { pausePrefsPage=page; return true; }
+    static void HideInEscape() { pausePrefsPage=0; }
     static void Update(const Keys &k) { hudKey=k.toggle?1:0; hudKeys=(k.up?1:0)|(k.down?2:0)|(k.left?4:0)|(k.right?8:0)|(k.enter?16:0)|(k.back?32:0); } } }
 static int boxBegins=0,boxUpdates=0; // HudBoxesHost.h: the objective box's and the scoreboard's switches
 namespace vrv { namespace hudboxes { static void Begin() { ++boxBegins; } static void Update() { ++boxUpdates; } } }
@@ -179,7 +182,8 @@ namespace vrv { namespace crosshair { static void Begin() { ++crosshairBegins; }
 static int hitBegins=0,hitUpdates=0; // HitmarkerHost.h: the hitmarker and its window (Hitmarker.h)
 namespace vrv { namespace hitmarker { static void Begin() { ++hitBegins; } static void Update() { ++hitUpdates; } } }
 namespace vrv { namespace damagedirection { static void Begin(){} static void Update(){} static void Release(){} } }
-namespace vrv { namespace avionics { static void Begin(){} static void Update(){} static void Release(){} } }
+namespace vrv { namespace avionics { static void Begin(){} template<class Reader> static void Update(Reader){} static void Release(){} } }
+float UnitOrders::TargetShieldFraction(Handle) const {return -1.0f;}
 static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
 namespace vrv { namespace announcer {
 static void Begin(){++announcerBegins;}static void Update(){++announcerUpdates;}static void Release(){++announcerReleases;}
@@ -618,6 +622,14 @@ int main(int argc,char **argv) {
         Check(menu["vrv.escape.landing"]==0 && activeControls.count("|EscapePlay"),"invalid landing defaults to standard Play");
         const auto prior=activeControls;
         Check(!ui.EscapeCommand(CalcCRC("unrelated.command")) && activeControls==prior,"foreign interface commands are left to the mission base");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.openroll"));
+        Check(activeControls.count("|VrvEscapeKeys") && activeControls.count("|VrvEscapeKeys.Keys.Page2") &&
+            !activeControls.count("|EscapePlay"),"Air Roll opens its own settings directly from Play");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.opentactical"));
+        Check(pausePrefsPage==16 && !activeControls.count("|VrvEscapeKeys") &&
+            !activeControls.count("|EscapePlay"),"Tactical Radar opens in the paused Play menu");
+        ui.EscapeCommand(CalcCRC("script.vrv.escape.opengame"));
+        Check(pausePrefsPage==0 && activeControls.count("|EscapePlay"),"Tactical Radar returns to Play");
         network=true; menu["vrv.escape.landing"]=2; ui.EscapeCommand(CalcCRC("script.vrv.escape.enter"));
         Check(activeControls.count("|NoPauseGame") && activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|EscapePlay") && !activeControls.count("|VrvEscapeOrders") && !activeControls.count("|VrvEscapeHeal"),"MPI entry keeps Game alone even when the SP landing preference is Heal");
         server=true; players=1;
@@ -640,6 +652,14 @@ int main(int argc,char **argv) {
         players=2; const auto multi=activeControls;
         ui.EscapeCommand(CalcCRC("script.vrv.escape.openaces"));
         Check(activeControls==multi,"remote-player sessions do not accept unsynchronized live settings");
+        server=false;
+        menu["options.entered"]=1;
+        menu["options.page"]=4;
+        MenuEvent(ui,networkKeys);
+        Check(OnlyPage("|VrvEscapeKeys"),"a network client opens Hotkeys from the Game tab");
+        MenuEvent(ui,keysBack);
+        Check(activeControls.count("|NoPauseGame") && activeControls.count("|VrvEscapeNetwork") &&
+            !activeControls.count("|VrvEscapeKeys"),"network Hotkeys Back restores Game and its navigation");
         server=true;players=1;activeControls.insert("|EscapePanel");menu["options.entered"]=1;menu["options.page"]=4;menu["vrv.escape.observedopen"]=0;
         ui.RefreshEscape();
         Check(activeControls.count("|VrvEscapeNetwork") && !activeControls.count("|VrvEscapeOrders"),"independent UI observer shows MPI navigation without patched native callbacks");
@@ -1306,13 +1326,20 @@ int main(int argc,char **argv) {
         // The next mission takes what changed there into the profile, once.
         for(int i=0;i<VrvPreferences::COUNT;++i) menu[VrvPreferences::options[i].name]=global[i];
         menu["vrv.view.hitflash"]=7; menu["vrv.heal.recycler"]=999; menu["inputbind.pitch.scale"]=9; menu["options.instant.bool5"]=77;
+        menu["vrv.airroll.response"]=225;
         menu[VrvPreferences::kMENU_SHOWN]=0;
         Check(VrvPreferences::AdoptMenu()==0,"nothing is taken while the main menu's Options were not opened");
         menu[VrvPreferences::kMENU_SHOWN]=1; network=true;
-        Check(VrvPreferences::AdoptMenu()==0 && menu[VrvPreferences::kMENU_SHOWN]==1,"a network game takes nothing");
-        network=false;
-        Check(VrvPreferences::AdoptMenu()==1 && menu[VrvPreferences::kMENU_SHOWN]==0,"the one valid change made there is taken");
+        Check(VrvPreferences::AdoptMenu()==1 && menu[VrvPreferences::kMENU_SHOWN]==0,
+            "a network game adopts the main menu Air Roll edit once");
         int adopted[VrvPreferences::COUNT]; VrvPreferences::Load(adopted);
+        Check(adopted[VrvPreferences::ROLL_RESPONSE]==225 && adopted[VrvPreferences::HIT_FLASH]==global[VrvPreferences::HIT_FLASH] &&
+            adopted[VrvPreferences::ORDERS+1]==global[VrvPreferences::ORDERS+1],
+            "the network startup writes only the permitted Air Roll fields");
+        network=false;
+        menu[VrvPreferences::kMENU_SHOWN]=1;
+        Check(VrvPreferences::AdoptMenu()==1 && menu[VrvPreferences::kMENU_SHOWN]==0,"the one valid change made there is taken");
+        VrvPreferences::Load(adopted);
         Check(adopted[VrvPreferences::HIT_FLASH]==7 && adopted[VrvPreferences::HEAL_RECYCLER]==global[VrvPreferences::HEAL_RECYCLER] &&
             adopted[VrvPreferences::INPUT_PITCH]==global[VrvPreferences::INPUT_PITCH] && adopted[VrvPreferences::ORDERS+1]==global[VrvPreferences::ORDERS+1],
             "an invalid value, the input scales and the hover aces stay the profile's");

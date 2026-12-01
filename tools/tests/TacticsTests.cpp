@@ -1218,6 +1218,25 @@ int main()
 		notFree.clear();
 	}
 
+	Reset();
+	{
+		CpuTactics t;
+		Add(CPU, "CLASS_POWERUP_SERVICE", "ibpod", 70.0f, 30.0f);
+		const Handle scout = craft.front();
+		world[scout].maxAmmo = 3500.0f;
+		world[scout].ammo = 0.99f;
+		auto &pocket = vrv::pocket::Of(scout);
+		pocket.charges = 0;
+		pocket.cooldown = 15.0;
+		Prepare(t, CpuTactics::HARD, 2000);
+		t.PocketStock();
+		Check(pocket.charges == 0, "an almost full ammo pool cannot restock portable pods");
+		world[scout].ammo = 1.0f;
+		t.PocketStock();
+		Check(pocket.charges == 2 && pocket.cooldown == 15.0,
+			"a Scout with full hull and 3500/3500 ammo restocks two charges without resetting cooldown");
+	}
+
 	// Save / load: the operations come back whole.
 	Reset();
 	{

@@ -23,12 +23,12 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.7a
+VRV - Vacuum Recycler Variant 0.4.8
 ```
 ## Short description
 
 ```
-VRV 0.4.7a smooths airborne roll and keeps short jumps level. Includes the loading and Mortar Bike fixes from 0.4.7. Instant Action, MPI Co-op, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
+VRV 0.4.8 adds 3-way Go To modes, reliable satellite formations, working Constructor Empty Scout, AutoBuild fixes, and battle FPS optimizations. Instant Action, MPI Co-op, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
 ## Description
 
@@ -50,21 +50,21 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.4.7a[/h2]
+[h2]What is new in 0.4.8[/h2]
 [list]
-[*]Short jumps stay below the Air Roll start height. Q and E bank gently as the craft rises above its hover cushion.
-[*]Hotkeys > Air Roll adds on/off switches for roll and gradual strength, plus sliders for start height, rise to full strength and smoothing time.
+[*]3-way Go To mode (Forced / React / Attack, default Attack) in Game Prefs > Sat, attack-move Go To Nav, reliable group formations on rapid re-orders, per-unit Go To arrival markers and simultaneous Destroy Hunt attacks.
+[*]Picked path visibility with role exceptions (scavengers to pools, constructors to build) and hidden zero-shield bars.
+[*]Constructor Build Empty Scout (20 scrap) works on stock/VSR constructors; AutoBuild fixes open-menu deadlocks, rally-point idle checks and spawn-tick duplicate scavengers while scavengers #2+ claim free pools.
+[*]Activated MFF / MITS magnet mines keep stock 10.5-15 s timers; battle bullet-hole draw capped to ~6 ms/frame; pre-warmed VSR/Hadean killfeed stops mid-match UI stutters; fixed animated loading logo texture.
 [/list]
 
-[h2]What is new in 0.4.7[/h2]
+[h2]From 0.4.7b / 0.4.7a / 0.4.7 / 0.4.6[/h2]
 [list]
-[*]CapsLock uses the Portable Service Pod. Q and E bank airborne hovercraft. Hotkeys > Air Roll lets you change the bindings, roll mode, speed, acceleration, bank angle and leveling.
-[*]Mortar Bikes aim and fire when they get into range. The per-turn mine controller skips weapon-policy work for units without mine dispensers.
-[*]Shell options are prepared first. AI plans are processed alongside map preparation, and loading screen updates continue during setup.
+[*]Air Roll has its own heading in both Options menus and works in online Strategy, ST Capture and MPI via Game > Hotkeys > Air Roll.
+[*]CapsLock uses the Portable Service Pod. Q and E roll gently in the air. Short jumps stay below the default roll height. Adjust the keys and response in Air Roll.
+[*]Mortar Bikes fire in range. Mine-controller work is skipped for craft without dispensers.
+[*]Shell options load first. AI plans load alongside map setup. The starting recycler is preloaded and the killfeed mounts once.
 [/list]
-
-[h2]What is new in 0.4.6[/h2]
-Skirmish prepares the starting recycler during map loading. The killfeed waits for the selected reticle style before building its initial display.
 
 [h2]What is new in 0.4.5[/h2]
 [list]
@@ -141,6 +141,7 @@ Orders use the command panel; manual commands override autonomous jobs.
 [b]Bottom line:[/b] AI-written code, human direction, no full human code audit. Check the source and play at your own risk.
 
 VRV is an independent fan project, not made, endorsed or supported by the VSR team or Rebellion. Rights and credit remain with their respective creators.
+[img]https://i.ibb.co/3m0CBbrG/tucbgk7i.gif[/img]
 ```
 ## Change notes
 
@@ -149,6 +150,21 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.4.8 - Satellite formations, Go To modes, AutoBuild and battle FPS[/h2]
+[list]
+[*]Satellite RTS & Go To modes: 3-way Go To mode (Forced / React / Attack, default Attack) in Game Prefs > Sat, attack-move Go To Nav, reliable group formations on rapid re-orders, per-unit Go To arrival markers, and simultaneous full-group Destroy Hunt attacks.
+[*]Satellite path visibility: Picked mode honors role exceptions (scavengers heading to pools, constructors moving to build) and hides zero-shield bars.
+[*]Constructor Build Empty Scout (20 scrap): works on stock/VSR constructors without "Impossible!" errors.
+[*]AutoBuild & scavengers: fixes 15 s open-menu CMD_DONE deadlocks, accepts rally points as idle, adds queue timeout recovery, avoids spawn-tick duplicate scavengers, and keeps scavengers #2+ claiming free pools automatically.
+[*]Balance & performance: active magnet mines (activated MFF / MITS stage 2) keep stock 10.5-15 s timers instead of 10 min; heavy-battle bullet-hole draw time capped to ~6 ms/frame; pre-warmed VSR/Hadean killfeed icons eliminate mid-match UI stutters; fixed corrupted animated loading logo.
+[/list]
+
+[h2]VRV 0.4.7b - Air Roll menu and multiplayer[/h2]
+[list]
+[*]Air Roll has a clear heading in both Options menus.
+[*]In online Strategy, ST Capture and MPI, open Game > Hotkeys > Air Roll. Air Roll settings from the main menu carry into the match.
+[/list]
+
 [h2]VRV 0.4.7a - Smoother Air Roll[/h2]
 [list]
 [*]Short jumps stay below the Air Roll start height. Q and E bank gently as the craft rises above its hover cushion.

@@ -10,7 +10,7 @@ inline const Mode Modes[]={
   "F: aimed friendly craft follows you (IA / supported MPI).",
   "P: flying a camera pod, view from the next player's craft; Shift+P: the one before.",
   "Ctrl+Shift+Space: append an aimed ground waypoint to selected units.",
-  "Ctrl+Space: reactive Go To without stopping to answer fire (local games).",
+  "Space: formation Attack-move. Ctrl+Space: Forced Go To. Settings: Ctrl+. > Form.",
   "Ctrl+2, then nav: reactive Go To Nav (local games).",
   "Alt: local hover-craft Jet; online: configured Special Weapon key.",
   "Ctrl+.: open this settings menu; release held keys after changing views.",

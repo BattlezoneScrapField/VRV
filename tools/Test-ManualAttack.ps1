@@ -10,7 +10,9 @@ try{
     if(-not $vcvars){$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe';$vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath;$vcvars=Join-Path $vs 'VC/Auxiliary/Build/vcvars32.bat'}
     $source=[IO.File]::ReadAllText($(if($OrdersSource){$OrdersSource}else{Join-Path $repo 'src/shared/UnitOrders.cpp'}))
     $body=[regex]::Match($source,'(?ms)^void UnitOrders::UpdateHunter\(.*?^\}').Value
-    if(-not $body){throw 'Production UpdateHunter missing.'}
+    $resupply=[regex]::Match($source,'(?ms)^bool UnitOrders::UpdateFighterResupply\(.*?^\}').Value
+    if(-not $body -or -not $resupply){throw 'Production fighter update missing.'}
+    $body=$resupply+"`n"+$body
     $constants=''
     foreach($m in [regex]::Matches($source.Substring(0,$source.IndexOf('UnitOrders::UnitOrders')),'(?ms)^static const \S+ (\w+).*?;')){
         if($body -match ('\b'+[regex]::Escape($m.Groups[1].Value)+'\b')){$constants+=$m.Value+"`n"}

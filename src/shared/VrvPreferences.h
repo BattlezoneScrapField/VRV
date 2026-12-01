@@ -405,10 +405,12 @@ inline bool Store(const int *values,bool PersonalOnly=false)
 // settings changed; -1 when the profile cannot be written.
 inline int AdoptMenu(void)
 {
-	if(IsNetworkOn() || (IFace_GetInteger(kMENU_SHOWN) != 1)) return 0;
+	if(IFace_GetInteger(kMENU_SHOWN) != 1) return 0;
+	const bool network = IsNetworkOn();
 	IFace_SetInteger(kMENU_SHOWN, 0);
 	int expChanged = 0;
 	bool expWriteFailed = false;
+	if(!network)
 	{
 		using namespace vrv::experimental;
 		const std::wstring folder = vrv::profile::Folder();
@@ -427,13 +429,17 @@ inline int AdoptMenu(void)
 	int profile[COUNT];
 	Load(profile);
 	int changed = 0;
-	for(int i = 0; i < COUNT; ++i)
+	// Air Roll is the pilot's own tuning. The network mission offers it
+	// through the native input stream after loading the local profile.
+	const int first = network ? ROLL_RATE : 0;
+	const int end = network ? ROLL_RESPONSE + 1 : COUNT;
+	for(int i = first; i < end; ++i)
 	{
 		if(!MenuSetting(i)) continue;
 		const int value = IFace_GetInteger(options[i].name);
 		if(Valid(i, value) && (value != profile[i])) { profile[i] = value; ++changed; }
 	}
-	if(changed) return (Store(profile) && !expWriteFailed) ? (changed + expChanged) : -1;
+	if(changed) return (Store(profile, network) && !expWriteFailed) ? (changed + expChanged) : -1;
 	if(expWriteFailed) return -1;
 	if(expChanged) return StoreMenu(profile) ? expChanged : -1;
 	return 0;

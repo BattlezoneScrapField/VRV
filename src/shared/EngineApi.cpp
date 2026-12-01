@@ -506,12 +506,21 @@ bool Vrv185GetEntityOdf(Handle h,char* out,size_t capacity) {
     // (used by GetObjInfo) rejects bullets and explosions before reading ODF.
     using Resolve=const unsigned char* (__fastcall*)(Handle);
     const auto* entity=reinterpret_cast<Resolve>(image+0x1f0eb1)(h);
-    if(reinterpret_cast<std::uintptr_t>(entity)<0x10000u)return false;
-    const auto* kind=*reinterpret_cast<const unsigned char* const*>(entity+0x400);
-    if(reinterpret_cast<std::uintptr_t>(kind)<0x10000u)return false;
-    const char* name=reinterpret_cast<const char*>(kind+0x68);
+    using vrv::messages::Readable;
+    if(!entity || !Readable(entity,0x400+sizeof(const void*)))return false;
+    const auto kind=reinterpret_cast<std::uintptr_t>(*reinterpret_cast<const void* const*>(entity+0x400));
+    constexpr std::uintptr_t nameOffset=0x68;
+    if(kind<0x10000u || kind>UINTPTR_MAX-nameOffset)return false;
+    const char* name=reinterpret_cast<const char*>(kind+nameOffset);
+    // Not every native damage Entity has a usable class pointer at +0x400.
+    if(!Readable(name,64))return false;
     const auto* end=static_cast<const char*>(std::memchr(name,0,64));
     if(!end || end==name || static_cast<size_t>(end-name)>=capacity)return false;
+    for(const char* p=name;p!=end;++p) {
+        const unsigned char c=static_cast<unsigned char>(*p);
+        if(!(c>='a'&&c<='z') && !(c>='A'&&c<='Z') && !(c>='0'&&c<='9') &&
+            c!='_'&&c!='-'&&c!='.'&&c!=' '&&c!='~')return false;
+    }
     std::memcpy(out,name,end-name+1);return true;
 }
 

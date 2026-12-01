@@ -5,6 +5,7 @@
 
 #include "SatelliteRts.h"
 #include "SatelliteRoute.h"
+#include "OrderFormation.h"
 
 namespace vrv { namespace satrts {
 
@@ -13,7 +14,8 @@ enum HostRequestKind : int {
     HREQ_WAYPOINT_APPEND  = 1, // Shift+RMB / Shift+G / Alt+RMB / Z
     HREQ_WAYPOINT_REPLACE = 2, // Unshifted RMB / G / Q / E / F
     HREQ_QUEUE_POP_TAIL   = 3, // Backspace
-    HREQ_QUEUE_CLEAR_STOP = 4  // X (Stop + clear queue)
+    HREQ_QUEUE_CLEAR_STOP = 4, // X (Stop + clear queue)
+    HREQ_NATIVE_GROUND    = 5
 };
 
 struct HostOrderRequest {
@@ -22,8 +24,9 @@ struct HostOrderRequest {
     Vec3            pos          = {};
     int             targetHandle = 0;
     int             unitCount    = 0;
-    int             units[10]    = {};
+    int             units[formation::kMaxUnits] = {};
     Vec3            unitPos[10]  = {};
+    formation::Order groundOrder = formation::Move;
 };
 
 void InstallHooks();
@@ -60,10 +63,26 @@ bool CommandMenuComposing();
 
 // Drained on world-0 simulation ticks by UnitOrders::Execute.
 bool PopOrderRequest(HostOrderRequest &outReq);
+// Records VRV-issued Goto destinations so ObserveGroundOrder never mistakes
+// our own formation slot writes for a fresh native player Space/click order.
+void NoteVrvGoto(int handle, Vec3 pos);
+// Records the raw click origin of the most recent formation so staggered late
+// native CMD_GO packets from the previous press cannot hijack a rapid re-order.
+void NoteFormationOrigin(Vec3 origin);
+// Polls any armed ground-order watch on every world-0 sim tick, even after
+// BZCC closes the command panel and stops calling CommandProcess.
+void PollGroundOrderWatch();
 
 // Publishes the local team's active waypoint queues for 3D terrain-draped
 // path & marker rendering when sat.qpath is enabled.
 void PublishOverlayState(const WaypointPlanner &planner, int localTeam);
+struct PoolOrderCue { int scavenger, pool; };
+void PublishPoolOrders(const PoolOrderCue *pools, int count);
+formation::Settings ReadFormationSettings();
+bool FormationReachable(Vec3 from, Vec3 goal, float maxGrade);
+// Paths per second (Ctrl+. > Paths): the world-0 overlay's rebuild period in
+// turns. Never below one turn.
+int PathRefreshDivisor(int TPS);
 
 // Non-destructive RTS control groups (Ctrl+1..0 / 1..0), persisted with SaveTail.
 SelectionController &Groups();

@@ -1,7 +1,11 @@
 // The load bar (T-800): LoadBar.cpp's thunks called as the engine calls its
 // rectangle and its text, against an image laid out as the engine's; the
 // placing and the colours; the code sites against the recorded 2.0.185 image.
+// The fixture has no profile: the animation's diagnostics go nowhere.
+inline void VrvLog(const char*, ...) {}
+
 #include "../../src/shared/LoadBar.cpp"
+#include "../../src/shared/LoadingAnimation.cpp"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -382,6 +386,7 @@ static void TestRecordedImage(const char *path)
 	const vrv::menukeys::Rva wrong = CheckSites(image.data(), base);
 	if(wrong) printf("FAIL: the recorded image differs at %#lx\n", wrong);
 	CHECK(wrong == 0);
+	CHECK(vrv::loadinganimation::CheckSites(image.data(), base));
 	// The numbers the placing stands on, as the recorded image has them.
 	float scale = 0.0f;
 	memcpy(&scale, image.data() + kRVA_SCALE, sizeof(scale));
@@ -412,6 +417,58 @@ static void TestRecordedImage(const char *path)
 	printf("PASS: the load bar's code sites match the recorded 2.0.185 image\n");
 }
 
+static void TestAnimation(const char* path)
+{
+	namespace animation = vrv::loadinganimation;
+	CHECK(animation::FrameAt(0) == 0);
+	CHECK(animation::FrameAt(1000) == 30);
+	CHECK(animation::FrameAt(8133) == 243);
+	CHECK(animation::FrameAt(8134) == 0);
+	CHECK(animation::FrameAt(18000) == 52);
+	const auto box = animation::Place({80, 30, 2000, 1110}, 26);
+	CHECK(box.left == 92 && box.top == 914 && box.right == 218 && box.bottom == 1072);
+
+	FILE* file = nullptr;
+	CHECK(fopen_s(&file, path, "rb") == 0 && file);
+	if(!file) return;
+	fseek(file, 0, SEEK_END);
+	std::vector<BYTE> bytes(static_cast<size_t>(ftell(file)));
+	rewind(file);
+	CHECK(fread(bytes.data(), 1, bytes.size(), file) == bytes.size());
+	fclose(file);
+	const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+	CHECK(SUCCEEDED(com));
+	if(FAILED(com)) return;
+	{
+		animation::AtlasBitmap atlas;
+		CHECK(atlas.Decode(bytes));
+		DIBSECTION info = {};
+		if(atlas.bitmap && GetObjectW(atlas.bitmap, sizeof(info), &info) == sizeof(info)) {
+			auto* pixels = static_cast<const unsigned*>(info.dsBm.bmBits);
+			const auto digest = [&](unsigned frame) {
+				const auto origin = animation::FrameOrigin(frame);
+				unsigned hash = 0;
+				unsigned opaque = 0, transparent = 0;
+				for(int y = 0; y < animation::kSideH; ++y) {
+					for(int x = 0; x < animation::kSideW; ++x) {
+						const unsigned pixel = pixels[(origin.y + y) * info.dsBm.bmWidth + origin.x + x];
+						hash = hash * 33 + pixel;
+						if(pixel >> 24) ++opaque;
+						else ++transparent;
+					}
+				}
+				CHECK(opaque && transparent);
+				return hash;
+			};
+			CHECK(digest(0) != digest(30));
+			CHECK(digest(30) != digest(243));
+		} else {
+			CHECK(false);
+		}
+	}
+	CoUninitialize();
+}
+
 int main(int argc, char **argv)
 {
 	g_Fake = static_cast<unsigned char *>(VirtualAlloc(nullptr, 0x600000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -420,7 +477,8 @@ int main(int argc, char **argv)
 	TestBar();
 	TestColour();
 	TestOwnBar();
-	if(argc > 1) TestRecordedImage(argv[1]);
+	if(argc > 1) TestAnimation(argv[1]);
+	if(argc > 2) TestRecordedImage(argv[2]);
 	if(g_Failed) { printf("FAIL: %d of %d load bar checks\n", g_Failed, g_Checks); return 1; }
 	printf("PASS: %d load bar checks\n", g_Checks);
 	return 0;

@@ -19,6 +19,7 @@ void Restore();
 // A settings page shown: false without the panel's file (the mission's
 // runtime files), the page then not shown.
 bool Show(int page);
+bool ShowScaled(int page, bool menuScaled);
 bool ShowHotkeys();
 void Hide();
 bool Shown();

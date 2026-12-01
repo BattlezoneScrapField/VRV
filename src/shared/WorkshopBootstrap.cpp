@@ -38,6 +38,7 @@
 #include "AutoStart.h"
 #include "MeshLod.h"
 #include "WreckModel.h"
+#include "WireIcon.h"
 #include "EngineLodGate.h"
 #include <ScriptUtils.h>
 #include <Windows.h>
@@ -1001,7 +1002,7 @@ bool UseKillfeedFiles(const std::string& cfg)
 }
 bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int){return MountAccumulatingFiles(killfeedFiles,"killfeed",files,cfg);}
 bool MountDamageDirectionFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(damageDirectionFiles,"damage_direction",files,cfg,generation);}
-bool MountAvionicsFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int generation){return MountPresentationFiles(avionicsFiles,"avionics",files,cfg,generation);}
+bool MountAvionicsFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int){return MountAccumulatingFiles(avionicsFiles,"avionics",files,cfg);}
 // The track tone sits in the avionics stream. Make it the active stream again
 // before the engine opens the WAV, as the killfeed does for its cached layout
 // (probe 13.11.2026: in play DoesFileExist gave 0 and StartAudio2D2 failed).
@@ -1121,6 +1122,7 @@ bool PrepareWorkshopRuntimeData()
                 [](const std::string& name){return DoesFileExist(name.c_str());},readGame));
             VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
+            VrvLog("Native Constructor empty scouts: %d definition(s)",ProjectConstructorScouts(originals,projected));
             VrvLog("Editor Camera Pods: %d visible, boardable race definition(s)",ProjectEditorCameraPods(originals,projected));
             VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readWreck));
             lap("fire");
@@ -1138,6 +1140,45 @@ bool PrepareWorkshopRuntimeData()
             for(int tier=1;tier<=2;++tier) projected.emplace(WreckExplosionName(tier)+".odf",ProjectWreckExplosion(crash,tier));
             projected.emplace(std::string(kWalkerExplosion)+".odf",ProjectWreckExplosion(
                 DoesFileExist("xvehxpl.odf")?ReadResource("xvehxpl.odf"):crash,3,kWalkerExplosion));
+            // Normalize oversized mod craft wireframe icons (e.g. Hadean/Cerberi
+            // full-bleed wire_*.dds) to match stock ISDF/Scion bottom-right bounds
+            // so they stay cleanly below Tactical Radar without shrinking stock races.
+            {
+                std::set<std::string> wireStems;
+                const auto addStem = [&](std::string s) {
+                    s = Lower(TrimQuotes(s));
+                    if(s.size() > 4 && s.compare(s.size() - 4, 4, ".odf") == 0) s.resize(s.size() - 4);
+                    if(s.empty() || s.size() > 48) return;
+                    wireStems.insert(s);
+                    if(const size_t vsr = s.rfind("_vsr"); vsr != std::string::npos && vsr > 0) {
+                        const std::string base = s.substr(0, vsr);
+                        wireStems.insert(base);
+                        if(base.back() != 'u') wireStems.insert(base + "u");
+                    } else if(s.back() != 'u') {
+                        wireStems.insert(s + "u");
+                    }
+                };
+                for(const auto& entry : originals) {
+                    if(entry.first.size() <= 4) continue;
+                    addStem(entry.first);
+                    const auto ls = Lines(entry.second);
+                    addStem(Get(ls, "gameobjectclass", "basename"));
+                    addStem(Get(ls, "gameobjectclass", "classlabel"));
+                }
+                int wireFixed = 0;
+                for(const auto& stem : wireStems) {
+                    const std::string file = "wire_" + stem + ".dds";
+                    if(projected.count(file) || !SafeName(file, ".dds") || !DoesFileExist(file.c_str())) continue;
+                    const std::string raw = readGame(file);
+                    if(raw.empty()) continue;
+                    std::string packed = vrv::wireicon::NormalizeDds(raw);
+                    if(!packed.empty()) {
+                        projected.emplace(file, std::move(packed));
+                        ++wireFixed;
+                    }
+                }
+                if(wireFixed > 0) VrvLog("Native HUD: normalized %d oversized wire_*.dds icon(s) to ISDF/Scion bounds", wireFixed);
+            }
             // VRV's own effects ride on never-built carriers a network game preloads.
             VrvLog("Native effect carriers: %d",ProjectPreloadCarriers(projected));
             projected.emplace("vrv_runtime_preload.list",ProjectPreloadList(projected));
@@ -1533,7 +1574,7 @@ void EnsureWorkshopRuntimeUi()
     LogInputBindings("after UI");
     // Every added row: a root loaded here reads as active but is not drawn
     // until an Activate call, and the panel activates only inactive rows.
-    for(const auto* name:{"VrvCommand4","VrvCommand5Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc",
+    for(const auto* name:{"VrvCommand4","VrvCommand5Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc","VrvCommand6Scout",
                          "VrvCommand7","VrvCommand7Medic","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn",
                          "VrvEscapeAces","VrvEscapeGraphic","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     if(DoesFileExist("vrv_satellite_button.cfg")) {

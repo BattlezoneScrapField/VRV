@@ -27,6 +27,29 @@ static float Height(float x,float z) {return x*0.25f-z*0.125f;}
 static float BadHeight(float,float) {return std::numeric_limits<float>::quiet_NaN();}
 static float TerrainFindFloor(float x,float z) {return Height(x,z);}
 #include "TerrainQuadImpl.inc"
+
+static void TestGroundPulse() {
+    const GroundPulse pulse{{20,4,30},1000,true};
+    const Point camera{20,24,8};
+    Mesh early, late;
+    Check(BuildGroundPulse(pulse,1000,camera,.5f,.5f,Height,early),"a ground order appears immediately");
+    Check(BuildGroundPulse(pulse,1570,camera,.5f,.5f,Height,late),"a ground order remains visible while fading");
+    Check(early.vertexCount==84 && early.indexCount==264,"the pulse contains four independent curved 3D arrows");
+    for(int arrow=0;arrow<4;++arrow) {
+        const int first=arrow*21;
+        const auto distance=[&](const Vertex& v) {return std::hypot(v.x-pulse.center.x,v.z-pulse.center.z);};
+        Check(distance(early.vertices[first+19])<distance(early.vertices[first+1]),"each arrow points inward");
+        Check(distance(late.vertices[first+19])<distance(early.vertices[first+19]),"each arrow travels toward the ordered point");
+        Check(late.vertices[first].a<early.vertices[first].a,"the pulse fades near the end");
+        Check(early.vertices[first+1].y-Height(early.vertices[first+1].x,early.vertices[first+1].z)>
+            early.vertices[first].y-Height(early.vertices[first].x,early.vertices[first].z),"the arrow ridge has true height above its edges");
+    }
+    for(int i=0;i<early.indexCount;++i)
+        Check(early.indices[i]<early.vertexCount,"pulse faces use in-range native vertex indices");
+    Check(!BuildGroundPulse(pulse,1640,camera,.5f,.5f,Height,late) && !late.indexCount,"the pulse expires and emits no stale geometry");
+    Check(!BuildGroundPulse(pulse,1000,camera,.5f,.5f,BadHeight,late) && !late.vertexCount,"invalid terrain discards the mesh");
+}
+
 static void Camera(Point& p) {p={0,10,-20};__asm {fninit} __asm {xorps xmm0,xmm0}}
 static bool __fastcall Room(int vertices,int) {return room && vertices<=nativeRoomLimit;}
 __declspec(naked) static Vertex* FakeVertices() {
@@ -140,6 +163,7 @@ static void SetBackend() {
         reinterpret_cast<void*>(Finish),reinterpret_cast<void*>(FindSprite)};
 }
 int main() {
+    TestGroundPulse();
     const float color[4]={0.2f,0.4f,1,0.8f};const Point center{0,0,0},camera{0,10,-20};Mesh mesh;
     // Independent glyph oracle: expected filled cells, not the implementation's bit rows.
     const char* glyphs[]={
@@ -230,6 +254,15 @@ int main() {
     }
     room=true;failVertices=failIndices=failAllocation=false;groundHeight=Height;
     Invoke(nullptr,&center,3);Check(submissions==1,"bad color pointer is rejected before read");
+    selectedSlot=0;
+    DrawGroundOrders();
+    Check(submissions==1,"hovering without an order submits no arrows");
+    NoteGroundOrder(center);
+    DrawGroundOrders();
+    Check(submissions==2 && vertexCount==84 && seenTexture==0x1357,"an order submits four arrows even without an F-slot digit");
+    ClearGroundOrders();
+    DrawGroundOrders();
+    Check(submissions==2,"clearing order feedback leaves no pulse to draw");
     image[0x19ea48]^=1;Check(!hook.Remove(),"foreign patch is never overwritten");image[0x19ea48]^=1;
     Check(hook.Remove() && hook.Remove() && !std::memcmp(image+0x19ea48,signatures[0],5) && selectedSlot==0,"removal restores exact stock call and clears selection");
     std::memcpy(image+0x2817b4,signatures[1],8);

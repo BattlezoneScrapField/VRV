@@ -813,7 +813,7 @@ void Click(int x, int y, int width, int height)
 	const float scale = RuntimeHudScale();
 	if(!(scale > 0)) return;
 	float xx = 0, yy = 0;
-	hudtune::ToPanel(x, y, width, height, scale, xx, yy);
+	hudtune::ToPanel(x, y, width, height, scale, false, xx, yy);
 	for(const auto &b : Buttons())
 		if(xx >= b.x && xx < b.x + b.w && yy >= b.y && yy < b.y + b.h) { Pressed(b.code); return; }
 	const int row = gameprefs::EditorRowAt(yy, kROWS);

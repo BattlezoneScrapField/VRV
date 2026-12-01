@@ -33,8 +33,12 @@ namespace vrv {namespace marker {
     static struct {void *findSprite=reinterpret_cast<void*>(1);} backend;
     static std::vector<Mesh> submitted;
     static bool Submit(const Mesh &mesh,int,unsigned){submitted.push_back(mesh);return true;}
+#ifdef VRV_TEST_GROUND_ORDER
+    static std::vector<Point> orders;
+    static void NoteGroundOrder(Point point){orders.push_back(point);}
+#endif
 }}
-struct Object {int team;Vector pos;const char *odf;bool person=false;};
+struct Object {int team;Vector pos;const char *odf;bool person=false;const char *cls="CLASS_WINGMAN";};
 static std::map<int,Object> objects;
 static std::set<int> keys;
 static std::set<std::string> controls;
@@ -51,6 +55,19 @@ static std::string panelRow4;
 static void IFace_GetString(const char *name,char *out,int size){strcpy_s(out,(size_t)size,strcmp(name,"control.command.item4.text")==0?panelRow4.c_str():"");}
 static Handle GetPlayerHandle(){return 1;}
 static bool IsAround(int h){return objects.count(h)!=0;}
+#ifdef VRV_TEST_GROUND_ORDER
+enum {CMD_NONE=0,CMD_GO=3,CMD_ATTACK=4,CMD_FOLLOW=5,CMD_DROPOFF=8,CMD_UNDEPLOY=9,CMD_DEPLOY=10,CMD_DEFEND=16,CMD_BUILD=22,CMD_PATROL=23,CMD_UPGRADE=30};
+struct NativeOrder {int command=CMD_NONE;Handle target=0;Vector point{};};
+static std::map<Handle,NativeOrder> nativeOrders;
+static bool acceptGroundOrder=false;
+static bool IsAlive2(Handle h){return IsAround(h);}
+[[maybe_unused]] static bool IsPlayer(Handle h){return h==GetPlayerHandle();}
+[[maybe_unused]] static bool IsBuilding(Handle){return false;}
+[[maybe_unused]] static bool IsVisibleTo(Handle h,int){return IsAround(h);}
+static int GetCurrentCommand(Handle h){return nativeOrders[h].command;}
+static Handle GetCurrentWho(Handle h){return nativeOrders[h].target;}
+static Vector GetCurrentCommandWhere(Handle h){return nativeOrders[h].point;}
+#endif
 static int GetTeamNum(int h){return objects.at(h).team;}
 static Vector GetPosition(int h){return objects.at(h).pos;}
 static bool IsTeamAllied(int a,int b){return a==b;}
@@ -58,7 +75,7 @@ static bool IsCraftButNotPerson(int h){return IsAround(h)&&!objects.at(h).person
 template<size_t N> static bool GetObjInfo(int h,ObjectInfoType type,char(&out)[N]){
     if(!IsAround(h))return false;
     const auto &o=objects.at(h);
-    strcpy_s(out,N,type==Get_CFG?o.odf:o.person?"CLASS_PERSON":"CLASS_WINGMAN");return true;
+    strcpy_s(out,N,type==Get_CFG?o.odf:o.person?"CLASS_PERSON":o.cls);return true;
 }
 static bool GetAllGameObjectHandles(size_t &count,Handle *out){
     if(!out){count=objects.size();return true;}
@@ -86,9 +103,14 @@ static void __fastcall NativeCamera(void*,void*){
 }
 // In game the engine deselects the ordered units right after a world click
 // order (public185 0x19e970 -> 0x1a44ef); the double does that on request.
-static bool deselectOnOrder=false;
+static bool deselectOnOrder=false,forceNativeOrder=false;
 static void __cdecl NativeCommand(){
     ++nativeCommandCalls;nativeL=At<unsigned char>(kRvaCmdLClick);nativeR=At<unsigned char>(kRvaCmdRClick);
+#ifdef VRV_TEST_GROUND_ORDER
+    if(acceptGroundOrder && !nativeR && (nativeL || KeyDown(VK_SPACE) || forceNativeOrder) && At<int>(kRvaSelectedCount)>0)
+        nativeOrders[At<int>(kRvaSelectedUnits)]={CMD_GO,0,At<Vec3>(kRvaTerrainHitPos)};
+    forceNativeOrder=false;
+#endif
     if(deselectOnOrder&&(nativeL||nativeR))At<int>(kRvaSelectedCount)=0;
 }
 // Reticle::Process press point (public185 0x1b1b92..0x1b1cc6), independent
@@ -132,6 +154,9 @@ static void Reset(unsigned char *image,int profile=PROFILE_WASD){
     livePrefs["sat.smooth"]=0;livePrefs["sat.accel"]=0;livePrefs["sat.edge"]=EDGE_OFF;
     keys.clear();controls.clear();focused=true;options=0;timeNow=10;snapNative=false;smallNativePan=false;
     nativeCameraCalls=nativeCommandCalls=nativeL=nativeR=0;deselectOnOrder=false;
+#ifdef VRV_TEST_GROUND_ORDER
+    nativeOrders.clear();vrv::marker::orders.clear();acceptGroundOrder=false;
+#endif
     At<float>(kBoxStartX)=At<float>(kBoxStartY)=-1.0f;
     objects={{1,{1,{300,0,200},"player",true}},{10,{1,{20,0,30},"tank"}},
              {11,{1,{30,0,40},"tank"}},{12,{1,{40,0,50},"scout"}},{20,{2,{60,0,70},"enemy"}}};
@@ -172,6 +197,70 @@ int main(){
     auto *image=static_cast<unsigned char*>(VirtualAlloc(nullptr,0xa997000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
     Check(image!=nullptr,"isolated native data allocated");
     Check(native_ui_fixture::Install(image),"exact native UI getter and generation validator installed in isolated memory");
+#ifdef VRV_TEST_GROUND_ORDER
+    Reset(image);Host().owner=OWNER_SATELLITE;
+    HookedCommandProcess();
+    Check(vrv::marker::orders.empty(),"moving the cursor over ground produces no order pulse");
+    At<unsigned char>(kRvaCmdLClick)=1;HookedCommandProcess();
+    Check(vrv::marker::orders.empty(),"a ground click the original dispatcher rejects produces no pulse");
+    At<unsigned char>(kRvaCmdLClick)=0;
+    nativeOrders[10]={CMD_GO,0,{70,0,90}};HookedCommandProcess();
+    Check(vrv::marker::orders.size()==1 && Near(vrv::marker::orders[0].x,70) && Near(vrv::marker::orders[0].z,90),
+        "a delayed native ground order pulses once at the captured destination");
+    HookedCommandProcess();
+    Check(vrv::marker::orders.size()==1,"subsequent frames do not restart the same pulse");
+    Reset(image);At<unsigned>(kRvaViewModeTable)=1;Host().owner=OWNER_FPS_VEHICLE;
+    acceptGroundOrder=true;keys={VK_SPACE};HookedCommandProcess();
+    Check(vrv::marker::orders.empty(),"the Space formation is applied by the world-0 turn, not by the capture");
+#ifdef VRV_TEST_FORMATION_INPUT
+    HostOrderRequest formationReq{};
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_ATTACK&&formationReq.unitCount==1&&formationReq.units[0]==10&&
+        Near(formationReq.pos.x,70)&&Near(formationReq.pos.z,90),
+        "Space queues the formation Attack-move at the picked ground with the unit snapshot");
+    Check(!PopOrderRequest(formationReq),"a held Space queues one formation");
+    keys.clear();HookedCommandProcess();
+    keys={VK_SPACE,VK_CONTROL};HookedCommandProcess();
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_MOVE&&formationReq.groundOrder==vrv::formation::ForcedMove&&
+        formationReq.unitCount==1&&formationReq.units[0]==10,
+        "Ctrl+Space queues the same formation as a forced move");
+    livePrefs["command.gotomode"]=1.0f;nativeOrders.clear();keys.clear();HookedCommandProcess();
+    keys={VK_SPACE};HookedCommandProcess();
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_MOVE&&formationReq.groundOrder==vrv::formation::Move,
+        "Go To mode React maps plain Space to reactive formation Move");
+    livePrefs["command.gotomode"]=0.0f;nativeOrders.clear();keys.clear();HookedCommandProcess();
+    keys={VK_SPACE};HookedCommandProcess();
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_MOVE&&formationReq.groundOrder==vrv::formation::ForcedMove,
+        "Go To mode Forced maps plain Space to ForcedMove");
+    livePrefs.erase("command.gotomode");
+    // Rapid Space tap released before CommandProcess runs: WM_KEYDOWN queue still triggers formation.
+    nativeOrders.clear();keys.clear();Host().groundOrderSpaceDown=false;
+    Host().groundOrderSpaceQueuedAt.store(GetTickCount64(),std::memory_order_relaxed);
+    Host().groundOrderSpaceCtrl.store(false,std::memory_order_relaxed);
+    forceNativeOrder=true;
+    HookedCommandProcess();
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_ATTACK&&formationReq.groundOrder==vrv::formation::AttackMove,
+        "queued WM_KEYDOWN Space tap triggers formation even when Space is already released");
+    // Space released while panel closed (CommandProcess not called): OnBeforePlayerWasd clears groundOrderSpaceDown.
+    nativeOrders.clear();Host().groundOrderSpaceDown=true;keys.clear();
+    OnBeforePlayerWasd();
+    Check(!Host().groundOrderSpaceDown,"releasing Space while menu is closed clears groundOrderSpaceDown");
+    keys={VK_SPACE};HookedCommandProcess();
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_ATTACK,"Space after closed-menu release triggers formation instead of single-point Go To");
+    // Unkeyed native CMD_GO dispatched directly by orig(): pre/post diff still captures formation.
+    nativeOrders.clear();keys.clear();Host().groundOrderSpaceDown=false;Host().groundOrder={};
+    forceNativeOrder=true;
+    HookedCommandProcess();
+    Check(PopOrderRequest(formationReq)&&formationReq.kind==HREQ_WAYPOINT_REPLACE&&
+        formationReq.wpKind==WP_ATTACK&&formationReq.unitCount==1&&formationReq.units[0]==10,
+        "pre/post orig() diff captures native ground CMD_GO even without keydown edge");
+#endif
+#endif
     Reset(image);UiRef(0xa8987c,uiControl);
     Check(native_ui_fixture::ReadMouseOver(image)==uiControl,"actual native getter confirms independent hovered UI control layout");
     UiRef(0xa8987c,uiControl,false);
@@ -550,6 +639,59 @@ int main(){
     At<unsigned>(kRvaViewModeTable)=4;RenderWaypointOverlays();Check(!vrv::marker::submitted.empty(),"Satellite shows the local team's unselected queued unit path");
     PublishOverlayState(planner,2);vrv::marker::submitted.clear();RenderWaypointOverlays();Check(vrv::marker::submitted.empty(),"overlay publication filters the opposing team's queue");
     PublishOverlayState(planner,1);objects.erase(unit);RenderWaypointOverlays();Check(vrv::marker::submitted.empty(),"dead or removed units do not leave queue geometry");
+#ifdef VRV_TEST_FORMATION_INPUT
+    Reset(image);
+    At<unsigned>(kRvaViewModeTable)=1;
+    At<int>(0xa8b2ecc)=1;At<int>(0xa8b5ed0)=7;
+    for(DWORD offset:{4u,12u,20u,28u})At<float>(0xa8b5ed0+offset)=0.5f;
+    const auto hasColor=[](float r,float g,float b){
+        for(const auto& mesh:vrv::marker::submitted) for(int i=0;i<mesh.vertexCount;++i) {
+            const auto& v=mesh.vertices[i];
+            if(Near(v.r,r)&&Near(v.g,g)&&Near(v.b,b)) return true;
+        }
+        return false;
+    };
+    WaypointPlanner direct;
+    Check(direct.EnqueueGroup(&unit,nullptr,1,1,WP_FORMATION_MOVE,{70,0,90},0,false)==1,"formation visual uses a committed seat");
+    nativeOrders[11]={CMD_ATTACK,20,{}};
+    nativeOrders[12]={CMD_FOLLOW,10,{}};
+    nativeOrders[20]={CMD_ATTACK,10,{}};
+    objects[30]={0,{60,0,55},"pool"};
+    nativeOrders[10]={CMD_DEPLOY,30,{}};
+    const PoolOrderCue claims[]={{10,30},{20,10}};
+    PublishPoolOrders(claims,2);
+    PublishOverlayState(direct,1);
+    Check(Host().orderCues.size()==6,"opposing attacks never enter the attack-cue list and claimed pools highlight their scavenger");
+    const auto overlayPath=[&](UnitRole role,float x,float z) {
+        for(int i=0;i<Host().overlayCount;++i) {
+            const auto &u=Host().overlayPaths[i];
+            if(u.role==role&&u.count==1&&Near(u.nodes[0].pos.x,x)&&Near(u.nodes[0].pos.z,z)) return true;
+        }
+        return false;
+    };
+    Check(overlayPath(UNIT_SCAVENGER,60,55),"a claimed pool publishes the scavenger's own route to it");
+    objects[31]={1,{20,0,20},"ivcons",false,"CLASS_CONSTRUCTIONRIG"};
+    nativeOrders[31]={CMD_BUILD,0,{50,0,50}};
+    PublishOverlayState(direct,1);
+    Check(overlayPath(UNIT_UTILITY,50,50),"a builder's build site publishes its route");
+    objects[32]={1,{80,0,85},"ibgtow",false,"CLASS_BUILDING"};
+    nativeOrders[31]={CMD_UPGRADE,32,{}};
+    PublishOverlayState(direct,1);
+    Check(overlayPath(UNIT_UTILITY,80,85),"a builder's upgrade target publishes its route");
+    livePrefs["path.buildpaths"]=0;
+    PublishOverlayState(direct,1);
+    Check(!overlayPath(UNIT_UTILITY,80,85),"the Build targets switch hides the builder's upgrade site");
+    livePrefs.erase("path.buildpaths");
+    vrv::marker::submitted.clear();
+    RenderWaypointOverlays();
+    Check(hasColor(0.20f,1.0f,0.30f)&&hasColor(1.0f,0.08f,0.06f)&&hasColor(1.0f,0.83f,0.22f)&&hasColor(1.0f,0.86f,0.28f),
+          "committed places, allied attack targets, reserved pools and their scavengers have distinct colors");
+    Check(!hasColor(0.24f,0.92f,1.0f),"an unselected follower does not mark its target");
+    At<int>(kRvaSelectedUnits)=12;
+    vrv::marker::submitted.clear();
+    RenderWaypointOverlays();
+    Check(hasColor(0.24f,0.92f,1.0f),"selecting a follower highlights its target without a Follow path");
+#endif
     vrv::marker::markerImage=nullptr;
     Check(VirtualFree(image,0,MEM_RELEASE)!=FALSE,"native data released");
     std::printf("PASS: %d production Satellite camera/input/order checks\n",checks);

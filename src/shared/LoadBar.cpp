@@ -5,6 +5,7 @@
 // which stays loaded. A bad read gives the game's own bar back.
 #include "LoadBar.h"
 #include "LoadBarRules.h"
+#include "LoadingAnimation.h"
 #include "EngineMessages.h"
 
 namespace vrv { namespace loadbar {
@@ -66,6 +67,7 @@ void Frame()
 	g_Bar = Place(screen[0], screen[1], screen[2], screen[3], g_Scale, height, now, total);
 	g_Cursor = Start(g_Bar, g_Scale);
 	g_Placed = true;
+	loadinganimation::Draw({screen[0], screen[1], screen[2], screen[3]}, g_Bar.b - g_Bar.t);
 }
 
 bool GuardedFrame()
@@ -224,6 +226,7 @@ const char *Install(HMODULE exe, ColourFn colour)
 		Patch(image + kRVA_REST_CALL, reinterpret_cast<const void *>(&RestThunk));
 	for(const Rva call : kRVA_TEXT_CALLS) all = all && Patch(image + call, reinterpret_cast<const void *>(&TextThunk));
 	if(!all) { g_Off = true; return "the game's own, the game's code cannot be changed"; }
+	loadinganimation::Prepare(image);
 	return "active";
 }
 

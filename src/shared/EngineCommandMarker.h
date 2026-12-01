@@ -1,6 +1,7 @@
 #pragma once
 #include "EngineEvents.h"
 #include "CommandMarker.h"
+#include <mutex>
 
 namespace vrv { namespace marker {
 struct Backend {
@@ -14,6 +15,27 @@ inline void* originalTerrain=nullptr;
 inline float (*groundHeight)(float,float)=nullptr;
 inline void (*cameraPosition)(Point&)=nullptr;
 inline int whiteSprite=-1;
+inline std::mutex groundPulseMutex;
+inline std::array<GroundPulse, 64> groundPulses;
+inline unsigned nextGroundPulse = 0;
+
+inline void NoteGroundOrder(Point point) {
+    if(!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) return;
+    const auto now = GetTickCount64();
+    std::lock_guard<std::mutex> lock(groundPulseMutex);
+    for(const auto& existing : groundPulses) {
+        if(existing.active && now >= existing.started && now - existing.started < 150 &&
+           NearGround(existing.center, point, 1.0f))
+            return;
+    }
+    groundPulses[nextGroundPulse++ % groundPulses.size()] = {point, now, true};
+}
+
+inline void ClearGroundOrders() {
+    std::lock_guard<std::mutex> lock(groundPulseMutex);
+    groundPulses = {};
+    nextGroundPulse = 0;
+}
 
 inline Vertex* Vertices(int count,int* base,int* handle) {
     void* function=backend.vertices;Vertex* result=nullptr;
@@ -67,12 +89,12 @@ template<size_t V,size_t I> inline bool Submit(const MeshStorage<V,I>& mesh,int 
     reinterpret_cast<void(__thiscall*)(void*)>(backend.finish)(item);
     return true;
 }
-inline bool Draw(const float* color,const Point* point,float radius) {
+struct SpriteSample { int texture; unsigned flags; float u, v; };
+
+inline bool ReadWhiteSprite(SpriteSample& sample) {
     using messages::Readable;
-    if(!markerImage || !groundHeight || !cameraPosition || selectedSlot<1 || selectedSlot>10) return false;
+    if(!markerImage || !backend.findSprite) return false;
     const bool liveExe=markerImage==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
-    if(liveExe ? (reinterpret_cast<std::uintptr_t>(color)<0x10000u || reinterpret_cast<std::uintptr_t>(point)<0x10000u)
-               : (!Readable(color,16) || !Readable(point,12))) return false;
     const int count=*reinterpret_cast<const int*>(markerImage+0xa8b2ecc);
     if(count<=0 || count>1024) return false;
     if(whiteSprite<0) whiteSprite=reinterpret_cast<int(__fastcall*)(const char*)>(backend.findSprite)("square.1");
@@ -81,11 +103,42 @@ inline bool Draw(const float* color,const Point* point,float radius) {
     if(!liveExe && !Readable(sprite,48)) return false;
     const float u=(*reinterpret_cast<const float*>(sprite+4)+*reinterpret_cast<const float*>(sprite+20))*0.5f;
     const float v=(*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*0.5f;
-    if(!std::isfinite(u) || !std::isfinite(v)) return false;
+    sample = {*reinterpret_cast<const int*>(sprite), *reinterpret_cast<const unsigned*>(sprite+44), u, v};
+    return std::isfinite(u) && std::isfinite(v);
+}
+
+inline void DrawGroundOrders() {
+    if(!markerImage || !groundHeight || !cameraPosition) return;
+    const auto now = GetTickCount64();
+    std::array<GroundPulse, 64> pulses;
+    {
+        std::lock_guard<std::mutex> lock(groundPulseMutex);
+        pulses = groundPulses;
+    }
+    if(std::none_of(pulses.begin(), pulses.end(), [now](const auto& pulse) {return pulse.Visible(now);})) return;
+    SpriteSample sprite{};
+    if(!ReadWhiteSprite(sprite)) return;
+    Point camera{};
+    cameraPosition(camera);
+    Mesh mesh;
+    for(const auto& pulse : pulses) {
+        if(BuildGroundPulse(pulse, now, camera, sprite.u, sprite.v, groundHeight, mesh))
+            Submit(mesh, sprite.texture, sprite.flags);
+    }
+}
+
+inline bool Draw(const float* color,const Point* point,float radius) {
+    using messages::Readable;
+    if(!markerImage || !groundHeight || !cameraPosition || selectedSlot<1 || selectedSlot>10) return false;
+    const bool liveExe=markerImage==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(color)<0x10000u || reinterpret_cast<std::uintptr_t>(point)<0x10000u)
+               : (!Readable(color,16) || !Readable(point,12))) return false;
+    SpriteSample sprite{};
+    if(!ReadWhiteSprite(sprite)) return false;
     Point camera{};cameraPosition(camera);
     Mesh mesh;
-    if(!Build(selectedSlot,*point,camera,radius,color,u,v,groundHeight,mesh)) return false;
-    return Submit(mesh,*reinterpret_cast<const int*>(sprite),*reinterpret_cast<const unsigned*>(sprite+44));
+    if(!Build(selectedSlot,*point,camera,radius,color,sprite.u,sprite.v,groundHeight,mesh)) return false;
+    return Submit(mesh,sprite.texture,sprite.flags);
 }
 inline bool __cdecl DrawCaptured(const engine185::Registers* registers) {
     // PUSHAD records ESP after PUSHFD. Recover the original caller's stack:
@@ -184,6 +237,7 @@ public:
         std::memcpy(entry,saved,5);const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry,5)!=FALSE;
         DWORD ignored=0;const bool restored=VirtualProtect(entry,5,old,&ignored)!=FALSE;
         entry=nullptr;markerImage=nullptr;groundHeight=nullptr;cameraPosition=nullptr;whiteSprite=-1;selectedSlot=0;
+        ClearGroundOrders();
         return flushed && restored;
     }
 };

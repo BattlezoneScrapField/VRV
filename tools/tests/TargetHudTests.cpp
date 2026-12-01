@@ -7,6 +7,7 @@
 // read back pixel by pixel.
 #include "GaugeHud.h"
 #include "RuntimeData.h"
+#include "WireIcon.h"
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -346,7 +347,47 @@ static void PocketRow(float scale)
 	WeaponPanelRow row = {};
 	Check(grown.find("Size(128, 88)") != std::string::npos, "the weapon panel is one row taller");
 	Check(grown.find("Pos(-5, -98)") != std::string::npos, "the craft wireframe above the panel rises with it");
+	Check(grown.find("Size(128, 128)") != std::string::npos, "the craft wireframe keeps stock 128x128 so ISDF/Scion stay full size");
 	Check(GrowWeaponPanel(grown) == grown, "a panel already grown is left as it is");
+	{
+		// Oversized full-bleed 128x128 wire DDS (Hadean/Cerberi layout) is normalized
+		// to stock ISDF/Scion bottom-right bounds (x 124..252, y 148..216 on 256x256).
+		std::vector<unsigned char> fullBleed(128 * 128 * 4, 0);
+		for(int y = 8; y < 120; ++y) for(int x = 12; x < 116; ++x) {
+			auto *p = fullBleed.data() + (static_cast<size_t>(y) * 128 + x) * 4;
+			p[0] = 200; p[1] = 160; p[2] = 60; p[3] = 255;
+		}
+		const std::string fullDds = vrv::hitmarker::Dds(128, 128, fullBleed);
+		const std::string packed = vrv::wireicon::NormalizeDds(fullDds);
+		Check(!packed.empty(), "full-bleed wireframe DDS is normalized");
+		vrv::wireicon::Image out;
+		Check(vrv::wireicon::DecodeDds(packed, out) && out.width == 256 && out.height == 256,
+			"normalized wireframe DDS decodes as 256x256");
+		int minX = 256, minY = 256, maxX = -1, maxY = -1;
+		for(int y = 0; y < 256; ++y) for(int x = 0; x < 256; ++x) {
+			const auto *p = out.rgba.data() + (static_cast<size_t>(y) * 256 + x) * 4;
+			if(p[3] > 16) { minX = (std::min)(minX, x); minY = (std::min)(minY, y); maxX = (std::max)(maxX, x); maxY = (std::max)(maxY, y); }
+		}
+		Check(minX >= 124 && maxX <= 252 && minY >= 148 && maxY <= 216,
+			"normalized wireframe sits inside stock bottom-right HUD bounds");
+		// Stock-sized 256x256 bottom-right icon is left untouched.
+		Check(vrv::wireicon::NormalizeDds(packed).empty(),
+			"stock-sized wireframe DDS is not shrunk again");
+		// DX10 BC3_UNORM_SRGB (DXGI_FORMAT=78, 128x128 full-bleed as shipped by Hadean/Cerberi).
+		std::string bc3(148 + (32 * 32 * 16), '\0');
+		memcpy(&bc3[0], "DDS ", 4);
+		const unsigned hdrSize = 124, dim = 128, pfSize = 32, pfFourCC = 4, dxgiBc3 = 78;
+		memcpy(&bc3[4], &hdrSize, 4); memcpy(&bc3[12], &dim, 4); memcpy(&bc3[16], &dim, 4);
+		memcpy(&bc3[76], &pfSize, 4); memcpy(&bc3[80], &pfFourCC, 4); memcpy(&bc3[84], "DX10", 4);
+		memcpy(&bc3[128], &dxgiBc3, 4);
+		for(int by = 2; by < 30; ++by) for(int bx = 2; bx < 30; ++bx) {
+			unsigned char *blk = reinterpret_cast<unsigned char *>(&bc3[148 + (by * 32 + bx) * 16]);
+			blk[0] = 255; blk[1] = 255;
+			blk[8] = 0xff; blk[9] = 0xff; blk[10] = 0xff; blk[11] = 0xff;
+		}
+		Check(!vrv::wireicon::NormalizeDds(bc3).empty(),
+			"DX10 BC3_UNORM_SRGB full-bleed wireframe DDS is normalized");
+	}
 	Check(WeaponPanelRect(grown, row) && row.right && row.x == -5 && row.y == -5 && row.w == 128 && row.h == 70 + kPSP_PANEL_GROW,
 		"the row reads the panel's corner, place and grown size");
 	const std::string mirror = GrowWeaponPanel(kMIRROR_PANEL);

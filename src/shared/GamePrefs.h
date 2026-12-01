@@ -70,7 +70,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_AVX_TAD, SET_AVX_RLD, SET_AVX_BSTYLE, SET_AVX_BFILTER, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_AVX_TAD, SET_AVX_RLD, SET_AVX_BSTYLE, SET_AVX_BFILTER, SET_FORMATION_SHAPE, SET_FORMATION_FACING, SET_PATH_SHOW, SET_PATH_RULE, SET_PATH_COLOUR, SET_PATH_STYLE, SET_PATH_END, SET_GOTO_MODE, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -120,6 +120,16 @@ static const Set kSETS[SET_COUNT] = {
 	{ 3, { "DEM", "TSM", "THR" }, { 0, 1, 2 } },
 	{ 4, { "Corners", "Box", "Diam", "Cross" }, { 0, 1, 2, 3 } },
 	{ 4, { "Pri", "Threat", "Foes", "All" }, { 0, 1, 2, 3 } },
+	{ 5, { "Grid", "Stagger", "Line", "Column", "Wedge" }, { 0, 1, 2, 3, 4 } },
+	{ 2, { "Travel", "Map" }, { 0, 1 } },
+	// The Paths page: when the ground paths show and to whom.
+	{ 3, { "Off", "Picked", "Always" }, { 0, 1, 2 } },
+	{ 3, { "Off", "On", "Always" }, { 0, 1, 2 } },
+	{ 8, { "Kind", "Wht", "Grn", "Cyn", "Yel", "Red", "Org", "Pur" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	{ 4, { "Solid", "Dash", "Dot", "DshDot" }, { 0, 1, 2, 3 } },
+	{ 4, { "None", "Diam", "Circle", "Square" }, { 0, 1, 2, 3 } },
+	// Default Go To / Go To Nav engagement mode: Forced, Reactive when hit, or Attack Move.
+	{ 3, { "Forced", "React", "Attack" }, { 0, 1, 2 } },
 };
 
 // ---- Per-race HUD colours (the Races page) ---------------------------------
@@ -213,6 +223,7 @@ static const Line kLINES[] = {
 	{ "Queue paths", "sat.qpath", kSWITCH, kLIVE, 4, 0, 6, SET_SWITCH, 0, 1, 1 },
 	{ "Sat. map frame", "sat.mapframe", kSWITCH, kLIVE, 4, 0, 7, SET_SWITCH, 0, 1, 1 },
 	{ "Keep cmd menu", "command.keepopen", kSWITCH, kLIVE, 4, 0, 8, SET_SWITCH, 0, 1, 0 },
+	{ "Go To mode", "command.gotomode", kCHOICE, kLIVE, 4, 0, 9, SET_GOTO_MODE, 0, 2, 2 },
 	{ "Pan speed %", "sat.panspd", kNUMBER, kLIVE, 4, 1, 0, SET_PERCENT, 25, 300, 100 },
 	{ "Pan accel %", "sat.accel", kNUMBER, kLIVE, 4, 1, 1, SET_PERCENT, 0, 200, 100 },
 	{ "Edge width px", "sat.edgepx", kNUMBER, kLIVE, 4, 1, 2, SET_PERCENT, 2, 96, 24 },
@@ -235,6 +246,7 @@ static const Line kLINES[] = {
 	{ "Max height m", "sat.maxheight", kNUMBER, kLIVE, 6, 1, 4, SET_RANGE, 50, 4096, 800 },
 	{ "Min zoom %", "sat.minzoom", kNUMBER, kLIVE, 6, 1, 5, SET_PERCENT, 25, 400, 50 },
 	{ "Max zoom %", "sat.maxzoom", kNUMBER, kLIVE, 6, 1, 6, SET_PERCENT, 25, 400, 400 },
+	{ "Cockpit bobble", "third.f1.bobble", kSWITCH, kLIVE, 6, 1, 7, SET_SWITCH, 0, 1, 0 },
 	{ "View bobble", "third.f2.bobble", kSWITCH, kLIVE, 9, 0, 0, SET_SWITCH, 0, 1, 0 },
 	{ "Aim reticle", "third.f2.aim", kCHOICE, kLIVE, 9, 0, 1, SET_THIRD_AIM, 0, 2, 1 },
 	{ "Laser beam", "third.f2.laser", kSWITCH, kLIVE, 9, 0, 2, SET_SWITCH, 0, 1, 0 },
@@ -295,7 +307,7 @@ static const Line kLINES[] = {
 	{ "Bracket style", "avionics.boxstyle", kCHOICE, kLIVE, 16, 0, 11, SET_AVX_BSTYLE, 0, 3, 0 },
 	{ "Bracket who", "avionics.boxfilter", kCHOICE, kLIVE, 16, 0, 12, SET_AVX_BFILTER, 0, 3, 1 },
 	{ "Target HP bar", "avionics.boxhp", kSWITCH, kLIVE, 16, 0, 13, SET_SWITCH, 0, 1, 1 },
-	{ "Lead pip", "avionics.leadpip", kSWITCH, kLIVE, 16, 0, 14, SET_SWITCH, 0, 1, 1 },
+	{ "Enemy aim arrow", "avionics.leadpip", kSWITCH, kLIVE, 16, 0, 14, SET_SWITCH, 0, 1, 1 },
 	{ "Offscr. arrow", "avionics.offscreen", kSWITCH, kLIVE, 16, 1, 0, SET_SWITCH, 0, 1, 1 },
 	{ "TAD idle row", "avionics.tadidle", kSWITCH, kLIVE, 16, 1, 1, SET_SWITCH, 0, 1, 0 },
 	{ "TAD max rows", "avionics.tadrows", kNUMBER, kLIVE, 16, 1, 2, SET_PERCENT, 1, 6, 4 },
@@ -478,6 +490,57 @@ static const Line kLINES[] = {
 	{ "Max reach m", "holes.bloodreach", kNUMBER, kLIVE, 15, 0, 2, SET_PERCENT, 1, 40, 10 },
 	{ "Scatter %", "holes.bloodspread", kNUMBER, kLIVE, 15, 1, 0, SET_PERCENT, 0, 300, 100 },
 	{ "Hit offset %", "holes.bloodexit", kNUMBER, kLIVE, 15, 1, 1, SET_PERCENT, 0, 200, 100 },
+	{ "Shield bar", "avionics.boxshield", kSWITCH, kLIVE, 16, 0, 15, SET_SWITCH, 0, 1, 1 },
+	{ "TAD arrows", "avionics.tadarrow", kSWITCH, kLIVE, 16, 0, 16, SET_SWITCH, 0, 1, 1 },
+	{ "TAD shift X", "avionics.tadx", kNUMBER, kLIVE, 16, 0, 17, SET_PERCENT, -800, 800, 0 },
+	{ "Aim length m", "avionics.aimlength", kNUMBER, kLIVE, 16, 1, 15, SET_PERCENT, 5, 80, 25 },
+	{ "Banner shift X", "avionics.warnx", kNUMBER, kLIVE, 16, 1, 16, SET_PERCENT, -800, 800, 0 },
+	{ "TAD shift Y", "avionics.tady", kNUMBER, kLIVE, 16, 1, 17, SET_PERCENT, -800, 800, 0 },
+	{ "Template", "formation.shape", kCHOICE, kLIVE, 17, 0, 0, SET_FORMATION_SHAPE, 0, 4, 1 },
+	{ "Spacing m", "formation.spacing", kNUMBER, kLIVE, 17, 0, 1, SET_PERCENT, 8, 40, 16 },
+	{ "Columns", "formation.columns", kNUMBER, kLIVE, 17, 0, 2, SET_PERCENT, 0, 16, 0 },
+	{ "Facing", "formation.facing", kCHOICE, kLIVE, 17, 0, 3, SET_FORMATION_FACING, 0, 1, 0 },
+	{ "Max slope deg", "formation.slope", kNUMBER, kLIVE, 17, 0, 4, SET_PERCENT, 10, 50, 30 },
+	{ "Search radius m", "formation.search", kNUMBER, kLIVE, 17, 0, 5, SET_PERCENT, 8, 96, 48 },
+	{ "Footprint m", "formation.footprint", kNUMBER, kLIVE, 17, 0, 6, SET_PERCENT, 2, 10, 4 },
+	{ "Formation marks", "formation.places", kSWITCH, kLIVE, 17, 1, 0, SET_SWITCH, 0, 1, 1 },
+	{ "Mark size m", "formation.marker", kNUMBER, kLIVE, 17, 1, 1, SET_PERCENT, 1, 6, 2 },
+	{ "Direct paths", "formation.paths", kSWITCH, kLIVE, 17, 1, 2, SET_SWITCH, 0, 1, 1 },
+	{ "Target rings", "formation.targets", kSWITCH, kLIVE, 17, 1, 3, SET_SWITCH, 0, 1, 1 },
+	// The Paths page: one page for the ground path lines, target rings, their
+	// looks and which orders and units draw them.
+	{ "Show paths", "path.show", kCHOICE, kLIVE, 18, 0, 0, SET_PATH_SHOW, 0, 2, 2 },
+	{ "Line colour", "path.color", kCHOICE, kLIVE, 18, 0, 1, SET_PATH_COLOUR, 0, 7, 0 },
+	{ "Saturation %", "path.sat", kNUMBER, kLIVE, 18, 0, 2, SET_PERCENT, 0, 200, 100 },
+	{ "Opacity %", "path.alpha", kNUMBER, kLIVE, 18, 0, 3, SET_PERCENT, 10, 100, 68 },
+	{ "Idle opacity %", "path.idlealpha", kNUMBER, kLIVE, 18, 0, 4, SET_PERCENT, 10, 100, 45 },
+	{ "Width %", "path.width", kNUMBER, kLIVE, 18, 0, 5, SET_PERCENT, 10, 200, 100 },
+	{ "Line style", "path.style", kCHOICE, kLIVE, 18, 0, 6, SET_PATH_STYLE, 0, 3, 0 },
+	{ "Update per s", "path.rate", kNUMBER, kLIVE, 18, 0, 7, SET_PERCENT, 1, 20, 8 },
+	{ "Line end", "path.end", kCHOICE, kLIVE, 18, 0, 8, SET_PATH_END, 0, 3, 1 },
+	{ "End size m", "path.endsize", kNUMBER, kLIVE, 18, 0, 9, SET_PERCENT, 1, 8, 2 },
+	{ "End colour", "path.endcolor", kCHOICE, kLIVE, 18, 0, 10, SET_PATH_COLOUR, 0, 7, 0 },
+	{ "End opacity %", "path.endalpha", kNUMBER, kLIVE, 18, 0, 11, SET_PERCENT, 10, 100, 85 },
+	{ "Move paths", "path.move", kSWITCH, kLIVE, 18, 0, 12, SET_SWITCH, 0, 1, 1 },
+	{ "Attack paths", "path.attack", kSWITCH, kLIVE, 18, 0, 13, SET_SWITCH, 0, 1, 1 },
+	{ "Queued paths", "path.queued", kSWITCH, kLIVE, 18, 0, 14, SET_SWITCH, 0, 1, 1 },
+	{ "Idle rings %", "path.ringidle", kNUMBER, kLIVE, 18, 0, 15, SET_PERCENT, 10, 100, 100 },
+	{ "Combat units", "path.combat", kCHOICE, kLIVE, 18, 1, 0, SET_PATH_RULE, 0, 2, 1 },
+	{ "Service units", "path.service", kCHOICE, kLIVE, 18, 1, 1, SET_PATH_RULE, 0, 2, 1 },
+	{ "Scavengers", "path.scav", kCHOICE, kLIVE, 18, 1, 2, SET_PATH_RULE, 0, 2, 1 },
+	{ "Builders", "path.builders", kCHOICE, kLIVE, 18, 1, 3, SET_PATH_RULE, 0, 2, 1 },
+	{ "Build targets", "path.buildpaths", kCHOICE, kLIVE, 18, 1, 4, SET_PATH_RULE, 0, 2, 1 },
+	{ "Pool paths", "path.pool", kCHOICE, kLIVE, 18, 1, 5, SET_PATH_RULE, 0, 2, 1 },
+	{ "Target rings", "path.rings", kCHOICE, kLIVE, 18, 1, 6, SET_PATH_SHOW, 0, 2, 2 },
+	{ "Attack rings", "path.attackring", kCHOICE, kLIVE, 18, 1, 7, SET_PATH_RULE, 0, 2, 1 },
+	{ "Follow rings", "path.followring", kCHOICE, kLIVE, 18, 1, 8, SET_PATH_RULE, 0, 2, 1 },
+	{ "Build rings", "path.buildring", kCHOICE, kLIVE, 18, 1, 9, SET_PATH_RULE, 0, 2, 1 },
+	{ "Pool rings", "path.poolring", kCHOICE, kLIVE, 18, 1, 10, SET_PATH_RULE, 0, 2, 1 },
+	{ "Scav rings", "path.scavring", kCHOICE, kLIVE, 18, 1, 11, SET_PATH_RULE, 0, 2, 1 },
+	{ "Ring colour", "path.ringcolor", kCHOICE, kLIVE, 18, 1, 12, SET_PATH_COLOUR, 0, 7, 0 },
+	{ "Ring opacity %", "path.ringalpha", kNUMBER, kLIVE, 18, 1, 13, SET_PERCENT, 10, 100, 100 },
+	{ "Ring size %", "path.ringsize", kNUMBER, kLIVE, 18, 1, 14, SET_PERCENT, 25, 200, 100 },
+	{ "Allied rings", "path.allies", kSWITCH, kLIVE, 18, 1, 15, SET_SWITCH, 0, 1, 1 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -511,7 +574,7 @@ static inline bool IsHit(const Line &l) { return l.target == kHIT; }
 static inline bool IsChunk(const Line &l) { return !strncmp(l.key,"chunk.",6); }
 // T-812: the avionics' lines, read by AvionicsHost through LiveValue; no game variable.
 static inline bool IsAvionics(const Line &l) { return !strncmp(l.key,"avionics.",9); }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8) || !strncmp(l.key,"formation.",10) || !strncmp(l.key,"path.",5); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -571,7 +634,7 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = 28, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 38;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?24:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
+static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR)?24:(l.set==SET_AVX_TAD || l.set==SET_AVX_BSTYLE)?50:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 // Page 9 mixes step rows (16 units) with three slider rows (34): range, hue
@@ -579,7 +642,7 @@ static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static const int kTHIRD_Y[13] = { 0, 16, 32, 48, 64, 98, 132, 166, 182, 198, 214, 230, 246 };
 // Pages 13, 14 and 15 keep slider rows at 31 units and compact choice/switch rows below.
 static const int kBLOOD_Y[10] = { 0, 31, 62, 93, 124, 155, 186, 218, 234, 250 };
-static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : kLINE); }
+static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : (l.page == 16 || l.page == 18) ? 14 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -1779,6 +1842,12 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "VRV Tactical Radar (IA only): APD status bar, tight dynamic TAD contact list, RWR/MWS threat warnings, ECM pulse (Ctrl+Alt+C), and RLD modes (Ctrl+Alt+R).",
 		"3D target brackets render at full FPS locked to interpolated mesh bounds with automatic distance scaling, optional HP bar, ballistic lead pip, and off-screen arrows.",
 		"Ctrl+Alt+T cycles TAD designation (Shift reverses), Ctrl+Alt+X clears. All visual bracket settings apply live without rebuilding textures." },
+	{ "Space orders Attack-move. Ctrl+Space orders Forced Go To. Each unit gets its own reachable place.",
+		"Columns 0 means automatic. Facing Travel aligns with the approach. Search looks for a replacement when a place is blocked.",
+		"Green marks show places. Red rings show attack targets, cyan shows Follow, and gold shows a pool claimed by an allied scavenger." },
+	{ "Ground path lines: direct orders, queued Satellite waypoints, a builder's build site and a scavenger's claimed pool.",
+		"Show paths Off hides all lines; Picked draws them only for the selected units. Colours, width, style and the end marker apply live.",
+		"The switches below choose the units whose paths show. Updates per second trades smoothness for frame time (8 is the default)." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1787,12 +1856,17 @@ static inline std::string Quoted(const char *text) { return std::string("\"") + 
 // lit at Value.
 static inline std::string ButtonCfg(const std::string &name, int x, int y, int w, const char *text, const std::string &command, int value = 0, const char *var = nullptr, const char *font = "TINY")
 {
-	char out[768];
+	char out[896];
 	const std::string style = var ? std::string("Style(\"ROLLOVER\", \"RADIO\", \"OUTLINE\"); UseVar(") + Quoted(var) + "); Value(" + std::to_string(value) + ");"
 		: "Style(\"ROLLOVER\", \"OUTLINE\");";
-	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"BUTTON\") { Position(%d, %d); Size(%d, %d); BorderSize(%d); BevelSize(2); Font(\"%s\"); Text(\"%s\"); %s Cursor(\"Highlight\"); NotifyParent(\"Button::Press\", \"%s\"); }\r\n"
+	// Native RADIO buttons in the Escape menu emit Button::Select rather than
+	// Button::Press; bind both so mouse clicks fire in Play and in Escape.
+	const std::string notify = var
+		? std::string("NotifyParent(\"Button::Press\", \"") + name + "\"); NotifyParent(\"Button::Select\", \"" + name + "\");"
+		: std::string("NotifyParent(\"Button::Press\", \"") + name + "\");";
+	snprintf(out, sizeof(out), "\t\tCreateControl(\"%s\", \"BUTTON\") { Position(%d, %d); Size(%d, %d); BorderSize(%d); BevelSize(2); Font(\"%s\"); Text(\"%s\"); %s Cursor(\"Highlight\"); %s }\r\n"
 		"\t\tOnEvent(\"%s\") { %s }\r\n",
-		name.c_str(), x + kBORDER, y + kBORDER, w - 2 * kBORDER, kBUTTON_H - 2 * kBORDER, kBORDER, font, text, style.c_str(), name.c_str(), name.c_str(), command.c_str());
+		name.c_str(), x + kBORDER, y + kBORDER, w - 2 * kBORDER, kBUTTON_H - 2 * kBORDER, kBORDER, font, text, style.c_str(), notify.c_str(), name.c_str(), command.c_str());
 	return out;
 }
 static inline std::string StaticCfg(const std::string &name, int x, int y, int w, int h, const char *text, const char *var, const char *justify, const char *extra = "Style(\"TRANSPARENT\");", const char *font = "TINY")
@@ -1808,7 +1882,51 @@ static inline std::string PressCmd(int code) { return "Cmd(\"" + std::string(kPR
 // from editing, so reading help never writes a preference or previews audio.
 struct SettingHelp { const char *key, *text; };
 static const SettingHelp kSETTING_HELP[] = {
+	{"formation.shape", "Choose a grid, staggered grid, line, column or wedge."},
+	{"formation.spacing", "Sets the distance between places in metres."},
+	{"formation.columns", "Sets the grid or wedge width. Zero fits the width to the group."},
+	{"formation.facing", "Travel faces along the approach. Map uses a fixed map heading."},
+	{"formation.slope", "Reject places and final approaches steeper than this angle."},
+	{"formation.search", "Search this many metres around each blocked place for level, reachable ground."},
+	{"formation.footprint", "Check the ground out to this radius around each place."},
+	{"formation.places", "Show each craft's assigned formation place in green."},
+	{"formation.marker", "Set the size of the green terrain markers."},
+	{"formation.paths", "Draw the routes for direct Go To and Attack orders."},
+	{"formation.targets", "Show Attack, Follow and allied pool markers."},
+	{"path.show", "Off hides every ground path line. Picked draws them only for the selected units; Always for every unit the switches allow."},
+	{"path.color", "Kind keeps each order's own colour (green Move, red Attack, cyan Patrol, yellow Defend). The others paint every path one colour."},
+	{"path.sat", "Saturation of the path colour: 0% is grey and 100% keeps the colour as it is."},
+	{"path.alpha", "Opacity of the path line and its end marker."},
+	{"path.width", "Line width as a share of the normal 0.7 m ribbon; 100% is the default."},
+	{"path.style", "Solid draws a continuous ribbon. Dashed, Dotted and Dash-dot break it into a repeating pattern along the route."},
+	{"path.rate", "How many times a second the paths are rebuilt. Higher follows the craft more closely and costs more frame time."},
+	{"path.end", "The marker at the end of every path and at each waypoint: none, a diamond, a circle or a square."},
+	{"path.endsize", "The end marker's radius in metres."},
+	{"path.move", "Draw direct Move, Go To and Defend ground path lines."},
+	{"path.attack", "Draw ground path lines to attacked targets."},
+	{"path.queued", "Draw queued multi-leg Satellite waypoint path lines."},
+	{"path.ringidle", "Opacity of a target ring whose owning unit is not selected (when Target rings is Always)."},
+	{"path.combat", "Combat craft and turrets: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
+	{"path.service", "Service trucks and medics: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
+	{"path.scav", "Scavengers: Off hides, On follows Show paths/rings, Always shows all scavenger paths/rings even when unselected."},
+	{"path.builders", "Construction rigs: Off hides, On follows Show paths/rings, Always shows all builder paths/rings even when unselected."},
+	{"path.buildpaths", "Builder path to build/upgrade site: Off hides, On follows Show paths, Always shows even when Picked and unselected."},
+	{"path.pool", "Scavenger path to claimed pool: Off hides, On follows Show paths, Always shows even when Picked and unselected."},
+	{"path.rings", "Off hides every target ring. Picked shows target rings only for selected units (except rows set to Always); Always shows all enabled."},
+	{"path.attackring", "Red attack target rings: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
+	{"path.followring", "Cyan Follow target rings: Off hides, On shows when follower is selected, Always shows even when unselected."},
+	{"path.buildring", "Cyan build/upgrade site rings: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
+	{"path.poolring", "Gold claimed-pool rings: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
+	{"path.scavring", "Gold rings on scavengers claiming a pool: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
+	{"path.ringcolor", "Kind keeps each ring's own colour (red Attack, cyan Follow/Build, gold Pool/Scav). The others paint every ring one colour."},
+	{"path.ringalpha", "Opacity scale of target rings in percent (100% keeps each ring's full strength)."},
+	{"path.ringsize", "Radius scale of target rings in percent (100% is the default size)."},
+	{"path.allies", "On includes allied teammates' target rings; Off restricts target rings to your own units."},
+	{"path.idlealpha", "Opacity of a path whose unit is not selected (100% ignores the distinction)."},
+	{"path.endcolor", "Colour of the end marker: Kind matches the path line; the others paint every marker one colour."},
+	{"path.endalpha", "Opacity of the end marker at the destination and waypoints."},
     {"command.keepopen", "On keeps the command menu and units selected after an order, in FPS and Satellite. Off closes it as in stock. Tab still closes it. Saved for this player; applies immediately."},
+    {"command.gotomode", "Default Go To and Go To Nav mode: Forced ignores enemies, React fights back if hit, Attack engages enemies along the way. Ctrl still forces."},
 	{"radar.lines.style", "Choose the lines' original radar preset. The sprite preset and its tint stay unchanged."},
 	{"radar.lines.mode", "Off preserves the preset. Hue rotates its colours; Colorize selects one hue. Radar lines apply live."},
 	{"radar.lines.hue", "Line hue angle, 0 to 359 degrees. Hue rotates the preset; Colorize uses this angle as the final hue."},
@@ -1823,7 +1941,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"radar.air.line", "While you are in the air, a line on the radar from you straight down to the ground, in the radar's line colour. Applies live. Off draws nothing."},
 	{"radar.map.stick", "Length of the white heading stick on the map radar, as a share of the map's width. 0 is the stock 10 pixels. Applies live."},
 	{"radar.map.reach", "On: the map stick's tip ends where your craft's radar ends (its scan range at the map's scale). Off: Map stick %. Applies live."},
-	{"avionics.on", "EXPERIMENTAL Tactical Radar (IA only): APD status row, TAD contacts, RWR/MWS alerts, and render-synced 3D brackets. Local only."},
+	{"avionics.on", "Enables the Tactical Radar panels, contact list and threat alerts in IA. The T target bracket has its own switch."},
 	{"avionics.apd", "Annunciator row TVL IFF TAD RWR CMS: green works, grey off, amber degraded, dark not available yet."},
 	{"avionics.iff", "Classify contacts as FRIENDLY or HOSTILE from team relations. Off masks every contact to UNKNOWN."},
 	{"avionics.rwr", "TRACKING alert when an enemy your team sees has picked you as its engine target. Never from distance alone."},
@@ -1835,15 +1953,21 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"avionics.tadrows", "Maximum simultaneous contact rows shown in the TAD list (1 to 6). Only active rows take space."},
 	{"avionics.tadidle", "Off hides the TAD list when no contacts are visible. On keeps one compact RLD mode status row."},
 	{"avionics.rlmode", "Default cockpit radar mode on mission start: DEM (stock), TSM (50% grid), or THR (25% grid, hostiles first). Cycle with Ctrl+Alt+R."},
-	{"avionics.boxon", "Render-FPS 3D target brackets projected from live interpolated mesh bounds and scaled cleanly with target size and distance."},
+	{"avionics.boxon", "Shows the current T target bracket even with Tactical Radar off. With Radar on, the bracket filter adds other contacts."},
 	{"avionics.boxstyle", "3D bracket shape: Corners (L-brackets), Box (full frame), Diam (tactical diamond), or Cross (4 inward ticks)."},
-	{"avionics.boxfilter", "Which visible targets receive 3D brackets: Pri (1 primary), Threat (missiles/RWR/TAD/target), Foes (hostiles), or All (including friendlies)."},
+	{"avionics.boxfilter", "Chooses additional brackets when Tactical Radar is on. Pri shows one target at a time. The current T target takes priority."},
 	{"avionics.boxmax", "Maximum simultaneous 3D target brackets drawn on screen (1 to 6)."},
 	{"avionics.boxscale", "Scale multiplier for 3D target bracket size around the projected target silhouette (50 to 200 percent)."},
 	{"avionics.boxthick", "Line stroke thickness of 3D brackets, lead pip, and off-screen chevrons in screen pixels (1 to 4 px)."},
 	{"avionics.boxalpha", "Opacity of 3D brackets, HP bar, lead pip, and off-screen arrows (10 to 100 percent)."},
-	{"avionics.boxhp", "Show a compact target hull health and shield micro-bar beneath each 3D bracket."},
-	{"avionics.leadpip", "Show a first-order ballistic velocity lead reticle for your active hostile target using your selected weapon speed."},
+	{"avionics.boxhp", "Show hull health above the target frame."},
+	{"avionics.leadpip", "Show a yellow dotted arrow along the hostile craft's aim reticle."},
+	{"avionics.boxshield", "Show the target's purple shield meter below the frame."},
+	{"avionics.tadarrow", "Show a bearing arrow beside each contact in the TAD list."},
+	{"avionics.aimlength", "Length of the enemy aim arrow in world metres."},
+	{"avionics.warnx", "Moves the warning line right (+) or left (-), in HUD units."},
+	{"avionics.tadx", "Moves the TAD contact list right (+) or left (-), in HUD units."},
+	{"avionics.tady", "Moves the TAD contact list down (+) or up (-), in HUD units."},
 	{"avionics.offscreen", "Show a directional edge chevron pointing toward a priority missile, RWR threat, or TAD target outside your view."},
 	{"avionics.opacity", "Background shade opacity of the APD, TAD rows, and warning banner (0 transparent to 100 solid)."},
 	{"avionics.apdx", "Moves the APD row and TAD list right (+) or left (-), in HUD units."},
@@ -1923,6 +2047,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"sat.view", "Game keeps the native view. Top looks straight down; 45deg (default) is a diagonal side view; Own uses your view values."},
 	{"sat.pitch", "Camera angle below the horizon, in degrees. 90 looks straight down; 45 is an oblique side view. Editing selects Own."},
 	{"sat.yaw", "Camera heading in degrees. Zero keeps the normal north-facing view; 45 turns the map diagonally. Editing selects Own."},
+	{"third.f1.bobble", "Cockpit view bobble: Off holds the eye steady on the hull as it drives and turns; On keeps the native cockpit sway. F2 and F3 have their own switches on the 3rd page."},
 	{"third.f2.bobble", "Shift+F2 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F3."},
 	{"third.f3.bobble", "Shift+F3 View bobble: Off follows turns immediately; On keeps native rotation smoothing. Saved separately from Shift+F2."},
 	{"third.f2.aim", "Shift+F2: Cockpit draws the first-person reticle at the hit point. Ring draws the outlined BZ1-style mark."},
@@ -2269,8 +2394,10 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders","Tactical Radar systems & 3D brackets"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders","3D bracket tuning, TAD & HUD placement"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders","Tactical Radar systems & 3D brackets","Formation and terrain","Paths - live"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders","3D bracket tuning, TAD & HUD placement","Order markers","Units and orders shown"};
+		static_assert(sizeof(left)/sizeof(left[0]) == kPAGES && sizeof(right)/sizeof(right[0]) == kPAGES,
+			"every settings page has section titles");
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
 		if(*right[page]) out += StaticCfg("GroupRight",kCOLUMN_X,8,400,12,right[page],nullptr,"LEFT");
 		for(int i = 0; i < kLINE_COUNT; ++i)
@@ -2400,7 +2527,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15", "VrvShellPrefs16" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15", "VrvShellPrefs16", "VrvShellPrefs17", "VrvShellPrefs18" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -2432,23 +2559,24 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE || l.set==SET_AVX_BSTYLE || l.set==SET_AVX_BFILTER)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE || l.set==SET_AVX_BSTYLE || l.set==SET_AVX_BFILTER || l.set==SET_FORMATION_SHAPE)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
-static inline int MenuY(const Line &l) { return l.row * kMENU_LINE; }
+static inline int MenuY(const Line &l) { return l.row * (l.page == 16 || l.page == 18 ? 14 : kMENU_LINE); }
 // The bottom line: back to the Play page, the pages, the page's Reset (frames
 // 73 wide on the menus' 80-unit grid).
-// Sixteen pages: sixteen tabs after Back stay left of Reset at this pitch.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray","Tac"};
-// Sixteen tabs after Back stay left of Reset at this pitch (50 + 15*39 + 37 = 672 < 682).
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 50, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 39, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 37;
-// The Damage, Combat, Holes, Races and Tac pages carry rows down to row 14.
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray","Tac","Form","Paths"};
+// 19 page tabs between Back and Reset: 18*33 + 32 = 626 < 682 (Reset's x),
+// and the 1-unit gap the menu overlap oracle wants stays between neighbours.
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 50, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 33, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 32;
+// The Damage, Combat, Holes, Races, Tac and Paths pages carry rows down to row 14+.
 // Their notes and footer stand lower so no row and no note share a pixel.
-static inline int MenuNoteY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
+static inline int MenuNoteY(int page) { return page == 16 || page == 18 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
 	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",
-	"VRV settings: a HUD palette for each race (in play: Ctrl+.)", "VRV settings: Blood & hit splatter (in play: Ctrl+.)", "VRV settings: Pilot death blood (in play: Ctrl+.)", "VRV settings: Blood spray cone (in play: Ctrl+.)", "VRV settings: Tactical Radar (in play: Ctrl+.)" };
+	"VRV settings: a HUD palette for each race (in play: Ctrl+.)", "VRV settings: Blood & hit splatter (in play: Ctrl+.)", "VRV settings: Pilot death blood (in play: Ctrl+.)", "VRV settings: Blood spray cone (in play: Ctrl+.)", "VRV settings: Tactical Radar (in play: Ctrl+.)", "VRV settings: Formations and Orders (in play: Ctrl+.)",
+	"VRV settings: ground paths (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -2499,6 +2627,12 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "VRV Tactical Radar (IA only): APD bar, compact TAD list (zero dead space), RWR/MWS alerts, ECM pulse (Ctrl+Alt+C), and RLD modes (Ctrl+Alt+R).",
 		"3D target brackets render at full FPS scaled to interpolated 3D bounds with optional HP bar, ballistic lead pip, and off-screen arrows.",
 		"Changes save for the next mission and apply live in play. In play: Ctrl+. > Tac." },
+	{ "Space orders Attack-move in a formation. Ctrl+Space orders Forced Go To.",
+		"Set the footprint and maximum slope to suit your craft, then tune spacing and the replacement search radius.",
+		"Settings apply to your next order. In play: Ctrl+. > Form." },
+	{ "Ground path lines: direct orders, queued Satellite waypoints, a builder's build site and a scavenger's claimed pool.",
+		"Show paths Off hides every line; Picked draws them only for the selected units. Colour, saturation, opacity, width, style and the end marker apply live.",
+		"The switches choose the units and orders whose paths show. Update per s trades smoothness for frame time; 8 is the default. In play: Ctrl+. > Paths." },
 };
 
 // A variable's value for the file: nine places (including million-mark limits), so the

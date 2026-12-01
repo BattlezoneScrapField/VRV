@@ -21,6 +21,11 @@
 #undef private
 #include "ControllerFixtureInit.h"
 #include "EngineOrderStream.h"
+#include "ConstructorScout.h"
+#include "OrderFormation.h" // ApplyNetworkOrders routes the formation net tag.
+// The formation order itself is proved by SatelliteOrdersTests; this fixture
+// only proves the network tag reaches the controller.
+void UnitOrders::ApplyFormationOrder(int, const std::vector<int>&, bool) {}
 bool GetOutputPath(size_t& size,wchar_t*) {size=0;return false;}
 
 struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; bool empty=false; const char *cfg = ""; };
@@ -78,8 +83,10 @@ static void IFace_ConsoleCmd(const char *Name) {
 	commands.push_back(Name);
 	if(!strcmp(Name,"control.command.cancel")) vrv::input::NativeContextChanged();
 }
-static bool satelliteRecipe=false,satellitePlaced=false,satelliteAvailable=false;
-static bool DoesFileExist(const char* name) { return satelliteRecipe && !strcmp(name,"vrv_satellite_button.cfg"); }
+static bool satelliteRecipe=false,satellitePlaced=false,satelliteAvailable=false,constructorRecipe=false,modEmptyScout=false;
+static bool DoesFileExist(const char* name) { return (satelliteRecipe && !strcmp(name,"vrv_satellite_button.cfg")) ||
+    (constructorRecipe && !_strnicmp(name,"ivrvscout",9)) ||
+    (modEmptyScout && !_stricmp(name,"ivscoutm_vsr.odf")); }
 static bool Vrv185PlaceSatelliteButton() { return satellitePlaced; }
 // Windows' key state and foreground window, the production digit reader's
 // only inputs: the fixture types into them.
@@ -117,6 +124,8 @@ static void SetUserTarget(int,Handle) {}
 static bool IsTeamplayOn() { return false; }
 static int GetFirstAlliedTeam(int t) { return t; }
 static int GetLastAlliedTeam(int t) { return t; }
+static int fixtureScrap = 40;
+static int GetScrap(int) { return fixtureScrap; }
 static bool IsSelected(Handle h) { ++selectionReads; return ObjectFor(h).selected; }
 static bool IsAround(Handle h) { const int seq=h & 0xFFFFF; return seq>0 && (size_t)seq<=objects.size() && h==HandleFor(seq); }
 static Handle GetHandle(int sequence) { return sequence>0 && (size_t)sequence<=objects.size() ? HandleFor(sequence) : 0; }
@@ -126,11 +135,15 @@ static bool CanEnterSatelliteFromField() { return satelliteAvailable; }
 static bool IsPlayer(Handle h) { return ObjectFor(h).player; }
 static Handle GetLocalUserSelectHandle() { return aimed; }
 static bool IsCraftButNotPerson(Handle h) { return ObjectFor(h).cls && strcmp(ObjectFor(h).cls,"CLASS_BUILDING")!=0; }
+static bool IsCraftOrPerson(Handle h) { return IsCraftButNotPerson(h); }
+static bool IsBuilding(Handle h) { return ObjectFor(h).cls && !strcmp(ObjectFor(h).cls,"CLASS_BUILDING"); }
+static Handle nearestEnemyHandle = 0;
+static Handle GetNearestEnemy(Handle,bool,bool,float) { return nearestEnemyHandle; }
 static void Follow(Handle h,Handle player,int priority) { Check(player==HandleFor(1) && priority==0,"Follow uses player's craft at manual priority"); followed.push_back(h); }
 enum { Get_GOClass, Get_CFG };
 enum { CMD_NONE, CMD_GO, CMD_FOLLOW, CMD_ATTACK, CMD_SERVICE, CMD_HUNT, CMD_DEFEND,
 	CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_RESCUE, CMD_RECYCLE, CMD_STOP, CMD_SCAVENGE,
-	CMD_DEPLOY, CMD_UNDEPLOY, CMD_UPGRADE };
+	CMD_DEPLOY, CMD_UNDEPLOY, CMD_UPGRADE, CMD_BUILD, CMD_DROPOFF };
 static Handle GetCurrentWho(Handle h) {return ObjectFor(h).who?HandleFor(ObjectFor(h).who):0;}
 static float enemyShot=1,forcedWhere=0,fixtureAmmo=1.0f;
 static int reactiveAttacks=0;
@@ -140,6 +153,23 @@ static float GetAmmo(Handle) {return fixtureAmmo;}
 static Handle GetWhoShotMe(Handle) {return HandleFor(1);}
 static Vector GetCurrentCommandWhere(Handle) {return Vector(forcedWhere,0,0);}
 static void GetPosition(Handle,Vector& p) {p=Vector();}
+static Vector GetPosition(Handle) {return Vector(0,0,0);}
+static Vector GetFront(Handle) {return Vector(0,0,1);}
+static bool levelSite=true;
+static float TerrainFindFloor(float,float) {return 15.0f;}
+static bool TerrainGetHeightAndNormal(const Vector&,float& floor,Vector& normal,bool) {
+	floor=15.0f;normal=Vector(0,levelSite?1.0f:0.5f,0);return true;
+}
+static std::string nativeBuildProduct;
+static Vector nativePlacement;
+static void Build(Handle rig,const char* product,int priority) {
+	Check(priority==0,"Constructor uses native Build at player priority");
+	nativeBuildProduct=product;ObjectFor(rig).command=CMD_BUILD;
+}
+static void Dropoff(Handle rig,const Vector& site,int priority) {
+	Check(priority==0 && ObjectFor(rig).command==CMD_BUILD,"site follows native Build on the next turn");
+	nativePlacement=site;ObjectFor(rig).command=CMD_DROPOFF;
+}
 static void Attack(Handle,Handle,int) {++reactiveAttacks;}
 bool UnitOrders::UpdateFighterFight(int,int,int) {return false;}
 Handle HealAll::FieldMedic(Handle) const {return 0;}
@@ -166,6 +196,7 @@ static int GetCurrentCommand(Handle h) {return ObjectFor(h).command;}
 static bool IsSquadCraft(Handle) {return false;}
 static bool IsDeployed(Handle) {return false;}
 static bool HasPilot(Handle h) {return !ObjectFor(h).empty;}
+static void RemovePilotAI(Handle h) {ObjectFor(h).empty=true;}
 static bool GetObjInfo(Handle h, int info, char *Out) {
 	const auto &obj = ObjectFor(h);
 	strcpy_s(Out, 64, (info == Get_CFG && obj.cfg && obj.cfg[0]) ? obj.cfg : obj.cls);
@@ -234,7 +265,7 @@ int HuntTactics::Start(int team,const std::vector<Handle>& units,int mode,int,in
 	hunted+=(int)units.size(); huntTeam=team; huntMode=mode; huntTPS=tps; huntRepair=repair; huntSelection=units;
 	return (int)units.size();
 }
-namespace vrv {namespace gameprefs {static float keepCommandMenu=0;static float LiveValue(const char *key){return !strcmp(key,"command.keepopen")?keepCommandMenu:0.f;}}}
+namespace vrv {namespace gameprefs {static float keepCommandMenu=0,gotoModePref=2.f;static float LiveValue(const char *key){return !strcmp(key,"command.keepopen")?keepCommandMenu:!strcmp(key,"command.gotomode")?gotoModePref:0.f;}}}
 #include "VrvPreferences.h"
 static bool IsHumanTeam(int);
 namespace vrv { namespace satrts { inline bool IsSatelliteActive() { return false; }
@@ -353,6 +384,47 @@ int main()
 		objects.clear();values.clear();visible.clear();active.clear();network=false;
 	}
 	for(size_t i=0;i<sizeof(commandCRC)/sizeof(commandCRC[0]);++i) commandCRC[i]=100+static_cast<unsigned long>(i);
+#ifdef FIXTURE_CONSTRUCTOR_SCOUT
+	{
+		auto owner=std::make_unique<UnitOrders>();
+		owner->m_HealVars=true;
+		owner->m_ReactiveGoto=false;
+		constructorRecipe=true;
+		objects={{1,"CLASS_CONSTRUCTIONRIGT",true,true,false,0,CMD_NONE,0,false,"ivcons_vsr"}};
+		visible["|CommandPanel"]=visible["|CommandPanel.Command3"]=true;
+		row3="Build";
+		owner->UpdateCommandPanel();
+		Check(active["VrvCommand6Scout"] && vrv::input::RowListed(6),"root Constructor has Build Empty Scout on 6");
+		NativeCommandInput(commandCRC[1]);
+		owner->ApplyTacticalInput(10);
+		Check(nativeBuildProduct=="ivrvscoutv" && nativePlacement.y==0,"digit 6 enters native Build before a placement turn");
+		// The runtime's own empty craft wins when it has one: the engine only
+		// builds what the rig's recipe list holds (VSR's Empty Scout on 8).
+		objects[0].command=CMD_NONE;nativeBuildProduct.clear();
+		constructorRecipe=false;modEmptyScout=true;
+		owner->m_ConstructorScoutPending=0;owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
+		Check(nativeBuildProduct=="ivscoutm_vsr","a runtime empty scout is the product the rig's list accepts");
+		objects[0].command=CMD_NONE;nativeBuildProduct.clear();
+		constructorRecipe=true;modEmptyScout=false;
+		owner->m_ConstructorScoutPending=0;owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
+		Check(nativeBuildProduct=="ivrvscoutv","the private alias is the stock fallback");
+		owner->ApplyTacticalInput(10);
+		Check(nativePlacement.y>15.0f && nativePlacement.z>0,"native Dropoff uses a raised level site ahead of the rig");
+		objects.push_back({1,"CLASS_WINGMAN",false,true,false,0,CMD_NONE,0,false,"ivrvscoutv"});
+		owner->m_ConstructorScoutDeliveries.push_back(HandleFor(2));
+		owner->ApplyTacticalInput(10);
+		Check(!HasPilot(HandleFor(2)),"the construction delivery is empty after native pilot attachment");
+		objects[0].command=CMD_NONE;
+		levelSite=false;nativeBuildProduct.clear();
+		owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
+		Check(nativeBuildProduct.empty(),"Constructor refuses terrain too steep for the scout");
+		row3="Service Bay";visible["|CommandPanel.Command6"]=true;
+		owner->UpdateCommandPanel();
+		Check(!active["VrvCommand6Scout"] && !vrv::input::RowListed(6),"the stock Build submenu keeps its own sixth item");
+		row3="";constructorRecipe=false;levelSite=true;
+		objects.clear();visible.clear();active.clear();vrv::input::NativeContextChanged();
+	}
+#endif
 	for(int i=0;i<8;++i) commandContextCRC[i]=1000+i;
 	for(bool mpi:{false,true}) for(int key:{6,7,8}) for(bool timerBeforeDigit:{false,true}) {
 		UnitOrders selectionUi;selectionUi.m_HealVars=true;
@@ -1566,6 +1638,43 @@ int main()
 		enemyShot=3;peer->UpdateFighter(0,20);
 		Check(reactiveAttacks==heavyBefore && objects[0].command==CMD_GO,"a heavy assault unit keeps its manual CMD_GO reposition order under fire instead of stopping to Attack");
 		objects[0].cls="CLASS_WINGMAN";
+	}
+	// Offline 3-way Go To / Go To Nav mode (0 = Forced, 1 = React, 2 = Attack Move) + Ctrl override.
+	{
+		const bool savedNet=network;
+		network=false;
+		UnitOrders navMode;
+		navMode.m_TurnCounter=200;navMode.m_NumFighters=1;navMode.m_Fighter[0]=HandleFor(2);
+		objects[1].cls="CLASS_WINGMAN";objects[1].team=2;objects[1].command=CMD_GO;objects[1].who=3;
+		objects[0].cls="CLASS_WINGMAN";objects[0].team=1;objects[0].alive=true;
+		nearestEnemyHandle=HandleFor(1);
+		// Mode 2 (Attack Move): proactively engages visible enemy on Go To Nav without being shot.
+		vrv::gameprefs::gotoModePref=2.f;enemyShot=1;
+		int before=reactiveAttacks;
+		navMode.m_FighterInGoto[0]=0;navMode.m_FighterForced[0]=0;navMode.m_ForceUntil=0;
+		navMode.UpdateFighter(0,20);
+		Check(reactiveAttacks==before+1 && navMode.m_FighterInGoto[0]==2 && navMode.m_FighterTarget[0]==HandleFor(1),
+			"Attack-Move Go To Nav proactively engages a visible nearby enemy");
+		// Ctrl forced Go To Nav ignores enemies even in Attack-Move mode.
+		before=reactiveAttacks;
+		navMode.m_FighterInGoto[0]=0;navMode.m_FighterForced[0]=0;navMode.m_ForceUntil=240;
+		navMode.UpdateFighter(0,20);
+		Check(reactiveAttacks==before && navMode.m_FighterForced[0]==1,
+			"forced Go To Nav ignores nearby enemies in Attack-Move mode");
+		// Mode 1 (React): ignores nearby enemy until actually hit.
+		vrv::gameprefs::gotoModePref=1.f;navMode.m_ForceUntil=0;enemyShot=1;before=reactiveAttacks;
+		navMode.m_FighterInGoto[0]=0;navMode.m_FighterForced[0]=0;
+		navMode.UpdateFighter(0,20);
+		Check(reactiveAttacks==before,"Reactive Go To Nav does not attack before being hit");
+		enemyShot=2;navMode.UpdateFighter(0,20);
+		Check(reactiveAttacks==before+1,"Reactive Go To Nav retaliates when hit");
+		// Mode 0 (Forced): ignores enemies even when hit.
+		vrv::gameprefs::gotoModePref=0.f;enemyShot=1;before=reactiveAttacks;
+		navMode.m_FighterInGoto[0]=0;navMode.m_FighterForced[0]=0;
+		navMode.UpdateFighter(0,20);
+		enemyShot=3;navMode.UpdateFighter(0,20);
+		Check(reactiveAttacks==before,"Forced Go To Nav ignores enemies even when hit");
+		vrv::gameprefs::gotoModePref=2.f;nearestEnemyHandle=0;network=savedNet;
 	}
 	deliver(peerA,historyA,{1,7,60,25,100,0,2,1,2},nativeTurn++);
 	Check(hunted+defended+securedUnits==beforeSpoof,"one foreign-team unit invalidates the entire remote command");

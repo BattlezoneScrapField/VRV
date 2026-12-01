@@ -430,7 +430,7 @@ inline bool WeaponPanelRect(const std::string &Source, WeaponPanelRow &Row)
 // free for the Portable Service Pod row, which PspHudFiles lays there. The
 // craft wireframe above the panel (StatusIcon) rises with it when it stands
 // just over the panel's top. A file this function already grew (the marker
-// line) is returned as it is.
+// line) only needs its status icon checked.
 inline std::string GrowWeaponPanel(const std::string &Source)
 {
 	using namespace vrv::runtime;
@@ -438,7 +438,7 @@ inline std::string GrowWeaponPanel(const std::string &Source)
 	try
 	{
 		std::string text = Join(Lines(Source));
-		if(text.find(kMARK) != std::string::npos) return text;
+		const bool alreadyGrown = text.find(kMARK) != std::string::npos;
 		const size_t panel = OnlyBlock(text, R"vrv(CreateControl\("WeaponPanel",\s*"STATIC"\)\s*\{)vrv");
 		if(panel == std::string::npos) return Source;
 		int px = 0, py = 0, pw = 0, ph = 0;
@@ -450,7 +450,7 @@ inline std::string GrowWeaponPanel(const std::string &Source)
 		if(!std::regex_search(own, size, std::regex(R"vrv(Size\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\))vrv"))) return Source;
 		const std::string grown = own.substr(0, size.position()) + "Size(" + size[1].str() + ", " + std::to_string(ph + kPSP_PANEL_GROW) + ")" +
 			own.substr(size.position() + size.length());
-		text = text.substr(0, panel) + grown + text.substr(ownEnd);
+		if(!alreadyGrown) text = text.substr(0, panel) + grown + text.substr(ownEnd);
 		// The craft wireframe just above the panel's old top moves up by the
 		// same row, so the gap stays; a panel elsewhere (Mirrored UI's left
 		// one, BZ1 UI's icon at the bottom's middle) is left where it is.
@@ -458,21 +458,18 @@ inline std::string GrowWeaponPanel(const std::string &Source)
 		if(icon != std::string::npos)
 		{
 			int ix = 0, iy = 0;
-			if(OwnPair(text, icon, "Pos", ix, iy) && (-iy >= (ph - py) - 12))
-			{
-				const size_t iconClose = ClosingBrace(text, icon), iconChild = text.find("CreateControl(", icon);
-				const size_t iconEnd = (iconChild < iconClose) ? iconChild : iconClose;
-				const std::string iconOwn = text.substr(icon, iconEnd - icon);
+			const size_t iconClose = ClosingBrace(text, icon), iconChild = text.find("CreateControl(", icon);
+			const size_t iconEnd = (iconChild < iconClose) ? iconChild : iconClose;
+			std::string iconOwn = text.substr(icon, iconEnd - icon);
+			if(!alreadyGrown && OwnPair(text, icon, "Pos", ix, iy) && (-iy >= (ph - py) - 12)) {
 				std::smatch pos;
 				if(std::regex_search(iconOwn, pos, std::regex(R"vrv(Pos\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\))vrv")))
-				{
-					const std::string moved = iconOwn.substr(0, pos.position()) + "Pos(" + pos[1].str() + ", " + std::to_string(iy - kPSP_PANEL_GROW) + ")" +
-						iconOwn.substr(pos.position() + pos.length());
-					text = text.substr(0, icon) + moved + text.substr(iconEnd);
-				}
+					iconOwn.replace(pos.position(), pos.length(),
+						"Pos(" + pos[1].str() + ", " + std::to_string(iy - kPSP_PANEL_GROW) + ")");
 			}
+			text.replace(icon,iconEnd-icon,iconOwn);
 		}
-		return std::string(kMARK) + "\r\n" + text;
+		return alreadyGrown ? text : std::string(kMARK) + "\r\n" + text;
 	}
 	catch(const std::exception &) { return Source; }
 }

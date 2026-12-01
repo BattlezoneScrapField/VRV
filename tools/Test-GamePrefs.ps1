@@ -49,7 +49,7 @@ try {
 $build = [IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
 Assert (([regex]::Matches($build, [regex]::Escape('shared\HudTunerHost.cpp shared\GamePrefsHost.cpp'))).Count -eq 2) 'Strategy02 and Instant build the settings pages.'
 $tuner = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\HudTunerHost.cpp'))
-Assert ($tuner.Contains('vrv::gameprefs::Restore();') -and $tuner.Contains('vrv::gameprefs::Show(page)') -and $tuner.Contains('Go(s, vrv::gameprefs::Tick());') -and
+Assert ($tuner.Contains('vrv::gameprefs::Restore();') -and $tuner.Contains('vrv::gameprefs::Show(page') -and $tuner.Contains('Go(s, vrv::gameprefs::Tick());') -and
 	$tuner.Contains('if(const int tab = TabOf(code); tab >= 0)')) 'the HUD layout panel shows the pages, its tabs ask for them and the pages restore the player''s settings.'
 $prefsHost = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\GamePrefsHost.cpp'))
 Assert ($prefsHost.Contains('ApplyRaceProfiles(s);') -and $prefsHost.Contains('RenderRaceReticlePreview(') -and

@@ -195,16 +195,17 @@ never reaches a save or other players.
 | **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key. Click the Satellite icon beside Armory to enter from the base bar. A build item, Upgrade or other row on 4 keeps the key there (Armory on a constructor's Build page). In Satellite, press 4 to exit, including over the panel's Hold. Logout also restores the previous view after a sessionless entry. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
 | **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
-| **6** | Hunt; on scavengers Find Pool, on service trucks Heal All, on turrets Defend Pools, on APCs Air Raid. | IA and MPI |
+| **6** | Hunt or the unit's role order. Scavengers use Find Pool, service trucks use Heal All, turrets use Defend Pools, and APCs use Air Raid. In IA, select a Constructor and press 6 to build an empty Scout on nearby level ground. | IA and MPI |
 | **7** | Defend: craft guard pools, scavengers and base; turrets take perimeter stations. | IA and MPI |
 | **8** | Secure Pools: craft and turrets take the forward pools (mode in Esc > VRV Orders). | IA and MPI |
 | **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
 | **0** | With a recycler or factory selected: AutoBuild on / off. | IA and MPI |
 | **CapsLock** | Portable Service Pod: repair and reload with one of two charges (rebind below). | IA and MPI |
-| **Q / E** | Hold to roll the airborne craft left / right around its nose-to-tail axis. | IA and MPI |
+| **Q / E** | Hold to roll the airborne craft left / right around its nose-to-tail axis. | IA, MP Strategy, ST Capture and MPI |
 | **F** | While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
 | **P**, **Shift+P** | Flying a camera pod: your view moves to the next or the previous craft to watch; past the end of the list is your own view again. See below. | IA and MPI |
-| **Ctrl+Space** | Go To that does not stop to answer fire. | Local games |
+| **Space** | Attack-move to individual formation places. A combat unit engages enemies along the way, then returns to its assigned place. | IA / MP |
+| **Ctrl+Space** | Forced Go To in formation. Units continue to their places when fired on. | IA / MP |
 | **Ctrl+2, nav** | Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav's number). | Local games |
 | **Ctrl+,** | The game's five test cheats on / off at once, the map editor's among them. | Local games |
 | **Ctrl+K** | Map editor open / close. Needs the editor cheat: Ctrl+, turns the test cheats on. | Local games |
@@ -245,6 +246,13 @@ The item currently being built fills its command row from left to right.
 Select a Recycler, Factory, Armory or Constructor and open its build menu to
 see the active item, including Service Pods. The fill follows production,
 including pauses, and clears when the job is cancelled or finished.
+On a Constructor's build menu, **6** builds its race's standard Scout.
+Choose the Scout's position directly on the terrain. If the build menu is
+full, **0** opens a submenu with the displaced item and the previous key-0 item.
+
+With automatic repair enabled, AI-controlled fighters leave Follow, Go To or
+Attack for base resupply at the configured hull threshold or 8% ammo. They
+resume the order or Satellite route when the required supplies are restored.
 
 ### Menu keys
 
@@ -312,16 +320,20 @@ not stop Secure Pools patrols; manual orders and resupply keep priority.
 | Key | What it does | Where |
 |---|---|---|
 | **6** | **Hunt**: Chaos, Group or Adaptive (default), chosen in Esc > VRV Orders. | IA and native MPI |
-| **Ctrl+Space** | Bypasses VRV's reactive Go To: the selected units continue to their destination when fired on. | Local games |
+| **Ctrl+Space** | Forced Go To. Selected units continue toward their assigned places under fire. | IA / MP |
 | **7** | **Defend**: combat craft and artillery guard pools, scavengers and base; turrets take spaced perimeter stations. | IA and native MPI |
 | **F**, while aiming at a selectable owned craft | **Follow Me** for that craft, with the captured craft identity sent through native history in MPI. | IA and MPI; two-client engine test pending |
 | **8** | **Secure Pools**: selected combat craft and turrets secure forward pools using Side, Mid or Aggressive mode from Esc > VRV Orders. **Aggressive is the default**: turrets search enemy perimeter sectors out to 700 m, outside fixed gun reach, watching visible exits where the recycler is hidden by terrain; pools come second. A turret with no reachable forward post takes base Defend. | IA and native MPI |
 | **9**, with your recycler selected | **Auto Service Pod**: your recycler builds a Service Pod every few seconds; press again to switch it off. | IA and native MPI |
 | **CapsLock** | **Portable Service Pod**: spend one of the two charges your craft carries to repair and reload it at once. 30 s between uses and blocked for 15 s after being hit. One friendly service pod picked up on the ground stocks one charge (a full pocket takes nothing), and so does a friendly service pod within 150 m with hull and ammo already full. Two discs by the hull gauge show a spent charge hollow and a carried one lit; the ring sits only on the disc the next use spends and fills as the blocking cooldown runs out (the 30 s use cooldown or the 15 s after a hit, whichever is longer); when both charges are spent the ring keeps filling on the first disc a pod refills, so the wait is visible then too, and both discs stay grey while it blocks; the discs hide while a menu covers the screen. With the pocket empty, the SCRAP indicator below the discs shows the ground-scrap bonus, and **CapsLock** absorbs it (a tenth of the missing hull and ammo, once a minute) by eating a loose scrap piece lying within 15 m, which it takes off the ground — with no piece that close **CapsLock** does nothing; its ring fills through the 60 s cooldown, or through the 15 s after a hit when that blocks it. **Rebindable** on Esc > Play > Hotkeys >> (Bind, then any key or mouse button; Clear makes it none); the key is your own and is kept with VRV's settings. | IA and MPI |
-| **Q / E** | **Air Roll**. Hold a direction to bank around the craft's nose-to-tail axis. Short ground hops stay under the default start height. In Esc > Play > Hotkeys >> > Air Roll >> you can rebind both keys and set the start height above the hover cushion, the extra rise to full strength, and the smoothing time. Disable Gradual strength for full authority above the start height or disable Air Roll entirely. The page also controls roll rate, acceleration, Bank or Full roll mode, and leveling on release. Your profile saves these choices. | IA and MPI |
+| **Q / E** | **Air Roll**. Hold a direction to bank around the craft's nose-to-tail axis. Short ground hops stay under the default start height. Open Esc > Play > Hotkeys > Air Roll in IA or Esc > Game > Hotkeys > Air Roll online. You can rebind both keys and set the start height above the hover cushion, the extra rise to full strength, and the smoothing time. Disable Gradual strength for full authority above the start height or disable Air Roll entirely. Your profile saves these choices. Online, each pilot's tuning applies to their own craft. | IA, MP Strategy, ST Capture and MPI |
 | **Ctrl** with Go To Nav | **Ctrl+2** then the nav, or **2** then **Ctrl+** the nav's number: a forced Go To Nav. | Local games |
 | **Ctrl+.** | **HUD layout** panel: size, place and colour of the radars, the target view and the score and timer, in steps of ±100 to ±0.01, shown at once and kept; the target's bars follow the target view. Click a button or pick one with the arrows and press Enter; Backspace resets the group. **Layout 1–3**: Save keeps every value, Load sets them again. While the panel shows, the mouse moves its cursor, not the craft. Ctrl+. or Close hides it. Its tabs (or Page Up/Down): **HUD colours** (presets, hue, saturation, brightness, a tint, which parts; a preview now and after; the HUD has them from the next mission or a restart), **Teams, view** (team colours and the view's range at once; team A/B colours from the next start), **Start-up** (FPS, version, Alt+Tab, sound faders and more, from the next start of the game), and **Satellite** (**Keep cmd menu**: retain the command menu after orders, Off closes it as in stock; WASD / Edge / Classic camera profiles, QEFXZG tactical grid, RMB/MMB drag pan with movement threshold, multi-pixel edge scroll, wheel zoom speed, camera smoothing, double-tap recenter and 3D waypoint queue paths). **Reset page** sets a page back. | Any game, on your own screen |
 | **Live brush** (editor, Mirror tab) | The Height, Color and Texture pages' brushes paint every slice of the Mirror tab's symmetry while you paint: set the lines or copies, turn Live brush on, go back to the page and paint. Ctrl+Z takes back a stroke with its copies. | Map editor, local games |
+
+Open **Ctrl+. > Form** to set the formation template, spacing, grid width, facing, slope limit, footprint and search radius. Each green ground marker shows the destination assigned to one craft. The planner looks for a nearby reachable place when terrain blocks the original slot.
+
+In cockpit and Satellite views, direct movement and attack orders draw terrain-following paths. An attack target has a red ring. Selecting a craft on Follow marks its target in cyan. A softly pulsing gold ring shows pools claimed by your team or an ally.
 
 Esc > VRV Orders adds **Secure Pools Turrets Nav** and **Secure Pools Units Nav**,
 each with one exclusive **Off / Far first / Near first** choice (Off by

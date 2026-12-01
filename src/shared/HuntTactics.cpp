@@ -417,7 +417,7 @@ bool HuntTactics::Resupply(Member &m,int Team,int Turn,int TPS,UnitDefense &Defe
 {
 	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::AutoRepair)) RepairPercent=0;
 	const bool ammo=GetMaxAmmo(m.h)>0;
-	const bool needHealth=RepairPercent>0 && GetHealth(m.h)<RepairPercent/100.0f;
+	const bool needHealth=RepairPercent>0 && GetHealth(m.h)<=RepairPercent/100.0f;
 	const bool needAmmo=ammo && GetAmmo(m.h)<=0.08f;
 	const Handle medic=(m.heavy && Medics && Turn>=m.medicRetry)?Medics->FieldMedic(m.h):0;
 	if(m.repairDepot==3 && m.repairSpot)
@@ -537,7 +537,7 @@ void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn,i
 	g.target=objective?objective->h:0;
 	for(auto& member:m_Members) if(member.group==g.id) {
 		vrv::motion::trace.Track(member.h,g.team,g.id,g.mode,Turn);
-		if(Resupply(member,g.team,Turn,TPS,Defense,0,Medics)) continue;
+		if(Resupply(member,g.team,Turn,TPS,Defense,g.repair,Medics)) continue;
 		Handle target=g.target;
 		if(objective) {
 			const Vector pos=HuntPosition(member.h);
@@ -551,7 +551,7 @@ void HuntTactics::Destroy(Group &g,const std::vector<Target> &targets,int Turn,i
 				const float ahead=(x*(objective->pos.x-pos.x)+z*(objective->pos.z-pos.z))/length;
 				const float side=fabsf(x*(objective->pos.z-pos.z)-z*(objective->pos.x-pos.x))/length;
 				const float range=DistanceXZ(pos,blocker.pos);
-				if(ahead>=0 && ahead<length && side<=55.0f && range<=190.0f && range<nearest) {
+				if(ahead>=0 && ahead<length && side<=110.0f && range<=210.0f && range<nearest) {
 					nearest=range;target=blocker.h;
 				}
 			}

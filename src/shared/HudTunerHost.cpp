@@ -33,9 +33,11 @@ namespace fs = std::filesystem;
 
 struct State
 {
-	bool made = false, keyDown = false, restored = false;
+	bool made = false, menuScaled = false, keyDown = false, restored = false;
 	bool behindEscape = false;   // shown when the Esc menu opened
 	bool afterEscape = false;    // asked for from the Esc menu (ShowAfterEscape)
+	bool inEscape = false;
+	int pageBeforeEscape = 0;
 	int picked = -1;             // the style the Extras page's radar cards show (kPICK_VAR), -1 not yet
 	int row = 0, step = 7;       // the picked button, its line and column: +1 of the first row
 	int held[6] = {};            // ticks each key of Keys but Ctrl+. has been down
@@ -316,24 +318,31 @@ void ShowPick(State &s)
 // a settings page that cannot show (no runtime files) leaves this one up.
 void ShowPage(State &s, int page)
 {
-	if(page > 0 && vrv::gameprefs::Show(page))
+	const bool wantMenu = s.inEscape;
+	if(page > 0 && (wantMenu ? vrv::gameprefs::ShowScaled(page, true) : vrv::gameprefs::Show(page)))
 	{
 		if(s.made) IFace_Deactivate(kWINDOW);
 		s.page = page;
 		return;
 	}
 	vrv::gameprefs::Hide();
+	if(s.made && s.menuScaled != wantMenu)
+	{
+		IFace_Deactivate(kWINDOW);
+		s.made = false;
+	}
 	if(!s.made)
 	{
-		// At the HUD's scale (a unit is hudScale pixels): at the menus'
-		// the window shrinks in play, its text does not, and in the Esc
-		// menu it grows again.
-		IFace_Exec("vrv_hud_tuner.cfg");
+		// HUD scale in play (IFace_Exec); menu canvas in Escape (IFace_ExecScaled true).
+		if(wantMenu) IFace_ExecScaled("vrv_hud_tuner.cfg", true);
+		else IFace_Exec("vrv_hud_tuner.cfg");
 		s.made = true;
+		s.menuScaled = wantMenu;
 		ShowPick(s);
 	}
 	IFace_Activate(kWINDOW);
 	IFace_SetInteger(kPAGE_VAR, 0);
+	if(wantMenu) IFace_SetInteger(kCELL_VAR, 0);
 	s.page = 0;
 	if(page > 0) Say("The settings pages need VRV's runtime files (the Workshop item's): this mission has none (VRV.log).");
 }
@@ -342,6 +351,10 @@ void Go(State &s, int next)
 {
 	if(next == vrv::gameprefs::kHIDE)
 	{
+		if(s.inEscape) {
+			IFace_ConsoleCmd("script.vrv.escape.opengame");
+			return;
+		}
 		vrv::gameprefs::Hide();
 		if(s.made) IFace_Deactivate(kWINDOW);
 	}
@@ -368,11 +381,12 @@ void Keyboard(State &s, const Keys &k)
 // area: the button there, found in the panel's layout at the HUD's scale.
 void Click(State &s, int px, int py, int width, int height)
 {
-	const float scale = RuntimeHudScale();
+	const float scale = s.menuScaled ? 1.0f : RuntimeHudScale();
 	float x = 0.0f, y = 0.0f;
-	ToPanel(px, py, width, height, scale > 0.0f ? scale : 1.0f, x, y);
+	ToPanel(px, py, width, height, scale > 0.0f ? scale : 1.0f, s.menuScaled, x, y);
 	const int code = HitCode(x, y);
-	VrvLog("HUD layout: click at %d %d of %d x %d (panel %.1f %.1f at scale %.2f): button %d", px, py, width, height, x, y, scale, code);
+	VrvLog("HUD layout: click at %d %d of %d x %d (panel %.1f %.1f at scale %.2f, menu %d): button %d",
+		px, py, width, height, x, y, s.menuScaled ? CanvasScale(width,height) : static_cast<double>(scale), s.menuScaled ? 1 : 0, code);
 	if(code == kCLOSE_CODE)
 	{
 		IFace_Deactivate(kWINDOW);
@@ -434,7 +448,7 @@ void Restore(State &s)
 void Begin()
 {
 	State &s = Current();
-	s.made = s.restored = s.behindEscape = s.afterEscape = false;
+	s.made = s.menuScaled = s.restored = s.behindEscape = s.afterEscape = s.inEscape = false;
 	s.picked = -1;
 	s.page = 0;
 	vrv::gameprefs::Begin();
@@ -524,7 +538,8 @@ void Update(const Keys &keys)
 	const bool escape = IFace_GetInteger("options.entered") != 0;
 	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
 	const bool up = (s.made && IFace_IsActive(kWINDOW + 1)) || vrv::gameprefs::Shown();
-	if((escape || editing) && up)
+	if(s.inEscape && escape && !up) Go(s, vrv::gameprefs::kHIDE);
+	if(((escape && !s.inEscape) || editing) && up)
 	{
 		if(s.made) IFace_Deactivate(kWINDOW);
 		vrv::gameprefs::Hide();
@@ -548,12 +563,12 @@ void Update(const Keys &keys)
 		if(!up) ShowPage(s, s.page);
 	}
 	s.keyDown = keyDown;
-	if(!s.made) return;
+	if(!s.made && !s.inEscape) return;
 	// The mouse is the panel's while it shows (HudCursor.h).
-	const bool tuner = !escape && !editing && IFace_IsActive(kWINDOW + 1);
-	const bool prefs = !escape && !editing && vrv::gameprefs::Shown();
+	const bool tuner = (!escape || s.inEscape) && !editing && IFace_IsActive(kWINDOW + 1);
+	const bool prefs = (!escape || s.inEscape) && !editing && vrv::gameprefs::Shown();
 	const bool shown = tuner || prefs;
-	vrv::hudcursor::Show(shown);
+	vrv::hudcursor::Show(shown && !escape);
 	int px = 0, py = 0, width = 0, height = 0;
 	while(vrv::hudcursor::TakeClick(px, py, width, height))
 	{
@@ -578,6 +593,7 @@ void Update(const Keys &keys)
 	{
 		IFace_SetInteger(kPRESS_VAR, 0);
 		Press(s, code);
+		if(s.inEscape) IFace_SetInteger(kCELL_VAR, 0);
 	}
 	Go(s, vrv::gameprefs::Tick());
 	// The target's bars where the view is now (WorkshopBootstrap.h).
@@ -585,6 +601,27 @@ void Update(const Keys &keys)
 }
 
 void ShowAfterEscape() { Current().afterEscape = true; }
+
+bool ShowInEscape(int page)
+{
+	if(!vrv::gameprefs::ShowScaled(page, true)) return false;
+	State &s = Current();
+	if(s.made) IFace_Deactivate(kWINDOW);
+	if(!s.inEscape) s.pageBeforeEscape = s.page;
+	s.page = page;
+	s.inEscape = true;
+	return true;
+}
+
+void HideInEscape()
+{
+	State &s = Current();
+	if(!s.inEscape) return;
+	s.inEscape = false;
+	s.page = s.pageBeforeEscape;
+	vrv::gameprefs::Hide();
+	if(s.made) IFace_Deactivate(kWINDOW);
+}
 
 Values Stored()
 {

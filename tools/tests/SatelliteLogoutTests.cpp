@@ -1,10 +1,12 @@
 #include "EngineEvents.h"
 #include "EngineCommandInput.h"
+#include "OrderFormation.h"
 #include "SatelliteRts.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <utility>
 #include "SatelliteViewNative.h"
 
 static unsigned char* fixtureImage=nullptr;
@@ -40,6 +42,9 @@ struct RuntimeHostState {
     TransitionLatch latch;MouseDragTracker mouseDrag;FpsKey4Edge key4Edge;SatelliteExitState exitState;
     std::atomic<bool> comBunkerKey4Enabled{false},fpsKey4Press{false},comBunkerTogglePending{false};
     int lastFpsView[4]={1,1,1,1},overlayCount=0;InputOwner owner=OWNER_UNFOCUSED;
+    std::vector<vrv::formation::Slot> formationPlaces;
+    std::vector<std::pair<int,int>> orderCues,poolOrders;
+    unsigned routeGeneration=0;
 };
 static RuntimeHostState& Host(){static RuntimeHostState host;return host;}
 #define GetModuleHandleW FixtureModule
@@ -129,7 +134,14 @@ int main(){
     Check(vrv::input::SatelliteLogoutRequests()==1,"actual native scope dispatch also arms world-zero Logout fallback");
     SatelliteExitState exit;exit.Request(true,10);
     Check(exit.Take(true,10),"terminal-less exit has no artificial grace period");
+    auto& host=Host();
+    host.formationPlaces.push_back({1,{0,0,0}});
+    host.orderCues.emplace_back(1,2);
+    host.poolOrders.emplace_back(1,3);
+    const auto routeGeneration=host.routeGeneration;
     CleanRemove();Check(!std::memcmp(handler,native,8),"production removal restores complete native prologue");
+    Check(host.formationPlaces.empty()&&host.orderCues.empty()&&host.poolOrders.empty()&&host.routeGeneration==routeGeneration+1,
+          "production removal clears formation and order overlays and invalidates cached routes");
     vrv::input::SatelliteLogoutRequests()=0;*requested=0;dispatch(0xbc955fea);
     Check(*requested==1&&!vrv::input::SatelliteLogoutRequests(),"removed observer leaves native handler intact");
     *requested=0;failCamera=true;PrepareInstall();InstallHooks();

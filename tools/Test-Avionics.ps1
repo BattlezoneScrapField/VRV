@@ -25,7 +25,7 @@ try {
     }
     # The host stays wired into the UI tick, the mission lifecycle and the build.
     $orders=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/UnitOrders.cpp'))
-    foreach($call in 'vrv::avionics::Begin();','vrv::avionics::Update();','vrv::avionics::Release();') {
+    foreach($call in 'vrv::avionics::Begin();','vrv::avionics::Update([this](int target) { return TargetShieldFraction(target); });','vrv::avionics::Release();') {
         if(-not $orders.Contains($call)) {throw "UnitOrders.cpp lacks $call"}
     }
     $build=[IO.File]::ReadAllText((Join-Path $repo 'build.cmd'))
@@ -37,13 +37,25 @@ try {
     # missile picture; CMS spends a charge then verifies the engine's answer;
     # the failure test is local and bounded.
     $hostText=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/AvionicsHost.cpp'))
-    foreach($needle in 'GetTeamRelationship(ship,h)','ReadContacts(ship,team)','s.contacts.Observe(now,scan.seen)',
+    foreach($needle in 'GetTeamRelationship(ship,h)','ReadContacts(ship,team,s.settings.mws!=0,s.settings.rwr!=0)','s.contacts.Observe(now,scan.seen)',
+        'GetLookFront(bt.handle)','DrawAimHeading2D(','TadArrowName(',
         'local selection only, no emission','GetAsyncKeyState(key)','GetForegroundWindow()',
         's.missiles.Observe(now,scan.missiles)','SetTarget(static_cast<Handle>(t.handle),0)',
         'GetTarget(static_cast<Handle>(t.handle))!=ship','TryCountermeasure(','IsNetworkOn()',
         'CMS_EFFECT_CONFIRMED','CMS_EFFECT_FAILED','SUBSYSTEM_FAILED','kFAIL_RESTART',
         'Play(s.tone,false)','Play(s.missileTone,true)') {
         if(-not $hostText.Contains($needle)) {throw "AvionicsHost.cpp lacks $needle"}
+    }
+    # Resolve names only for visible contact rows. The native T target also
+    # gets a bracket when the avionics suite is disabled.
+    foreach($needle in 'ContactUnitName(contact->handle)','GetODFStringInherited(odf,"GameObjectClass","unitName",name,sizeof(name))',
+        'names.emplace(odf,','IFace_SetString(kTAD_VAR[row]','FitContactLabel(*contact,name',
+        'const Handle engineTarget=GetUserTarget();','if(!s.radarActive) return;') {
+        if(-not $hostText.Contains($needle)) {throw "AvionicsHost.cpp lacks $needle"}
+    }
+    $avionics=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/Avionics.h'))
+    foreach($needle in 'FitContactLabel(','at->unitName=c.unitName','TadBgName(const std::string& tadRoot,int row)') {
+        if(-not $avionics.Contains($needle)) {throw "Avionics.h lacks $needle"}
     }
     Write-Host 'PASS: avionics host wiring (UnitOrders, build, mission release)'
 } finally {

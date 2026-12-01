@@ -135,7 +135,7 @@ int main(int argc, char **argv)
 		Check(HitCode(b.x + b.w * 0.5f, b.y + b.h * 0.5f) == b.code, "a click in a button's middle is that button");
 	}
 	float px = 0.0f, py = 0.0f;
-	ToPanel(845, 399, 1914, 1055, 2.0f, px, py);
+	ToPanel(845, 399, 1914, 1055, 2.0f, true, px, py);
 	Check(HitCode(px, py) == PressCode(RowOf("gameprefs.Play_CockpitRadarHeight"), 8), "a click on the screen finds its button");
 	// The layouts kept aside (T-475): a slot's Save and Load on the bottom
 	// line, each its own code, none another button's.
@@ -151,8 +151,19 @@ int main(int argc, char **argv)
 	bool save = true;
 	Check(SlotOf(kSLOT_SAVE, save) == 0 && SlotOf(kSLOT_LOAD + kSLOTS + 1, save) == 0 && SlotOf(kRESET_BASE, save) == 0 && SlotOf(1, save) == 0, "other codes are no slot's");
 	Check(SlotX(kSLOTS, false) + kSLOT_W < kCLOSE_X && HitCode(kCLOSE_X + 1.0f, kCLOSE_Y + 5.0f) == kCLOSE_CODE, "Close is on its own navigation row");
-	ToPanel(957, 527, 1914, 1055, 2.0f, px, py);
-	Check(std::fabs(px - kPANEL_W / 2.0f) < 1.0f && std::fabs(py - kPANEL_H / 2.0f) < 1.0f, "the window's middle is the panel's");
+	ToPanel(957, 527, 1914, 1055, 2.0f, true, px, py);
+	Check(std::fabs(px - kPANEL_W / 2.0f) < 1.0f && std::fabs(py - (kPANEL_H / 2.0f - kTITLE_U / 2.0f)) < 1.0f, "the window's middle is the panel's, half a title above the client's");
+	// The Esc menu's own geometry (owner screenshot 21.02.39, 1914 x 1055,
+	// HUD scale 2.0): a click on the drawn Tac tab is the Tac tab, and the
+	// drawn first row of that page is the row's own button.
+	// The Paths tab narrows the tab pitch from 41 to 38; this is the same
+	// drawn Tac tab under the 1914 x 1055 menu mapping.
+	ToPanel(1433, 985, 1914, 1055, 2.0f, true, px, py);
+	Check(HitCode(px, py) == kTAB_BASE + 16, "a click on the drawn Tac tab in the Esc menu finds it");
+	ToPanel(1433, 985, 1914, 1055, 2.0f, false, px, py);
+	Check(HitCode(px, py) != kTAB_BASE + 16, "the same click at the HUD scale is not the Esc menu's");
+	ToPanel(62, 147, 1914, 1055, 2.0f, true, px, py);
+	Check(std::fabs(px) < 4.0f && std::fabs(py - vrv::gameprefs::kTOP) < 2.0f, "the drawn first settings row is the panel's (0, its kTOP)");
 	Check(HitCode(-1.0f, 50.0f) == 0 && HitCode(kSTEP_X - 2.5f, kTOP + kLINE + 2.0f) == 0, "outside the buttons nothing");
 	// The frames the game draws keep apart (the border is outside a Size, the
 	// box is the frame), and a click between two takes the nearer.

@@ -13,6 +13,7 @@
 // buttons. The UI timer (UnitOrders::RefreshEscape) adds the step, keeps the
 // value inside its row's range and stores it. Under the cockpit radar's
 // colours a line of styles sets all three at once (kSTYLES, T-500).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -242,12 +243,12 @@ static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH +
 // Close, the same in each page's window. Layout is this panel, the others
 // the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
 // page shown lights its tab (kPAGE_VAR).
-static const int kPAGES = 17;
-static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd", "Holes", "Hits", "Races", "Blood", "Pilots", "Spray", "Tac" };
+static const int kPAGES = 19;
+static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd", "Holes", "Hits", "Races", "Blood", "Pilots", "Spray", "Tac", "Form", "Paths" };
 static const int kTAB_BASE = 40000;
-// Page tabs followed by Close on the same reserved navigation row: 17 of them
-// stay left of Close (kCLOSE_X) at this pitch (16*43+41 = 729 < 740).
-static const int kTAB_X = 0, kTAB_PITCH = 43, kTAB_W = 41;
+// Page tabs followed by Close on the same reserved navigation row. Eighteen
+// tabs stay left of Close (kCLOSE_X = 740) at this pitch: 18*38 + 37 = 721.
+static const int kTAB_X = 0, kTAB_PITCH = 38, kTAB_W = 37;
 static const char *const kPAGE_VAR = "vrv.prefs.page";
 static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * page; }
 static inline int TabOf(int code) { return code >= kTAB_BASE && code < kTAB_BASE + kPAGES ? code - kTAB_BASE : -1; }
@@ -285,12 +286,37 @@ static inline std::vector<Box> Buttons()
     out.push_back({650,kNOTE_Y,170,kBUTTON_H,52003});
 	return out;
 }
-// A point of the game's client area (pixels) on the panel (units), at the
-// HUD's scale.
-static inline void ToPanel(int px, int py, int width, int height, float scale, float &x, float &y)
+// The Esc menu's own canvas (SETTINGS.md, clamp RVA 0x2b3000): 854 x 480
+// logical units, one unit CanvasScale(client) pixels. The game does NOT draw
+// these windows at the HUD scale here: at 1914 x 1055 the menu unit is
+// 2.1979 pixels whatever options.graphics.gameuiscale says, so a click
+// mapped with the HUD scale (2.0) landed 40 units above the button it aimed
+// at and every page looked dead after a tab press. The mount decides which
+// mapping a click uses. Ctrl+. settings use this canvas in play as well.
+static const int kCANVAS_W = 854, kCANVAS_H = 480;
+// The window frame inside the canvas: BorderSize 10 + BevelSize 5 on every
+// side, and a MEDIUM title bar 18 units tall, so a child window's (0, 0) is
+// the window's outer corner + (15, 33).
+static const int kFRAME_U = 15, kTITLE_U = 18;
+static inline double CanvasScale(int width, int height)
 {
-	x = (static_cast<float>(px) - (width - kPANEL_W * scale) * 0.5f) / scale;
-	y = (static_cast<float>(py) - (height - kPANEL_H * scale) * 0.5f) / scale;
+	return width > 0 && height > 0 ? (std::min)(width / static_cast<double>(kCANVAS_W), height / static_cast<double>(kCANVAS_H)) : 1.0;
+}
+// A point of the game's client area (pixels) on the panel (units). menuScaled
+// for a window mounted on the menu canvas (including its frame), false for
+// a window mounted on the HUD.
+static inline void ToPanel(int px, int py, int width, int height, float scale, bool menuScaled, float &x, float &y)
+{
+	if(!menuScaled)
+	{
+		x = (static_cast<float>(px) - (width - kPANEL_W * scale) * 0.5f) / scale;
+		y = (static_cast<float>(py) - (height - kPANEL_H * scale) * 0.5f) / scale;
+		return;
+	}
+	const double m = CanvasScale(width, height);
+	const double windowW = kPANEL_W + 2.0 * kFRAME_U, windowH = kPANEL_H + 2.0 * kFRAME_U + kTITLE_U;
+	x = static_cast<float>((px - (width - kCANVAS_W * m) * 0.5) / m - (kCANVAS_W - windowW) * 0.5 - kFRAME_U);
+	y = static_cast<float>((py - (height - kCANVAS_H * m) * 0.5) / m - (kCANVAS_H - windowH) * 0.5 - kFRAME_U - kTITLE_U);
 }
 // The button at a point of the panel, 0 for none. A click between two takes
 // the nearer: the steps stand a unit apart, the rows two.

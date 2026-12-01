@@ -170,9 +170,17 @@ try {
 	$expBlock = $block.Substring($origins['Experimental'][2], $block.IndexOf('CreateControl("VrvEscapeNetwork"') - $origins['Experimental'][2])
 	Assert ($expBlock.Contains('UseVar("vrv.exp.ragdoll"); Value(0);') -and $expBlock.Contains('UseVar("vrv.exp.ragdoll"); Value(1);')) 'Esc -> Play carries Experimental Ragdoll Off/On.'
 	Assert ($expBlock.Contains('UseVar("vrv.exp.radar"); Value(0);') -and $expBlock.Contains('UseVar("vrv.exp.radar"); Value(1);')) 'Esc -> Play carries Experimental Tactical Radar Off/On.'
+	Assert ($expBlock.Contains('Cmd("script.vrv.escape.openroll");') -and $expBlock.Contains('Cmd("script.vrv.escape.opentactical");')) 'Esc -> Play opens Air Roll and Tactical Radar directly.'
 	$shellOpts = [IO.File]::ReadAllText((Join-Path $work 'Shell/vrv_shell_options.cfg'))
 	Assert ($shellOpts.Contains('UseVar("vrv.exp.ragdoll"); Value(0);') -and $shellOpts.Contains('UseVar("vrv.exp.ragdoll"); Value(1);') -and
 		$shellOpts.Contains('UseVar("vrv.exp.radar"); Value(0);') -and $shellOpts.Contains('UseVar("vrv.exp.radar"); Value(1);')) 'Main Menu -> Options -> Play carries Experimental Ragdoll and Tactical Radar Off/On.'
+	Assert ($shellOpts -match 'OnEvent\("OpenRoll"\)[^\r\n]*iface\.activate \|VrvShellKeys\.Keys\.Page2' -and
+		$shellOpts -match 'OnEvent\("OpenTactical"\)[^\r\n]*FadeIn\("\|VrvShellPrefs16"\)') 'Main Menu -> Options -> Play opens Air Roll and Tactical Radar directly.'
+	# T-1057: the main menu's Play tab carries its own Air Roll door inside the
+	# VRV settings block, beside Hotkeys, not only behind the Hotkeys page.
+	Assert ($shellOpts.Contains('CreateControl("OpenRoll", "BUTTON")') -and $shellOpts.Contains('Position(85, 106); Size(65, 4);') -and
+		[regex]::IsMatch($shellOpts, 'OnEvent\("OpenRoll"\)[^
+]*FadeIn\("\|VrvShellKeys"\)')) 'Main Menu -> Options -> Play carries Air Roll in the VRV settings block.'
 	# T-1019 (SRC-892) & T-1020 (SRC-893): Instant Action carries Random Map button and clears ShellMain on entry.
 	$instantCfg = [IO.File]::ReadAllText((Join-Path $work 'Shell/bzshell_instant.cfg'))
 	Assert ($instantCfg.Contains('CreateControl("RandomMap", "BUTTON")') -and $instantCfg.Contains('Text("Random Map");')) 'Instant Action screen carries Random Map button.'
@@ -442,6 +450,15 @@ try {
 	Assert ($code.Contains('"script.vrv.escape.openkeys"')) 'UnitOrders.cpp must make script.vrv.escape.openkeys.'
 	Assert ($keysPage.Contains('OnEvent("BackToGame") { Cmd("script.vrv.escape.opengame"); }')) 'Hotkeys Back returns to Play.'
 	Assert ($shell.Contains('CreateControl("OpenKeys", "BUTTON")') -and $shell.Contains('FadeIn("|VrvShellKeys");')) 'Main menu Options opens the hotkeys page.'
+	$shellKeys = $shell.Substring($shell.IndexOf('CreateControl("VrvShellKeys", "WINDOW")'))
+	foreach ($menu in @($keysPage, $shellKeys)) {
+		$page0Start = $menu.IndexOf('CreateControl("Page0", "STATIC")')
+		$page1Start = $menu.IndexOf('CreateControl("Page1", "STATIC")')
+		$intro = 'Text("VRV''s keys and where they work.'
+		$introPosition = $menu.IndexOf($intro)
+		Assert ($page0Start -ge 0 -and $introPosition -gt $page0Start -and $introPosition -lt $page1Start -and
+			(Count $menu $intro) -eq 1) 'The general Hotkeys heading belongs to Page0 and stays hidden while Air Roll is open.'
+	}
 	# The Portable Service Pod's key (CapsLock by default): the page's Bind
 	# asks the mission DLL, Clear makes it none, and the page shows the saved
 	# key's name. The main menu has no mission DLL: the name only.

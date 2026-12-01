@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <regex>
 #include <set>
 #include <filesystem>
@@ -77,8 +78,22 @@ template<class Check> void CheckSettingsLayout(const std::string &cfg,
         for(const auto &b:expected) {
             const int px=static_cast<int>((vp[0]-820*scale)*.5f+(b.x+b.w*.5f)*scale);
             const int py=static_cast<int>((vp[1]-420*scale)*.5f+(b.y+b.h*.5f)*scale);
-            float x=0,y=0;vrv::hudtune::ToPanel(px,py,vp[0],vp[1],scale,x,y);
+            float x=0,y=0;vrv::hudtune::ToPanel(px,py,vp[0],vp[1],scale,false,x,y);
             check(vrv::gameprefs::EditorHit(expected,x,y)==b.code,"physical pixel clicks agree with emitted controls at every admitted scale");
+        }
+    }
+    // The Esc menu draws the same window on its 854 x 480 canvas whatever the
+    // HUD scale: the panel (820 x 420) inside a 15-unit frame and an 18-unit
+    // title, centred there. A click on a drawn button must find it.
+    for(const auto &vp:views) {
+        const double m=(std::min)(vp[0]/854.0,vp[1]/480.0);
+        const double left=(vp[0]-854*m)*.5+((854-(820+2*15))*.5+15)*m;
+        const double top=(vp[1]-480*m)*.5+((480-(420+2*15+18))*.5+15+18)*m;
+        for(const auto &b:expected) {
+            const int px=static_cast<int>(left+(b.x+b.w*.5f)*m);
+            const int py=static_cast<int>(top+(b.y+b.h*.5f)*m);
+            float x=0,y=0;vrv::hudtune::ToPanel(px,py,vp[0],vp[1],2.0f,true,x,y);
+            check(vrv::gameprefs::EditorHit(expected,x,y)==b.code,"an Esc-menu click on a drawn button finds it");
         }
     }
 }
