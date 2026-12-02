@@ -164,6 +164,7 @@ void Put(State &s, int line, float value)
 	if(!strcmp(kLINES[line].key,"numbers.palette"))combatvisuals::Palette(s.mine,static_cast<int>(value));
 	else if(!strcmp(kLINES[line].key,"numbers.r") || !strcmp(kLINES[line].key,"numbers.g") || !strcmp(kLINES[line].key,"numbers.b") ||
 	    !strcmp(kLINES[line].key,"numbers.hr") || !strcmp(kLINES[line].key,"numbers.hg") || !strcmp(kLINES[line].key,"numbers.hb"))s.mine["numbers.palette"]=4;
+	SyncLinked(s.mine, kLINES[line].key);
 }
 void ApplyTeams(const State &s)
 {
@@ -1228,6 +1229,7 @@ void Reset(State &s, int only)
 	else if(only == -2 || (only == -1 && s.page == 10)) vrv::decals::Reset(s.mine, -1);
 	else vrv::decals::Edited(s.mine, nullptr);
 	if(only>=0 && !strcmp(kLINES[only].key,"numbers.palette"))combatvisuals::Palette(s.mine,0);
+	if(only>=0) SyncLinked(s.mine, kLINES[only].key);
 	if(cameraReset) ViewEdited(s,only>=0 ? kLINES[only].key : "sat.view");
 	Store(s.mine);
 	if(only == -2 || (only == -1 && s.page == 12) || raceRowReset) ApplyRaceProfiles(s);

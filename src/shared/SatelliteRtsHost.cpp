@@ -2093,11 +2093,13 @@ struct PathLook {
     int show = 2, colour = 0, sat = 100, alpha = 68, width = 100;
     int style = 0, end = 1, endSize = 2, idleAlpha = 45;
     int endColour = 0, endAlpha = 85;
+    int targetEnd = 0, targetEndColour = 0;
     int movePaths = 1, attackPaths = 1, queuedPaths = 1;
     int combat = 1, service = 1, scav = 1, builders = 1;
     int buildPaths = 1, poolPaths = 1;
     int rings = 2, attackRing = 1, followRing = 1, buildRing = 1, poolRing = 1, scavRing = 1;
-    int ringColour = 0, ringAlpha = 100, ringIdleAlpha = 100, ringSize = 100, allies = 1;
+    int ringStyle = 0, ringThick = 100, ringAnim = 0;
+    int ringColour = 0, attackRingColour = 0, ringAlpha = 100, ringIdleAlpha = 100, ringSize = 100, allies = 1;
     int RuleFor(UnitRole role) const {
         switch(role) {
         case UNIT_COMBAT:    return combat;
@@ -2119,44 +2121,50 @@ PathLook ReadPathLook() {
     const auto rule = [&](const char *key, float fallback) {
         return (std::clamp)(static_cast<int>(std::lround(pref(key, fallback))), 0, 2);
     };
-    p.show          = rule("path.show", 2.0f);
-    p.colour        = (std::clamp)(static_cast<int>(std::lround(pref("path.color", 0.0f))), 0, 7);
-    p.sat           = (std::clamp)(static_cast<int>(std::lround(pref("path.sat", 100.0f))), 0, 200);
-    p.alpha         = (std::clamp)(static_cast<int>(std::lround(pref("path.alpha", 68.0f))), 0, 100);
-    p.width         = (std::clamp)(static_cast<int>(std::lround(pref("path.width", 100.0f))), 10, 200);
-    p.style         = (std::clamp)(static_cast<int>(std::lround(pref("path.style", 0.0f))), 0, 3);
-    p.end           = (std::clamp)(static_cast<int>(std::lround(pref("path.end", 1.0f))), 0, 3);
-    p.endSize       = (std::clamp)(static_cast<int>(std::lround(pref("path.endsize", 2.0f))), 1, 8);
-    p.idleAlpha     = (std::clamp)(static_cast<int>(std::lround(pref("path.idlealpha", 45.0f))), 10, 100);
-    p.endColour     = (std::clamp)(static_cast<int>(std::lround(pref("path.endcolor", 0.0f))), 0, 7);
-    p.endAlpha      = (std::clamp)(static_cast<int>(std::lround(pref("path.endalpha", 85.0f))), 10, 100);
-    p.movePaths     = pref("path.move", 1.0f) > 0.5f;
-    p.attackPaths   = pref("path.attack", 1.0f) > 0.5f;
-    p.queuedPaths   = pref("path.queued", 1.0f) > 0.5f;
-    p.combat        = rule("path.combat", 1.0f);
-    p.service       = rule("path.service", 1.0f);
-    p.scav          = rule("path.scav", 1.0f);
-    p.builders      = rule("path.builders", 1.0f);
-    p.buildPaths    = rule("path.buildpaths", 1.0f);
-    p.poolPaths     = rule("path.pool", 1.0f);
-    p.rings         = rule("path.rings", 2.0f);
-    p.attackRing    = rule("path.attackring", 1.0f);
-    p.followRing    = rule("path.followring", 1.0f);
-    p.buildRing     = rule("path.buildring", 1.0f);
-    p.poolRing      = rule("path.poolring", 1.0f);
-    p.scavRing      = rule("path.scavring", 1.0f);
-    p.ringColour    = (std::clamp)(static_cast<int>(std::lround(pref("path.ringcolor", 0.0f))), 0, 7);
-    p.ringAlpha     = (std::clamp)(static_cast<int>(std::lround(pref("path.ringalpha", 100.0f))), 10, 100);
-    p.ringIdleAlpha = (std::clamp)(static_cast<int>(std::lround(pref("path.ringidle", 100.0f))), 10, 100);
-    p.ringSize      = (std::clamp)(static_cast<int>(std::lround(pref("path.ringsize", 100.0f))), 25, 200);
-    p.allies        = pref("path.allies", 1.0f) > 0.5f;
+    p.show            = rule("path.show", 2.0f);
+    p.colour          = (std::clamp)(static_cast<int>(std::lround(pref("path.color", 0.0f))), 0, 7);
+    p.sat             = (std::clamp)(static_cast<int>(std::lround(pref("path.sat", 100.0f))), 0, 200);
+    p.alpha           = (std::clamp)(static_cast<int>(std::lround(pref("path.alpha", 68.0f))), 0, 100);
+    p.width           = (std::clamp)(static_cast<int>(std::lround(pref("path.width", 100.0f))), 10, 200);
+    p.style           = (std::clamp)(static_cast<int>(std::lround(pref("path.style", 0.0f))), 0, 3);
+    p.end             = (std::clamp)(static_cast<int>(std::lround(pref("path.end", 1.0f))), 0, 6);
+    p.endSize         = (std::clamp)(static_cast<int>(std::lround(pref("path.endsize", 2.0f))), 1, 8);
+    p.idleAlpha       = (std::clamp)(static_cast<int>(std::lround(pref("path.idlealpha", 45.0f))), 10, 100);
+    p.endColour       = (std::clamp)(static_cast<int>(std::lround(pref("path.endcolor", 0.0f))), 0, 7);
+    p.endAlpha        = (std::clamp)(static_cast<int>(std::lround(pref("path.endalpha", 85.0f))), 10, 100);
+    p.targetEnd       = (std::clamp)(static_cast<int>(std::lround(pref("path.targetend", 0.0f))), 0, 7);
+    p.targetEndColour = (std::clamp)(static_cast<int>(std::lround(pref("path.tgendcol", 0.0f))), 0, 7);
+    p.movePaths       = pref("path.move", 1.0f) > 0.5f;
+    p.attackPaths     = pref("path.attack", 1.0f) > 0.5f;
+    p.queuedPaths     = pref("path.queued", 1.0f) > 0.5f;
+    p.combat          = rule("path.combat", 1.0f);
+    p.service         = rule("path.service", 1.0f);
+    p.scav            = rule("path.scav", 1.0f);
+    p.builders        = rule("path.builders", 1.0f);
+    p.buildPaths      = rule("path.buildpaths", 1.0f);
+    p.poolPaths       = rule("path.pool", 1.0f);
+    p.rings           = rule("path.rings", 2.0f);
+    p.attackRing      = rule("path.attackring", 1.0f);
+    p.followRing      = rule("path.followring", 1.0f);
+    p.buildRing       = rule("path.buildring", 1.0f);
+    p.poolRing        = rule("path.poolring", 1.0f);
+    p.scavRing        = rule("path.scavring", 1.0f);
+    p.ringStyle       = (std::clamp)(static_cast<int>(std::lround(pref("path.ringstyle", 0.0f))), 0, 7);
+    p.ringThick       = (std::clamp)(static_cast<int>(std::lround(pref("path.ringw", 100.0f))), 40, 250);
+    p.ringAnim        = (std::clamp)(static_cast<int>(std::lround(pref("path.ringanim", 0.0f))), 0, 4);
+    p.ringColour      = (std::clamp)(static_cast<int>(std::lround(pref("path.ringcolor", 0.0f))), 0, 7);
+    p.attackRingColour= (std::clamp)(static_cast<int>(std::lround(pref("path.atkcol", 0.0f))), 0, 7);
+    p.ringAlpha       = (std::clamp)(static_cast<int>(std::lround(pref("path.ringalpha", 100.0f))), 10, 100);
+    p.ringIdleAlpha   = (std::clamp)(static_cast<int>(std::lround(pref("path.ringidle", 100.0f))), 10, 100);
+    p.ringSize        = (std::clamp)(static_cast<int>(std::lround(pref("path.ringsize", 100.0f))), 25, 200);
+    p.allies          = pref("path.allies", 1.0f) > 0.5f;
     return p;
 }
 
 void ApplyColourPalette(float rgba[4], int colour, int sat, int alpha) {
     static const float kCOLOURS[8][3] = {
         {}, // Kind: WaypointColor's own
-        { 1.00f, 1.00f, 1.00f }, { 0.20f, 1.00f, 0.32f }, { 0.20f, 0.85f, 1.00f },
+        { 1.00f, 1.00f, 1.00f }, { 0.20f, 1.00f, 0.30f }, { 0.20f, 0.85f, 1.00f },
         { 1.00f, 0.85f, 0.20f }, { 1.00f, 0.24f, 0.18f }, { 1.00f, 0.55f, 0.15f },
         { 0.72f, 0.40f, 1.00f },
     };
@@ -2176,15 +2184,63 @@ void PathColour(float rgba[4], const PathLook &look) {
     ApplyColourPalette(rgba, look.colour, look.sat, look.alpha);
 }
 
-// An end marker of the Paths page's shape, laid on the terrain: a diamond, a
-// circle (an eight-sided fan) or a square.
+// Terrain marker supporting 7 shapes:
+//   1=Dia (diamond), 2=Cir (octagon disc), 3=Sqr (square),
+//   4=Pls (plus cross), 5=X (diagonal cross), 6=Rng (hollow ring), 7=Hex (hexagon).
 void AppendTerrainMark(vrv::marker::Mesh &mesh, int texture, unsigned flags,
                        float cx, float cz, float r, int style,
                        const float rgba[4], float u, float v)
 {
     if(style <= 0 || !(r > 0.0f)) return;
-    const int neededVerts = style == 2 ? 9 : 4;
-    const int neededIndices = style == 2 ? 24 : 6;
+    const unsigned char *image = Host().image;
+    if(style == 4 || style == 5) {
+        // Plus ('+') or diagonal X made of 2 crossed terrain quads.
+        const float w = (std::max)(0.22f, r * 0.24f);
+        if(style == 4) {
+            AppendTerrainQuad(mesh, texture, flags, cx - r, cz + w, cx + r, cz + w, cx + r, cz - w, cx - r, cz - w, rgba, u, v);
+            AppendTerrainQuad(mesh, texture, flags, cx - w, cz + r, cx + w, cz + r, cx + w, cz - r, cx - w, cz - r, rgba, u, v);
+        } else {
+            const float d = r * 0.78f, o = w * 0.707f;
+            AppendTerrainQuad(mesh, texture, flags, cx - d - o, cz - d + o, cx + d - o, cz + d + o, cx + d + o, cz + d - o, cx - d + o, cz - d - o, rgba, u, v);
+            AppendTerrainQuad(mesh, texture, flags, cx - d + o, cz + d + o, cx + d + o, cz - d + o, cx + d - o, cz - d - o, cx - d - o, cz + d - o, rgba, u, v);
+        }
+        return;
+    }
+    if(style == 6) {
+        // Hollow 12-segment terrain ring
+        constexpr int kSegs = 12;
+        if(mesh.vertexCount + kSegs * 2 + 2 > static_cast<int>(mesh.vertices.size()) ||
+           mesh.indexCount + kSegs * 6 > static_cast<int>(mesh.indices.size())) {
+            if(mesh.vertexCount > 0) vrv::marker::Submit(mesh, texture, flags);
+            mesh.vertexCount = mesh.indexCount = 0;
+        }
+        const float rIn = r * 0.68f, rOut = r * 1.05f;
+        const int base = mesh.vertexCount;
+        constexpr float kTwoPi = 6.283185307f;
+        for(int i = 0; i <= kSegs; ++i) {
+            const float a = kTwoPi * static_cast<float>(i) / static_cast<float>(kSegs);
+            const float c = std::cos(a), s = std::sin(a);
+            const float ix = cx + c * rIn, iz = cz + s * rIn;
+            const float ox = cx + c * rOut, oz = cz + s * rOut;
+            const float iy = PathTerrainHeight(image, ix, iz), oy = PathTerrainHeight(image, ox, oz);
+            if(!std::isfinite(iy) || !std::isfinite(oy)) { mesh.vertexCount = base; return; }
+            mesh.vertices[mesh.vertexCount++] = { ix, iy + 0.30f, iz, rgba[0], rgba[1], rgba[2], rgba[3], u, v };
+            mesh.vertices[mesh.vertexCount++] = { ox, oy + 0.30f, oz, rgba[0], rgba[1], rgba[2], rgba[3], u, v };
+        }
+        for(int i = 0; i < kSegs; ++i) {
+            const std::uint16_t b0 = static_cast<std::uint16_t>(base + i * 2);
+            const std::uint16_t b1 = static_cast<std::uint16_t>(b0 + 1);
+            const std::uint16_t b2 = static_cast<std::uint16_t>(b0 + 2);
+            const std::uint16_t b3 = static_cast<std::uint16_t>(b0 + 3);
+            mesh.indices[mesh.indexCount++] = b0; mesh.indices[mesh.indexCount++] = b2; mesh.indices[mesh.indexCount++] = b3;
+            mesh.indices[mesh.indexCount++] = b0; mesh.indices[mesh.indexCount++] = b3; mesh.indices[mesh.indexCount++] = b1;
+        }
+        return;
+    }
+    const bool isFan = (style == 2 || style == 7);
+    const int sides = (style == 7) ? 6 : 8;
+    const int neededVerts = isFan ? (sides + 1) : 4;
+    const int neededIndices = isFan ? (sides * 3) : 6;
     if(mesh.vertexCount + neededVerts > static_cast<int>(mesh.vertices.size()) ||
        mesh.indexCount + neededIndices > static_cast<int>(mesh.indices.size())) {
         if(mesh.vertexCount > 0) vrv::marker::Submit(mesh, texture, flags);
@@ -2193,11 +2249,11 @@ void AppendTerrainMark(vrv::marker::Mesh &mesh, int texture, unsigned flags,
     }
     float xs[9], zs[9];
     int count = 4;
-    if(style == 2) {
-        count = 9;
+    if(isFan) {
+        count = sides + 1;
         xs[0] = cx; zs[0] = cz;
-        for(int i = 0; i < 8; ++i) {
-            const float a = static_cast<float>(i) * 6.283185307f / 8.0f;
+        for(int i = 0; i < sides; ++i) {
+            const float a = static_cast<float>(i) * 6.283185307f / static_cast<float>(sides);
             xs[i + 1] = cx + std::cos(a) * r;
             zs[i + 1] = cz + std::sin(a) * r;
         }
@@ -2214,7 +2270,6 @@ void AppendTerrainMark(vrv::marker::Mesh &mesh, int texture, unsigned flags,
     }
     float ys[9];
     float minY = 1e30f, maxY = -1e30f;
-    const unsigned char *image = Host().image;
     for(int i = 0; i < count; ++i) {
         ys[i] = PathTerrainHeight(image, xs[i], zs[i]);
         if(!std::isfinite(ys[i])) return;
@@ -2225,11 +2280,11 @@ void AppendTerrainMark(vrv::marker::Mesh &mesh, int texture, unsigned flags,
     const int base = mesh.vertexCount;
     for(int i = 0; i < count; ++i)
         mesh.vertices[mesh.vertexCount++] = { xs[i], ys[i] + 0.30f, zs[i], rgba[0], rgba[1], rgba[2], rgba[3], u, v };
-    if(style == 2) {
-        for(int i = 0; i < 8; ++i) {
+    if(isFan) {
+        for(int i = 0; i < sides; ++i) {
             mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base);
             mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base + 1 + i);
-            mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base + 1 + (i + 1) % 8);
+            mesh.indices[mesh.indexCount++] = static_cast<std::uint16_t>(base + 1 + (i + 1) % sides);
         }
     } else {
         const int tris[6] = { 0, 1, 2, 0, 2, 3 };
@@ -2296,19 +2351,31 @@ void __cdecl RenderWaypointOverlays() {
     const auto* image = h.image;
     if(team <= 0 || team != *reinterpret_cast<const int *>(image + kRvaLocalTeam)) return;
     const PathLook pathLook = ReadPathLook();
+    {
+        vrv::marker::PulseStyle ps{};
+        ps.enabled    = QueryPref("pulse.on", 1.0f) > 0.5f;
+        ps.color      = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.color", 2.0f))), 0, 7);
+        ps.sizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.size", 100.0f))), 25, 300);
+        ps.alphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.alpha", 93.0f))), 10, 100);
+        ps.durationMs = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.ms", 640.0f))), 150, 2000);
+        vrv::marker::SetPulseStyle(ps);
+    }
+    const float g3dAnimSeconds = static_cast<float>(GetTickCount64() % 3600000ULL) * 0.001f;
     if(QueryPref("formation.places", 1.0f) > 0.5f && pathLook.show != 0) {
         const float r = (std::clamp)(QueryPref("formation.marker", 2.0f), 1.0f, 6.0f);
+        const int mShapeIdx = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mshape", 0.0f))), 0, 6);
+        // Map Form shape (0=Sqr,1=Dia,2=Cir,3=Rng,4=Hex,5=Pls,6=X) -> AppendTerrainMark style (3,1,2,6,7,4,5).
+        static constexpr int kFormShapeMap[7] = { 3, 1, 2, 6, 7, 4, 5 };
+        const int markStyle = kFormShapeMap[mShapeIdx];
+        const int mCol = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mcolor", 2.0f))), 0, 7);
+        const int mAlp = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.malpha", 82.0f))), 10, 100);
+        float formCol[4] = { 0.20f, 1.0f, 0.30f, 1.0f };
+        ApplyColourPalette(formCol, mCol, 100, mAlp);
         for(const auto& slot : h.formationPlaces) {
             if(!IsAround(slot.unit) || GetTeamNum(slot.unit) != team) continue;
             if(pathLook.show == 1 && !UnitSelectedNow(h.image, slot.unit)) continue;
             const Vec3 p = slot.destination;
-            const float green[] = {0.20f, 1.0f, 0.30f, 0.82f};
-            const float fy[4] = {
-                PathTerrainHeight(image, p.x - r, p.z + r), PathTerrainHeight(image, p.x + r, p.z + r),
-                PathTerrainHeight(image, p.x + r, p.z - r), PathTerrainHeight(image, p.x - r, p.z - r)
-            };
-            AppendTerrainQuad(mesh, texture, flags,
-                p.x-r, p.z+r, p.x+r, p.z+r, p.x+r, p.z-r, p.x-r, p.z-r, green, u, v, fy);
+            AppendTerrainMark(mesh, texture, flags, p.x, p.z, r, markStyle, formCol, u, v);
         }
         if(mesh.vertexCount > 0) {
             vrv::marker::Submit(mesh, texture, flags);
@@ -2371,9 +2438,13 @@ void __cdecl RenderWaypointOverlays() {
             const float* baseColor = cue.kind == OrderCue::Attack ? attack : cue.kind == OrderCue::Follow ? follow :
                 cue.kind == OrderCue::Build ? build : cue.kind == OrderCue::Scavenger ? scav : pool;
             float color[4] = { baseColor[0], baseColor[1], baseColor[2], baseColor[3] };
-            ApplyColourPalette(color, pathLook.ringColour, pathLook.sat, pathLook.ringAlpha);
+            const int effectiveRingCol = (cue.kind == OrderCue::Attack && pathLook.attackRingColour > 0)
+                ? pathLook.attackRingColour : pathLook.ringColour;
+            ApplyColourPalette(color, effectiveRingCol, pathLook.sat, pathLook.ringAlpha);
             if(!selected) color[3] *= static_cast<float>(pathLook.ringIdleAlpha) / 100.0f;
-            if(vrv::marker::BuildOrderRing({p.x, p.y, p.z}, radius, color, u, v, height, mesh))
+            const float ringThick = static_cast<float>(pathLook.ringThick) * 0.01f;
+            if(vrv::marker::BuildStyledOrderRing({p.x, p.y, p.z}, radius, color,
+                   pathLook.ringStyle, ringThick, pathLook.ringAnim, g3dAnimSeconds, u, v, height, mesh))
                 vrv::marker::Submit(mesh, texture, flags);
         }
         mesh.vertexCount = mesh.indexCount = 0;
@@ -2394,23 +2465,66 @@ void __cdecl RenderWaypointOverlays() {
     rset.mapWidth       = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.width", 2.0f))), 1, 5);
     rset.mapDash        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.dash", 6.0f))), 2, 24);
     rset.mapGap         = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.gap", 5.0f))), 1, 20);
-    rset.cockpitDashPct = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cdash", 100.0f))), 25, 300);
-    rset.cockpitGapPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cgap", 100.0f))), 25, 300);
-    rset.cockpitLiftM   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.clift", 3.0f))), 0, 20);
-    rset.destMark       = QueryPref("rroute.mark", 1.0f) > 0.5f;
-    rset.markShape      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mshape", 0.0f))), 0, 3);
-    rset.markColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mcolor", 2.0f))), 0, 7);
-    rset.markAlpha      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.malpha", 100.0f))), 10, 100);
-    rset.mapMarkPx      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.msize", 5.0f))), 2, 14);
-    rset.mapMarkWidth   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mwidth", 2.0f))), 1, 4);
-    rset.cockpitMarkPct = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmsize", 100.0f))), 25, 300);
-    rset.moveOn         = QueryPref("rroute.move", 1.0f) > 0.5f;
-    rset.attackOn       = QueryPref("rroute.attack", 1.0f) > 0.5f;
-    rset.buildOn        = QueryPref("rroute.build", 1.0f) > 0.5f;
-    rset.poolOn         = QueryPref("rroute.pool", 1.0f) > 0.5f;
-    rset.goto3dOn       = QueryPref("rroute.goto3d", 1.0f) > 0.5f;
-    rset.goto3dSizePct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.goto3dsize", 100.0f))), 50, 200);
+    rset.cockpitDashPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cdash", 100.0f))), 25, 300);
+    rset.cockpitGapPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cgap", 100.0f))), 25, 300);
+    rset.cockpitLiftM     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.clift", 3.0f))), 0, 20);
+    rset.cockpitAlpha     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.calpha", 100.0f))), 10, 100);
+    rset.destMark         = QueryPref("rroute.mark", 1.0f) > 0.5f;
+    rset.markShape        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mshape", 0.0f))), 0, 7);
+    rset.markColor        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mcolor", 2.0f))), 0, 7);
+    rset.cockpitMarkColor = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmcolor", 0.0f))), 0, 7);
+    rset.markAlpha        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.malpha", 100.0f))), 10, 100);
+    rset.mapMarkPx        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.msize", 5.0f))), 2, 14);
+    rset.mapMarkWidth     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mwidth", 2.0f))), 1, 4);
+    rset.cockpitMarkPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmsize", 100.0f))), 25, 300);
+    rset.unpickedPct      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.idlea", 100.0f))), 0, 100);
+    rset.moveOn           = QueryPref("rroute.move", 1.0f) > 0.5f;
+    rset.attackOn         = QueryPref("rroute.attack", 1.0f) > 0.5f;
+    rset.buildOn          = QueryPref("rroute.build", 1.0f) > 0.5f;
+    rset.poolOn           = QueryPref("rroute.pool", 1.0f) > 0.5f;
+    rset.goto3dOn         = QueryPref("rroute.goto3d", 1.0f) > 0.5f;
+    rset.goto3dSizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.goto3dsize", 100.0f))), 25, 300);
     vrv::radarroutes::SetSettings(rset);
+
+    vrv::gotomarker::Style g3d{};
+    g3d.enabled        = rset.goto3dOn;
+    g3d.scope          = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.scope", 0.0f))), 0, 2);
+    g3d.sizePct        = rset.goto3dSizePct;
+    g3d.alphaPct       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.alpha", 100.0f))), 10, 100);
+    g3d.unpickedPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.idlea", 85.0f))), 0, 100);
+    g3d.color          = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.color", 2.0f))), 0, 7);
+    g3d.distScalePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.dscale", 100.0f))), 0, 200);
+    g3d.animMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.anim", 0.0f))), 0, 4);
+    g3d.animSpeedPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.animspd", 100.0f))), 25, 300);
+    g3d.ringStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ring", 1.0f))), 0, 7);
+    g3d.ringRadiusPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringr", 100.0f))), 40, 250);
+    g3d.ringThickPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringw", 100.0f))), 40, 250);
+    g3d.ringColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringcol", 0.0f))), 0, 7);
+    g3d.glowOn         = QueryPref("goto3d.glow", 1.0f) > 0.5f;
+    g3d.glowAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.glowa", 42.0f))), 0, 100);
+    g3d.glowColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.glowcol", 0.0f))), 0, 7);
+    g3d.groundLiftPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.lift", 100.0f))), 25, 300);
+    g3d.beamStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beam", 0.0f))), 0, 4);
+    g3d.beamColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beamcol", 0.0f))), 0, 7);
+    g3d.beamHeightPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beamh", 100.0f))), 40, 300);
+    g3d.beamAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beama", 42.0f))), 10, 100);
+    g3d.crossStyle     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.cross", 1.0f))), 0, 6);
+    g3d.crossColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.crosscol", 3.0f))), 0, 7);
+    g3d.crossSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.crosssz", 100.0f))), 40, 250);
+    g3d.arrowStyle     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrow", 1.0f))), 0, 6);
+    g3d.arrowColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowcol", 0.0f))), 0, 7);
+    g3d.arrowSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowsz", 100.0f))), 40, 250);
+    g3d.arrowLiftPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowy", 100.0f))), 40, 250);
+    g3d.iconMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icon", 1.0f))), 0, 4);
+    g3d.iconSizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.iconsz", 100.0f))), 40, 250);
+    g3d.iconLiftPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icony", 100.0f))), 40, 250);
+    g3d.iconAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icona", 78.0f))), 10, 100);
+    g3d.iconTintMode   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icontint", 0.0f))), 0, 3);
+    g3d.labelOn        = QueryPref("goto3d.label", 1.0f) > 0.5f;
+    g3d.labelColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelcol", 0.0f))), 0, 7);
+    g3d.labelSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelsz", 100.0f))), 40, 250);
+    g3d.labelLiftPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labely", 100.0f))), 40, 250);
+    g3d.labelBackPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelbg", 36.0f))), 0, 100);
 
     const bool radarAny = rset.showMode != 0 && (rset.mapOn || rset.cockpitOn) &&
                           (rset.showMode != 1 || pathLook.show != 0);
@@ -2599,6 +2713,7 @@ void __cdecl RenderWaypointOverlays() {
             radRoute->unit = up.unit;
             radRoute->group = readUnitGroupSlot(up.unit) - 1;
             radRoute->kind = radarKind;
+            radRoute->selected = selected;
         }
         auto pushRadarPoint = [&](float wx, float wz) {
             if (!radRoute || !std::isfinite(wx) || !std::isfinite(wz)) return;
@@ -2676,9 +2791,13 @@ void __cdecl RenderWaypointOverlays() {
                 radRoute->hasDest = true;
             }
 
-            // Full 3D Goto Marker at final ground destination (glow disc, 8-arc green
-            // ring, cyan crosshair, green down-arrow, translucent green unit icon, F1..F10).
-            if (drawGround && rset.goto3dOn && n == up.count - 1 && wp.target == 0 && up.kind == OverlayUnitPath::PathNormal) {
+            // Full customizable 3D Goto Marker at ground destinations (Ctrl+. > 3DMark).
+            const bool isFinalWp = (n == up.count - 1);
+            const bool g3dKindOk = (g3d.scope == 2)
+                ? (isFinalWp && wp.target == 0)
+                : ((g3d.scope == 1 ? true : isFinalWp) && wp.target == 0 && up.kind == OverlayUnitPath::PathNormal);
+            const bool g3dUnitVis = selected || (g3d.unpickedPct > 0);
+            if (drawGround && g3d.enabled && g3dKindOk && g3dUnitVis) {
                 if (mesh.vertexCount > 0) {
                     vrv::marker::Submit(mesh, texture, flags);
                     mesh.vertexCount = mesh.indexCount = 0;
@@ -2687,24 +2806,41 @@ void __cdecl RenderWaypointOverlays() {
                     ? camPt
                     : vrv::marker::Point{ goal.x, goal.y + 45.0f, goal.z - 45.0f };
                 const int groupSlot = (owner == team) ? readUnitGroupSlot(up.unit) : 0;
-                const int iconTex = loadUnitIconTex(up.unit);
-                const float markerAlpha = (std::clamp)(alphaBoost * (selected ? 1.0f : 0.85f), 0.25f, 1.0f);
-                const float markerSize = static_cast<float>(rset.goto3dSizePct) * 0.01f;
-                vrv::gotomarker::Mesh groundMesh, skyMesh;
+                const int iconTex = (g3d.iconMode == 1) ? loadUnitIconTex(up.unit) : 0;
+                const float selScale = selected ? 1.0f : (static_cast<float>(g3d.unpickedPct) * 0.01f);
+                const float markerAlpha = (std::clamp)(alphaBoost * selScale, 0.0f, 1.0f);
+                const int routeKind = radarKind;
+                vrv::gotomarker::Style wpStyle = g3d;
+                if (!isFinalWp) {
+                    // Intermediate queued waypoints scale slightly smaller for visual hierarchy.
+                    wpStyle.sizePct = (std::max)(25, static_cast<int>(std::lround(wpStyle.sizePct * 0.80f)));
+                }
+                vrv::gotomarker::Mesh groundMesh, skyMesh, labelMesh;
                 vrv::gotomarker::IconMesh iconMesh;
-                if (vrv::gotomarker::BuildWorldMarkerPasses(
-                        { goal.x, goal.y, goal.z }, markerCam, groupSlot, markerAlpha,
-                        iconTex != 0, u, v, heightFn, groundMesh, skyMesh, iconMesh, markerSize)) {
+                if (vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                        { goal.x, goal.y, goal.z }, markerCam, groupSlot, routeKind,
+                        markerAlpha, iconTex != 0, g3dAnimSeconds, wpStyle,
+                        u, v, heightFn, groundMesh, skyMesh, iconMesh, labelMesh)) {
                     if (groundMesh.vertexCount > 0) vrv::marker::Submit(groundMesh, texture, flags);
                     if (skyMesh.vertexCount > 0) vrv::marker::Submit(skyMesh, texture, flags);
                     if (iconTex != 0 && iconMesh.vertexCount > 0) vrv::marker::Submit(iconMesh, iconTex, flags);
+                    if (labelMesh.vertexCount > 0) vrv::marker::Submit(labelMesh, texture, flags);
                 }
             } else if (drawGround) {
-                float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
-                ApplyColourPalette(endRgba, pathLook.endColour ? pathLook.endColour : pathLook.colour, pathLook.sat, pathLook.endAlpha);
-                endRgba[3] *= alphaBoost;
-                const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
-                AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, pathLook.end, endRgba, u, v);
+                const bool isUnitTarget = (wp.target != 0);
+                // targetEnd: 0=Mtch (pathLook.end), 1=Off, 2..7 -> AppendTerrainMark style 1..6.
+                const int endStyle = !isUnitTarget ? pathLook.end
+                    : (pathLook.targetEnd == 0 ? pathLook.end
+                       : (pathLook.targetEnd == 1 ? 0 : pathLook.targetEnd - 1));
+                if (endStyle > 0) {
+                    float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
+                    const int endCol = (isUnitTarget && pathLook.targetEndColour > 0)
+                        ? pathLook.targetEndColour : pathLook.endColour;
+                    ApplyColourPalette(endRgba, endCol, pathLook.sat, pathLook.endAlpha);
+                    endRgba[3] *= alphaBoost;
+                    const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
+                    AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, endStyle, endRgba, u, v);
+                }
             }
             prev = goal;
         }

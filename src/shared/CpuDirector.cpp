@@ -80,17 +80,18 @@ static bool MinesBusy(const void *Owner, Handle h)
 
 bool CpuDirector::MineCraftBusy(Handle h) const
 {
-	if(m_Tactics.Owns(h) || (!m_Ai.IsUnassigned(h) && !m_Ai.IsMinelayer(h)))
+	if(m_Tactics.Owns(h) || m_Tactics.IsRetreating(h) || (!m_Ai.IsUnassigned(h) && !m_Ai.IsMinelayer(h)))
 		return true;
 	// Exclude the external owner callback: it includes this mine planner.
 	return m_Orders.HasDefendJob(h) || m_Orders.IsAutonomousOrder(h, CMD_NONE, 0, false);
 }
 
-// AiDispatch leaves the units of CpuTactics' operations alone, and
-// CpuTactics takes only units the dispatcher has no job for.
+// AiDispatch leaves the units of CpuTactics' operations and active retreats alone,
+// and CpuTactics takes only units the dispatcher has no job for.
 static bool TacticsOwns(const void *Owner, Handle h)
 {
-	return static_cast<const CpuTactics *>(Owner)->Owns(h);
+	const CpuTactics *t = static_cast<const CpuTactics *>(Owner);
+	return t->Owns(h) || t->IsRetreating(h);
 }
 
 static bool DispatcherFree(const void *Owner, Handle h)

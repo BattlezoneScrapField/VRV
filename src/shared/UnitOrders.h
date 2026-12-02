@@ -7,6 +7,7 @@
 #include "MotionTrace.h"
 #include "ArmoryScouts.h"
 #include "IdleAutoDefend.h"
+#include "ArcNoMorph.h"
 #include "AutoBuildOpening.h"
 #include "AutoBuildLoadout.h"
 #include "EngineParallelScrap.h"
@@ -665,6 +666,8 @@ private:
 	Handle m_SatelliteTerminal = 0;
 	void ProcessSatelliteWaypoints(int TPS);
 	void UpdateIdleAutoDefend(int TPS);
+	void EnforceArcNoMorph(int TPS);
+	vrv::arcnomorph::Tracker m_ArcNoMorph;
 	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
 	void SubmitFormationOrder(int Team, const vrv::satrts::HostOrderRequest &Request, bool Network);
 	void ApplyFormationOrder(int Team, const std::vector<int>& Words, bool Network);

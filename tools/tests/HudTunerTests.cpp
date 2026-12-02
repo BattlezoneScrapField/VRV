@@ -158,10 +158,10 @@ int main(int argc, char **argv)
 	// The Esc menu's own geometry (owner screenshot 21.02.39, 1914 x 1055,
 	// HUD scale 2.0): a click on the drawn Tac tab is the Tac tab, and the
 	// drawn first row of that page is the row's own button.
-	// Two-row tabs (10 per row, pitch 73): Tac (page 16) sits at row 1, col 6 under the 1914 x 1055 menu mapping.
-	ToPanel(1097, 982, 1914, 1055, 2.0f, true, px, py);
+	// Two-row tabs (11 per row, pitch 67): Tac (page 16) sits at row 1, col 5 under the 1914 x 1055 menu mapping.
+	ToPanel(864, 982, 1914, 1055, 2.0f, true, px, py);
 	Check(HitCode(px, py) == kTAB_BASE + 16, "a click on the drawn Tac tab in the Esc menu finds it");
-	ToPanel(1097, 982, 1914, 1055, 2.0f, false, px, py);
+	ToPanel(864, 982, 1914, 1055, 2.0f, false, px, py);
 	Check(HitCode(px, py) != kTAB_BASE + 16, "the same click at the HUD scale is not the Esc menu's");
 	ToPanel(62, 147, 1914, 1055, 2.0f, true, px, py);
 	Check(std::fabs(px) < 4.0f && std::fabs(py - vrv::gameprefs::kTOP) < 2.0f, "the drawn first settings row is the panel's (0, its kTOP)");

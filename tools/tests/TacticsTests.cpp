@@ -116,6 +116,7 @@ static Handle GetObjectByTeamSlot(int team, int slot)
 	return 0;
 }
 static float GetLastEnemyShot(Handle h) { return world[h].shot; }
+static Handle GetWhoShotMe(Handle) { return 0; }
 static float GetTime(void) { return now; }
 static int GetCurrentCommand(Handle h) { return world[h].cmd; }
 static Vector GetCurrentCommandWhere(Handle h) { return world[h].where; }
@@ -1326,6 +1327,34 @@ int main()
 			Check(vrv::retreatboost::IsManagedRetreat(raider),
 				"CPU raid unit in ST_RETREAT is published for veteran retreat boost");
 		}
+		// Critical-HP enemy craft attacking near base/no pods still retreats away and stays protected by IsRetreating
+		{
+			Reset(4);
+			CpuTactics rt;
+			int rturn = 2000;
+			Prepare(rt, CpuTactics::HARD, rturn);
+			const Handle woundedScout = craft[0];
+			const Handle foe = Add(HUMAN, "CLASS_WINGMAN", "ivscout", 110.0f, 0.0f);
+			world[woundedScout].pos = Vector(40.0f, 0.0f, 0.0f); // near CPU home (0,0) with no pods or bay
+			world[woundedScout].health = 0.15f;
+			world[woundedScout].cmd = CMD_ATTACK;
+			world[woundedScout].who = foe;
+			vrv::pocket::Of(woundedScout).charges = 0;
+			Tick(rt, rturn);
+			Check(world[woundedScout].cmd == CMD_GO && rt.IsRetreating(woundedScout) &&
+				DistanceXZ(world[woundedScout].where, world[foe].pos) > DistanceXZ(world[woundedScout].pos, world[foe].pos) + 80.0f,
+				"critical-HP enemy craft disengages away from attacker even near home with no pods or bay");
+			// Simulated AIP/engine override back to CMD_ATTACK while still wounded is immediately pulled back into retreat
+			world[woundedScout].cmd = CMD_ATTACK;
+			world[woundedScout].who = foe;
+			Tick(rt, rturn);
+			Check(world[woundedScout].cmd == CMD_GO && rt.IsRetreating(woundedScout),
+				"critical-HP retreating enemy craft resists AIP re-attack until healed above 55%");
+			world[woundedScout].health = 0.70f;
+			Tick(rt, rturn);
+			Check(!rt.IsRetreating(woundedScout), "enemy craft exits IsRetreating once healed above 55%");
+		}
+
 		vrv::retreatboost::ClearManagedTrips();
 	}
 

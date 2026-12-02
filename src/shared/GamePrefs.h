@@ -70,7 +70,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_AVX_TAD, SET_AVX_RLD, SET_AVX_BSTYLE, SET_AVX_BFILTER, SET_FORMATION_SHAPE, SET_FORMATION_FACING, SET_PATH_SHOW, SET_PATH_RULE, SET_PATH_COLOUR, SET_PATH_STYLE, SET_PATH_END, SET_GOTO_MODE, SET_RROUTE_SHOW, SET_RROUTE_MARK, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_AVX_TAD, SET_AVX_RLD, SET_AVX_BSTYLE, SET_AVX_BFILTER, SET_FORMATION_SHAPE, SET_FORMATION_FACING, SET_PATH_SHOW, SET_PATH_RULE, SET_PATH_COLOUR, SET_PATH_STYLE, SET_PATH_END, SET_GOTO_MODE, SET_RROUTE_SHOW, SET_RROUTE_MARK, SET_G3D_SCOPE, SET_G3D_ANIM, SET_G3D_RING, SET_G3D_BEAM, SET_G3D_CROSS, SET_G3D_CROSSCOL, SET_G3D_ARROW, SET_G3D_ICON, SET_G3D_TINT, SET_RING_STYLE, SET_FORM_SHAPE, SET_TG_END, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -120,19 +120,33 @@ static const Set kSETS[SET_COUNT] = {
 	{ 3, { "DEM", "TSM", "THR" }, { 0, 1, 2 } },
 	{ 4, { "Corners", "Box", "Diam", "Cross" }, { 0, 1, 2, 3 } },
 	{ 4, { "Pri", "Threat", "Foes", "All" }, { 0, 1, 2, 3 } },
-	{ 5, { "Grid", "Stagger", "Line", "Column", "Wedge" }, { 0, 1, 2, 3, 4 } },
+	{ 5, { "Grid", "Stag", "Line", "Column", "Wedge" }, { 0, 1, 2, 3, 4 } },
 	{ 2, { "Travel", "Map" }, { 0, 1 } },
 	// The Paths page: when the ground paths show and to whom.
 	{ 3, { "Off", "Picked", "Always" }, { 0, 1, 2 } },
 	{ 3, { "Off", "On", "Always" }, { 0, 1, 2 } },
 	{ 8, { "Kind", "Wht", "Grn", "Cyn", "Yel", "Red", "Org", "Pur" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
 	{ 4, { "Solid", "Dash", "Dot", "DshDot" }, { 0, 1, 2, 3 } },
-	{ 4, { "None", "Diam", "Circle", "Square" }, { 0, 1, 2, 3 } },
+	{ 7, { "Off", "Dia", "Cir", "Sqr", "Pls", "X", "Rng" }, { 0, 1, 2, 3, 4, 5, 6 } },
 	// Default Go To / Go To Nav engagement mode: Forced, Reactive when hit, or Attack Move.
 	{ 3, { "Forced", "React", "Attack" }, { 0, 1, 2 } },
 	// Radar routes visibility and destination marker shapes (Routes page 19).
 	{ 4, { "Off", "Paths", "Picked", "Always" }, { 0, 1, 2, 3 } },
-	{ 4, { "Plus", "Cross", "Diam", "Square" }, { 0, 1, 2, 3 } },
+	{ 8, { "Pls", "X", "Dia", "Sqr", "Rng", "Tri", "Dot", "Str" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	// 3D Go To holographic marker styles (3DMark page 20).
+	{ 3, { "Move", "Waypt", "All" }, { 0, 1, 2 } },
+	{ 5, { "Off", "Pulse", "Spin", "Both", "Wave" }, { 0, 1, 2, 3, 4 } },
+	{ 8, { "Off", "Sg8", "Sg4", "Sld", "Dbl", "Hex", "Sqr", "Tri" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	{ 5, { "Off", "Thin", "Med", "Wide", "Cone" }, { 0, 1, 2, 3, 4 } },
+	{ 7, { "Off", "Pls", "X", "Dia", "Dot", "Rng", "Str" }, { 0, 1, 2, 3, 4, 5, 6 } },
+	{ 8, { "Mtch", "Wht", "Grn", "Cyn", "Yel", "Red", "Org", "Pur" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	{ 7, { "Off", "Arr", "Chv", "Pin", "Spk", "Orb", "Hlo" }, { 0, 1, 2, 3, 4, 5, 6 } },
+	{ 5, { "Off", "Sprt", "Diam", "Hex", "Star" }, { 0, 1, 2, 3, 4 } },
+	{ 4, { "Holo", "True", "Mtch", "Neon" }, { 0, 1, 2, 3 } },
+	// Target ring shapes (Paths page 18), Formation slot shapes (Form page 17), and Target-end shapes.
+	{ 8, { "Sft", "Sld", "Sg8", "Sg4", "Dbl", "Hex", "Sqr", "Dia" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
+	{ 7, { "Sqr", "Dia", "Cir", "Rng", "Hex", "Pls", "X" }, { 0, 1, 2, 3, 4, 5, 6 } },
+	{ 8, { "Mtch", "Off", "Dia", "Cir", "Sqr", "Pls", "X", "Rng" }, { 0, 1, 2, 3, 4, 5, 6, 7 } },
 };
 
 // ---- Per-race HUD colours (the Races page) ---------------------------------
@@ -506,12 +520,19 @@ static const Line kLINES[] = {
 	{ "Max slope deg", "formation.slope", kNUMBER, kLIVE, 17, 0, 4, SET_PERCENT, 10, 50, 30 },
 	{ "Search radius m", "formation.search", kNUMBER, kLIVE, 17, 0, 5, SET_PERCENT, 8, 96, 48 },
 	{ "Footprint m", "formation.footprint", kNUMBER, kLIVE, 17, 0, 6, SET_PERCENT, 2, 10, 4 },
+	{ "Click pulse", "pulse.on", kSWITCH, kLIVE, 17, 0, 7, SET_SWITCH, 0, 1, 1 },
+	{ "Pulse colour", "pulse.color", kCHOICE, kLIVE, 17, 0, 8, SET_PATH_COLOUR, 0, 7, 2 },
+	{ "Pulse size %", "pulse.size", kNUMBER, kLIVE, 17, 0, 9, SET_PERCENT, 25, 300, 100 },
+	{ "Pulse opac %", "pulse.alpha", kNUMBER, kLIVE, 17, 0, 10, SET_PERCENT, 10, 100, 93 },
+	{ "Pulse time ms", "pulse.ms", kNUMBER, kLIVE, 17, 0, 11, SET_PERCENT, 150, 2000, 640 },
 	{ "Formation marks", "formation.places", kSWITCH, kLIVE, 17, 1, 0, SET_SWITCH, 0, 1, 1 },
 	{ "Mark size m", "formation.marker", kNUMBER, kLIVE, 17, 1, 1, SET_PERCENT, 1, 6, 2 },
-	{ "Direct paths", "formation.paths", kSWITCH, kLIVE, 17, 1, 2, SET_SWITCH, 0, 1, 1 },
-	{ "Target rings", "formation.targets", kSWITCH, kLIVE, 17, 1, 3, SET_SWITCH, 0, 1, 1 },
-	// The Paths page: one page for the ground path lines, target rings, their
-	// looks and which orders and units draw them.
+	{ "Mark shape", "formation.mshape", kCHOICE, kLIVE, 17, 1, 2, SET_FORM_SHAPE, 0, 6, 0 },
+	{ "Mark colour", "formation.mcolor", kCHOICE, kLIVE, 17, 1, 3, SET_PATH_COLOUR, 0, 7, 2 },
+	{ "Mark opac %", "formation.malpha", kNUMBER, kLIVE, 17, 1, 4, SET_PERCENT, 10, 100, 82 },
+	{ "Direct paths", "formation.paths", kSWITCH, kLIVE, 17, 1, 5, SET_SWITCH, 0, 1, 1 },
+	{ "Target rings", "formation.targets", kSWITCH, kLIVE, 17, 1, 6, SET_SWITCH, 0, 1, 1 },
+	// The Paths page (18): ground path lines, line-end & enemy target marks, and target rings (38 settings).
 	{ "Show paths", "path.show", kCHOICE, kLIVE, 18, 0, 0, SET_PATH_SHOW, 0, 2, 2 },
 	{ "Line colour", "path.color", kCHOICE, kLIVE, 18, 0, 1, SET_PATH_COLOUR, 0, 7, 0 },
 	{ "Saturation %", "path.sat", kNUMBER, kLIVE, 18, 0, 2, SET_PERCENT, 0, 200, 100 },
@@ -520,30 +541,36 @@ static const Line kLINES[] = {
 	{ "Width %", "path.width", kNUMBER, kLIVE, 18, 0, 5, SET_PERCENT, 10, 200, 100 },
 	{ "Line style", "path.style", kCHOICE, kLIVE, 18, 0, 6, SET_PATH_STYLE, 0, 3, 0 },
 	{ "Update per s", "path.rate", kNUMBER, kLIVE, 18, 0, 7, SET_PERCENT, 1, 20, 8 },
-	{ "Line end", "path.end", kCHOICE, kLIVE, 18, 0, 8, SET_PATH_END, 0, 3, 1 },
+	{ "Line end", "path.end", kCHOICE, kLIVE, 18, 0, 8, SET_PATH_END, 0, 6, 1 },
 	{ "End size m", "path.endsize", kNUMBER, kLIVE, 18, 0, 9, SET_PERCENT, 1, 8, 2 },
 	{ "End colour", "path.endcolor", kCHOICE, kLIVE, 18, 0, 10, SET_PATH_COLOUR, 0, 7, 0 },
 	{ "End opacity %", "path.endalpha", kNUMBER, kLIVE, 18, 0, 11, SET_PERCENT, 10, 100, 85 },
-	{ "Move paths", "path.move", kSWITCH, kLIVE, 18, 0, 12, SET_SWITCH, 0, 1, 1 },
-	{ "Attack paths", "path.attack", kSWITCH, kLIVE, 18, 0, 13, SET_SWITCH, 0, 1, 1 },
-	{ "Queued paths", "path.queued", kSWITCH, kLIVE, 18, 0, 14, SET_SWITCH, 0, 1, 1 },
-	{ "Idle rings %", "path.ringidle", kNUMBER, kLIVE, 18, 0, 15, SET_PERCENT, 10, 100, 100 },
+	{ "Target end", "path.targetend", kCHOICE, kLIVE, 18, 0, 12, SET_TG_END, 0, 7, 0 },
+	{ "Target end col", "path.tgendcol", kCHOICE, kLIVE, 18, 0, 13, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Move paths", "path.move", kSWITCH, kLIVE, 18, 0, 14, SET_SWITCH, 0, 1, 1 },
+	{ "Attack paths", "path.attack", kSWITCH, kLIVE, 18, 0, 15, SET_SWITCH, 0, 1, 1 },
+	{ "Queued paths", "path.queued", kSWITCH, kLIVE, 18, 0, 16, SET_SWITCH, 0, 1, 1 },
+	{ "Idle rings %", "path.ringidle", kNUMBER, kLIVE, 18, 0, 17, SET_PERCENT, 10, 100, 100 },
+	{ "Allied rings", "path.allies", kSWITCH, kLIVE, 18, 0, 18, SET_SWITCH, 0, 1, 1 },
 	{ "Combat units", "path.combat", kCHOICE, kLIVE, 18, 1, 0, SET_PATH_RULE, 0, 2, 1 },
 	{ "Service units", "path.service", kCHOICE, kLIVE, 18, 1, 1, SET_PATH_RULE, 0, 2, 1 },
 	{ "Scavengers", "path.scav", kCHOICE, kLIVE, 18, 1, 2, SET_PATH_RULE, 0, 2, 1 },
 	{ "Builders", "path.builders", kCHOICE, kLIVE, 18, 1, 3, SET_PATH_RULE, 0, 2, 1 },
 	{ "Build targets", "path.buildpaths", kCHOICE, kLIVE, 18, 1, 4, SET_PATH_RULE, 0, 2, 1 },
 	{ "Pool paths", "path.pool", kCHOICE, kLIVE, 18, 1, 5, SET_PATH_RULE, 0, 2, 1 },
-	{ "Target rings", "path.rings", kCHOICE, kLIVE, 18, 1, 6, SET_PATH_SHOW, 0, 2, 2 },
+	{ "All rings", "path.rings", kCHOICE, kLIVE, 18, 1, 6, SET_PATH_SHOW, 0, 2, 2 },
 	{ "Attack rings", "path.attackring", kCHOICE, kLIVE, 18, 1, 7, SET_PATH_RULE, 0, 2, 1 },
 	{ "Follow rings", "path.followring", kCHOICE, kLIVE, 18, 1, 8, SET_PATH_RULE, 0, 2, 1 },
 	{ "Build rings", "path.buildring", kCHOICE, kLIVE, 18, 1, 9, SET_PATH_RULE, 0, 2, 1 },
 	{ "Pool rings", "path.poolring", kCHOICE, kLIVE, 18, 1, 10, SET_PATH_RULE, 0, 2, 1 },
 	{ "Scav rings", "path.scavring", kCHOICE, kLIVE, 18, 1, 11, SET_PATH_RULE, 0, 2, 1 },
-	{ "Ring colour", "path.ringcolor", kCHOICE, kLIVE, 18, 1, 12, SET_PATH_COLOUR, 0, 7, 0 },
-	{ "Ring opacity %", "path.ringalpha", kNUMBER, kLIVE, 18, 1, 13, SET_PERCENT, 10, 100, 100 },
-	{ "Ring size %", "path.ringsize", kNUMBER, kLIVE, 18, 1, 14, SET_PERCENT, 25, 200, 100 },
-	{ "Allied rings", "path.allies", kSWITCH, kLIVE, 18, 1, 15, SET_SWITCH, 0, 1, 1 },
+	{ "Ring shape", "path.ringstyle", kCHOICE, kLIVE, 18, 1, 12, SET_RING_STYLE, 0, 7, 0 },
+	{ "Ring thick %", "path.ringw", kNUMBER, kLIVE, 18, 1, 13, SET_PERCENT, 40, 250, 100 },
+	{ "Ring anim", "path.ringanim", kCHOICE, kLIVE, 18, 1, 14, SET_G3D_ANIM, 0, 4, 0 },
+	{ "Ring colour", "path.ringcolor", kCHOICE, kLIVE, 18, 1, 15, SET_PATH_COLOUR, 0, 7, 0 },
+	{ "Attack col", "path.atkcol", kCHOICE, kLIVE, 18, 1, 16, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Ring opacity %", "path.ringalpha", kNUMBER, kLIVE, 18, 1, 17, SET_PERCENT, 10, 100, 100 },
+	{ "Ring size %", "path.ringsize", kNUMBER, kLIVE, 18, 1, 18, SET_PERCENT, 25, 200, 100 },
 	// The Routes page (19): Map Radar & Cockpit Radar movement lines, destination markers and 3D Go To hologram.
 	{ "Show routes", "rroute.show", kCHOICE, kLIVE, 19, 0, 0, SET_RROUTE_SHOW, 0, 3, 1 },
 	{ "Map radar", "rroute.map", kSWITCH, kLIVE, 19, 0, 1, SET_SWITCH, 0, 1, 1 },
@@ -558,7 +585,7 @@ static const Line kLINES[] = {
 	{ "Cockpit gap %", "rroute.cgap", kNUMBER, kLIVE, 19, 0, 10, SET_PERCENT, 25, 300, 100 },
 	{ "Cockpit lift m", "rroute.clift", kNUMBER, kLIVE, 19, 0, 11, SET_PERCENT, 0, 20, 3 },
 	{ "Dest markers", "rroute.mark", kSWITCH, kLIVE, 19, 1, 0, SET_SWITCH, 0, 1, 1 },
-	{ "Marker shape", "rroute.mshape", kCHOICE, kLIVE, 19, 1, 1, SET_RROUTE_MARK, 0, 3, 0 },
+	{ "Marker shape", "rroute.mshape", kCHOICE, kLIVE, 19, 1, 1, SET_RROUTE_MARK, 0, 7, 0 },
 	{ "Marker colour", "rroute.mcolor", kCHOICE, kLIVE, 19, 1, 2, SET_PATH_COLOUR, 0, 7, 2 },
 	{ "Marker opac %", "rroute.malpha", kNUMBER, kLIVE, 19, 1, 3, SET_PERCENT, 10, 100, 100 },
 	{ "Map mark px", "rroute.msize", kNUMBER, kLIVE, 19, 1, 4, SET_PERCENT, 2, 14, 5 },
@@ -568,8 +595,48 @@ static const Line kLINES[] = {
 	{ "Attack routes", "rroute.attack", kSWITCH, kLIVE, 19, 1, 8, SET_SWITCH, 0, 1, 1 },
 	{ "Build routes", "rroute.build", kSWITCH, kLIVE, 19, 1, 9, SET_SWITCH, 0, 1, 1 },
 	{ "Pool routes", "rroute.pool", kSWITCH, kLIVE, 19, 1, 10, SET_SWITCH, 0, 1, 1 },
-	{ "3D GoTo mark", "rroute.goto3d", kSWITCH, kLIVE, 19, 1, 11, SET_SWITCH, 0, 1, 1 },
-	{ "3D mark size %", "rroute.goto3dsize", kNUMBER, kLIVE, 19, 1, 12, SET_PERCENT, 50, 200, 100 },
+	{ "Cockpit opac %", "rroute.calpha", kNUMBER, kLIVE, 19, 1, 11, SET_PERCENT, 10, 100, 100 },
+	{ "Cockpit mk col", "rroute.cmcolor", kCHOICE, kLIVE, 19, 1, 12, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Unpicked %", "rroute.idlea", kNUMBER, kLIVE, 19, 1, 13, SET_PERCENT, 0, 100, 100 },
+	// The 3DMark page (20): full 38-setting live customization of the 3D holographic Go To marker.
+	{ "3D GoTo mark", "rroute.goto3d", kSWITCH, kLIVE, 20, 0, 0, SET_SWITCH, 0, 1, 1 },
+	{ "Show on", "goto3d.scope", kCHOICE, kLIVE, 20, 0, 1, SET_G3D_SCOPE, 0, 2, 0 },
+	{ "Overall size %", "rroute.goto3dsize", kNUMBER, kLIVE, 20, 0, 2, SET_PERCENT, 25, 300, 100 },
+	{ "Opacity %", "goto3d.alpha", kNUMBER, kLIVE, 20, 0, 3, SET_PERCENT, 10, 100, 100 },
+	{ "Unpicked %", "goto3d.idlea", kNUMBER, kLIVE, 20, 0, 4, SET_PERCENT, 0, 100, 85 },
+	{ "Main colour", "goto3d.color", kCHOICE, kLIVE, 20, 0, 5, SET_PATH_COLOUR, 0, 7, 2 },
+	{ "Dist scale %", "goto3d.dscale", kNUMBER, kLIVE, 20, 0, 6, SET_PERCENT, 0, 200, 100 },
+	{ "Animation", "goto3d.anim", kCHOICE, kLIVE, 20, 0, 7, SET_G3D_ANIM, 0, 4, 0 },
+	{ "Anim speed %", "goto3d.animspd", kNUMBER, kLIVE, 20, 0, 8, SET_PERCENT, 25, 300, 100 },
+	{ "Outer shape", "goto3d.ring", kCHOICE, kLIVE, 20, 0, 9, SET_G3D_RING, 0, 7, 1 },
+	{ "Ring radius %", "goto3d.ringr", kNUMBER, kLIVE, 20, 0, 10, SET_PERCENT, 40, 250, 100 },
+	{ "Ring thick %", "goto3d.ringw", kNUMBER, kLIVE, 20, 0, 11, SET_PERCENT, 40, 250, 100 },
+	{ "Ring colour", "goto3d.ringcol", kCHOICE, kLIVE, 20, 0, 12, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Glow disc", "goto3d.glow", kSWITCH, kLIVE, 20, 0, 13, SET_SWITCH, 0, 1, 1 },
+	{ "Glow opac %", "goto3d.glowa", kNUMBER, kLIVE, 20, 0, 14, SET_PERCENT, 0, 100, 42 },
+	{ "Glow colour", "goto3d.glowcol", kCHOICE, kLIVE, 20, 0, 15, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Ground lift %", "goto3d.lift", kNUMBER, kLIVE, 20, 0, 16, SET_PERCENT, 25, 300, 100 },
+	{ "Light beam", "goto3d.beam", kCHOICE, kLIVE, 20, 0, 17, SET_G3D_BEAM, 0, 4, 0 },
+	{ "Beam colour", "goto3d.beamcol", kCHOICE, kLIVE, 20, 0, 18, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Beam height %", "goto3d.beamh", kNUMBER, kLIVE, 20, 1, 0, SET_PERCENT, 40, 300, 100 },
+	{ "Beam opac %", "goto3d.beama", kNUMBER, kLIVE, 20, 1, 1, SET_PERCENT, 10, 100, 42 },
+	{ "Crosshair", "goto3d.cross", kCHOICE, kLIVE, 20, 1, 2, SET_G3D_CROSS, 0, 6, 1 },
+	{ "Cross colour", "goto3d.crosscol", kCHOICE, kLIVE, 20, 1, 3, SET_G3D_CROSSCOL, 0, 7, 3 },
+	{ "Cross size %", "goto3d.crosssz", kNUMBER, kLIVE, 20, 1, 4, SET_PERCENT, 40, 250, 100 },
+	{ "Down arrow", "goto3d.arrow", kCHOICE, kLIVE, 20, 1, 5, SET_G3D_ARROW, 0, 6, 1 },
+	{ "Arrow colour", "goto3d.arrowcol", kCHOICE, kLIVE, 20, 1, 6, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Arrow size %", "goto3d.arrowsz", kNUMBER, kLIVE, 20, 1, 7, SET_PERCENT, 40, 250, 100 },
+	{ "Arrow lift %", "goto3d.arrowy", kNUMBER, kLIVE, 20, 1, 8, SET_PERCENT, 40, 250, 100 },
+	{ "Unit icon", "goto3d.icon", kCHOICE, kLIVE, 20, 1, 9, SET_G3D_ICON, 0, 4, 1 },
+	{ "Icon size %", "goto3d.iconsz", kNUMBER, kLIVE, 20, 1, 10, SET_PERCENT, 40, 250, 100 },
+	{ "Icon lift %", "goto3d.icony", kNUMBER, kLIVE, 20, 1, 11, SET_PERCENT, 40, 250, 100 },
+	{ "Icon opac %", "goto3d.icona", kNUMBER, kLIVE, 20, 1, 12, SET_PERCENT, 10, 100, 78 },
+	{ "Icon tint", "goto3d.icontint", kCHOICE, kLIVE, 20, 1, 13, SET_G3D_TINT, 0, 3, 0 },
+	{ "Group label", "goto3d.label", kSWITCH, kLIVE, 20, 1, 14, SET_SWITCH, 0, 1, 1 },
+	{ "Label colour", "goto3d.labelcol", kCHOICE, kLIVE, 20, 1, 15, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Label size %", "goto3d.labelsz", kNUMBER, kLIVE, 20, 1, 16, SET_PERCENT, 40, 250, 100 },
+	{ "Label lift %", "goto3d.labely", kNUMBER, kLIVE, 20, 1, 17, SET_PERCENT, 40, 250, 100 },
+	{ "Label back %", "goto3d.labelbg", kNUMBER, kLIVE, 20, 1, 18, SET_PERCENT, 0, 100, 36 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -603,7 +670,7 @@ static inline bool IsHit(const Line &l) { return l.target == kHIT; }
 static inline bool IsChunk(const Line &l) { return !strncmp(l.key,"chunk.",6); }
 // T-812: the avionics' lines, read by AvionicsHost through LiveValue; no game variable.
 static inline bool IsAvionics(const Line &l) { return !strncmp(l.key,"avionics.",9); }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8) || !strncmp(l.key,"formation.",10) || !strncmp(l.key,"path.",5) || !strncmp(l.key,"rroute.",7); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8) || !strncmp(l.key,"formation.",10) || !strncmp(l.key,"pulse.",6) || !strncmp(l.key,"path.",5) || !strncmp(l.key,"rroute.",7) || !strncmp(l.key,"goto3d.",7); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -663,7 +730,7 @@ static inline bool Decode(int code, int &line, int &button)
 static const int kCOLUMN_X = hudtune::kCOLUMN_X, kTOP = 28, kLINE = hudtune::kLINE, kBUTTON_H = hudtune::kBUTTON_H, kBORDER = hudtune::kBORDER;
 static const int kLABEL_W = 96, kVALUE_W = 44, kBUTTON_X = 144, kLINE_RESET_W = 38;
 // "+1000" does not fit a number's button (the game cut it to "100").
-static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR)?24:(l.set==SET_AVX_TAD || l.set==SET_AVX_BSTYLE)?50:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
+static inline int Pitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS || l.set==SET_G3D_ANIM || l.set==SET_G3D_BEAM || l.set==SET_G3D_ICON)?37:l.set==SET_RADAR_STYLE?31:(l.set==SET_G3D_CROSS || l.set==SET_G3D_ARROW || l.set==SET_PATH_END || l.set==SET_FORM_SHAPE)?27:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR || l.set==SET_RROUTE_MARK || l.set==SET_G3D_RING || l.set==SET_G3D_CROSSCOL || l.set==SET_RING_STYLE || l.set==SET_TG_END)?24:(l.set==SET_AVX_TAD || l.set==SET_AVX_BSTYLE)?50:l.kind == kCHOICE ? 45 : l.set == SET_RANGE ? 33 : l.set==SET_MULT?30:27; }
 static inline int ButtonW(const Line &l) { return Pitch(l) - 2; }
 static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 // Page 9 mixes step rows (16 units) with three slider rows (34): range, hue
@@ -671,7 +738,7 @@ static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static const int kTHIRD_Y[13] = { 0, 16, 32, 48, 64, 98, 132, 166, 182, 198, 214, 230, 246 };
 // Pages 13, 14 and 15 keep slider rows at 31 units and compact choice/switch rows below.
 static const int kBLOOD_Y[10] = { 0, 31, 62, 93, 124, 155, 186, 218, 234, 250 };
-static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : (l.page == 16 || l.page == 18 || l.page == 19) ? 14 : kLINE); }
+static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : (l.page == 16 || l.page == 18 || l.page == 19 || l.page == 20) ? 14 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -1602,6 +1669,37 @@ static inline float ValueOf(const Values &v, int line)
 	}
 	return kLINES[line].game;
 }
+static inline void SetKeyOrDefault(Values &v, const char *key, float val)
+{
+	const int idx = LineOf(key);
+	if(idx < 0) return;
+	if(val == kLINES[idx].game) v.erase(key);
+	else v[key] = val;
+}
+// Bidirectional sync for mirrored master switches across Sat / Form / Paths so
+// changing one page's switch never drifts out of sync with its twin.
+static inline void SyncLinked(Values &v, const char *changedKey)
+{
+	if(!changedKey) return;
+	const auto cur = [&](const char *k) { const int i = LineOf(k); return i >= 0 ? ValueOf(v, i) : 0.0f; };
+	if(!strcmp(changedKey, "formation.targets")) {
+		const bool on = cur("formation.targets") > 0.5f;
+		if(!on) SetKeyOrDefault(v, "path.rings", 0.0f);
+		else if(cur("path.rings") < 0.5f) SetKeyOrDefault(v, "path.rings", 2.0f);
+	} else if(!strcmp(changedKey, "path.rings")) {
+		SetKeyOrDefault(v, "formation.targets", cur("path.rings") > 0.5f ? 1.0f : 0.0f);
+	} else if(!strcmp(changedKey, "formation.paths")) {
+		const bool on = cur("formation.paths") > 0.5f;
+		if(!on) SetKeyOrDefault(v, "path.show", 0.0f);
+		else if(cur("path.show") < 0.5f) SetKeyOrDefault(v, "path.show", 2.0f);
+	} else if(!strcmp(changedKey, "path.show")) {
+		SetKeyOrDefault(v, "formation.paths", cur("path.show") > 0.5f ? 1.0f : 0.0f);
+	} else if(!strcmp(changedKey, "sat.qpath")) {
+		SetKeyOrDefault(v, "path.queued", cur("sat.qpath") > 0.5f ? 1.0f : 0.0f);
+	} else if(!strcmp(changedKey, "path.queued")) {
+		SetKeyOrDefault(v, "sat.qpath", cur("path.queued") > 0.5f ? 1.0f : 0.0f);
+	}
+}
 // Radar layers share the original style catalogue, but keep independent HSV
 // settings. Explicit defaults retain ownership after resetting a layer.
 // race == -2 uses RaceEdited(v); -1 uses global; 0..3 uses that race with global fallback.
@@ -1879,7 +1977,10 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 		"The switches below choose the units whose paths show. Updates per second trades smoothness for frame time (8 is the default)." },
 	{ "Map Radar and Cockpit Radar route lines and destination markers. Show routes Paths follows the Paths page; Picked or Always runs on its own.",
 		"Line style, colour, opacity, dash/gap lengths, width and marker shape/size/colour apply live on both radars without restarting.",
-		"Use the right-hand toggles to filter Move, Attack, Build and Pool routes or hide/scale the 3D holographic Go To destination marker." },
+		"Use the right-hand toggles to filter Move, Attack, Build and Pool routes. 3D ground marker settings moved to the 3DMark page." },
+	{ "3D holographic Go To ground marker: ring style, glow disc, light beam, crosshair, pointer arrow, hovering unit icon and F1..F10 group badge.",
+		"Every size, lift, opacity, colour, tint and animation setting updates live over the battlefield without restarting or affecting lockstep.",
+		"Set Show on Waypt to mark every queued point or All to include Attack/Build/Pool destinations; Unpicked 0 % shows selected units only." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -1921,42 +2022,56 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"formation.slope", "Reject places and final approaches steeper than this angle."},
 	{"formation.search", "Search this many metres around each blocked place for level, reachable ground."},
 	{"formation.footprint", "Check the ground out to this radius around each place."},
-	{"formation.places", "Show each craft's assigned formation place in green."},
-	{"formation.marker", "Set the size of the green terrain markers."},
-	{"formation.paths", "Draw the routes for direct Go To and Attack orders."},
-	{"formation.targets", "Show Attack, Follow and allied pool markers."},
-	{"path.show", "Off hides every ground path line. Picked draws them only for the selected units; Always for every unit the switches allow."},
+	{"formation.places", "Show each craft's assigned formation destination pad on the ground."},
+	{"formation.marker", "Set the radius of formation slot markers in metres (1 to 6)."},
+	{"formation.mshape", "Shape of formation slot markers: Sqr (box), Dia (diamond), Cir (disc), Rng (ring), Hex, Pls (+) or X."},
+	{"formation.mcolor", "Colour of formation slot markers (default Grn; Kind also uses green)."},
+	{"formation.malpha", "Opacity of formation slot markers on the terrain, 10 to 100 percent (default 82)."},
+	{"formation.paths", "Master toggle for ground path lines (live-synced with Paths > Show paths)."},
+	{"formation.targets", "Master toggle for target rings (live-synced with Paths > All rings)."},
+	{"pulse.on", "Show the converging 4-arrow ground pulse animation when issuing Go To or Attack orders."},
+	{"pulse.color", "Colour of the 4-arrow click order ground pulse (default Grn)."},
+	{"pulse.size", "Scale of the 4-arrow click order ground pulse in percent, 25 to 300 (default 100)."},
+	{"pulse.alpha", "Peak opacity of the 4-arrow click order ground pulse, 10 to 100 percent (default 93)."},
+	{"pulse.ms", "Duration of the 4-arrow click order ground pulse in milliseconds, 150 to 2000 (default 640)."},
+	{"path.show", "Off hides every ground path line (synced with Form > Direct paths). Picked draws selected only; Always draws all."},
 	{"path.color", "Kind keeps each order's own colour (green Move, red Attack, cyan Patrol, yellow Defend). The others paint every path one colour."},
 	{"path.sat", "Saturation of the path colour: 0% is grey and 100% keeps the colour as it is."},
-	{"path.alpha", "Opacity of the path line and its end marker."},
+	{"path.alpha", "Opacity of the path line ribbon."},
 	{"path.width", "Line width as a share of the normal 0.7 m ribbon; 100% is the default."},
 	{"path.style", "Solid draws a continuous ribbon. Dashed, Dotted and Dash-dot break it into a repeating pattern along the route."},
 	{"path.rate", "How many times a second the paths are rebuilt. Higher follows the craft more closely and costs more frame time."},
-	{"path.end", "The marker at the end of every path and at each waypoint: none, a diamond, a circle or a square."},
-	{"path.endsize", "The end marker's radius in metres."},
+	{"path.end", "Flat marker shape at the end of a path or waypoint: Off, Dia, Cir, Sqr, Pls (+), X or Rng (ring)."},
+	{"path.endsize", "The path line-end marker's radius in metres (1 to 8)."},
+	{"path.targetend", "Shape of the flat mark under attacked enemy or followed unit targets: Mtch (Line end), Off (hide), Dia, Cir, Sqr, Pls, X or Rng."},
+	{"path.tgendcol", "Independent colour for the flat line-end mark under enemy or unit targets; Mtch follows End colour."},
 	{"path.move", "Draw direct Move, Go To and Defend ground path lines."},
 	{"path.attack", "Draw ground path lines to attacked targets."},
-	{"path.queued", "Draw queued multi-leg Satellite waypoint path lines."},
-	{"path.ringidle", "Opacity of a target ring whose owning unit is not selected (when Target rings is Always)."},
+	{"path.queued", "Draw queued multi-leg Satellite waypoint path lines (live-synced with Sat > Queue paths)."},
+	{"path.ringidle", "Opacity of a target ring whose owning unit is not selected (when All rings is Always)."},
 	{"path.combat", "Combat craft and turrets: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
 	{"path.service", "Service trucks and medics: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
 	{"path.scav", "Scavengers: Off hides, On follows Show paths/rings, Always shows all scavenger paths/rings even when unselected."},
 	{"path.builders", "Construction rigs: Off hides, On follows Show paths/rings, Always shows all builder paths/rings even when unselected."},
 	{"path.buildpaths", "Builder path to build/upgrade site: Off hides, On follows Show paths, Always shows even when Picked and unselected."},
 	{"path.pool", "Scavenger path to claimed pool: Off hides, On follows Show paths, Always shows even when Picked and unselected."},
-	{"path.rings", "Off hides every target ring. Picked shows target rings only for selected units (except rows set to Always); Always shows all enabled."},
-	{"path.attackring", "Red attack target rings: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
+	{"path.rings", "Master mode for all 5 ring types below (synced with Form > Target rings): Off, Picked (selected units), or Always."},
+	{"path.attackring", "Enemy attack target rings: Off hides, On follows All rings, Always shows even when Picked and unselected."},
 	{"path.followring", "Cyan Follow target rings: Off hides, On shows when follower is selected, Always shows even when unselected."},
-	{"path.buildring", "Cyan build/upgrade site rings: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
-	{"path.poolring", "Gold claimed-pool rings: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
-	{"path.scavring", "Gold rings on scavengers claiming a pool: Off hides, On follows Target rings, Always shows even when Picked and unselected."},
-	{"path.ringcolor", "Kind keeps each ring's own colour (red Attack, cyan Follow/Build, gold Pool/Scav). The others paint every ring one colour."},
+	{"path.buildring", "Cyan build/upgrade site rings: Off hides, On follows All rings, Always shows even when Picked and unselected."},
+	{"path.poolring", "Gold claimed-pool rings: Off hides, On follows All rings, Always shows even when Picked and unselected."},
+	{"path.scavring", "Gold rings on scavengers claiming a pool: Off hides, On follows All rings, Always shows even when Picked and unselected."},
+	{"path.ringstyle", "Target ring geometry under enemies, allies, build sites and pools: Sft, Sld, Sg8, Sg4, Dbl, Hex, Sqr or Dia."},
+	{"path.ringw", "Band thickness of target rings in percent, 40 to 250 (default 100)."},
+	{"path.ringanim", "Live animation on target rings: Off, Pulse, Spin, Both, or Wave (expanding ripple)."},
+	{"path.ringcolor", "Kind keeps each ring's own colour (red Attack, cyan Follow/Build, gold Pool/Scav). Others paint all rings one colour."},
+	{"path.atkcol", "Independent colour specifically for enemy Attack target rings; Mtch follows Ring colour."},
 	{"path.ringalpha", "Opacity scale of target rings in percent (100% keeps each ring's full strength)."},
 	{"path.ringsize", "Radius scale of target rings in percent (100% is the default size)."},
 	{"path.allies", "On includes allied teammates' target rings; Off restricts target rings to your own units."},
 	{"path.idlealpha", "Opacity of a path whose unit is not selected (100% ignores the distinction)."},
-	{"path.endcolor", "Colour of the end marker: Kind matches the path line; the others paint every marker one colour."},
-	{"path.endalpha", "Opacity of the end marker at the destination and waypoints."},
+	{"path.endcolor", "Colour of path end markers: Kind keeps each order's true colour (red Attack, green Move, cyan Build, gold Pool)."},
+	{"path.endalpha", "Opacity of the flat end marker at destinations and waypoints."},
     {"command.keepopen", "On keeps the command menu and units selected after an order, in FPS and Satellite. Off closes it as in stock. Tab still closes it. Saved for this player; applies immediately."},
     {"command.gotomode", "Default Go To and Go To Nav mode: Forced ignores enemies, React fights back if hit, Attack engages enemies along the way. Ctrl still forces."},
 	{"radar.lines.style", "Choose the lines' original radar preset. The sprite preset and its tint stay unchanged."},
@@ -2285,7 +2400,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"rroute.cgap", "Cockpit Radar gap length scale in percent, 25 to 300 (default 100)."},
 	{"rroute.clift", "Height of Cockpit Radar route lines above the terrain grid in metres, 0 to 20 (default 3)."},
 	{"rroute.mark", "Draw destination markers at the end of each visible route on Map Radar and Cockpit Radar."},
-	{"rroute.mshape", "Shape of radar destination markers: Plus (+), Cross (X), Diamond or Square."},
+	{"rroute.mshape", "Radar destination marker shape: Pls (+), X, Dia (diamond), Sqr (box), Rng (octagon), Tri (triangle), Dot or Str (8-ray star)."},
 	{"rroute.mcolor", "Colour of radar destination markers. Kind follows order type (green Move, red Attack, cyan Build, gold Pool)."},
 	{"rroute.malpha", "Opacity of radar destination markers, 10 to 100 percent."},
 	{"rroute.msize", "Half-arm size of destination markers on the 2D Map Radar in pixels, 2 to 14 (default 5)."},
@@ -2295,8 +2410,47 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"rroute.attack", "Show Attack-move and Attack target routes on Map Radar and Cockpit Radar."},
 	{"rroute.build", "Show constructor build-site routes on Map Radar and Cockpit Radar."},
 	{"rroute.pool", "Show scavenger scrap-pool routes on Map Radar and Cockpit Radar."},
-	{"rroute.goto3d", "Show the 3D holographic Go To marker (glow ring, arrow, icon and F-group label) at ground destinations."},
-	{"rroute.goto3dsize", "Scale of the 3D holographic Go To ground marker in percent, 50 to 200 (default 100)."},
+	{"rroute.calpha", "Separate opacity multiplier for 3D Cockpit Radar route lines, 10 to 100 percent (default 100)."},
+	{"rroute.cmcolor", "Independent destination marker colour on Cockpit Radar; Mtch inherits Marker colour."},
+	{"rroute.idlea", "Opacity of routes and destination markers for unselected units on both radars, 0 to 100 percent (0 hides unselected)."},
+	{"rroute.goto3d", "Show the 3D holographic Go To marker (glow ring, crosshair, arrow, icon and F-group label) at ground destinations."},
+	{"rroute.goto3dsize", "Overall scale of the 3D holographic Go To marker in percent, 25 to 300 (default 100)."},
+	{"goto3d.scope", "Which destinations get the 3D mark: Move (final Go To point), Waypt (all queued Go To waypoints), or All (Move, Attack, Build, Pool)."},
+	{"goto3d.alpha", "Master opacity of every layer of the 3D holographic Go To marker, 10 to 100 percent (default 100)."},
+	{"goto3d.idlea", "Opacity of 3D marks for unselected units, 0 to 100 percent (default 85); 0 hides marks on unselected units."},
+	{"goto3d.color", "Main colour of the marker layers set to Mtch. Kind colours by order type (green Move, red Attack, cyan Build, gold Pool)."},
+	{"goto3d.dscale", "Camera-distance auto-scaling, 0 to 200 percent (default 100); 0 keeps a fixed world size regardless of zoom."},
+	{"goto3d.anim", "Live animation: Off, Pulse (glow pulse + bob), Spin (rotating ring), Both, or Wave (expanding sonar ripple)."},
+	{"goto3d.animspd", "Speed multiplier for ring rotation, pulse/bob and sonar wave animation, 25 to 300 percent (default 100)."},
+	{"goto3d.ring", "Outer ground shape: Off, Sg8 (8 arcs), Sg4 (4 arcs), Sld (circle), Dbl (double ring), Hex, Sqr (box) or Tri."},
+	{"goto3d.ringr", "Outer ground shape and glow disc radius scale, 40 to 250 percent (default 100)."},
+	{"goto3d.ringw", "Outer ground shape band thickness scale, 40 to 250 percent (default 100)."},
+	{"goto3d.ringcol", "Independent colour for the outer ground ring/shape; Mtch inherits Main colour."},
+	{"goto3d.glow", "Draw the soft radial glow disc on the terrain underneath the ground ring."},
+	{"goto3d.glowa", "Peak opacity of the radial terrain glow disc, 0 to 100 percent (default 42)."},
+	{"goto3d.glowcol", "Independent colour for the soft radial terrain glow disc; Mtch inherits Main colour."},
+	{"goto3d.lift", "Vertical lift of ground ring, glow and crosshair above terrain, 25 to 300 percent (default 100)."},
+	{"goto3d.beam", "Vertical holographic light beam style: Off, Thin, Med, Wide pillar, or Cone (flared projector beam)."},
+	{"goto3d.beamcol", "Independent colour for the vertical holographic light beam; Mtch inherits Main colour."},
+	{"goto3d.beamh", "Height scale of the vertical holographic light beam, 40 to 300 percent (default 100)."},
+	{"goto3d.beama", "Base opacity of the vertical holographic light beam, 10 to 100 percent (default 42)."},
+	{"goto3d.cross", "Center ground reticle shape: Off, Pls (+), X, Dia (diamond), Dot, Rng (inner circle) or Str (8-ray star)."},
+	{"goto3d.crosscol", "Colour of the center ground reticle. Mtch follows Main colour; default Cyn keeps the classic blue-cyan reticle."},
+	{"goto3d.crosssz", "Scale of the center ground reticle arms and thickness, 40 to 250 percent (default 100)."},
+	{"goto3d.arrow", "Vertical pointer shape above center: Off, Arr (arrow), Chv (double chevron), Pin, Spk (spike), Orb or Hlo (halo ring)."},
+	{"goto3d.arrowcol", "Independent colour for the vertical pointer arrow/chevron/pin/orb; Mtch inherits Main colour."},
+	{"goto3d.arrowsz", "Scale of the vertical pointer shape above the ground, 40 to 250 percent (default 100)."},
+	{"goto3d.arrowy", "Height of the vertical pointer above the ground, 40 to 250 percent (default 100)."},
+	{"goto3d.icon", "Hovering unit hologram above pointer: Off, Sprt (unit icon sprite), Diam, Hex or Star geometric crest."},
+	{"goto3d.iconsz", "Scale of the hovering unit hologram icon or geometric crest, 40 to 250 percent (default 100)."},
+	{"goto3d.icony", "Hover altitude of the unit hologram above the ground, 40 to 250 percent (default 100)."},
+	{"goto3d.icona", "Opacity of the hovering unit hologram icon or crest, 10 to 100 percent (default 78)."},
+	{"goto3d.icontint", "Unit sprite tint: Holo (luminous hologram), True (natural icon colour), Mtch (Main colour), or Neon (bright core)."},
+	{"goto3d.label", "Show the F1..F10 control-group label hovering above the unit hologram."},
+	{"goto3d.labelcol", "Independent colour for the F1..F10 control-group label glyphs; Mtch inherits Main colour."},
+	{"goto3d.labelsz", "Size of the F1..F10 group label glyphs, 40 to 250 percent (default 100)."},
+	{"goto3d.labely", "Altitude multiplier for the F1..F10 group label above the marker, 40 to 250 percent (default 100)."},
+	{"goto3d.labelbg", "Opacity of the dark legibility backing badge behind F1..F10, 0 to 100 percent (default 36; 0 hides the badge)."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -2451,8 +2605,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders","Tactical Radar systems & 3D brackets","Formation and terrain","Paths - live","Radar routes & lines - live"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders","3D bracket tuning, TAD & HUD placement","Order markers","Units and orders shown","Destination markers & filters - live"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders","Tactical Radar systems & 3D brackets","Formation and terrain","Paths - live","Radar routes & lines - live","3D Go To mark, ring & anim - live"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders","3D bracket tuning, TAD & HUD placement","Order markers","Units and orders shown","Destination markers & filters - live","Crosshair, arrow, icon & label - live"};
 		static_assert(sizeof(left)/sizeof(left[0]) == kPAGES && sizeof(right)/sizeof(right[0]) == kPAGES,
 			"every settings page has section titles");
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
@@ -2584,7 +2738,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15", "VrvShellPrefs16", "VrvShellPrefs17", "VrvShellPrefs18", "VrvShellPrefs19" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15", "VrvShellPrefs16", "VrvShellPrefs17", "VrvShellPrefs18", "VrvShellPrefs19", "VrvShellPrefs20" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -2616,22 +2770,22 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
 static const int kMENU_W = 740, kMENU_H = 315, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE || l.set==SET_AVX_BSTYLE || l.set==SET_AVX_BFILTER || l.set==SET_FORMATION_SHAPE || l.set==SET_RROUTE_SHOW || l.set==SET_RROUTE_MARK)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS || l.set==SET_G3D_ANIM || l.set==SET_G3D_BEAM || l.set==SET_G3D_ICON)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE || l.set==SET_AVX_BSTYLE || l.set==SET_AVX_BFILTER || l.set==SET_FORMATION_SHAPE || l.set==SET_RROUTE_SHOW || l.set==SET_G3D_TINT)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_G3D_CROSS || l.set==SET_G3D_ARROW || l.set==SET_PATH_END || l.set==SET_FORM_SHAPE)?29:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR || l.set==SET_RROUTE_MARK || l.set==SET_G3D_RING || l.set==SET_G3D_CROSSCOL || l.set==SET_RING_STYLE || l.set==SET_TG_END)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
-static inline int MenuY(const Line &l) { return l.row * (l.page == 16 || l.page == 18 || l.page == 19 ? 14 : kMENU_LINE); }
+static inline int MenuY(const Line &l) { return (l.page == 18 || l.page == 20) ? l.row * 13 : l.row * (l.page == 16 || l.page == 19 ? 14 : kMENU_LINE); }
 // Two rows of up to 10 page tabs between Back and Reset: 52 + 9*62 + 60 = 670 < 682.
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray","Tac","Form","Paths","Routes"};
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray","Tac","Form","Paths","Routes","3DMark"};
 static const int kMENU_BACK_X = 0, kMENU_TAB_X = 52, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 60, kMENU_TABS_PER_ROW = 10, kMENU_TAB_ROW_PITCH = 15;
-// The Damage, Combat, Holes, Races, Tac and Paths pages carry rows down to row 14+.
+// The Damage, Combat, Holes, Races, Tac, Paths and 3DMark pages carry rows down to row 14+.
 // Their notes and footer stand lower so no row and no note share a pixel.
-static inline int MenuNoteY(int page) { return page == 16 || page == 18 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuNotePitch(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 ? 10 : 12; }
-static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 ? 284 : kMENU_BOTTOM_Y; }
+static inline int MenuNoteY(int page) { return page == 16 || page == 18 || page == 20 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuNotePitch(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 || page == 20 ? 10 : 12; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 || page == 20 ? 284 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
 	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",
 	"VRV settings: a HUD palette for each race (in play: Ctrl+.)", "VRV settings: Blood & hit splatter (in play: Ctrl+.)", "VRV settings: Pilot death blood (in play: Ctrl+.)", "VRV settings: Blood spray cone (in play: Ctrl+.)", "VRV settings: Tactical Radar (in play: Ctrl+.)", "VRV settings: Formations and Orders (in play: Ctrl+.)",
-	"VRV settings: ground paths (in play: Ctrl+.)", "VRV settings: radar routes and markers (in play: Ctrl+.)" };
+	"VRV settings: ground paths (in play: Ctrl+.)", "VRV settings: radar routes and markers (in play: Ctrl+.)", "VRV settings: 3D Go To ground marker (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -2690,7 +2844,10 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 		"The switches choose the units and orders whose paths show. Update per s trades smoothness for frame time; 8 is the default. In play: Ctrl+. > Paths." },
 	{ "Map Radar and Cockpit Radar route lines and destination markers. Show routes Paths follows the Paths page; Picked or Always runs on its own.",
 		"Line style, colour, opacity, dash/gap lengths, width and marker shape/size/colour apply live on both radars without restarting.",
-		"Filter Move, Attack, Build and Pool routes or toggle and scale the 3D holographic Go To ground marker. In play: Ctrl+. > Routes." },
+		"Filter Move, Attack, Build and Pool routes. 3D ground marker settings are on the 3DMark page. In play: Ctrl+. > Routes." },
+	{ "3D holographic Go To ground marker: ring style, glow disc, light beam, crosshair, pointer arrow, hovering unit icon and F1..F10 group badge.",
+		"Tune sizes, altitudes, opacities, colours, icon tint and live spin/pulse animations. Applies live in play without affecting lockstep.",
+		"Show on Move, Waypt (all queued points) or All orders; Unpicked 0 % marks selected units only. In play: Ctrl+. > 3DMark." },
 };
 
 // A variable's value for the file: nine places (including million-mark limits), so the

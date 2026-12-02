@@ -18,6 +18,17 @@ inline int whiteSprite=-1;
 inline std::mutex groundPulseMutex;
 inline std::array<GroundPulse, 64> groundPulses;
 inline unsigned nextGroundPulse = 0;
+inline PulseStyle groundPulseStyle{};
+
+inline void SetPulseStyle(const PulseStyle& style) {
+    std::lock_guard<std::mutex> lock(groundPulseMutex);
+    groundPulseStyle = style;
+}
+
+inline PulseStyle GetPulseStyle() {
+    std::lock_guard<std::mutex> lock(groundPulseMutex);
+    return groundPulseStyle;
+}
 
 inline void NoteGroundOrder(Point point) {
     if(!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) return;
@@ -111,18 +122,22 @@ inline void DrawGroundOrders() {
     if(!markerImage || !groundHeight || !cameraPosition) return;
     const auto now = GetTickCount64();
     std::array<GroundPulse, 64> pulses;
+    PulseStyle style{};
     {
         std::lock_guard<std::mutex> lock(groundPulseMutex);
         pulses = groundPulses;
+        style = groundPulseStyle;
     }
-    if(std::none_of(pulses.begin(), pulses.end(), [now](const auto& pulse) {return pulse.Visible(now);})) return;
+    if(!style.enabled) return;
+    const std::uint64_t durMs = static_cast<std::uint64_t>((std::clamp)(style.durationMs, 150, 2000));
+    if(std::none_of(pulses.begin(), pulses.end(), [now, durMs](const auto& pulse) {return pulse.Visible(now, durMs);})) return;
     SpriteSample sprite{};
     if(!ReadWhiteSprite(sprite)) return;
     Point camera{};
     cameraPosition(camera);
     Mesh mesh;
     for(const auto& pulse : pulses) {
-        if(BuildGroundPulse(pulse, now, camera, sprite.u, sprite.v, groundHeight, mesh))
+        if(BuildGroundPulse(pulse, now, camera, sprite.u, sprite.v, groundHeight, mesh, style))
             Submit(mesh, sprite.texture, sprite.flags);
     }
 }

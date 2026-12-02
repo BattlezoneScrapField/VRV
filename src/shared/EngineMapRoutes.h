@@ -94,6 +94,8 @@ class Adapter {
         float py[radarroutes::kMaxPoints]{};
         for (int r = 0; r < snap.count; ++r) {
             const auto &rt = snap.routes[r];
+            if (!rt.selected && set.unpickedPct <= 0) continue;
+            const float selMult = rt.selected ? 1.0f : static_cast<float>((std::clamp)(set.unpickedPct, 0, 100)) * 0.01f;
             const int n = rt.count > radarroutes::kMaxPoints ? radarroutes::kMaxPoints : rt.count;
             for (int i = 0; i < n; ++i) {
                 float xy[2]{};
@@ -107,6 +109,7 @@ class Adapter {
                 gotomarker::BuildStyledPolyline2D(px, py, n, set.lineStyle, dashPx, gapPx, rawSegs);
                 float lineRgba[4]{};
                 radarroutes::ResolveRgba(set.lineColor, rt.kind, false, set.lineAlpha, lineRgba);
+                lineRgba[3] *= selMult;
                 const std::uint32_t col = radarroutes::PackArgb(lineRgba);
                 for (const auto &seg : rawSegs) {
                     gotomarker::PushThickLine2D(seg.x1, seg.y1, seg.x2, seg.y2, lineW, thickSegs);
@@ -122,6 +125,7 @@ class Adapter {
                 gotomarker::BuildMarker2D(dxy[0], dxy[1], markPx, set.markShape, markW, marks);
                 float markRgba[4]{};
                 radarroutes::ResolveRgba(set.markColor, rt.kind, true, set.markAlpha, markRgba);
+                markRgba[3] *= selMult;
                 const std::uint32_t col = radarroutes::PackArgb(markRgba);
                 for (const auto &bar : marks) {
                     DrawClippedLine2D(self->image_, clip, col, bar.x1, bar.y1, bar.x2, bar.y2);

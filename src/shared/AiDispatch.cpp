@@ -5,6 +5,7 @@
 #include "VrvLog.h"
 #include "NativeHover.h"
 #include "TerrainEscape.h"
+#include "ArcNoMorph.h"
 
 #include <AiCmds.h>
 
@@ -129,8 +130,8 @@ static const float kENEMY_POOL_DISTANCE = 400.0f;
 // enemies this close; under kFALLBACK_HEALTH they fall back to the base
 // edge instead, unless they are already within kHOME_DISTANCE of it.
 static const float kREACT_RANGE = 200.0f;
-static const float kFALLBACK_HEALTH = 0.3f;
-static const float kHOME_DISTANCE = 100.0f;
+static const float kFALLBACK_HEALTH = 0.38f;
+static const float kHOME_DISTANCE = 75.0f;
 // The commander and lieutenants are looked at this often.
 static const int kLEADER_SECONDS = 2;
 // A computer craft under a moving order that has made no kUNSTICK_DISTANCE of
@@ -1217,6 +1218,9 @@ void AiDispatch::OrderUnit(int u)
 {
 	if(WithdrawDry(m_Unit[u]))
 		return;
+	if((m_UnitRole[u] == ROLE_HUNT || m_UnitRole[u] == ROLE_PATROL ||
+		m_UnitRole[u] == ROLE_MINELAYER || m_UnitRole[u] == ROLE_ESCORT) && FallBack(u))
+		return;
 	char path[32];
 	switch(m_UnitRole[u])
 	{
@@ -1277,6 +1281,14 @@ void AiDispatch::Escort(int u)
 	// Service only where the team has a bay or a truck; without one the
 	// order ends at once and the escort would never guard again.
 	const bool service = (GetObjectByTeamSlot(team, DLL_TEAM_SLOT_SERVICE) != 0) || (CountRole(team, ROLE_SERVICER) > 0);
+	if(GetHealth(h) < kFALLBACK_HEALTH)
+	{
+		if(service)
+			SetCommand(h, CMD_GET_REPAIR, 0);
+		else
+			FallBack(u);
+		return;
+	}
 	if(service && (GetHealth(h) < kESCORT_REPAIR_HEALTH))
 	{
 		SetCommand(h, CMD_GET_REPAIR, 0);
@@ -2433,23 +2445,86 @@ void AiDispatch::Leash(int u)
 		Goto(h, GroundNear(base, 50.0f, 75.0f), 0);
 }
 
-// A hurt unit falls back to its base's edge. False when it is healthy
-// enough, has no base, or is already home (it fights there).
+// A hurt unit falls back to its service bay, base, or away from attackers.
+// Returns true while the craft is below kFALLBACK_HEALTH and disengaging.
 bool AiDispatch::FallBack(int u)
 {
 	const Handle h = m_Unit[u];
-	if(GetHealth(h) >= kFALLBACK_HEALTH)
+	if((h == 0) || !IsAround(h) || (GetHealth(h) >= kFALLBACK_HEALTH))
 		return false;
-	const Handle recy = GetObjectByTeamSlot(m_UnitTeam[u], DLL_TEAM_SLOT_RECYCLER);
-	if(recy == 0)
-		return false;
-	Vector pos, base;
+	const int cmd = GetCurrentCommand(h);
+	if((cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD))
+		return true;
+	const int team = m_UnitTeam[u];
+	Vector pos;
 	GetPosition(h, pos);
-	GetPosition(recy, base);
-	if(DistanceXZ(pos, base) < kHOME_DISTANCE)
-		return false;
-	Goto(h, GroundNear(base, 40.0f, 60.0f), 0);
-	return true;
+	const Handle bay = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_SERVICE);
+	if((bay != 0) && IsAround(bay) && IsAlive2(bay))
+	{
+		Vector bpos;
+		GetPosition(bay, bpos);
+		if(DistanceXZ(pos, bpos) <= 55.0f)
+		{
+			SetCommand(h, CMD_GET_REPAIR, 1);
+			return true;
+		}
+		const bool headingBay = (cmd == CMD_GO) && (DistanceXZ(GetCurrentCommandWhere(h), bpos) <= 65.0f);
+		if(!headingBay)
+			Goto(h, GroundNear(bpos, 20.0f, 35.0f), 1);
+		return true;
+	}
+	Handle home = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_RECYCLER);
+	if((home == 0) || !IsAround(home))
+		home = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_FACTORY);
+	if((home != 0) && IsAround(home))
+	{
+		Vector base;
+		GetPosition(home, base);
+		if(DistanceXZ(pos, base) >= kHOME_DISTANCE)
+		{
+			const bool headingHome = (cmd == CMD_GO) && (DistanceXZ(GetCurrentCommandWhere(h), base) <= kHOME_DISTANCE + 30.0f);
+			if(!headingHome)
+				Goto(h, GroundNear(base, 35.0f, 55.0f), 1);
+			return true;
+		}
+	}
+	// Already near home or no home left: disengage 200 m away from the nearest enemy/shooter.
+	Handle enemy = GetNearestEnemy(h, true, false, 280.0f);
+	if(enemy == 0)
+	{
+		const Handle shooter = GetWhoShotMe(h);
+		if((shooter != 0) && IsAround(shooter) && IsAlive2(shooter))
+		{
+			const int st = GetTeamNum(shooter);
+			if((st > 0) && (st != team) && !IsTeamAllied(team, st))
+				enemy = shooter;
+		}
+	}
+	if((enemy != 0) && IsAround(enemy))
+	{
+		Vector epos;
+		GetPosition(enemy, epos);
+		const float dx = pos.x - epos.x, dz = pos.z - epos.z;
+		const float len = sqrtf(dx * dx + dz * dz);
+		if(len > 1.0f)
+		{
+			if(cmd == CMD_GO)
+			{
+				const Vector curGoal = GetCurrentCommandWhere(h);
+				if(DistanceXZ(curGoal, epos) > DistanceXZ(pos, epos) + 50.0f && DistanceXZ(pos, curGoal) > 30.0f)
+					return true;
+			}
+			const float tx = pos.x + (dx / len) * 200.0f;
+			const float tz = pos.z + (dz / len) * 200.0f;
+			const Vector away = SafeGroundNear(tx, tz, 55.0f);
+			if(DistanceXZ(pos, away) > 30.0f)
+			{
+				Goto(h, away, 1);
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 // Idle fighter: attack an enemy that is close (or fall back when hurt),
@@ -2457,7 +2532,7 @@ bool AiDispatch::FallBack(int u)
 void AiDispatch::ReactIdle(int u)
 {
 	const Handle h = m_Unit[u];
-	if(WithdrawDry(h))
+	if(WithdrawDry(h) || FallBack(u))
 		return;
 	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	if(enemy == 0)
@@ -2475,7 +2550,7 @@ void AiDispatch::ReactIdle(int u)
 void AiDispatch::WatchGuarded(int u)
 {
 	const Handle h = m_Unit[u];
-	if(WithdrawDry(h))
+	if(WithdrawDry(h) || OwnedElsewhere(h) || FallBack(u))
 		return;
 	const Handle guarded = m_UnitTarget[u];
 	const int command = GetCurrentCommand(h);
@@ -3002,7 +3077,7 @@ void AiDispatch::Lieutenant(int u)
 			FallBack(u);
 		return;
 	}
-	if(WithdrawDry(h))
+	if(WithdrawDry(h) || FallBack(u))
 		return;
 	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	if(enemy != 0)
@@ -3237,7 +3312,7 @@ Handle AiDispatch::RandomScrap(void)
 void AiDispatch::HuntLook(int u)
 {
 	const Handle h = m_Unit[u];
-	if(WithdrawDry(h))
+	if(OwnedElsewhere(h) || WithdrawDry(h) || FallBack(u))
 		return;
 	if(IsIdle(h))
 	{
@@ -3413,6 +3488,23 @@ static bool CarriesSonic(Handle h)
 	return false;
 }
 
+static bool CarriesArc(Handle h)
+{
+	for(int w = 0; w < 5; ++w)
+	{
+		char odf[64] = "";
+		if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0ODF + w), odf) || !odf[0])
+			continue;
+		if(vrv::arcnomorph::IsArcWeaponOdf(odf))
+			return true;
+		const CachedODFInfo *info = GetCachedODFInfo(odf);
+		for(int c = 0; (info != NULL) && info->exists && (c < info->numClassLabels); ++c)
+			if(vrv::arcnomorph::IsArcWeaponOdf(info->classChain[c]))
+				return true;
+	}
+	return false;
+}
+
 void AiDispatch::SonicMorph(int u)
 {
 	const Handle h = m_Unit[u];
@@ -3424,7 +3516,7 @@ void AiDispatch::SonicMorph(int u)
 	}
 	char cls[64] = "";
 	GetObjInfo(h, Get_GOClass, cls);
-	if(!IsClass(cls, "CLASS_MORPHTANK") || !CarriesSonic(h))
+	if(!IsClass(cls, "CLASS_MORPHTANK") || !CarriesSonic(h) || CarriesArc(h))
 		return;
 	const int command = GetCurrentCommand(h);
 	if((command == CMD_MORPH_SETDEPLOYED) || (command == CMD_MORPH_SETUNDEPLOYED))
@@ -3646,7 +3738,8 @@ void AiDispatch::Execute(int TPS)
 				SonicMorph(u);
 				Unstick(u, TPS);
 			}
-			if((m_UnitRole[u] == ROLE_HUNT) && (m_Unit[u] != 0) && IsAround(m_Unit[u]) && (GetTeamNum(m_Unit[u]) == m_UnitTeam[u]))
+			if((m_UnitRole[u] == ROLE_HUNT) && (m_Unit[u] != 0) && IsAround(m_Unit[u]) && (GetTeamNum(m_Unit[u]) == m_UnitTeam[u]) &&
+				!OwnedElsewhere(m_Unit[u]))
 				HuntLook(u);
 			else if(m_UnitRole[u] == ROLE_TURRET && m_Unit[u] && IsAround(m_Unit[u]) && GetTeamNum(m_Unit[u]) == m_UnitTeam[u])
 			{

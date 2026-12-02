@@ -1289,6 +1289,7 @@ void UnitOrders::Init(void)
 	vrv::soundpoints::Begin(); // This map's sound points, found again (T-838).
 	vrv::satrts::SetPreferenceReader(&vrv::gameprefs::LiveValue);
 	m_Waypoints.Reset();
+	m_ArcNoMorph.Reset();
 	m_LastFpsSelectionCount = 0;
 	memset(m_LastFpsSelection, 0, sizeof(m_LastFpsSelection));
 	m_FpsWaypointKeyDown = false;
@@ -1359,6 +1360,7 @@ void UnitOrders::Init(void)
 	m_NativeFollowSequence = m_NativeFollowFrames = 0;
 	m_Hunt.Init();
 	m_Waypoints.Reset();
+	m_ArcNoMorph.Reset();
 	if(GetCurWorld()==0) vrv::satrts::Groups().Reset();
 	m_OptionsTurn = 0;
 	m_OptionsSeen = m_Tail.settings;
@@ -4305,6 +4307,9 @@ void UnitOrders::Execute(int TPS)
 			UpdateBaseNav();
 			UpdateIdleAutoDefend(TPS);
 		}
+		if(m_TurnCounter % ((TPS + 1) / 2 > 0 ? (TPS + 1) / 2 : 1) < kCHECK_TURNS) {
+			EnforceArcNoMorph(TPS);
+		}
 		const int localTeam = GetLocalPlayerTeamNumber();
 		for(int team = 1; team < MAX_TEAMS; ++team)
 		{
@@ -4563,7 +4568,8 @@ bool UnitOrders::IsAutonomousOrder(Handle h, int Cmd, Handle Who, bool IncludeOw
 		}
 		if(m_Tail.huntOn[f])
 		{
-			if((Cmd == CMD_HUNT) || (Cmd == CMD_NONE) || (Cmd == CMD_GET_REPAIR) || (Cmd == CMD_GET_RELOAD))
+			if((Cmd == CMD_HUNT) || (Cmd == CMD_NONE) || (Cmd == CMD_GET_REPAIR) || (Cmd == CMD_GET_RELOAD) ||
+				(Cmd == CMD_MORPH_SETUNDEPLOYED) || (Cmd == CMD_MORPH_UNLOCK))
 				return true;
 			if((Cmd == CMD_GO) && ((m_HuntDriven[f] == 2) || (m_HuntFlankUntil[f] != 0) || (m_HuntRepairSpot[f] != 0)))
 				return true;
@@ -10057,6 +10063,7 @@ bool UnitOrders::Load(bool missionSave)
 bool UnitOrders::PostLoad(bool missionSave)
 {
 	m_ConstructorScoutDeliveries.clear();
+	m_ArcNoMorph.Reset();
 	if(missionSave)
 		return true;
 	ConvertHandles(&h_first + 1, (int)(&h_last - &h_first - 1));
@@ -10298,6 +10305,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_Shields.clear();
 	m_Hunt.Init();
 	m_Waypoints.Reset();
+	m_ArcNoMorph.Reset();
 	if(GetCurWorld()==0) vrv::satrts::Groups().Reset();
 	m_HuntMode = HuntTactics::ADAPTIVE;
 	m_DefendDeepness = 40; // saves from before the Deepness field (HNT9) keep 40
@@ -11233,6 +11241,95 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 	}
 }
 
+static bool UnitCarriesArcCannon(Handle h)
+{
+	for(int w = 0; w < 5; ++w)
+	{
+		char odf[64] = "";
+		if(!GetObjInfo(h, static_cast<ObjectInfoType>(Get_Weapon0ODF + w), odf) || !odf[0])
+			continue;
+		if(vrv::arcnomorph::IsArcWeaponOdf(odf))
+			return true;
+		const CachedODFInfo *info = GetCachedODFInfo(odf);
+		for(int c = 0; (info != NULL) && info->exists && (c < info->numClassLabels); ++c)
+			if(vrv::arcnomorph::IsArcWeaponOdf(info->classChain[c]))
+				return true;
+	}
+	return false;
+}
+
+void UnitOrders::EnforceArcNoMorph(int TPS)
+{
+	(void)TPS;
+	if(GetCurWorld() != 0)
+		return;
+	size_t count = 0;
+	GetAllGameObjectHandles(count, nullptr);
+	if(count == 0)
+	{
+		m_ArcNoMorph.Reset();
+		return;
+	}
+	std::vector<Handle> all(count);
+	if(!GetAllGameObjectHandles(count, all.data()))
+		return;
+	all.resize(count);
+	std::sort(all.begin(), all.end(), [](Handle a, Handle b) {
+		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (a < b);
+	});
+	m_ArcNoMorph.Prune([](int h) { return h != 0 && IsAround(h) && IsAlive2(h); });
+
+	for(Handle h : all)
+	{
+		if(!h || !IsAround(h) || !IsAlive2(h))
+			continue;
+		char cls[64] = "";
+		if(!GetObjInfo(h, Get_GOClass, cls))
+			continue;
+		const bool isMorph = IsClass(cls, "CLASS_MORPHTANK");
+		if(!isMorph)
+			continue;
+		const bool isPlayer = IsPlayer(h);
+		const bool hasArc = !isPlayer && HasPilot(h) && UnitCarriesArcCannon(h);
+		const int team = GetTeamNum(h);
+		const int cmd = GetCurrentCommand(h);
+		const Handle who = GetCurrentWho(h);
+		const Vector where = (cmd == CMD_GO) ? GetCurrentCommandWhere(h) : Vector(0.0f, 0.0f, 0.0f);
+		const int priority = IsHumanTeam(team) ? kPLAYER_PRIORITY
+			: ((cmd == CMD_ATTACK || cmd == CMD_GO || cmd == CMD_MORPH_SETDEPLOYED) ? 1 : 0);
+
+		vrv::arcnomorph::PendingOrder resume{};
+		const vrv::arcnomorph::Action act = m_ArcNoMorph.Step(
+			h, isMorph, isPlayer, hasArc,
+			IsDeployed(h), IsDeploying(h),
+			cmd, who, where.x, where.y, where.z, priority, resume);
+
+		if(act == vrv::arcnomorph::ActionForceUnmorph)
+		{
+			SetCommand(h, CMD_MORPH_SETUNDEPLOYED, priority);
+		}
+		else if(act == vrv::arcnomorph::ActionUnlock)
+		{
+			SetCommand(h, CMD_MORPH_UNLOCK, priority);
+		}
+		else if(act == vrv::arcnomorph::ActionResumeOrder && resume.active)
+		{
+			const int p = IsHumanTeam(team) ? kPLAYER_PRIORITY : resume.priority;
+			if(resume.cmd == CMD_ATTACK && resume.who != 0 && IsAround(resume.who) && IsAlive2(resume.who))
+				Attack(h, resume.who, p);
+			else if(resume.cmd == CMD_GO && std::isfinite(resume.x) && std::isfinite(resume.z))
+				Goto(h, Vector(resume.x, TerrainFindFloor(resume.x, resume.z), resume.z), p);
+			else if(resume.cmd == CMD_FOLLOW && resume.who != 0 && IsAround(resume.who) && IsAlive2(resume.who))
+				Follow(h, resume.who, p);
+			else if(resume.cmd == CMD_DEFEND && resume.who != 0 && IsAround(resume.who) && IsAlive2(resume.who))
+				Defend2(h, resume.who, p);
+			else if(resume.cmd == CMD_HUNT)
+				SetCommand(h, CMD_HUNT, p);
+		}
+	}
+}
+
 void UnitOrders::UpdateIdleAutoDefend(int TPS)
 {
 	if(GetCurWorld() != 0 || !m_ReactiveGoto || TPS <= 0 ||
@@ -11354,6 +11451,7 @@ bool UnitOrders::TransferWaypoints(bool Loading)
 	if(Loading)
 	{
 		m_Waypoints.Reset();
+	m_ArcNoMorph.Reset();
 		m_Waypoints.SetTrackedUnitCount(qCount);
 	}
 	for(int i = 0; i < qCount; ++i)

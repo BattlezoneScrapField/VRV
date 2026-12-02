@@ -34,6 +34,7 @@ namespace vrv {namespace marker {
     static struct {void *findSprite=reinterpret_cast<void*>(1);} backend;
     static std::vector<Mesh> submitted;
     static bool Submit(const Mesh &mesh,int,unsigned){submitted.push_back(mesh);return true;}
+    static void SetPulseStyle(const PulseStyle&){}
 #ifdef VRV_TEST_GROUND_ORDER
     static std::vector<Point> orders;
     static void NoteGroundOrder(Point point){orders.push_back(point);}

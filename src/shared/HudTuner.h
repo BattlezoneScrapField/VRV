@@ -235,7 +235,7 @@ static const int kRESET_X = 340, kRESET_W = 60;
 static const int kHELP_Y = 298, kDEFAULT_Y = 325, kSTATUS_Y = 338, kNOTE_Y = 352, kNOTE_W = 820;
 // Saved layouts and reset scopes sit above the two navigation tab rows.
 static const int kSLOT_Y = 368, kSLOT_PITCH = 136, kSLOT_LABEL_W = 46, kSLOT_W = 42;
-static const int kTAB_ROWS = 2, kTABS_PER_ROW = 10, kTAB_TOP_Y = 386, kTAB_ROW_PITCH = 16;
+static const int kTAB_ROWS = 2, kTABS_PER_ROW = 11, kTAB_TOP_Y = 386, kTAB_ROW_PITCH = 16;
 static const int kTAB_Y = 402, kCLOSE_X = 740, kCLOSE_Y = 402, kCLOSE_W = 80;
 static const int kCLOSE_CODE = -1; // the Close button's code (a step's is its press code, a Reset's its own)
 static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH + kSLOT_LABEL_W + (save ? 0 : kSLOT_W + 2); }
@@ -244,14 +244,14 @@ static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH +
 // Close, the same in each page's window. Layout is this panel, the others
 // the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
 // page shown lights its tab (kPAGE_VAR).
-static const int kPAGES = 20;
+static const int kPAGES = 21;
 static const char *const kPAGE_LABELS[kPAGES] = {
-	"Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd",
-	"Holes", "Hits", "Races", "Blood", "Pilots", "Spray", "Tac", "Form", "Paths", "Routes"
+	"Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd", "Holes",
+	"Hits", "Races", "Blood", "Pilots", "Spray", "Tac", "Form", "Paths", "Routes", "3DMark"
 };
 static const int kTAB_BASE = 40000;
-// Two rows of up to 10 page tabs left of Close (kCLOSE_X = 740): 9*73 + 71 = 728.
-static const int kTAB_X = 0, kTAB_PITCH = 73, kTAB_W = 71;
+// Two rows of up to 11 page tabs left of Close (kCLOSE_X = 740): 10*67 + 65 = 735.
+static const int kTAB_X = 0, kTAB_PITCH = 67, kTAB_W = 65;
 static const char *const kPAGE_VAR = "vrv.prefs.page";
 static inline int TabRow(int page) { return page / kTABS_PER_ROW; }
 static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * (page % kTABS_PER_ROW); }

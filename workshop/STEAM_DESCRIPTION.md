@@ -53,10 +53,10 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [h2]What is new in 0.4.9[/h2]
 [list]
 [*]AutoBuild preserves customized Factory/Recycler weapon loadouts and uses unified key F across every race/producer (preserving native slots 9/0).
-[*]Holographic 3D Go To markers (F1..F10), configurable Map Radar and Cockpit Radar routes/markers (new Ctrl+. > Routes page, 2-row Ctrl+. tab bar), and persistent builder build-site paths/rings.
+[*]Deep 3D Go To marker, radar route & ground mark customization: new Ctrl+. > 3DMark (38 settings) and Routes (26 settings, 8 shapes) pages, expanded Paths/Form (target ring styles, enemy Attack col / Target end mark, formation marks, click-pulse, synced toggles), 2-row 21-tab bar and persistent builder paths/rings.
 [*]RTS Shift+Click waypoint queue separated from FPS Shift+Space ground Go/Attack (ignoring hovered units); stabilized moving third-person reticle.
-[*]Combat-first turret targeting, empty-turret dry-fire fix with pocket/reload return, 5-min safe-idle Auto-Defend, restored Recycler free pods and full-hull low-ammo bay reload.
-[*]Low-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun FX, Recycler-matched Constructor Empty Scout buildTime and no boarding ragdoll corpse.
+[*]Combat-first turret targeting, empty-turret dry-fire fix with pocket/reload return, 5-min safe-idle Auto-Defend, restored Recycler free pods, full-hull low-ammo bay reload and Scions with Arc Cannon never morphing.
+[*]Veteran diagonal strafe-jump nose-down AI retreat boost (W+A/D+E, up to ~150% speed), reliable critical-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun FX, Recycler-matched Constructor Empty Scout buildTime and no boarding ragdoll corpse.
 [/list]
 
 [h2]From 0.4.8 / 0.4.7 / 0.4.6 / 0.4.5[/h2]
@@ -143,10 +143,10 @@ release is published.
 [h2]VRV 0.4.9 - AutoBuild loadouts, 3D Go To markers, radar routes and combat fixes[/h2]
 [list]
 [*]AutoBuild loadouts & unified key F: preserves customized Factory/Recycler weapon loadouts (<odf>:%X team clones and live customCost), unifies AutoBuild on key F across all races and producers without conflicting with native slots 9/0, and validates solo-MPI AutoBuild/AutoPod toggles.
-[*]3D Go To markers, radar routes & 2-row Ctrl+. tabs: holographic 3D ground markers with F1..F10 labels, live-configurable routes and destination markers on both Map Radar and Cockpit Radar (new Ctrl+. > Routes page), 2-row bottom tab bar so all 20 Ctrl+. tabs fit cleanly, and persistent constructor build paths and rings.
+[*]3D Go To markers, radar routes & ground marks: new Ctrl+. > 3DMark page (38 live settings: shapes, beams, crosshairs, pointers, unit icons, F1..F10 labels, animations and per-layer colors), expanded Routes (26 settings, 8 marker shapes, Cockpit Radar opacity/color), expanded Paths/Form (8 target ring shapes/animations, enemy Attack col and Target end mark controls, formation slot marks, click-pulse settings and live-synced toggles), 2-row bottom tab bar for all 21 tabs, and persistent constructor build paths/rings.
 [*]Controls & camera: separates RTS Shift+Click waypoint queuing from FPS Shift+Space ground Go/Attack (ignoring hovered units, chat and closed panels) and stabilizes the moving third-person reticle.
-[*]Turrets & unit autonomy: combat-first turret targeting, no dry-firing on empty turrets, pocket-charge wait or bay reload-and-return, 5-minute safe-idle Auto-Defend (keeping stationed turrets in place), restored Recycler free service pods, and bay reload routing for full-hull low-ammo fighters.
-[*]AI, FX & fixes: veteran diagonal strafe-jump nose-down retreat boost (W+A/D+E + nose down, up to ~150% speed) for AI hovercraft retreating to heal or rearm, low-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun particle FX, Constructor Empty Scout buildTime matched to the Recycler, and no death ragdoll corpse when boarding a craft.
+[*]Turrets & unit autonomy: combat-first turret targeting, no dry-firing on empty turrets, pocket-charge wait or bay reload-and-return, 5-minute safe-idle Auto-Defend (keeping stationed turrets in place), restored Recycler free service pods, bay reload routing for full-hull low-ammo fighters, and Scions carrying Arc Cannon never morph.
+[*]AI, FX & fixes: veteran diagonal strafe-jump nose-down retreat boost (W+A/D+E + nose down, up to ~150% speed) for AI hovercraft retreating to heal or rearm, reliable critical-HP enemy AI disengage/retreat, completed enemy ISDF gun towers, refreshed minigun particle FX, Constructor Empty Scout buildTime matched to the Recycler, and no death ragdoll corpse when boarding a craft.
 [/list]
 
 [h2]VRV 0.4.8 - Satellite formations, Go To modes, AutoBuild and battle FPS[/h2]

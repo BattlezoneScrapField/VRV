@@ -6,6 +6,7 @@
 #include "GotoMarker.h"
 #include "EngineMapRoutes.h"
 #include "AutoBuildLoadout.h"
+#include "ArcNoMorph.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -225,19 +226,206 @@ int main() {
         Check(ok10 && s10.vertexCount < 280 && s10.indexCount < 420 && s10.indexCount == 366,
               "BuildWorldMarkerPasses fits F10 label inside MeshStorage<280, 420> without clipping");
 
+        // Styled 3D Goto Marker passes: all ring/crosshair/arrow/icon/beam/anim/label options fit cleanly
+        {
+            vrv::gotomarker::Mesh sg, ss, sl;
+            vrv::gotomarker::IconMesh si;
+            vrv::gotomarker::Style offStyle{};
+            offStyle.enabled = false;
+            Check(!vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                      { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 2, 0, 1.0f, true, 0.0f,
+                      offStyle, 0.5f, 0.5f, flat, sg, ss, si, sl),
+                  "BuildStyledWorldMarkerPasses returns false when disabled");
+
+            // Worst-case geometry density: F10 + Dbl ring + Str crosshair + Glow + Cone Beam + Halo arrow + Star crest
+            vrv::gotomarker::Style heavy{};
+            heavy.ringStyle = 4;   // Dbl
+            heavy.crossStyle = 6;  // Str (8-ray star)
+            heavy.glowOn = true;
+            heavy.beamStyle = 4;   // Cone
+            heavy.beamHeightPct = 200;
+            heavy.beamAlphaPct = 70;
+            heavy.arrowStyle = 6;  // Hlo (10-seg halo)
+            heavy.iconMode = 4;    // Star crest
+            heavy.animMode = 4;    // Wave
+            heavy.labelOn = true;
+            heavy.labelBackPct = 60;
+            const bool okHeavy = vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 10, 0, 1.0f, false, 1.25f,
+                heavy, 0.5f, 0.5f, flat, sg, ss, si, sl);
+            Check(okHeavy &&
+                  sg.vertexCount > 120 && sg.vertexCount <= 280 && sg.indexCount <= 420 &&
+                  ss.vertexCount >= 56 && ss.vertexCount <= 280 && ss.indexCount <= 420 &&
+                  si.vertexCount == 0 &&
+                  sl.vertexCount > 100 && sl.vertexCount <= 280 && sl.indexCount == 336,
+                  "BuildStyledWorldMarkerPasses fits worst-case F10 + Dbl + Str + Cone + Halo + Star cleanly in 4 passes");
+
+            // Test every ring style (0..7), crosshair style (0..6), arrow style (0..6), beam (0..4), icon (0..4)
+            for (int ring = 0; ring <= 7; ++ring) {
+                vrv::gotomarker::Style st{};
+                st.glowOn = false; st.crossStyle = 0; st.arrowStyle = 0; st.iconMode = 0; st.labelOn = false;
+                st.ringStyle = ring;
+                const bool built = vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                    { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, true, 0.5f,
+                    st, 0.5f, 0.5f, flat, sg, ss, si, sl);
+                Check(built == (ring > 0) && (ring == 0 ? sg.vertexCount == 0 : sg.vertexCount > 0),
+                      "each 3DMark outer shape (Off/Sg8/Sg4/Sld/Dbl/Hex/Sqr/Tri) builds expected ground geometry");
+            }
+            for (int crossSt = 0; crossSt <= 6; ++crossSt) {
+                vrv::gotomarker::Style st{};
+                st.glowOn = false; st.ringStyle = 0; st.arrowStyle = 0; st.iconMode = 0; st.labelOn = false;
+                st.crossStyle = crossSt;
+                const bool built = vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                    { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, true, 0.5f,
+                    st, 0.5f, 0.5f, flat, sg, ss, si, sl);
+                Check(built == (crossSt > 0) && (crossSt == 0 ? sg.vertexCount == 0 : sg.vertexCount > 0),
+                      "each 3DMark crosshair style (Off/Pls/X/Dia/Dot/Rng/Str) builds expected ground geometry");
+            }
+            for (int arr = 0; arr <= 6; ++arr) {
+                vrv::gotomarker::Style st{};
+                st.glowOn = false; st.ringStyle = 0; st.crossStyle = 0; st.iconMode = 0; st.labelOn = false;
+                st.arrowStyle = arr;
+                const bool built = vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                    { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, true, 0.5f,
+                    st, 0.5f, 0.5f, flat, sg, ss, si, sl);
+                Check(built == (arr > 0) && (arr == 0 ? ss.vertexCount == 0 : ss.vertexCount > 0),
+                      "each 3DMark pointer style (Off/Arr/Chv/Pin/Spk/Orb/Hlo) builds expected sky geometry");
+            }
+            for (int beam = 0; beam <= 4; ++beam) {
+                vrv::gotomarker::Style st{};
+                st.glowOn = false; st.ringStyle = 0; st.crossStyle = 0; st.arrowStyle = 0; st.iconMode = 0; st.labelOn = false;
+                st.beamStyle = beam;
+                const bool built = vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                    { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, true, 0.5f,
+                    st, 0.5f, 0.5f, flat, sg, ss, si, sl);
+                Check(built == (beam > 0) && (beam == 0 ? ss.vertexCount == 0 : ss.vertexCount == 8),
+                      "each 3DMark beam style (Off/Thin/Med/Wide/Cone) builds expected light pillar");
+            }
+            for (int ic = 2; ic <= 4; ++ic) {
+                vrv::gotomarker::Style st{};
+                st.glowOn = false; st.ringStyle = 0; st.crossStyle = 0; st.arrowStyle = 0; st.labelOn = false;
+                st.iconMode = ic;
+                const bool built = vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                    { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, true, 0.5f,
+                    st, 0.5f, 0.5f, flat, sg, ss, si, sl);
+                Check(built && ss.vertexCount > 0 && si.vertexCount == 0,
+                      "geometric icon crests (Diam/Hex/Star) emit procedural sky geometry");
+            }
+
+            // Independent layer colors (red ring, yellow arrow, purple label) & label lift
+            vrv::gotomarker::Style layerCol{};
+            layerCol.glowOn = false; layerCol.crossStyle = 0; layerCol.iconMode = 0;
+            layerCol.color = 2;      // Grn main
+            layerCol.ringColor = 5;  // Red ring
+            layerCol.arrowColor = 4; // Yel arrow
+            layerCol.labelColor = 7; // Pur label
+            layerCol.labelBackPct = 0;
+            layerCol.labelLiftPct = 150;
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 2, 0, 1.0f, false, 0.0f,
+                layerCol, 0.5f, 0.5f, flat, sg, ss, si, sl);
+            Check(sg.vertices[0].r > 0.95f && sg.vertices[0].g < 0.30f &&
+                  ss.vertices[0].r > 0.95f && ss.vertices[0].g > 0.85f && ss.vertices[0].b < 0.25f &&
+                  sl.vertices[0].b > 0.95f && sl.vertices[0].r > 0.70f,
+                  "3DMark ring, arrow and label accept independent per-layer colours");
+
+            // Icon tint modes: True (1) stays white RGB=1,1,1; Match (2) matches main red RGB; labelBackPct=0 skips badge quad
+            vrv::gotomarker::Style trueTint{};
+            trueTint.color = 5; // Red
+            trueTint.iconMode = 1;
+            trueTint.iconTintMode = 1; // True
+            trueTint.labelBackPct = 0;
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 10, 0, 1.0f, true, 0.0f,
+                trueTint, 0.5f, 0.5f, flat, sg, ss, si, sl);
+            Check(si.vertexCount == 4 && si.vertices[0].r > 0.99f && si.vertices[0].g > 0.99f && si.vertices[0].b > 0.99f &&
+                  sl.indexCount == 324,
+                  "True icon tint keeps natural white vertex RGB and labelBackPct=0 omits dark badge quad");
+
+            vrv::gotomarker::Style matchTint = trueTint;
+            matchTint.iconTintMode = 2; // Match
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 2, 0, 1.0f, true, 0.0f,
+                matchTint, 0.5f, 0.5f, flat, sg, ss, si, sl);
+            Check(si.vertexCount == 4 && si.vertices[0].r > 0.95f && si.vertices[0].g < 0.30f,
+                  "Match icon tint applies saturated main color to unit sprite");
+
+            // Animation Spin rotates outer ring vertices between t=0 and t=1; Pulse moves arrow height
+            vrv::gotomarker::Style animSt{};
+            animSt.animMode = 3; animSt.glowOn = false; animSt.crossStyle = 0; animSt.iconMode = 0; animSt.labelOn = false;
+            vrv::gotomarker::Mesh ag0, as0, ag1, as1;
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, false, 0.0f,
+                animSt, 0.5f, 0.5f, flat, ag0, as0, si, sl);
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 100.0f, 10.0f, 100.0f }, { 0.0f, 40.0f, 0.0f }, 1, 0, 1.0f, false, 0.6f,
+                animSt, 0.5f, 0.5f, flat, ag1, as1, si, sl);
+            Check(std::fabs(ag0.vertices[0].x - ag1.vertices[0].x) > 0.05f &&
+                  std::fabs(as0.vertices[0].y - as1.vertices[0].y) > 0.05f,
+                  "Spin rotates outer ring and Pulse bobs arrow height over time");
+
+            // distScalePct=0 stays constant size at near vs far camera; distScalePct=100 grows with distance
+            vrv::gotomarker::Style fixedDist{};
+            fixedDist.glowOn = false; fixedDist.crossStyle = 0; fixedDist.arrowStyle = 0; fixedDist.iconMode = 0; fixedDist.labelOn = false;
+            fixedDist.distScalePct = 0;
+            vrv::gotomarker::Mesh dn, df;
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 0.0f, 10.0f, 0.0f }, { 0.0f, 30.0f, 30.0f }, 1, 0, 1.0f, false, 0.0f,
+                fixedDist, 0.5f, 0.5f, flat, dn, ss, si, sl);
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 0.0f, 10.0f, 0.0f }, { 0.0f, 150.0f, 150.0f }, 1, 0, 1.0f, false, 0.0f,
+                fixedDist, 0.5f, 0.5f, flat, df, ss, si, sl);
+            const float rNear = std::hypot(dn.vertices[0].x, dn.vertices[0].z);
+            const float rFar  = std::hypot(df.vertices[0].x, df.vertices[0].z);
+            Check(std::fabs(rNear - rFar) < 0.01f, "distScalePct=0 keeps constant world radius regardless of camera distance");
+            fixedDist.distScalePct = 150;
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 0.0f, 10.0f, 0.0f }, { 0.0f, 30.0f, 30.0f }, 1, 0, 1.0f, false, 0.0f,
+                fixedDist, 0.5f, 0.5f, flat, dn, ss, si, sl);
+            vrv::gotomarker::BuildStyledWorldMarkerPasses(
+                { 0.0f, 10.0f, 0.0f }, { 0.0f, 150.0f, 150.0f }, 1, 0, 1.0f, false, 0.0f,
+                fixedDist, 0.5f, 0.5f, flat, df, ss, si, sl);
+            Check(std::hypot(df.vertices[0].x, df.vertices[0].z) > std::hypot(dn.vertices[0].x, dn.vertices[0].z) * 1.5f,
+                  "distScalePct>0 scales 3D marker larger as camera pulls back");
+
+            // Styled Target Order Rings (all 8 shapes) & Click Ground Pulse customization
+            const float redCol[4] = { 1.0f, 0.2f, 0.2f, 0.9f };
+            for (int rstyle = 0; rstyle <= 7; ++rstyle) {
+                vrv::marker::Mesh rm;
+                Check(vrv::marker::BuildStyledOrderRing({ 100.0f, 10.0f, 100.0f }, 6.0f, redCol,
+                          rstyle, 1.2f, 3, 0.7f, 0.5f, 0.5f, flat, rm) &&
+                      rm.vertexCount > 0 && rm.vertexCount <= 280 && rm.indexCount <= 420,
+                      "BuildStyledOrderRing builds all 8 target ring shapes cleanly inside mesh capacity");
+            }
+            vrv::marker::GroundPulse gp{ { 100.0f, 10.0f, 100.0f }, 1000, true };
+            vrv::marker::PulseStyle psOff{}; psOff.enabled = false;
+            vrv::marker::Mesh pm;
+            Check(!vrv::marker::BuildGroundPulse(gp, 1100, { 100.0f, 40.0f, 60.0f }, 0.5f, 0.5f, flat, pm, psOff),
+                  "BuildGroundPulse returns false when pulse.on is Off");
+            vrv::marker::PulseStyle psRed{}; psRed.color = 5; psRed.sizePct = 150; psRed.durationMs = 1200;
+            Check(vrv::marker::BuildGroundPulse(gp, 1900, { 100.0f, 40.0f, 60.0f }, 0.5f, 0.5f, flat, pm, psRed) &&
+                  pm.vertexCount > 0 && pm.vertices[0].r > 0.6f && pm.vertices[0].g < 0.3f,
+                  "BuildGroundPulse honors custom duration, size and Red colour");
+        }
+
         // Styled 2D polylines, marker shapes, ARGB palette packing & live Settings store
         {
-            std::vector<vrv::gotomarker::Line2D> solid, dot, dshDot, crossX, diam, sq;
+            std::vector<vrv::gotomarker::Line2D> solid, dot, dshDot, crossX, diam, sq, rng2d, tri2d, dot2d, str2d;
             vrv::gotomarker::BuildStyledPolyline2D(px, py, 3, 0, 6.0f, 5.0f, solid);
             vrv::gotomarker::BuildStyledPolyline2D(px, py, 3, 2, 6.0f, 5.0f, dot);
             vrv::gotomarker::BuildStyledPolyline2D(px, py, 3, 3, 6.0f, 5.0f, dshDot);
             vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 1, 2, crossX);
             vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 2, 2, diam);
             vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 3, 2, sq);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 4, 2, rng2d);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 5, 2, tri2d);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 6, 2, dot2d);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 7, 2, str2d);
             Check(solid.size() == 2, "Solid style emits one segment per polyline span");
             Check(dot.size() >= 6 && dshDot.size() >= 6, "Dot and Dash-dot styles emit patterned 2D segments");
-            Check(crossX.size() == 4 && diam.size() == 8 && sq.size() == 8,
-                  "Cross, Diamond and Square 2px destination markers emit exact bar counts");
+            Check(crossX.size() == 4 && diam.size() == 8 && sq.size() == 8 &&
+                  rng2d.size() == 16 && tri2d.size() == 6 && dot2d.size() >= 5 && str2d.size() == 8,
+                  "all 8 radar 2D destination shapes emit expected bar counts");
 
             float rgba[4]{};
             vrv::radarroutes::ResolveRgba(5, 0, false, 100, rgba);
@@ -335,6 +523,45 @@ int main() {
               "ResolveBuild falls back cleanly to base ODF and default cost when no clone exists");
     }
 
-    std::printf("PASS: %d session-fixes checks (weapon refresh, constructor scout, turret priority, idle auto-defend, goto marker, radar routes & autobuild loadouts).\n", checks);
+    // 7. ArcNoMorph: Scion MorphTanks carrying Arc Cannon never morph and resume orders cleanly
+    {
+        Check(vrv::arcnomorph::IsArcWeaponOdf("garc_c") &&
+              vrv::arcnomorph::IsArcWeaponOdf("garcvsr_c") &&
+              vrv::arcnomorph::IsArcWeaponOdf("GARC_A") &&
+              vrv::arcnomorph::IsArcWeaponOdf("arccannon") &&
+              !vrv::arcnomorph::IsArcWeaponOdf("giongn_c") &&
+              !vrv::arcnomorph::IsArcWeaponOdf("gsonicvsr_c"),
+              "IsArcWeaponOdf matches stock/VSR Arc Cannon ODFs and rejects other weapons");
+
+        vrv::arcnomorph::Tracker tr;
+        vrv::arcnomorph::PendingOrder res{};
+        // Human-piloted Scion craft is untouched
+        Check(tr.Step(10, true, true, true, true, false, vrv::arcnomorph::kCmdAttack, 99, 0, 0, 0, 0, res) ==
+                  vrv::arcnomorph::ActionNone,
+              "ArcNoMorph leaves human-piloted Scion craft untouched");
+
+        // AI Scion Warrior attacking target 99 while morphed: forced unmorph + attack saved
+        Check(tr.Step(10, true, false, true, true, false, vrv::arcnomorph::kCmdAttack, 99, 0, 0, 0, 0, res) ==
+                  vrv::arcnomorph::ActionForceUnmorph,
+              "ArcNoMorph forces unmorph on morphed AI Scion Warrior with Arc Cannon");
+        // Still unmorphing
+        Check(tr.Step(10, true, false, true, true, false, vrv::arcnomorph::kCmdMorphSetUndeploy, 0, 0, 0, 0, 0, res) ==
+                  vrv::arcnomorph::ActionNone,
+              "ArcNoMorph waits while CMD_MORPH_SETUNDEPLOYED runs");
+        // Unmorph done -> resumes Attack(99)
+        Check(tr.Step(10, true, false, true, false, false, vrv::arcnomorph::kCmdNone, 0, 0, 0, 0, 0, res) ==
+                  vrv::arcnomorph::ActionResumeOrder && res.active && res.cmd == vrv::arcnomorph::kCmdAttack && res.who == 99,
+              "ArcNoMorph resumes interrupted Attack target after unmorphing");
+        // Already locked & unmorphed -> zero repeated commands
+        Check(tr.Step(10, true, false, true, false, false, vrv::arcnomorph::kCmdAttack, 99, 0, 0, 0, 0, res) ==
+                  vrv::arcnomorph::ActionNone,
+              "ArcNoMorph issues no repeated commands once locked unmorphed");
+        // If Arc Cannon is replaced with non-Arc weapon -> unlocks morph cleanly
+        Check(tr.Step(10, true, false, false, false, false, vrv::arcnomorph::kCmdNone, 0, 0, 0, 0, 0, res) ==
+                  vrv::arcnomorph::ActionUnlock,
+              "ArcNoMorph unlocks morph if unit swaps away from Arc Cannon");
+    }
+
+    std::printf("PASS: %d session-fixes checks (weapon refresh, constructor scout, turret priority, idle auto-defend, goto marker, radar routes, autobuild loadouts & arc no-morph).\n", checks);
     return 0;
 }

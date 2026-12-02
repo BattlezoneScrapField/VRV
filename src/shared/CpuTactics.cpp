@@ -49,11 +49,11 @@ static const float kGOAL_SLACK = 40.0f;
 // An idle construction rig below this hull drives itself to a repair pod.
 // A rig with a build order is never interrupted, however hurt it is.
 static const float kRIG_REPAIR_HEALTH = 0.50f;
-static const float kSERVICE_HEALTH = 0.30f;
+static const float kSERVICE_HEALTH = 0.38f;
 static const float kSERVICE_AMMO = 0.10f;
 static const float kSERVICE_RANGE = 2000.0f;
-// With no pod to go to, a craft further than this from its base goes home.
-static const float kSERVICE_HOME = 150.0f;
+// With no pod or bay to go to, a craft further than this from its base goes home.
+static const float kSERVICE_HOME = 75.0f;
 // Service and ammo pods this close to the base count as its own; the
 // recycler keeps at most this many standing by it.
 static const float kPOD_NEAR_BASE = 400.0f;
@@ -195,6 +195,15 @@ bool CpuTactics::Owns(Handle h) const
 				return true;
 	}
 	return false;
+}
+
+bool CpuTactics::IsRetreating(Handle h) const
+{
+	if((h == 0) || !IsAround(h) || !IsAlive2(h))
+		return false;
+	if(std::find(m_RetreatTrips.begin(), m_RetreatTrips.end(), h) == m_RetreatTrips.end())
+		return false;
+	return GetHealth(h) < 0.55f;
 }
 
 // Craft of Team in its operations now.
@@ -1921,9 +1930,9 @@ Handle CpuTactics::ServicePod(int Team, const Vector &Where, bool Hurt, const Ha
 }
 
 // T-846: the craft drives to a pod that serves it (a Go To the pod, as the
-// player's Defend trips that came back whole), else home. Never CMD_GET_RELOAD
-// or CMD_GET_REPAIR with who 0: the engine left those craft standing and
-// turning on the spot for minutes. False: no pod, and it is home already.
+// player's Defend trips that came back whole), else a friendly Service Bay,
+// else home base, else a mobile Service Truck, else tactical disengagement
+// 220 m away from attackers when already near home or when home is gone.
 bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken)
 {
 	const bool hurt = GetHealth(h) < 0.5f;
@@ -1942,16 +1951,104 @@ bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken
 			hurt ? "repair" : "ammo", pod, DistanceXZ(at, to), 100.0f * GetHealth(h), 100.0f * ammo);
 		return true;
 	}
+	const Handle svcBay = GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_SERVICE);
+	if(hurt && (svcBay != 0) && IsAround(svcBay) && IsAlive2(svcBay))
+	{
+		const Vector bayPos = Pos(svcBay);
+		if(DistanceXZ(at, bayPos) <= 55.0f)
+			SetCommand(h, CMD_GET_REPAIR, kTACTICS_PRIORITY);
+		else
+			Goto(h, SafeGroundNear(bayPos.x, bayPos.z, 35.0f), kTACTICS_PRIORITY);
+		TrackServiceTrip(h);
+		TrackRetreatTrip(h);
+		VrvLog("Tactics: team %d unit %d retreats to service bay %d, %.0f m off (hp %.0f%%)", Team, h,
+			svcBay, DistanceXZ(at, bayPos), 100.0f * GetHealth(h));
+		return true;
+	}
 	const TeamView &V = m_View[Team];
-	if(!V.hasHome || (DistanceXZ(at, V.home) <= kSERVICE_HOME))
-		return false;
-	const Vector home = SafeGroundNear(V.home.x, V.home.z, 45.0f);
-	Goto(h, home, kTACTICS_PRIORITY);
-	TrackServiceTrip(h);
-	TrackRetreatTrip(h);
-	VrvLog("Tactics: team %d unit %d goes home for %s, no pod serves it (hp %.0f%%, ammo %.0f%%)", Team, h,
-		hurt ? "repair" : "ammo", 100.0f * GetHealth(h), 100.0f * ammo);
-	return true;
+	if(V.hasHome && (DistanceXZ(at, V.home) > kSERVICE_HOME))
+	{
+		Vector target = V.home;
+		const Handle threat = NearestHostile(Team, at, 360.0f, false);
+		if((threat != 0) && IsAround(threat))
+		{
+			const Vector tp = Pos(threat);
+			const float dx = V.home.x - tp.x, dz = V.home.z - tp.z;
+			const float len = sqrtf(dx * dx + dz * dz);
+			if(len > 1.0f)
+			{
+				target.x += (dx / len) * 35.0f;
+				target.z += (dz / len) * 35.0f;
+			}
+		}
+		const Vector home = SafeGroundNear(target.x, target.z, 45.0f);
+		Goto(h, home, kTACTICS_PRIORITY);
+		TrackServiceTrip(h);
+		TrackRetreatTrip(h);
+		VrvLog("Tactics: team %d unit %d goes home for %s, no pod serves it (hp %.0f%%, ammo %.0f%%)", Team, h,
+			hurt ? "repair" : "ammo", 100.0f * GetHealth(h), 100.0f * ammo);
+		return true;
+	}
+	if(hurt)
+	{
+		// Already near home or home is gone: look for a friendly service truck,
+		// else pull 220 m directly away from the attacker/nearest hostile.
+		Handle bestTruck = 0;
+		float bestTruckDist = 450.0f;
+		for(int i = 0; i < m_NumThings; ++i)
+		{
+			const Thing &T = m_Things[i];
+			if((T.team != Team) || (T.kind != K_ECON) || !T.mobile || T.constructor || (T.health < 0.3f) || !IsAround(T.h))
+				continue;
+			char tcls[64] = "";
+			if(!GetObjInfo(T.h, Get_GOClass, tcls) || (!IsClass(tcls, "CLASS_SERVICE") && !IsClass(tcls, "CLASS_SERVICEH")))
+				continue;
+			const float d = DistanceXZ(at, T.pos);
+			if((d > 30.0f) && (d < bestTruckDist))
+			{
+				bestTruckDist = d;
+				bestTruck = T.h;
+			}
+		}
+		if(bestTruck != 0)
+		{
+			Goto(h, Pos(bestTruck), kTACTICS_PRIORITY);
+			TrackServiceTrip(h);
+			TrackRetreatTrip(h);
+			VrvLog("Tactics: team %d unit %d retreats to service truck %d, %.0f m off (hp %.0f%%)", Team, h,
+				bestTruck, bestTruckDist, 100.0f * GetHealth(h));
+			return true;
+		}
+		Handle threat = NearestHostile(Team, at, 320.0f, false);
+		if(threat == 0)
+		{
+			const Handle shooter = GetWhoShotMe(h);
+			if((shooter != 0) && IsAround(shooter) && IsAlive2(shooter) && Hostile(Team, GetTeamNum(shooter)))
+				threat = shooter;
+		}
+		if((threat != 0) && IsAround(threat))
+		{
+			const Vector tp = Pos(threat);
+			const float dx = at.x - tp.x, dz = at.z - tp.z;
+			const float len = sqrtf(dx * dx + dz * dz);
+			const float ux = (len > 1.0f) ? (dx / len) : -V.dir.x;
+			const float uz = (len > 1.0f) ? (dz / len) : -V.dir.z;
+			const Vector want(at.x + ux * 220.0f, at.y, at.z + uz * 220.0f);
+			Vector away;
+			if(!GroundFor(want, away, 25.0f))
+				away = SafeGroundNear(want.x, want.z, 55.0f);
+			if(DistanceXZ(at, away) > 35.0f)
+			{
+				Goto(h, away, kTACTICS_PRIORITY);
+				TrackServiceTrip(h);
+				TrackRetreatTrip(h);
+				VrvLog("Tactics: team %d unit %d disengages %.0f m away from %d (hp %.0f%%)", Team, h,
+					DistanceXZ(at, away), threat, 100.0f * GetHealth(h));
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 // T-972b: a construction rig with nothing to do heals itself. Building is
@@ -1985,11 +2082,13 @@ void CpuTactics::RepairIdleRigs(void)
 }
 
 // Low-HP retreat for free/AIP-controlled enemy combat craft: when hull drops
-// below 38% in combat or away from base, try pocket service or pull back to a
-// repair pod / home base instead of fighting to the death.
+// below 38% anywhere on the battlefield, try pocket service or pull back to a
+// repair pod / service bay / home base / away from attackers, and keep the
+// retreat locked against AIP/AiDispatch re-attack until hull recovers >= 55%.
 void CpuTactics::RetreatWoundedUnits(void)
 {
 	constexpr float kRetreatHealth = 0.38f;
+	constexpr float kRecoverHealth = 0.55f;
 	std::vector<int> indices;
 	for(int i = 0; i < m_NumThings; ++i)
 	{
@@ -2000,19 +2099,28 @@ void CpuTactics::RetreatWoundedUnits(void)
 		const Handle h = T.h;
 		if(!IsAround(h) || !IsAlive2(h) || IsPlayer(h) || Owns(h))
 			continue;
-		if(GetHealth(h) >= kRetreatHealth)
+		const float hp = GetHealth(h);
+		const bool tracked = std::find(m_RetreatTrips.begin(), m_RetreatTrips.end(), h) != m_RetreatTrips.end();
+		if((hp >= kRetreatHealth) && !(tracked && (hp < kRecoverHealth)))
 			continue;
 		const int cmd = GetCurrentCommand(h);
 		if((cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD))
+		{
+			TrackRetreatTrip(h);
 			continue;
-		if((cmd == CMD_GO) && (std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) != m_ServiceTrips.end()))
-			continue;
+		}
 		const TeamView &V = m_View[T.team];
-		const bool inDanger = Harassed(h) || (HostileCombatNear(T.team, T.pos, 260.0f) > 0);
-		const bool awayFromHome = V.hasHome && (DistanceXZ(T.pos, V.home) > kSERVICE_HOME);
-		if(!inDanger && !awayFromHome)
-			continue;
-		if((cmd == CMD_GO) && V.hasHome && (DistanceXZ(GetCurrentCommandWhere(h), V.home) <= kSERVICE_HOME))
+		const bool inDanger = Harassed(h) || (NearestHostile(T.team, T.pos, 280.0f, false) != 0);
+		if((cmd == CMD_GO) && tracked)
+		{
+			// Already fleeing smoothly: don't restart its route (keeps RetreatBoost
+			// continuous), unless it reached its destination while still under fire.
+			const Vector dest = GetCurrentCommandWhere(h);
+			if(DistanceXZ(T.pos, dest) > 30.0f || !inDanger)
+				continue;
+		}
+		const bool safeAtHome = !inDanger && V.hasHome && (DistanceXZ(T.pos, V.home) <= kSERVICE_HOME);
+		if(safeAtHome)
 			continue;
 		indices.push_back(i);
 	}
@@ -2033,7 +2141,8 @@ void CpuTactics::RetreatWoundedUnits(void)
 			continue;
 		if(SendForService(T.team, h, taken, numTaken))
 		{
-			if(std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) == m_ServiceTrips.end())
+			if(vrv::pocket::HasCharges(h) &&
+				std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) == m_ServiceTrips.end())
 				m_ServiceTrips.push_back(h);
 		}
 	}
@@ -2070,13 +2179,16 @@ void CpuTactics::PublishRetreatTrips(void)
 		if((team <= 0) || (team >= MAX_TEAMS) || !m_TeamOn[team])
 			continue;
 		const int cmd = GetCurrentCommand(h);
-		if((cmd != CMD_GO) && (cmd != CMD_GET_REPAIR) && (cmd != CMD_GET_RELOAD) && (cmd != CMD_NONE))
-			continue;
+		const float hp = GetHealth(h);
 		const float maxAmmo = GetMaxAmmo(h), ammo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
-		const bool needs = (GetHealth(h) < 0.92f) || ((maxAmmo > 0.0f) && (ammo < 0.80f));
-		if(!needs)
+		const bool activelyMoving = (cmd == CMD_GO) || (cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD);
+		const bool stillWounded = hp < 0.55f;
+		const bool needs = (hp < 0.92f) || ((maxAmmo > 0.0f) && (ammo < 0.80f));
+		if(!stillWounded && (!activelyMoving || !needs))
 			continue;
 		kept.push_back(h);
+		if(!activelyMoving)
+			continue;
 		vrv::retreatboost::TripGoal tg;
 		tg.seq = static_cast<std::uint32_t>(h) & 0xfffffu;
 		const Handle who = GetCurrentWho(h);

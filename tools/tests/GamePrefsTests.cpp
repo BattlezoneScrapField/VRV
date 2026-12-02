@@ -116,38 +116,69 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 383 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0,
-		"release settings inventory includes Form, Paths and Routes pages and existing combat and cockpit controls");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 436 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0 && LineOf("goto3d.ring") >= 0 && LineOf("pulse.on") >= 0,
+		"release settings inventory includes Form, Paths, Routes and 3DMark pages and existing combat and cockpit controls");
 	for(const char* key : {"formation.shape","formation.spacing","formation.columns","formation.slope",
 		"formation.search","formation.footprint","formation.facing","formation.places","formation.marker",
-		"formation.paths","formation.targets"}) {
+		"formation.mshape","formation.mcolor","formation.malpha","formation.paths","formation.targets",
+		"pulse.on","pulse.color","pulse.size","pulse.alpha","pulse.ms"}) {
 		const int line = LineOf(key);
 		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 17,
-			"formation settings belong to the live Form page");
+			"formation and click-pulse settings belong to the live Form page");
 	}
 	for(const char* key : {"path.show","path.color","path.sat","path.alpha","path.width","path.style","path.rate",
-		"path.end","path.endsize","path.endcolor","path.endalpha","path.move","path.attack","path.queued",
+		"path.end","path.endsize","path.endcolor","path.endalpha","path.targetend","path.tgendcol","path.move","path.attack","path.queued",
 		"path.ringidle","path.combat","path.service","path.scav","path.builders","path.buildpaths",
 		"path.pool","path.rings","path.attackring","path.followring","path.buildring","path.poolring",
-		"path.scavring","path.ringcolor","path.ringalpha","path.ringsize","path.allies","path.idlealpha"}) {
+		"path.scavring","path.ringstyle","path.ringw","path.ringanim","path.ringcolor","path.atkcol","path.ringalpha","path.ringsize","path.allies","path.idlealpha"}) {
 		const int line = LineOf(key);
 		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 18,
 			"path settings belong to their own live Paths page");
 	}
+	{
+		// Mirrored master toggles stay bidirectionally synchronized across Sat / Form / Paths.
+		Values linked;
+		linked["formation.targets"] = 0.0f;
+		SyncLinked(linked, "formation.targets");
+		Check(ValueOf(linked, LineOf("path.rings")) == 0.0f, "turning Form > Target rings Off sets Paths > All rings Off");
+		linked["path.rings"] = 1.0f;
+		SyncLinked(linked, "path.rings");
+		Check(ValueOf(linked, LineOf("formation.targets")) == 1.0f, "turning Paths > All rings Picked sets Form > Target rings On");
+		linked["formation.paths"] = 0.0f;
+		SyncLinked(linked, "formation.paths");
+		Check(ValueOf(linked, LineOf("path.show")) == 0.0f, "turning Form > Direct paths Off sets Paths > Show paths Off");
+		linked["sat.qpath"] = 0.0f;
+		SyncLinked(linked, "sat.qpath");
+		Check(ValueOf(linked, LineOf("path.queued")) == 0.0f, "turning Sat > Queue paths Off sets Paths > Queued paths Off");
+		linked.erase("path.queued");
+		SyncLinked(linked, "path.queued");
+		Check(ValueOf(linked, LineOf("sat.qpath")) == 1.0f, "restoring Paths > Queued paths On restores Sat > Queue paths On");
+	}
 	for(const char* key : {"rroute.show","rroute.map","rroute.cockpit","rroute.style","rroute.color","rroute.alpha",
 		"rroute.width","rroute.dash","rroute.gap","rroute.cdash","rroute.cgap","rroute.clift",
 		"rroute.mark","rroute.mshape","rroute.mcolor","rroute.malpha","rroute.msize","rroute.mwidth","rroute.cmsize",
-		"rroute.move","rroute.attack","rroute.build","rroute.pool","rroute.goto3d","rroute.goto3dsize"}) {
+		"rroute.move","rroute.attack","rroute.build","rroute.pool","rroute.calpha","rroute.cmcolor","rroute.idlea"}) {
 		const int line = LineOf(key);
 		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 19,
 			"radar route settings belong to their own live Routes page");
+	}
+	for(const char* key : {"rroute.goto3d","goto3d.scope","rroute.goto3dsize","goto3d.alpha","goto3d.idlea",
+		"goto3d.color","goto3d.dscale","goto3d.anim","goto3d.animspd","goto3d.ring","goto3d.ringr","goto3d.ringw",
+		"goto3d.ringcol","goto3d.glow","goto3d.glowa","goto3d.glowcol","goto3d.lift","goto3d.beam","goto3d.beamcol",
+		"goto3d.beamh","goto3d.beama","goto3d.cross","goto3d.crosscol","goto3d.crosssz",
+		"goto3d.arrow","goto3d.arrowcol","goto3d.arrowsz","goto3d.arrowy","goto3d.icon","goto3d.iconsz",
+		"goto3d.icony","goto3d.icona","goto3d.icontint","goto3d.label","goto3d.labelcol","goto3d.labelsz",
+		"goto3d.labely","goto3d.labelbg"}) {
+		const int line = LineOf(key);
+		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 20,
+			"3D Go To marker settings belong to their own live 3DMark page");
 	}
 	for(const char* key : {"ragdoll.pilot","ragdoll.walker","ragdoll.pilotkick","ragdoll.walkerkick"})
 		Check(LineOf(key)<0,"experimental ragdoll settings stay out of the release menu");
 	{
 		// The Races page: a palette for each race, the HUD page editing the
 		// picked one, and the race played last giving a mission its palette.
-		Check(kPAGES == 20 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
+		Check(kPAGES == 21 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
 			kLINES[LineOf("race.hud")].page == 12 && LineOf("race.3.on") >= 0, "the Races page offers a palette for each of the four races");
 		Values v;
 		Check(RaceEdited(v) == -1 && PlayRace(v) == -1 && SameLook(LookOf(v), LookOf(Values())), "the Races page is off: the player's own palette is edited and played");

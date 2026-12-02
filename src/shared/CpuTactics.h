@@ -114,6 +114,8 @@ public:
 	void Execute(int Turn, int TPS);
 	// True for a unit in one of the operations (AiDispatch leaves it alone).
 	bool Owns(Handle h) const;
+	// True while a wounded/low-ammo unit is on an active tactics retreat/service trip.
+	bool IsRetreating(Handle h) const;
 	int CountOps(int Team, int Type) const;
 
 	// After the APC block: written always, read when AiDispatch saw "TC".
