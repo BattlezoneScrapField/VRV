@@ -691,10 +691,31 @@ int main(){
     PublishOverlayState(direct,1);
     Check(!overlayPath(UNIT_UTILITY,80,85),"the Build targets switch hides the builder's upgrade site");
     livePrefs.erase("path.buildpaths");
+    // Explicit Form > Formation marks (with 3DMark Off) draws committed formation seats in their own green.
+    livePrefs["rroute.goto3d"] = 0;
+    livePrefs["formation.places"] = 1;
     vrv::marker::submitted.clear();
     RenderWaypointOverlays();
     Check(hasColor(0.20f,1.0f,0.30f)&&hasColor(1.0f,0.08f,0.06f)&&hasColor(1.0f,0.83f,0.22f)&&hasColor(1.0f,0.86f,0.28f),
           "committed places, allied attack targets, reserved pools and their scavengers have distinct colors");
+    // With 3DMark On, no duplicate flat formation square is emitted underneath the 3D Go To marker.
+    livePrefs["rroute.goto3d"] = 1;
+    vrv::marker::submitted.clear();
+    RenderWaypointOverlays();
+    Check(!hasColor(0.20f,1.0f,0.30f),"3D Go To marker suppresses duplicate flat formation.places pad underneath");
+    // Default (formation.places Off) + 3DMark Off + Line end Off: ALL formation units obey Line end Off.
+    livePrefs.erase("formation.places");
+    livePrefs["rroute.goto3d"] = 0;
+    livePrefs["path.end"] = 0;
+    livePrefs["path.rings"] = 0;
+    vrv::marker::submitted.clear();
+    RenderWaypointOverlays();
+    Check(!hasColor(0.20f,1.0f,0.30f),"formation units obey Paths > Line end = Off with no leftover formation squares");
+    livePrefs.erase("rroute.goto3d");
+    livePrefs.erase("path.end");
+    livePrefs.erase("path.rings");
+    vrv::marker::submitted.clear();
+    RenderWaypointOverlays();
     Check(!hasColor(0.24f,0.92f,1.0f),"an unselected follower does not mark its target");
     At<int>(kRvaSelectedUnits)=12;
     vrv::marker::submitted.clear();

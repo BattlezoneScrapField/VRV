@@ -153,6 +153,10 @@ int main(int argc, char **argv)
 		linked.erase("path.queued");
 		SyncLinked(linked, "path.queued");
 		Check(ValueOf(linked, LineOf("sat.qpath")) == 1.0f, "restoring Paths > Queued paths On restores Sat > Queue paths On");
+		linked["formation.places"] = 1.0f;
+		linked["path.end"] = 0.0f;
+		SyncLinked(linked, "path.end");
+		Check(ValueOf(linked, LineOf("formation.places")) == 0.0f, "turning Paths > Line end Off clears Form > Formation marks so formation slots obey Line end Off");
 	}
 	for(const char* key : {"rroute.show","rroute.map","rroute.cockpit","rroute.style","rroute.color","rroute.alpha",
 		"rroute.width","rroute.dash","rroute.gap","rroute.cdash","rroute.cgap","rroute.clift",

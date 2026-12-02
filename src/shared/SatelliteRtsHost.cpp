@@ -2361,27 +2361,21 @@ void __cdecl RenderWaypointOverlays() {
         vrv::marker::SetPulseStyle(ps);
     }
     const float g3dAnimSeconds = static_cast<float>(GetTickCount64() % 3600000ULL) * 0.001f;
-    if(QueryPref("formation.places", 1.0f) > 0.5f && pathLook.show != 0) {
-        const float r = (std::clamp)(QueryPref("formation.marker", 2.0f), 1.0f, 6.0f);
-        const int mShapeIdx = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mshape", 0.0f))), 0, 6);
-        // Map Form shape (0=Sqr,1=Dia,2=Cir,3=Rng,4=Hex,5=Pls,6=X) -> AppendTerrainMark style (3,1,2,6,7,4,5).
-        static constexpr int kFormShapeMap[7] = { 3, 1, 2, 6, 7, 4, 5 };
-        const int markStyle = kFormShapeMap[mShapeIdx];
-        const int mCol = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mcolor", 2.0f))), 0, 7);
-        const int mAlp = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.malpha", 82.0f))), 10, 100);
-        float formCol[4] = { 0.20f, 1.0f, 0.30f, 1.0f };
-        ApplyColourPalette(formCol, mCol, 100, mAlp);
-        for(const auto& slot : h.formationPlaces) {
-            if(!IsAround(slot.unit) || GetTeamNum(slot.unit) != team) continue;
-            if(pathLook.show == 1 && !UnitSelectedNow(h.image, slot.unit)) continue;
-            const Vec3 p = slot.destination;
-            AppendTerrainMark(mesh, texture, flags, p.x, p.z, r, markStyle, formCol, u, v);
-        }
-        if(mesh.vertexCount > 0) {
-            vrv::marker::Submit(mesh, texture, flags);
-            mesh.vertexCount = mesh.indexCount = 0;
-        }
+    const bool formMarksOn = QueryPref("formation.places", 0.0f) > 0.5f;
+    const float formMarkRadius = (std::clamp)(QueryPref("formation.marker", 2.0f), 1.0f, 6.0f);
+    const int formShapeIdx = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mshape", 0.0f))), 0, 6);
+    // Map Form shape (0=Sqr,1=Dia,2=Cir,3=Rng,4=Hex,5=Pls,6=X) -> AppendTerrainMark style (3,1,2,6,7,4,5).
+    static constexpr int kFormShapeMap[7] = { 3, 1, 2, 6, 7, 4, 5 };
+    const int formMarkStyle = kFormShapeMap[formShapeIdx];
+    const int formMarkCol = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mcolor", 2.0f))), 0, 7);
+    const int formMarkAlp = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.malpha", 82.0f))), 10, 100);
+    float formCol[4] = { 0.20f, 1.0f, 0.30f, 1.0f };
+    ApplyColourPalette(formCol, formMarkCol, 100, formMarkAlp);
+    std::set<Handle> formationUnitSet;
+    for(const auto& slot : h.formationPlaces) {
+        if(IsAround(slot.unit) && GetTeamNum(slot.unit) == team) formationUnitSet.insert(slot.unit);
     }
+    std::set<Handle> formationSlotHandled;
     if(QueryPref("formation.targets", 1.0f) > 0.5f && pathLook.rings != 0) {
         const float wave = 0.5f + 0.5f * std::sin(float(GetTickCount64() % 2200) * (6.283185307f / 2200.0f));
         const float sizeScale = static_cast<float>(pathLook.ringSize) / 100.0f;
@@ -2794,7 +2788,7 @@ void __cdecl RenderWaypointOverlays() {
             // Full customizable 3D Goto Marker at ground destinations (Ctrl+. > 3DMark).
             const bool isFinalWp = (n == up.count - 1);
             const bool g3dKindOk = (g3d.scope == 2)
-                ? (isFinalWp && wp.target == 0)
+                ? (wp.target == 0)
                 : ((g3d.scope == 1 ? true : isFinalWp) && wp.target == 0 && up.kind == OverlayUnitPath::PathNormal);
             const bool g3dUnitVis = selected || (g3d.unpickedPct > 0);
             if (drawGround && g3d.enabled && g3dKindOk && g3dUnitVis) {
@@ -2826,26 +2820,46 @@ void __cdecl RenderWaypointOverlays() {
                     if (iconTex != 0 && iconMesh.vertexCount > 0) vrv::marker::Submit(iconMesh, iconTex, flags);
                     if (labelMesh.vertexCount > 0) vrv::marker::Submit(labelMesh, texture, flags);
                 }
+                if (isFinalWp) formationSlotHandled.insert(up.unit);
             } else if (drawGround) {
                 const bool isUnitTarget = (wp.target != 0);
-                // targetEnd: 0=Mtch (pathLook.end), 1=Off, 2..7 -> AppendTerrainMark style 1..6.
-                const int endStyle = !isUnitTarget ? pathLook.end
-                    : (pathLook.targetEnd == 0 ? pathLook.end
-                       : (pathLook.targetEnd == 1 ? 0 : pathLook.targetEnd - 1));
-                if (endStyle > 0) {
-                    float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
-                    const int endCol = (isUnitTarget && pathLook.targetEndColour > 0)
-                        ? pathLook.targetEndColour : pathLook.endColour;
-                    ApplyColourPalette(endRgba, endCol, pathLook.sat, pathLook.endAlpha);
-                    endRgba[3] *= alphaBoost;
-                    const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
-                    AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, endStyle, endRgba, u, v);
+                if (!isUnitTarget && isFinalWp && up.kind == OverlayUnitPath::PathNormal && formMarksOn &&
+                    formationUnitSet.count(up.unit) != 0 && formationSlotHandled.count(up.unit) == 0) {
+                    // Explicit Form > Formation marks override replaces Paths > Line end on formation seats
+                    // without stacking two flat markers on top of each other.
+                    AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, formMarkRadius, formMarkStyle, formCol, u, v);
+                    formationSlotHandled.insert(up.unit);
+                } else {
+                    // targetEnd: 0=Sam (pathLook.end), 1=Off, 2..7 -> AppendTerrainMark style 1..6.
+                    const int endStyle = !isUnitTarget ? pathLook.end
+                        : (pathLook.targetEnd == 0 ? pathLook.end
+                           : (pathLook.targetEnd == 1 ? 0 : pathLook.targetEnd - 1));
+                    if (endStyle > 0) {
+                        float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
+                        const int endCol = (isUnitTarget && pathLook.targetEndColour > 0)
+                            ? pathLook.targetEndColour : pathLook.endColour;
+                        ApplyColourPalette(endRgba, endCol, pathLook.sat, pathLook.endAlpha);
+                        endRgba[3] *= alphaBoost;
+                        const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
+                        AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, endStyle, endRgba, u, v);
+                    }
                 }
             }
             prev = goal;
         }
         if (radRoute && (radRoute->count >= 2 || radRoute->hasDest)) {
             ++radarSnap.count;
+        }
+    }
+    // Optional fallback: if Direct paths is Off while Form > Formation marks is explicitly On
+    // (and 3DMark is Off), still show the committed formation seat pads.
+    if (formMarksOn && pathLook.show != 0 && !g3d.enabled && !directPaths) {
+        for (const auto& slot : h.formationPlaces) {
+            if (!IsAround(slot.unit) || GetTeamNum(slot.unit) != team) continue;
+            if (formationSlotHandled.count(slot.unit) != 0) continue;
+            if (pathLook.show == 1 && !UnitSelectedNow(h.image, slot.unit)) continue;
+            const Vec3 p = slot.destination;
+            AppendTerrainMark(mesh, texture, flags, p.x, p.z, formMarkRadius, formMarkStyle, formCol, u, v);
         }
     }
     vrv::radarroutes::Publish(radarSnap);
