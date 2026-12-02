@@ -18,10 +18,11 @@ namespace vrv { namespace maproutes {
 constexpr DWORD kCallSiteRva     = 0x1a8e54;
 constexpr DWORD kOriginalDrawRva = 0x1a7bb9;
 constexpr DWORD kWorldToMapRva   = 0x1a91c1;
+constexpr DWORD kMapScaleYRva    = 0x828104;
 constexpr DWORD kDrawLine2DRva   = 0x280574;
 constexpr DWORD kClipStructRva   = 0x48d88c;
 
-// Pure white & pure bright green (R==B so identical in both ARGB and ABGR).
+// Default pure white & bright green (ARGB).
 constexpr std::uint32_t kRouteWhite = 0xFFFFFFFFu;
 constexpr std::uint32_t kDestGreen  = 0xFF20FF20u;
 
@@ -68,6 +69,10 @@ class Adapter {
         const auto orig = reinterpret_cast<OrigFn>(self->image_ + kOriginalDrawRva);
         orig();
 
+        radarroutes::Settings set{};
+        radarroutes::CopySettings(set);
+        if (!set.mapOn || set.showMode == 0) return;
+
         radarroutes::Snapshot snap{};
         radarroutes::Copy(snap);
         if (snap.count <= 0) return;
@@ -75,10 +80,15 @@ class Adapter {
         void *clip = *reinterpret_cast<void *const *>(self->image_ + kClipStructRva);
         if (!clip || reinterpret_cast<std::uintptr_t>(clip) < 0x10000u) return;
 
-        static thread_local std::vector<gotomarker::Line2D> dashes;
-        static thread_local std::vector<gotomarker::Line2D> crosses;
-        dashes.clear();
-        crosses.clear();
+        static thread_local std::vector<gotomarker::Line2D> rawSegs;
+        static thread_local std::vector<gotomarker::Line2D> thickSegs;
+        static thread_local std::vector<gotomarker::Line2D> marks;
+
+        const float dashPx = static_cast<float>((std::clamp)(set.mapDash, 2, 24));
+        const float gapPx  = static_cast<float>((std::clamp)(set.mapGap, 1, 20));
+        const float markPx = static_cast<float>((std::clamp)(set.mapMarkPx, 2, 14));
+        const int lineW    = (std::clamp)(set.mapWidth, 1, 5);
+        const int markW    = (std::clamp)(set.mapMarkWidth, 1, 4);
 
         float px[radarroutes::kMaxPoints]{};
         float py[radarroutes::kMaxPoints]{};
@@ -92,27 +102,31 @@ class Adapter {
                 py[i] = xy[1];
             }
             if (n >= 2) {
-                gotomarker::BuildDashedPolyline2D(px, py, n, 6.0f, 4.5f, dashes);
+                rawSegs.clear();
+                thickSegs.clear();
+                gotomarker::BuildStyledPolyline2D(px, py, n, set.lineStyle, dashPx, gapPx, rawSegs);
+                float lineRgba[4]{};
+                radarroutes::ResolveRgba(set.lineColor, rt.kind, false, set.lineAlpha, lineRgba);
+                const std::uint32_t col = radarroutes::PackArgb(lineRgba);
+                for (const auto &seg : rawSegs) {
+                    gotomarker::PushThickLine2D(seg.x1, seg.y1, seg.x2, seg.y2, lineW, thickSegs);
+                }
+                for (const auto &seg : thickSegs) {
+                    DrawClippedLine2D(self->image_, clip, col, seg.x1, seg.y1, seg.x2, seg.y2);
+                }
             }
-            if (rt.hasDest) {
+            if (set.destMark && rt.hasDest) {
                 float dxy[2]{};
                 WorldToMap(self->image_, rt.destX, rt.destZ, dxy);
-                gotomarker::BuildPlusCross2D(dxy[0], dxy[1], 4.5f, crosses);
+                marks.clear();
+                gotomarker::BuildMarker2D(dxy[0], dxy[1], markPx, set.markShape, markW, marks);
+                float markRgba[4]{};
+                radarroutes::ResolveRgba(set.markColor, rt.kind, true, set.markAlpha, markRgba);
+                const std::uint32_t col = radarroutes::PackArgb(markRgba);
+                for (const auto &bar : marks) {
+                    DrawClippedLine2D(self->image_, clip, col, bar.x1, bar.y1, bar.x2, bar.y2);
+                }
             }
-        }
-
-        for (const auto &seg : dashes) {
-            DrawClippedLine2D(self->image_, clip, kRouteWhite, seg.x1, seg.y1, seg.x2, seg.y2);
-            // Secondary 1px offset gives crisp visibility on high-DPI HUD scales.
-            const float dx = seg.x2 - seg.x1, dy = seg.y2 - seg.y1;
-            const bool moreHoriz = (dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy);
-            const float ox = moreHoriz ? 0.0f : 1.0f;
-            const float oy = moreHoriz ? 1.0f : 0.0f;
-            DrawClippedLine2D(self->image_, clip, kRouteWhite,
-                              seg.x1 + ox, seg.y1 + oy, seg.x2 + ox, seg.y2 + oy);
-        }
-        for (const auto &bar : crosses) {
-            DrawClippedLine2D(self->image_, clip, kDestGreen, bar.x1, bar.y1, bar.x2, bar.y2);
         }
     }
 
@@ -130,13 +144,22 @@ public:
         unsigned char *image = messages::VerifiedImage(module);
         if (!image) return false;
 
+        // WorldToMap (0x1a91c1) may already carry satmap's 5-byte E9 jump wrapper
+        // (installed right before us in DllBase.cpp); verify the unpatched body
+        // starting at +5 (`movss xmm1, [image+0x828104]`) in both cases.
         static const unsigned char kExpectedCall[5]     = { 0xe8, 0x60, 0xed, 0xff, 0xff };
         static const unsigned char kExpectedWorldToMap[5] = { 0x55, 0x8b, 0xec, 0x51, 0x51 };
         static const unsigned char kExpectedDrawLine[6] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x0c };
+        unsigned char expectedWorldBody[8] = { 0xf3, 0x0f, 0x10, 0x0d, 0, 0, 0, 0 };
+        const auto scaleY = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(image + kMapScaleYRva));
+        std::memcpy(expectedWorldBody + 4, &scaleY, 4);
+        const bool worldToMapOk = messages::Readable(image + kWorldToMapRva, 13) &&
+            (std::memcmp(image + kWorldToMapRva, kExpectedWorldToMap, 5) == 0 ||
+             image[kWorldToMapRva] == 0xe9) &&
+            std::memcmp(image + kWorldToMapRva + 5, expectedWorldBody, 8) == 0;
         if (!messages::Readable(image + kCallSiteRva, 5) ||
             std::memcmp(image + kCallSiteRva, kExpectedCall, 5) != 0 ||
-            !messages::Readable(image + kWorldToMapRva, 5) ||
-            std::memcmp(image + kWorldToMapRva, kExpectedWorldToMap, 5) != 0 ||
+            !worldToMapOk ||
             !messages::Readable(image + kDrawLine2DRva, 6) ||
             std::memcmp(image + kDrawLine2DRva, kExpectedDrawLine, 6) != 0 ||
             !messages::Readable(image + kClipStructRva, 4)) {

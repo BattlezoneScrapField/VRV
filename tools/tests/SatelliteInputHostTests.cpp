@@ -57,7 +57,7 @@ static void IFace_GetString(const char *name,char *out,int size){strcpy_s(out,(s
 static Handle GetPlayerHandle(){return 1;}
 static bool IsAround(int h){return objects.count(h)!=0;}
 #ifdef VRV_TEST_GROUND_ORDER
-enum {CMD_NONE=0,CMD_GO=3,CMD_ATTACK=4,CMD_FOLLOW=5,CMD_DROPOFF=8,CMD_UNDEPLOY=9,CMD_DEPLOY=10,CMD_DEFEND=16,CMD_BUILD=22,CMD_PATROL=23,CMD_UPGRADE=30};
+enum {CMD_NONE=0,CMD_GO=3,CMD_ATTACK=4,CMD_FOLLOW=5,CMD_FORMATION=6,CMD_DROPOFF=8,CMD_UNDEPLOY=9,CMD_DEPLOY=10,CMD_DEFEND=16,CMD_BUILD=22,CMD_PATROL=23,CMD_UPGRADE=30};
 struct NativeOrder {int command=CMD_NONE;Handle target=0;Vector point{};};
 static std::map<Handle,NativeOrder> nativeOrders;
 static bool acceptGroundOrder=false;
@@ -699,6 +699,57 @@ int main(){
     vrv::marker::submitted.clear();
     RenderWaypointOverlays();
     Check(hasColor(0.24f,0.92f,1.0f),"selecting a follower highlights its target without a Follow path");
+    // Negative BZCC handles (signed int32 with high tag bit set) must work identically
+    // to positive handles for group routes, native CMD_FORMATION wingmen, and dual builders.
+    Reset(image);
+    At<unsigned>(kRvaViewModeTable)=4;
+    At<int>(0xa8b2ecc)=1;At<int>(0xa8b5ed0)=7;
+    for(DWORD offset:{4u,12u,20u,28u})At<float>(0xa8b5ed0+offset)=0.5f;
+    const int grpUnits[4]={-588245465,-1413471552,946875097,-1811926902};
+    const Vec3 grpPos[4]={{10,0,10},{20,0,10},{30,0,10},{40,0,10}};
+    for(int i=0;i<4;++i) objects[grpUnits[i]]={1,grpPos[i],"fvscav_vsr",false,"CLASS_SCAVENGER"};
+    WaypointPlanner negPlanner;
+    Check(negPlanner.EnqueueGroup(grpUnits,grpPos,4,1,WP_FORMATION_MOVE,{120,0,160},0,false)==4,
+          "WaypointPlanner accepts negative and positive unit handles across an entire group");
+    PublishOverlayState(negPlanner,1);
+    Check(Host().overlayCount==4,"PublishOverlayState emits overlay routes for all 4 group units including negative handles");
+    vrv::marker::submitted.clear();
+    vrv::radarroutes::Clear();
+    RenderWaypointOverlays();
+    vrv::radarroutes::Snapshot snap{};
+    vrv::radarroutes::Copy(snap);
+    Check(snap.count==4,"RenderWaypointOverlays publishes radar routes for all 4 group units including negative handles");
+    // Native CMD_FORMATION wingman (negative handle) following a CMD_GO leader:
+    Reset(image);
+    At<unsigned>(kRvaViewModeTable)=4;
+    At<int>(0xa8b2ecc)=1;At<int>(0xa8b5ed0)=7;
+    for(DWORD offset:{4u,12u,20u,28u})At<float>(0xa8b5ed0+offset)=0.5f;
+    objects[-7001]={1,{10,0,10},"fvtank",false,"CLASS_WINGMAN"};
+    objects[-7002]={1,{25,0,10},"fvtank",false,"CLASS_WINGMAN"};
+    nativeOrders[-7001]={CMD_GO,0,{150,0,180}};
+    nativeOrders[-7002]={CMD_FORMATION,-7001,{-15,0,0}};
+    WaypointPlanner emptyPlanner;
+    PublishOverlayState(emptyPlanner,1);
+    Check(Host().overlayCount==2,"native CMD_FORMATION wingman shares its CMD_GO leader's route line");
+    vrv::radarroutes::Clear();
+    RenderWaypointOverlays();
+    vrv::radarroutes::Copy(snap);
+    Check(snap.count==2,"both leader and CMD_FORMATION wingman publish radar route lines");
+    // Dual builders: one positive handle and one negative handle, both ordered to build.
+    Reset(image);
+    At<unsigned>(kRvaViewModeTable)=4;
+    At<int>(0xa8b2ecc)=1;At<int>(0xa8b5ed0)=7;
+    for(DWORD offset:{4u,12u,20u,28u})At<float>(0xa8b5ed0+offset)=0.5f;
+    objects[4001]={1,{10,0,10},"fvcons_vsr",false,"CLASS_CONSTRUCTIONRIG"};
+    objects[-4002]={1,{20,0,10},"fvcons_vsr",false,"CLASS_CONSTRUCTIONRIG"};
+    nativeOrders[4001]={CMD_BUILD,0,{80,0,60}};
+    nativeOrders[-4002]={CMD_BUILD,0,{110,0,90}};
+    PublishOverlayState(emptyPlanner,1);
+    Check(Host().overlayCount==2,"both positive-handle and negative-handle builders publish build-site routes");
+    vrv::radarroutes::Clear();
+    RenderWaypointOverlays();
+    vrv::radarroutes::Copy(snap);
+    Check(snap.count==2,"both builders render and publish build-site routes regardless of handle sign");
 #endif
     vrv::marker::markerImage=nullptr;
     Check(VirtualFree(image,0,MEM_RELEASE)!=FALSE,"native data released");

@@ -21,6 +21,8 @@ inline bool IsAlias(const char* name) {
     return !_stricmp(stem,"vscoutm_vsr")||!_stricmp(stem,"vscoutm_vsr.odf");
 }
 
+inline constexpr float kBuildClearance = 1.6f;
+
 inline void LevelPose(float* pose) {
     const float length=std::hypot(pose[8],pose[10]);
     if(!std::isfinite(length)||length<0.01f)return;

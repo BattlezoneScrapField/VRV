@@ -31,6 +31,7 @@
 #include "EnginePilotSteer.h"
 #include "EnginePilotRetreat.h"
 #include "EngineMortarBike.h"
+#include "EngineRetreatBoost.h"
 #include "EngineLaserRocket.h"
 #include "EngineCrosshairSharp.h"
 #include "EngineRuntimeBoost.h"
@@ -967,6 +968,7 @@ void DLLAPI PostRun(void)
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
 	if(!vrv::maproutes::adapter.Remove()) VrvLog("Map radar routes overlay: restore unavailable");
 	vrv::radarroutes::Clear();
+	vrv::radarroutes::ResetSettings();
 	if(!vrv::mapheading::stick.Remove()) VrvLog("Map radar stick: restore unavailable");
 	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();
@@ -1000,6 +1002,8 @@ void DLLAPI PostRun(void)
 	if(!vrv::pilotsteer::adapter.Remove()) VrvLog("Pilot flick input: restore unavailable");
 	if(!vrv::pilotinput::adapter.Remove()) VrvLog("Pilot retreat input: restore unavailable");
 	if(!vrv::mortarbike::adapter.Remove()) VrvLog("Mortar bike chase adapter: restore unavailable");
+	if(!vrv::retreatboost::adapter.Remove()) VrvLog("AI veteran retreat boost: restore unavailable");
+	vrv::retreatboost::ClearManagedTrips();
 	SetClassicWreckCrashOwned(false);
 	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
 	if(!vrv::physics::nativeChunkBounce.Remove()) VrvLog("Native chunk bounce: restore unavailable");

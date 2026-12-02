@@ -4,6 +4,7 @@
 #include "EngineFrameCapture.h"
 #include "EngineFrameLayers.h"
 #include "EnginePilotRetreat.h"
+#include "EngineRetreatBoost.h"
 #include "EngineReticle.h"
 #include "MpiChatEnvelope.h"
 #include "EngineCommandCaption.h"
@@ -278,6 +279,12 @@ int main() {
     for(const auto& site:vrv::engine185::ApiSites)
         Check(vrv::pilotinput::SimRva+sizeof(vrv::pilotinput::SimBytes)<=site.rva ||
               vrv::pilotinput::SimRva>=site.rva+site.size,"pilot retreat input stays outside every verified API site");
+    for(const auto& site:vrv::engine185::ApiSites) {
+        Check(vrv::retreatboost::MoveRva+sizeof(vrv::retreatboost::MoveBytes)<=site.rva ||
+              vrv::retreatboost::MoveRva>=site.rva+site.size,"retreat boost pathfinder hook stays outside every verified API site");
+        Check(vrv::retreatboost::SimRva+sizeof(vrv::retreatboost::SimBytes)<=site.rva ||
+              vrv::retreatboost::SimRva>=site.rva+site.size,"retreat boost HoverCraft::Simulate hook stays outside every verified API site");
+    }
     for(const auto& site:vrv::engine185::ApiSites)
         for(const auto range:{std::pair<DWORD,size_t>{vrv::video::ClockRva,sizeof(vrv::video::ClockBytes)}, {vrv::video::PoseRva,sizeof(vrv::video::PoseBytes)}, {vrv::video::PaintRva,sizeof(vrv::video::PaintBytes)}, {vrv::video::frames::PresentBeforeRva,sizeof(vrv::video::frames::PresentBeforeBytes)}, {vrv::video::frames::PresentAfterRva,vrv::video::frames::PresentAfterSize}, {vrv::video::frames::ItemEnqueueRva,sizeof(vrv::video::frames::ItemEnqueueBytes)}, {vrv::video::frames::ItemBeforeRva,sizeof(vrv::video::frames::ItemBeforeBytes)}, {vrv::video::frames::ItemAfterRva,vrv::video::frames::ItemAfterSize}, {0x1b0eb8,6}, {0x1a96fc,6}, {0x1a8e08,6}, {0x199729,6}, {0x1b9e70,6}, {0x1ba92e,6}, {0x1b58e4,6}})
             Check(range.first+range.second<=site.rva || range.first>=site.rva+site.size,"video native hooks stay outside every verified API site");

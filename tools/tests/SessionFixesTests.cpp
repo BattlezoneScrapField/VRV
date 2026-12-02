@@ -4,6 +4,7 @@
 #include "TurretPriority.h"
 #include "IdleAutoDefend.h"
 #include "GotoMarker.h"
+#include "EngineMapRoutes.h"
 #include "AutoBuildLoadout.h"
 #include <cmath>
 #include <cstdio>
@@ -223,6 +224,92 @@ int main() {
             [](float, float) { return 10.0f; }, g10, s10, i10);
         Check(ok10 && s10.vertexCount < 280 && s10.indexCount < 420 && s10.indexCount == 366,
               "BuildWorldMarkerPasses fits F10 label inside MeshStorage<280, 420> without clipping");
+
+        // Styled 2D polylines, marker shapes, ARGB palette packing & live Settings store
+        {
+            std::vector<vrv::gotomarker::Line2D> solid, dot, dshDot, crossX, diam, sq;
+            vrv::gotomarker::BuildStyledPolyline2D(px, py, 3, 0, 6.0f, 5.0f, solid);
+            vrv::gotomarker::BuildStyledPolyline2D(px, py, 3, 2, 6.0f, 5.0f, dot);
+            vrv::gotomarker::BuildStyledPolyline2D(px, py, 3, 3, 6.0f, 5.0f, dshDot);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 1, 2, crossX);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 2, 2, diam);
+            vrv::gotomarker::BuildMarker2D(60.0f, 40.0f, 5.0f, 3, 2, sq);
+            Check(solid.size() == 2, "Solid style emits one segment per polyline span");
+            Check(dot.size() >= 6 && dshDot.size() >= 6, "Dot and Dash-dot styles emit patterned 2D segments");
+            Check(crossX.size() == 4 && diam.size() == 8 && sq.size() == 8,
+                  "Cross, Diamond and Square 2px destination markers emit exact bar counts");
+
+            float rgba[4]{};
+            vrv::radarroutes::ResolveRgba(5, 0, false, 100, rgba);
+            Check((vrv::radarroutes::PackArgb(rgba) & 0xFF000000u) == 0xFF000000u &&
+                  ((vrv::radarroutes::PackArgb(rgba) >> 16) & 0xFFu) == 0xFFu,
+                  "PackArgb uses BZCC native 0xAARRGGBB byte order");
+
+            vrv::radarroutes::Settings rset{};
+            rset.cockpitOn = false;
+            vrv::radarroutes::SetSettings(rset);
+            vrv::radarroutes::Settings rcopy{};
+            vrv::radarroutes::CopySettings(rcopy);
+            Check(!rcopy.cockpitOn, "radarroutes Settings round-trips cleanly");
+            std::vector<vrv::gotomarker::Line3D> suppressed;
+            vrv::gotomarker::BuildCockpitRadarRoutes(snap, 0.0f, 0.0f, 200.0f, suppressed, rcopy);
+            Check(suppressed.empty(), "cockpitOn=false suppresses cockpit radar routes");
+            vrv::radarroutes::ResetSettings();
+        }
+
+        // EngineMapRoutes::Adapter installs cleanly both before and after satmap wraps WorldToMap (0x1a91c1 -> E9)
+        {
+            unsigned char *img = static_cast<unsigned char *>(
+                VirtualAlloc(nullptr, vrv::messages::EngineImageSize, MEM_RESERVE, PAGE_NOACCESS));
+            Check(img != nullptr, "reserve mock 2.0.185 image for EngineMapRoutes");
+            for (DWORD pg : { 0u, 0x1a8000u, 0x1a9000u, 0x280000u, 0x48d000u }) {
+                Check(VirtualAlloc(img + pg, 4096, MEM_COMMIT, PAGE_EXECUTE_READWRITE) != nullptr,
+                      "commit mock EngineMapRoutes page");
+            }
+            auto *dos = reinterpret_cast<IMAGE_DOS_HEADER *>(img);
+            dos->e_magic = IMAGE_DOS_SIGNATURE;
+            dos->e_lfanew = 0x100;
+            auto *nt = reinterpret_cast<IMAGE_NT_HEADERS32 *>(img + 0x100);
+            nt->Signature = IMAGE_NT_SIGNATURE;
+            nt->FileHeader.Machine = IMAGE_FILE_MACHINE_I386;
+            nt->FileHeader.TimeDateStamp = vrv::messages::EngineTimestamp;
+            nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR32_MAGIC;
+            nt->OptionalHeader.SizeOfImage = vrv::messages::EngineImageSize;
+
+            const unsigned char callBytes[5] = { 0xe8, 0x60, 0xed, 0xff, 0xff };
+            const unsigned char w2mPrologue[5] = { 0x55, 0x8b, 0xec, 0x51, 0x51 };
+            const unsigned char drawLine[6] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x0c };
+            std::memcpy(img + vrv::maproutes::kCallSiteRva, callBytes, 5);
+            std::memcpy(img + vrv::maproutes::kWorldToMapRva, w2mPrologue, 5);
+            const unsigned char w2mOp[4] = { 0xf3, 0x0f, 0x10, 0x0d };
+            std::memcpy(img + vrv::maproutes::kWorldToMapRva + 5, w2mOp, 4);
+            const auto scaleY = static_cast<std::uint32_t>(
+                reinterpret_cast<std::uintptr_t>(img + vrv::maproutes::kMapScaleYRva));
+            std::memcpy(img + vrv::maproutes::kWorldToMapRva + 9, &scaleY, 4);
+            std::memcpy(img + vrv::maproutes::kDrawLine2DRva, drawLine, 6);
+
+            vrv::maproutes::Adapter mockAdapter;
+            Check(mockAdapter.Install(reinterpret_cast<HMODULE>(img)),
+                  "EngineMapRoutes installs on stock unpatched WorldToMap");
+            Check(mockAdapter.Remove() && std::memcmp(img + vrv::maproutes::kCallSiteRva, callBytes, 5) == 0,
+                  "EngineMapRoutes removes cleanly and restores 0x1a8e54");
+
+            // Simulate SatelliteMinimapHost wrapping WorldToMap with E9 jump first:
+            img[vrv::maproutes::kWorldToMapRva] = 0xe9;
+            img[vrv::maproutes::kWorldToMapRva + 1] = 0x12;
+            img[vrv::maproutes::kWorldToMapRva + 2] = 0x34;
+            img[vrv::maproutes::kWorldToMapRva + 3] = 0x56;
+            img[vrv::maproutes::kWorldToMapRva + 4] = 0x00;
+            Check(mockAdapter.Install(reinterpret_cast<HMODULE>(img)),
+                  "EngineMapRoutes installs cleanly even after satmap wraps WorldToMap with E9");
+            Check(mockAdapter.Remove(), "EngineMapRoutes removes cleanly after satmap-wrapped install");
+
+            // Corrupted +5 body must still be rejected:
+            img[vrv::maproutes::kWorldToMapRva + 5] = 0x90;
+            Check(!mockAdapter.Install(reinterpret_cast<HMODULE>(img)),
+                  "EngineMapRoutes rejects mismatched WorldToMap +5 body bytes");
+            VirtualFree(img, 0, MEM_RELEASE);
+        }
     }
 
     // 6. AutoBuildLoadout: "<odf>:%X" team-clone resolution preserves Factory/Recycler weapon mods

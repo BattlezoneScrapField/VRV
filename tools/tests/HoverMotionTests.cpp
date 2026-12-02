@@ -10,6 +10,10 @@
 #include "JetBoost.h"
 #include "ShieldCore.h"
 #include "NativeHover.h"
+#include "RetreatBoost.h"
+enum { CMD_NONE = 0, CMD_GET_REPAIR = 12, CMD_GET_RELOAD = 13 };
+static int fixtureCmd=0;
+static int GetCurrentCommand(Handle) {return fixtureCmd;}
 static bool nativeHoverAvailable=false;
 static float nativeAltitude=2.5f;
 static int fixtureWorld=0;
@@ -340,6 +344,24 @@ int main() {
         Check(Shield::Recharged(s,60*tps)==1.0f,"nothing to recharge: done");
         Shield::State none; Shield::Start(none,0,r);
         Check(Shield::Hit(none,25.0f,r,tps,absorbed,broke)==25.0f && !Shield::Turn(none),"no hull, no shield");
+    }
+    // Retreating Hover Aces drop to normal hover altitude instead of lifting into
+    // high-altitude combat hover so low-skimming veteran retreat boost can run.
+    {
+        HoverAces controller; Setup(controller);
+        nativeHoverAvailable = true; nativeAltitude = 12.0f;
+        controller.m_NativeBase[0] = 2.5f; controller.m_NativeOwned[0] = true;
+        controller.m_Engaged[0] = true;
+        fixtureCmd = CMD_GET_REPAIR;
+        controller.Execute(1, 10, groups);
+        Check(nativeAltitude < 12.0f, "native CMD_GET_REPAIR suppresses Hover Ace lifting so craft drops for retreat boost");
+        fixtureCmd = CMD_NONE;
+        nativeAltitude = 12.0f;
+        vrv::retreatboost::SetOrdersTrips({vrv::retreatboost::TripGoal{1u, 0.0f, 0.0f, true}});
+        controller.Execute(2, 10, groups);
+        Check(nativeAltitude < 12.0f, "managed retreat trip suppresses Hover Ace lifting");
+        vrv::retreatboost::ClearManagedTrips();
+        nativeHoverAvailable = false;
     }
     printf("PASS: %d executed network ace motion/interpolation checks\n",checks);
 }

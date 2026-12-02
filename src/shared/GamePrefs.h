@@ -70,7 +70,7 @@ enum Target { kLOOK, kTEAMS, kLIVE, kSTART, kHIT, kDAMAGE, kSCREEN, kRADAR, kRAD
 // A line's buttons: a number line's steps (added), a choice line's or a
 // switch's values (set).
 struct Set { int count; const char *labels[14]; float values[14]; };
-enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_AVX_TAD, SET_AVX_RLD, SET_AVX_BSTYLE, SET_AVX_BFILTER, SET_FORMATION_SHAPE, SET_FORMATION_FACING, SET_PATH_SHOW, SET_PATH_RULE, SET_PATH_COLOUR, SET_PATH_STYLE, SET_PATH_END, SET_GOTO_MODE, SET_COUNT };
+enum SetId { SET_HUE, SET_PERCENT, SET_RANGE, SET_MULT, SET_DECIMAL, SET_PRESET, SET_MODE, SET_SWITCH, SET_TEAMS, SET_TEAMCOLOUR, SET_SAT_PROF, SET_SAT_GRID, SET_SAT_EDGE, SET_SAT_DRAG, SET_SAT_REC, SET_HITCOLOUR, SET_HITSTROKE, SET_HITPREVIEW, SET_SAT_VIEW, SET_RADAR_STYLE, SET_RADAR_MODE, SET_RADAR_DENSITY, SET_NUMBER_SCOPE, SET_NUMBER_MOTION, SET_NUMBER_PALETTE, SET_METAL_BLEND, SET_DECAL_STEP, SET_AVX_BANNER, SET_RACE, SET_BLOOD_ON, SET_BLOOD_TARGET, SET_BLOOD_WHEN, SET_BLOOD_COLOUR, SET_BLOOD_DIR, SET_THIRD_AIM, SET_TINT_MODE, SET_RACE_BZUI, SET_RACE_ICONS, SET_RACE_TRISTATE, SET_AVX_TAD, SET_AVX_RLD, SET_AVX_BSTYLE, SET_AVX_BFILTER, SET_FORMATION_SHAPE, SET_FORMATION_FACING, SET_PATH_SHOW, SET_PATH_RULE, SET_PATH_COLOUR, SET_PATH_STYLE, SET_PATH_END, SET_GOTO_MODE, SET_RROUTE_SHOW, SET_RROUTE_MARK, SET_COUNT };
 static const Set kSETS[SET_COUNT] = {
 	{ 6, { "-90", "-10", "-1", "+1", "+10", "+90" }, { -90, -10, -1, 1, 10, 90 } },
 	{ 6, { "-50", "-10", "-1", "+1", "+10", "+50" }, { -50, -10, -1, 1, 10, 50 } },
@@ -130,6 +130,9 @@ static const Set kSETS[SET_COUNT] = {
 	{ 4, { "None", "Diam", "Circle", "Square" }, { 0, 1, 2, 3 } },
 	// Default Go To / Go To Nav engagement mode: Forced, Reactive when hit, or Attack Move.
 	{ 3, { "Forced", "React", "Attack" }, { 0, 1, 2 } },
+	// Radar routes visibility and destination marker shapes (Routes page 19).
+	{ 4, { "Off", "Paths", "Picked", "Always" }, { 0, 1, 2, 3 } },
+	{ 4, { "Plus", "Cross", "Diam", "Square" }, { 0, 1, 2, 3 } },
 };
 
 // ---- Per-race HUD colours (the Races page) ---------------------------------
@@ -541,6 +544,32 @@ static const Line kLINES[] = {
 	{ "Ring opacity %", "path.ringalpha", kNUMBER, kLIVE, 18, 1, 13, SET_PERCENT, 10, 100, 100 },
 	{ "Ring size %", "path.ringsize", kNUMBER, kLIVE, 18, 1, 14, SET_PERCENT, 25, 200, 100 },
 	{ "Allied rings", "path.allies", kSWITCH, kLIVE, 18, 1, 15, SET_SWITCH, 0, 1, 1 },
+	// The Routes page (19): Map Radar & Cockpit Radar movement lines, destination markers and 3D Go To hologram.
+	{ "Show routes", "rroute.show", kCHOICE, kLIVE, 19, 0, 0, SET_RROUTE_SHOW, 0, 3, 1 },
+	{ "Map radar", "rroute.map", kSWITCH, kLIVE, 19, 0, 1, SET_SWITCH, 0, 1, 1 },
+	{ "Cockpit radar", "rroute.cockpit", kSWITCH, kLIVE, 19, 0, 2, SET_SWITCH, 0, 1, 1 },
+	{ "Line style", "rroute.style", kCHOICE, kLIVE, 19, 0, 3, SET_PATH_STYLE, 0, 3, 1 },
+	{ "Line colour", "rroute.color", kCHOICE, kLIVE, 19, 0, 4, SET_PATH_COLOUR, 0, 7, 1 },
+	{ "Line opacity %", "rroute.alpha", kNUMBER, kLIVE, 19, 0, 5, SET_PERCENT, 10, 100, 100 },
+	{ "Map width px", "rroute.width", kNUMBER, kLIVE, 19, 0, 6, SET_PERCENT, 1, 5, 2 },
+	{ "Map dash px", "rroute.dash", kNUMBER, kLIVE, 19, 0, 7, SET_PERCENT, 2, 24, 6 },
+	{ "Map gap px", "rroute.gap", kNUMBER, kLIVE, 19, 0, 8, SET_PERCENT, 1, 20, 5 },
+	{ "Cockpit dash %", "rroute.cdash", kNUMBER, kLIVE, 19, 0, 9, SET_PERCENT, 25, 300, 100 },
+	{ "Cockpit gap %", "rroute.cgap", kNUMBER, kLIVE, 19, 0, 10, SET_PERCENT, 25, 300, 100 },
+	{ "Cockpit lift m", "rroute.clift", kNUMBER, kLIVE, 19, 0, 11, SET_PERCENT, 0, 20, 3 },
+	{ "Dest markers", "rroute.mark", kSWITCH, kLIVE, 19, 1, 0, SET_SWITCH, 0, 1, 1 },
+	{ "Marker shape", "rroute.mshape", kCHOICE, kLIVE, 19, 1, 1, SET_RROUTE_MARK, 0, 3, 0 },
+	{ "Marker colour", "rroute.mcolor", kCHOICE, kLIVE, 19, 1, 2, SET_PATH_COLOUR, 0, 7, 2 },
+	{ "Marker opac %", "rroute.malpha", kNUMBER, kLIVE, 19, 1, 3, SET_PERCENT, 10, 100, 100 },
+	{ "Map mark px", "rroute.msize", kNUMBER, kLIVE, 19, 1, 4, SET_PERCENT, 2, 14, 5 },
+	{ "Map mark w px", "rroute.mwidth", kNUMBER, kLIVE, 19, 1, 5, SET_PERCENT, 1, 4, 2 },
+	{ "Cockpit mark %", "rroute.cmsize", kNUMBER, kLIVE, 19, 1, 6, SET_PERCENT, 25, 300, 100 },
+	{ "Move routes", "rroute.move", kSWITCH, kLIVE, 19, 1, 7, SET_SWITCH, 0, 1, 1 },
+	{ "Attack routes", "rroute.attack", kSWITCH, kLIVE, 19, 1, 8, SET_SWITCH, 0, 1, 1 },
+	{ "Build routes", "rroute.build", kSWITCH, kLIVE, 19, 1, 9, SET_SWITCH, 0, 1, 1 },
+	{ "Pool routes", "rroute.pool", kSWITCH, kLIVE, 19, 1, 10, SET_SWITCH, 0, 1, 1 },
+	{ "3D GoTo mark", "rroute.goto3d", kSWITCH, kLIVE, 19, 1, 11, SET_SWITCH, 0, 1, 1 },
+	{ "3D mark size %", "rroute.goto3dsize", kNUMBER, kLIVE, 19, 1, 12, SET_PERCENT, 50, 200, 100 },
 };
 static const int kLINE_COUNT = static_cast<int>(sizeof(kLINES) / sizeof(kLINES[0]));
 static inline int LineOf(const char *key)
@@ -574,7 +603,7 @@ static inline bool IsHit(const Line &l) { return l.target == kHIT; }
 static inline bool IsChunk(const Line &l) { return !strncmp(l.key,"chunk.",6); }
 // T-812: the avionics' lines, read by AvionicsHost through LiveValue; no game variable.
 static inline bool IsAvionics(const Line &l) { return !strncmp(l.key,"avionics.",9); }
-static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8) || !strncmp(l.key,"formation.",10) || !strncmp(l.key,"path.",5); }
+static inline bool IsVrvLive(const Line &l) { return IsWave(l) || IsViewRamp(l) || IsSat(l) || IsThird(l) || IsCombatVisual(l) || IsChunk(l) || IsAvionics(l) || !strncmp(l.key,"command.",8) || !strncmp(l.key,"formation.",10) || !strncmp(l.key,"path.",5) || !strncmp(l.key,"rroute.",7); }
 // Display hardware gamma ramp (3 x 256 words for SetDeviceGammaRamp) from
 // Scene bright %, Scene contr % and Scene gamma (100%, 100%, 1.00 = stock).
 static inline void BuildGammaRamp(float brightnessPct, float contrastPct, float gamma, unsigned short ramp[3][256])
@@ -642,7 +671,7 @@ static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static const int kTHIRD_Y[13] = { 0, 16, 32, 48, 64, 98, 132, 166, 182, 198, 214, 230, 246 };
 // Pages 13, 14 and 15 keep slider rows at 31 units and compact choice/switch rows below.
 static const int kBLOOD_Y[10] = { 0, 31, 62, 93, 124, 155, 186, 218, 234, 250 };
-static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : (l.page == 16 || l.page == 18) ? 14 : kLINE); }
+static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : (l.page == 16 || l.page == 18 || l.page == 19) ? 14 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -707,7 +736,7 @@ static inline std::vector<Box> Buttons(int page)
 		out.push_back({150+i*132,kPALETTE_Y,60,kBUTTON_H,kPALETTE_SAVE+i});
 		out.push_back({212+i*132,kPALETTE_Y,60,kBUTTON_H,kPALETTE_LOAD+i});
 	}
-	for(int p = 0; p < kPAGES; ++p) out.push_back({ hudtune::TabX(p), hudtune::kTAB_Y, hudtune::kTAB_W, kBUTTON_H, kTAB_BASE + p });
+	for(int p = 0; p < kPAGES; ++p) out.push_back({ hudtune::TabX(p), hudtune::TabY(p), hudtune::kTAB_W, kBUTTON_H, kTAB_BASE + p });
 	out.push_back({ hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
     out.push_back({650,hudtune::kNOTE_Y,170,kBUTTON_H,52003});
 	return out;
@@ -1848,6 +1877,9 @@ static const char *const kPAGE_NOTES[kPAGES][3] = {
 	{ "Ground path lines: direct orders, queued Satellite waypoints, a builder's build site and a scavenger's claimed pool.",
 		"Show paths Off hides all lines; Picked draws them only for the selected units. Colours, width, style and the end marker apply live.",
 		"The switches below choose the units whose paths show. Updates per second trades smoothness for frame time (8 is the default)." },
+	{ "Map Radar and Cockpit Radar route lines and destination markers. Show routes Paths follows the Paths page; Picked or Always runs on its own.",
+		"Line style, colour, opacity, dash/gap lengths, width and marker shape/size/colour apply live on both radars without restarting.",
+		"Use the right-hand toggles to filter Move, Attack, Build and Pool routes or hide/scale the 3D holographic Go To destination marker." },
 };
 
 static inline std::string Quoted(const char *text) { return std::string("\"") + text + "\""; }
@@ -2240,6 +2272,31 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"race.ex.cursor", "Per-race Basic Cursor override: Base follows VRV Extras; Off uses VRV arrow, On uses Basic Cursor."},
 	{"race.ex.blackout", "Per-race Blackout Background override: Base follows VRV Extras; Off or On overrides it for this race."},
 	{"race.font.on", "Use this race's saved Font Tool snapshot (copied via Copy current into race); Off keeps your global fonts."},
+	{"rroute.show", "When routes draw on Map Radar and Cockpit Radar: Off, Paths (inherit Paths filters), Picked (selected units), or Always."},
+	{"rroute.map", "Draw unit route lines and destination markers on the 2D Map Radar (rotates with the Satellite minimap)."},
+	{"rroute.cockpit", "Draw unit route lines and destination markers on the 3D Cockpit Radar terrain disc."},
+	{"rroute.style", "Line pattern on Map Radar and Cockpit Radar: Solid, Dash, Dot or Dash-dot."},
+	{"rroute.color", "Route line colour on both radars. Kind colours by order type (white Move, red Attack, cyan Build, gold Pool)."},
+	{"rroute.alpha", "Opacity of route lines on Map Radar and Cockpit Radar, 10 to 100 percent."},
+	{"rroute.width", "Line thickness on the 2D Map Radar in pixels, 1 to 5 (default 2)."},
+	{"rroute.dash", "Dash length on the 2D Map Radar in pixels, 2 to 24 (default 6)."},
+	{"rroute.gap", "Gap between dashes on the 2D Map Radar in pixels, 1 to 20 (default 5)."},
+	{"rroute.cdash", "Cockpit Radar dash length scale in percent, 25 to 300 (default 100)."},
+	{"rroute.cgap", "Cockpit Radar gap length scale in percent, 25 to 300 (default 100)."},
+	{"rroute.clift", "Height of Cockpit Radar route lines above the terrain grid in metres, 0 to 20 (default 3)."},
+	{"rroute.mark", "Draw destination markers at the end of each visible route on Map Radar and Cockpit Radar."},
+	{"rroute.mshape", "Shape of radar destination markers: Plus (+), Cross (X), Diamond or Square."},
+	{"rroute.mcolor", "Colour of radar destination markers. Kind follows order type (green Move, red Attack, cyan Build, gold Pool)."},
+	{"rroute.malpha", "Opacity of radar destination markers, 10 to 100 percent."},
+	{"rroute.msize", "Half-arm size of destination markers on the 2D Map Radar in pixels, 2 to 14 (default 5)."},
+	{"rroute.mwidth", "Stroke thickness of destination markers on the 2D Map Radar in pixels, 1 to 4 (default 2)."},
+	{"rroute.cmsize", "Scale of destination markers on the 3D Cockpit Radar in percent, 25 to 300 (default 100)."},
+	{"rroute.move", "Show normal Move / Go To unit routes on Map Radar and Cockpit Radar."},
+	{"rroute.attack", "Show Attack-move and Attack target routes on Map Radar and Cockpit Radar."},
+	{"rroute.build", "Show constructor build-site routes on Map Radar and Cockpit Radar."},
+	{"rroute.pool", "Show scavenger scrap-pool routes on Map Radar and Cockpit Radar."},
+	{"rroute.goto3d", "Show the 3D holographic Go To marker (glow ring, arrow, icon and F-group label) at ground destinations."},
+	{"rroute.goto3dsize", "Scale of the 3D holographic Go To ground marker in percent, 50 to 200 (default 100)."},
 };
 static inline const char *HelpOf(const Line &line) {
 	for(const auto &h:kSETTING_HELP) if(!strcmp(line.key,h.key)) return h.text;
@@ -2394,8 +2451,8 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 		snprintf(open, sizeof(open), "\tCreateControl(\"Page%d\", \"WINDOW\")\r\n\t{\r\n\t\tPosition(0, 0);\r\n\t\tSize(%d, %d);\r\n\t\tStyle(\"TRANSPARENT\", \"INERT\");\r\n",
 			page, hudtune::kPANEL_W, kPAGE_H);
 		out += open;
-		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders","Tactical Radar systems & 3D brackets","Formation and terrain","Paths - live"};
-		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders","3D bracket tuning, TAD & HUD placement","Order markers","Units and orders shown"};
+		const char *const left[]={"","Palette / HUD parts","Teams and scene","Game behaviour","Camera and actions","Hitmarker appearance","View and distance","Half-Life edge icons","Radar lines - live","Shift+F2 - Forward view","Bulletholes - live; Weapon + Decal: their own","Floating hull numbers - live, default Off","The picked race","Colour, opacity & HP scaling - live","Pilot blood appearance - live sliders","Hit-blood spray cone - live sliders","Tactical Radar systems & 3D brackets","Formation and terrain","Paths - live","Radar routes & lines - live"};
+		const char *const right[]={"","","Sound and colour","Sound mix","Camera response","Sound and eligible targets","Smoothing and limits","Around-crosshair arrows","Full sprite / background - restart game","Shift+F3 - Chase view","Impact chips - next mission; metal holes - live","Motion and independent colours","A palette for each race","Cooldown, ref HP, dir & rules - live","Pilot blood lifetime & range - live","Spray scatter & offset - live sliders","3D bracket tuning, TAD & HUD placement","Order markers","Units and orders shown","Destination markers & filters - live"};
 		static_assert(sizeof(left)/sizeof(left[0]) == kPAGES && sizeof(right)/sizeof(right[0]) == kPAGES,
 			"every settings page has section titles");
 		out += StaticCfg("GroupLeft",0,8,400,12,left[page],nullptr,"LEFT");
@@ -2503,7 +2560,7 @@ static inline std::string PanelCfg(const std::string &radarLines = {}, const std
 	out += ButtonCfg("AllReset", kALL_RESET_X, hudtune::kSLOT_Y, kALL_RESET_W, "Reset these settings pages", PressCmd(kALL_RESET_CODE));
 	out += StaticCfg("ResetScope",380,hudtune::kSLOT_Y,440,12,"All: settings pages only. Layout and studios reset separately.",nullptr,"LEFT");
 	for(int p = 0; p < kPAGES; ++p)
-		out += ButtonCfg("T" + std::to_string(p), hudtune::TabX(p), hudtune::kTAB_Y, hudtune::kTAB_W, hudtune::kPAGE_LABELS[p], PressCmd(kTAB_BASE + p), p, hudtune::kPAGE_VAR);
+		out += ButtonCfg("T" + std::to_string(p), hudtune::TabX(p), hudtune::TabY(p), hudtune::kTAB_W, hudtune::kPAGE_LABELS[p], PressCmd(kTAB_BASE + p), p, hudtune::kPAGE_VAR);
 	out += ButtonCfg("Close", hudtune::kCLOSE_X, hudtune::kCLOSE_Y, hudtune::kCLOSE_W, "Close", std::string("Deactivate(\"") + kWINDOW + "\");");
 	return vrv::uistyle::Project(out + "}\r\n" + video::UiCfg());
 }
@@ -2527,7 +2584,7 @@ static const char *const kMENU_FILE = "vrv_shell_prefs.cfg";
 static const char *const kMENU_MADE = "vrv.prefs.menu.made";
 static const char *const kMENU_SHOWN = "vrv.prefs.menu.shown";
 static const char *const kMENU_PAGE = "vrv.prefs.menu.page";
-static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15", "VrvShellPrefs16", "VrvShellPrefs17", "VrvShellPrefs18" };
+static const char *const kMENU_WINDOWS[kPAGES] = { "", "VrvShellPrefs1", "VrvShellPrefs2", "VrvShellPrefs3", "VrvShellPrefs4", "VrvShellPrefs5", "VrvShellPrefs6", "VrvShellPrefs7", "VrvShellPrefs8", "VrvShellPrefs9", "VrvShellPrefs10", "VrvShellPrefs11", "VrvShellPrefs12", "VrvShellPrefs13", "VrvShellPrefs14", "VrvShellPrefs15", "VrvShellPrefs16", "VrvShellPrefs17", "VrvShellPrefs18", "VrvShellPrefs19" };
 static inline std::string MenuVar(int line) { return std::string("vrv.prefs.menu.") + kLINES[line].key; }
 static const char *const kMENU_VIEW_PICK = "vrv.prefs.menu.viewpick";
 // Values are leaves in native VarSys, so their saved twins need a separate
@@ -2557,26 +2614,24 @@ static inline bool IsPreset(const Line &l) { return l.set == SET_PRESET; }
 // pages there, 740 x 300): a line's name, a number's value, its radio
 // buttons or slider; page 3 has two columns. A button's frame is its Size
 // and BorderSize(4) a side (HudTuner.h), kMENU_PITCH - 2 wide.
-static const int kMENU_W = 740, kMENU_H = 300, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
+static const int kMENU_W = 740, kMENU_H = 315, kMENU_LINE = 16, kMENU_LABEL_W = 96, kMENU_VALUE_W = 44, kMENU_CONTROL_X = 146;
 static const int kMENU_COLUMN_X = 370, kMENU_SLIDER_W = 206, kMENU_BUTTON_BORDER = 4, kMENU_NOTE_Y = 214, kMENU_BOTTOM_Y = 268;
-static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE || l.set==SET_AVX_BSTYLE || l.set==SET_AVX_BFILTER || l.set==SET_FORMATION_SHAPE)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR)?26:IsPreset(l) ? 42 : 56; }
+static inline int MenuPitch(const Line &l) { return (l.set==SET_NUMBER_PALETTE || l.set==SET_METAL_BLEND || l.set==SET_RACE_ICONS)?37:(l.set==SET_NUMBER_MOTION || l.set==SET_BLOOD_TARGET || l.set==SET_BLOOD_WHEN || l.set==SET_BLOOD_DIR || l.set==SET_TINT_MODE || l.set==SET_RACE_BZUI || l.set==SET_RACE || l.set==SET_AVX_BSTYLE || l.set==SET_AVX_BFILTER || l.set==SET_FORMATION_SHAPE || l.set==SET_RROUTE_SHOW || l.set==SET_RROUTE_MARK)?45:l.set==SET_RADAR_STYLE?31:(l.set==SET_HITCOLOUR || l.set==SET_HITSTROKE || l.set==SET_PATH_COLOUR)?26:IsPreset(l) ? 42 : 56; }
 static inline int MenuX(const Line &l) { return l.column ? kMENU_COLUMN_X : 0; }
-static inline int MenuY(const Line &l) { return l.row * (l.page == 16 || l.page == 18 ? 14 : kMENU_LINE); }
-// The bottom line: back to the Play page, the pages, the page's Reset (frames
-// 73 wide on the menus' 80-unit grid).
-static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray","Tac","Form","Paths"};
-// 19 page tabs between Back and Reset: 18*33 + 32 = 626 < 682 (Reset's x),
-// and the 1-unit gap the menu overlap oracle wants stays between neighbours.
-static const int kMENU_BACK_X = 0, kMENU_TAB_X = 50, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 33, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 32;
+static inline int MenuY(const Line &l) { return l.row * (l.page == 16 || l.page == 18 || l.page == 19 ? 14 : kMENU_LINE); }
+// Two rows of up to 10 page tabs between Back and Reset: 52 + 9*62 + 60 = 670 < 682.
+static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat","Combat","Camera","Damage","Radar","3rd","Holes","Hits","Races","Blood","Pilots","Spray","Tac","Form","Paths","Routes"};
+static const int kMENU_BACK_X = 0, kMENU_TAB_X = 52, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 60, kMENU_TABS_PER_ROW = 10, kMENU_TAB_ROW_PITCH = 15;
 // The Damage, Combat, Holes, Races, Tac and Paths pages carry rows down to row 14+.
 // Their notes and footer stand lower so no row and no note share a pixel.
 static inline int MenuNoteY(int page) { return page == 16 || page == 18 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 ? kMENU_BOTTOM_Y + 20 : kMENU_BOTTOM_Y; }
+static inline int MenuNotePitch(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 ? 10 : 12; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 ? 284 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
 	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",
 	"VRV settings: a HUD palette for each race (in play: Ctrl+.)", "VRV settings: Blood & hit splatter (in play: Ctrl+.)", "VRV settings: Pilot death blood (in play: Ctrl+.)", "VRV settings: Blood spray cone (in play: Ctrl+.)", "VRV settings: Tactical Radar (in play: Ctrl+.)", "VRV settings: Formations and Orders (in play: Ctrl+.)",
-	"VRV settings: ground paths (in play: Ctrl+.)" };
+	"VRV settings: ground paths (in play: Ctrl+.)", "VRV settings: radar routes and markers (in play: Ctrl+.)" };
 static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "", "", "" },
 	{ "The next mission takes these into your profile; the HUD shows the colours from the mission after it (a restart too): the game makes its HUD",
@@ -2633,6 +2688,9 @@ static const char *const kMENU_NOTES[kPAGES][3] = {
 	{ "Ground path lines: direct orders, queued Satellite waypoints, a builder's build site and a scavenger's claimed pool.",
 		"Show paths Off hides every line; Picked draws them only for the selected units. Colour, saturation, opacity, width, style and the end marker apply live.",
 		"The switches choose the units and orders whose paths show. Update per s trades smoothness for frame time; 8 is the default. In play: Ctrl+. > Paths." },
+	{ "Map Radar and Cockpit Radar route lines and destination markers. Show routes Paths follows the Paths page; Picked or Always runs on its own.",
+		"Line style, colour, opacity, dash/gap lengths, width and marker shape/size/colour apply live on both radars without restarting.",
+		"Filter Move, Attack, Build and Pool routes or toggle and scale the 3D holographic Go To ground marker. In play: Ctrl+. > Routes." },
 };
 
 // A variable's value for the file: nine places (including million-mark limits), so the
@@ -2759,7 +2817,7 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 					out+="CreateControl(\"VrvColourPreview"+std::to_string(p)+"\", \"STATIC\") { Position(520, "+std::to_string(48+p*24)+"); Size(150, 16); Style(\"TRANSPARENT\", \"INERT\"); }\n";
 				}
 			}
-			out += MenuStatic("Note" + std::to_string(n), 0, MenuNoteY(page) + n * 12, kMENU_W, "TINY", kMENU_NOTES[page][n], nullptr, "LEFT");
+			out += MenuStatic("Note" + std::to_string(n), 0, MenuNoteY(page) + n * MenuNotePitch(page), kMENU_W, "TINY", kMENU_NOTES[page][n], nullptr, "LEFT");
 		}
 		if(page==1) {
 			out+=MenuStatic("PaletteSlots",410,164,260,"TINY","%s",kMENU_PALETTE_STATUS,"LEFT");
@@ -2770,15 +2828,17 @@ static inline std::string MenuCfg(const float value[kLINE_COUNT], const float ga
 				out+="OnEvent(\""+name+"\") { Cmd(\""+kMENU_PALETTE+" "+std::to_string(code)+"\"); }\n";
 			}
 		}
-		out += MenuButton("Back", kMENU_BACK_X, MenuBottomY(page), kMENU_BOTTOM_W, "<< Play", nullptr, 0, "Back");
+		out += MenuButton("Back", kMENU_BACK_X, MenuBottomY(page) + kMENU_TAB_ROW_PITCH, kMENU_BOTTOM_W, "<< Play", nullptr, 0, "Back");
 		out += "\t\tOnEvent(\"Back\") { " + MenuGo(page, 0) + " }\r\n";
 		for(int p = 1; p < kPAGES; ++p)
 		{
 			const std::string name = "T" + std::to_string(p);
-			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * (p - 1), MenuBottomY(page), kMENU_TAB_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
+			const int idx = p - 1;
+			const int row = idx / kMENU_TABS_PER_ROW, col = idx % kMENU_TABS_PER_ROW;
+			out += MenuButton(name, kMENU_TAB_X + kMENU_BOTTOM_PITCH * col, MenuBottomY(page) + kMENU_TAB_ROW_PITCH * row, kMENU_TAB_W, kMENU_TAB_LABELS[p], kMENU_PAGE, p, name.c_str());
 			out += "\t\tOnEvent(\"" + name + "\") { " + MenuGo(page, p) + " }\r\n";
 		}
-		out += MenuButton("Reset", kMENU_RESET_X, MenuBottomY(page), kMENU_BOTTOM_W, "Reset", nullptr, 0, "Reset");
+		out += MenuButton("Reset", kMENU_RESET_X, MenuBottomY(page) + kMENU_TAB_ROW_PITCH, kMENU_BOTTOM_W, "Reset", nullptr, 0, "Reset");
 		if(page==6) {
 			reset += " Cmd(\""+std::string(kMENU_VIEW_PICK)+" 0\");";
 			for(int i=0;i<kLINE_COUNT;++i) if(IsViewPose(kLINES[i].key))

@@ -236,5 +236,23 @@ int main(){
   Check(!gated.m_Waypoints.HasActiveQueue(1)&&calls.empty(),"HostPolicy SatelliteOrders off blocks Satellite waypoint packets and stepping in MPI");
   vrv::hostpolicy::ResetSession();network=false;
  }
+ // Signed negative 32-bit BZCC handles must work identically to positive handles in group orders.
+ {
+  Scene();
+  const Handle negA=-588245465, negB=-1413471552, posC=946875097;
+  units[negA]=Unit{};units[negA].team=1;units[negA].cls="CLASS_SCAVENGER";units[negA].pos={10,0,0};
+  units[negB]=Unit{};units[negB].team=1;units[negB].cls="CLASS_SCAVENGER";units[negB].pos={20,0,0};
+  units[posC]=Unit{};units[posC].team=1;units[posC].cls="CLASS_SCAVENGER";units[posC].pos={30,0,0};
+  UnitOrders negGroup;
+  WaypointPlanner::NetPacket pkt{};
+  pkt.op=NET_WP_REPLACE;pkt.team=1;pkt.kind=WP_MOVE;pkt.pos={1000,0,0};
+  pkt.unitCount=3;pkt.units[0]=negA;pkt.units[1]=negB;pkt.units[2]=posC;
+  negGroup.ApplyWaypointNetPacket(1,pkt);
+  Tick(negGroup,1);
+  Check(negGroup.m_Waypoints.HasActiveQueue(negA)&&negGroup.m_Waypoints.HasActiveQueue(negB)&&negGroup.m_Waypoints.HasActiveQueue(posC),
+        "ApplyWaypointNetPacket queues all group units including negative handles");
+  Check(Last(negA,CMD_GO)&&Last(negB,CMD_GO)&&Last(posC,CMD_GO),
+        "ProcessSatelliteWaypoints dispatches CMD_GO to all group units including negative handles");
+ }
  std::printf("PASS: %d production Satellite order checks.\n",checks);
 }

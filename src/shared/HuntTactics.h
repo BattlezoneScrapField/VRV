@@ -40,6 +40,12 @@ public:
 			if(member.h==h && member.repairSpot!=0 && member.repairDepot!=3) return true;
 		return false;
 	}
+	template<class Emit>
+	void ForEachRepairTrip(Emit &&emit) const {
+		for(const auto &member : m_Members)
+			if(member.h && (member.repairSpot != 0) && (member.repairDepot != 3))
+				emit(member.h, member.repairSpot, member.goal);
+	}
 
 private:
 	struct Member

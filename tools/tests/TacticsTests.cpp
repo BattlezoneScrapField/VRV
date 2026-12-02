@@ -271,6 +271,7 @@ static void ConvertHandles(Handle *h, int count) { for(int i = 0; i < count; ++i
 #include "ServiceTrip.h"
 #include "PocketService.h"
 #include "CombatEvents.h"
+#include "RetreatBoost.h"
 #include "tactics_impl.inc"
 
 // --- tests ----------------------------------------------------------------
@@ -1287,6 +1288,45 @@ int main()
 		Check(patrols >= 1 && ambushes >= 1 && raids >= 1, "a Hard computer patrols, lays an ambush and raids");
 		if(run == 0) first = orders;
 		else Check(first == orders && !orders.empty(), "the same game gives the same orders with either scan order");
+	}
+
+	// Veteran retreat boost publication: CPU service trips (even with 0 pocket
+	// charges) and ST_RETREAT operations publish their units to RetreatBoost.
+	{
+		Reset(6);
+		CpuTactics t;
+		int turn = 2000;
+		Prepare(t, CpuTactics::HARD, turn);
+		const Handle scout = craft[0];
+		world[scout].pos = Vector(900.0f, 0.0f, 900.0f);
+		world[scout].health = 0.25f;
+		// Drain pocket charges to 0 to prove retreat boost does not require pocket charges.
+		vrv::pocket::Of(scout).charges = 0;
+		Tick(t, turn);
+		Check(vrv::retreatboost::IsManagedRetreat(scout),
+			"wounded CPU craft sent for service is published for veteran retreat boost even with 0 pocket charges");
+		float gx = 0.0f, gz = 0.0f; bool hasGoal = false;
+		Check(vrv::retreatboost::LookupManagedTrip(scout, gx, gz, hasGoal) && hasGoal,
+			"CPU service retreat publishes a destination coordinate");
+		// Once repaired above threshold, it drops out of the retreat boost set.
+		world[scout].health = 1.0f;
+		Tick(t, turn);
+		Check(!vrv::retreatboost::IsManagedRetreat(scout),
+			"repaired CPU craft leaves veteran retreat boost automatically");
+		// Raid in ST_RETREAT publishes its units for veteran retreat boost.
+		t.StartRaid(CPU, t.m_View[CPU]);
+		CpuTactics::Op *raid = FirstOp(t, CpuTactics::OP_RAID);
+		Check(raid != NULL && raid->numUnits > 0, "raid created for ST_RETREAT boost test");
+		if(raid && raid->numUnits > 0)
+		{
+			const Handle raider = raid->units[0];
+			raid->stage = CpuTactics::ST_RETREAT;
+			world[raider].pos = Vector(1200.0f, 0.0f, 1200.0f);
+			Tick(t, turn);
+			Check(vrv::retreatboost::IsManagedRetreat(raider),
+				"CPU raid unit in ST_RETREAT is published for veteran retreat boost");
+		}
+		vrv::retreatboost::ClearManagedTrips();
 	}
 
 	printf("%s: %d tactics checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);

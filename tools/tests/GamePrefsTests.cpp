@@ -116,8 +116,8 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 358 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0,
-		"release settings inventory includes the Form and Paths pages and the existing combat and cockpit controls");
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 383 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0,
+		"release settings inventory includes Form, Paths and Routes pages and existing combat and cockpit controls");
 	for(const char* key : {"formation.shape","formation.spacing","formation.columns","formation.slope",
 		"formation.search","formation.footprint","formation.facing","formation.places","formation.marker",
 		"formation.paths","formation.targets"}) {
@@ -131,15 +131,23 @@ int main(int argc, char **argv)
 		"path.pool","path.rings","path.attackring","path.followring","path.buildring","path.poolring",
 		"path.scavring","path.ringcolor","path.ringalpha","path.ringsize","path.allies","path.idlealpha"}) {
 		const int line = LineOf(key);
-		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == kPAGES - 1,
+		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 18,
 			"path settings belong to their own live Paths page");
+	}
+	for(const char* key : {"rroute.show","rroute.map","rroute.cockpit","rroute.style","rroute.color","rroute.alpha",
+		"rroute.width","rroute.dash","rroute.gap","rroute.cdash","rroute.cgap","rroute.clift",
+		"rroute.mark","rroute.mshape","rroute.mcolor","rroute.malpha","rroute.msize","rroute.mwidth","rroute.cmsize",
+		"rroute.move","rroute.attack","rroute.build","rroute.pool","rroute.goto3d","rroute.goto3dsize"}) {
+		const int line = LineOf(key);
+		Check(line >= 0 && IsVrvLive(kLINES[line]) && kLINES[line].page == 19,
+			"radar route settings belong to their own live Routes page");
 	}
 	for(const char* key : {"ragdoll.pilot","ragdoll.walker","ragdoll.pilotkick","ragdoll.walkerkick"})
 		Check(LineOf(key)<0,"experimental ragdoll settings stay out of the release menu");
 	{
 		// The Races page: a palette for each race, the HUD page editing the
 		// picked one, and the race played last giving a mission its palette.
-		Check(kPAGES == 19 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
+		Check(kPAGES == 20 && LineOf("race.hud") >= 0 && LineOf("race.edit") >= 0 && kLINES[LineOf("race.edit")].set == SET_RACE &&
 			kLINES[LineOf("race.hud")].page == 12 && LineOf("race.3.on") >= 0, "the Races page offers a palette for each of the four races");
 		Values v;
 		Check(RaceEdited(v) == -1 && PlayRace(v) == -1 && SameLook(LookOf(v), LookOf(Values())), "the Races page is off: the player's own palette is edited and played");

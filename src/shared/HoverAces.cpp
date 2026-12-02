@@ -4,6 +4,8 @@
 #include "VrvPreferences.h"
 #include "NativeHover.h"
 #include "EnginePhysics.h"
+#include "RetreatBoost.h"
+#include <AiCmds.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -369,7 +371,9 @@ void HoverAces::Execute(int Turn, int TPS, const int *TeamGroup)
 			m_Engaged[a] = (GetNearestEnemy(h, true, true, (float)S.Range) != 0);
 		if(IsDeployed(h))
 		{ releaseNative(); continue; }
-		const bool lifting = m_Engaged[a] && ((t % cycle) < hover);
+		const int cmd = GetCurrentCommand(h);
+		const bool retreating = vrv::retreatboost::IsManagedRetreat(h) || (cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD);
+		const bool lifting = !retreating && m_Engaged[a] && ((t % cycle) < hover);
 		const int p = t % bob;
 		const float wave = cosf(6.28318530718f * (float)p / (float)bob);
 		float wanted = lifting ? (float)S.Height + (float)S.Bob * wave : 2.5f;
@@ -453,7 +457,9 @@ void HoverAces::PredictNative(int World, int NativeTurn)
 		const int hover=S.HoverSeconds*TPS,cycle=hover+S.RestSeconds*TPS;
 		if(cycle<=0) continue;
 		const int t=Turn+(static_cast<int>(plan.roll*99700.0f)%kOFFSET_SPREAD);
-		const bool lifting=plan.engaged && (t%cycle)<hover;
+		const int cmd=GetCurrentCommand(h);
+		const bool retreating=vrv::retreatboost::IsManagedRetreat(h) || (cmd==CMD_GET_REPAIR) || (cmd==CMD_GET_RELOAD);
+		const bool lifting=!retreating && plan.engaged && (t%cycle)<hover;
 		const int bob=kBOB_SECONDS*TPS;
 		const float wave=cosf(6.28318530718f*static_cast<float>(t%bob)/static_cast<float>(bob));
 		const float wanted=lifting?static_cast<float>(S.Height)+static_cast<float>(S.Bob)*wave:base;

@@ -2777,6 +2777,27 @@ int main() {
             "T-1025: positive repair ratio restores teamRules threshold in MPI");
         vrv::orders::teamRules={};
     }
+    // 0.4.9: RelocateIdleTurret must not undeploy, move, or drop Secure state
+    // when the best available base post is already within 60 m of the turret.
+    {
+        Reset(d);
+        Check(d.StartBaseTurret(2, 40), "idle-relocate setup: turret takes a base station");
+        const float postX = d.m_Turret[0].x, postZ = d.m_Turret[0].z;
+        objects[2].pos = Vector(postX, 0.0f, postZ);
+        objects[2].deployed = true;
+        objects[2].cmd = CMD_DEPLOY;
+        d.m_Turret[0].job = TURRET_ON_STATION;
+        d.m_Turret[0].repairSpot = 0;
+        d.m_Turret[0].fight = 0;
+        Check(!d.RelocateIdleTurret(2, 40),
+            "RelocateIdleTurret declines relocation when the best post is within 60 m");
+        Check(d.m_Turret[0].job == TURRET_ON_STATION && objects[2].cmd == CMD_DEPLOY && objects[2].deployed,
+            "declined RelocateIdleTurret leaves the stationed turret deployed with no Goto command");
+        // Move turret far behind the base (> 200 m away from front post): now it must relocate.
+        objects[2].pos = Vector(-300.0f, 0.0f, 0.0f);
+        Check(d.RelocateIdleTurret(2, 40) && d.m_Turret[0].job == TURRET_BASE_MOVING && objects[2].cmd == CMD_GO,
+            "RelocateIdleTurret relocates a backline turret when a front post is more than 60 m away");
+    }
     TestHeavyMoveFire(d,view);
 	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

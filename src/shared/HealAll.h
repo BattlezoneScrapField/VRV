@@ -87,6 +87,12 @@ public:
 	// A nearby, active Medics truck assigned to this heavy craft. Zero when
 	// it is retreating, answering a base call, or following a manual order.
 	Handle FieldMedic(Handle Patient) const;
+	template<class Emit>
+	void ForEachRetreatTruck(int Turn, Emit &&emit) const {
+		for(int t = 0; t < m_NumTrucks; ++t)
+			if(m_Truck[t].h && m_Truck[t].job && (m_Truck[t].retreatUntil > Turn))
+				emit(m_Truck[t].h, m_Truck[t].goX, m_Truck[t].goZ);
+	}
 
 	// VRV 0.1.0 saves keep the trucks in UnitOrders' own data: Export()
 	// fills those arrays before a save, Import() takes them over from a save

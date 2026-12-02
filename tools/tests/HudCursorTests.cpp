@@ -168,6 +168,29 @@ int main(){
     GuardedArrow();Check(rawRegistered,"an active native modal releases the pointer even before its cursor count rises");
     ++generation;GuardedArrow();Check(!rawRegistered,"a stale modal weak reference cannot retain input ownership");
     *reinterpret_cast<const unsigned **>(ref+4)=nullptr;
+    // Satellite view (RTS view == 4) keeps one native cursor active during normal play;
+    // Ctrl+. must remain interactive there, while still yielding to an extra cursor or modal.
+    int &curWorld=*reinterpret_cast<int *>(g_Image+menukeys::kRVA_CURRENT_WORLD);
+    unsigned &viewMode=*reinterpret_cast<unsigned *>(g_Image+menukeys::kRVA_VIEW_MODES);
+    curWorld=0;viewMode=4u;nativeCursor=1;
+    fills.clear();GuardedArrow();
+    Check(!rawRegistered && !s.nativeUI.load() && fills.size()==static_cast<size_t>(g_RunCount),
+        "Satellite RTS view's single cursor does not suspend Ctrl+. panel input or arrow");
+    Check(Event(WM_LBUTTONDOWN,40,50)==1,"Ctrl+. receives left clicks in Satellite RTS view");
+    Check(TakeClick(nx,ny,nw,nh) && nx==30 && ny==30,"Satellite RTS view click reaches the settings panel");
+    nativeCursor=2;fills.clear();GuardedArrow();
+    Check(rawRegistered && s.nativeUI.load() && fills.empty(),
+        "an extra native cursor in Satellite RTS view (Escape/dialog) yields pointer ownership");
+    nativeCursor=1;*reinterpret_cast<const unsigned **>(ref+4)=&generation;
+    *reinterpret_cast<unsigned *>(ref)=generation;
+    *reinterpret_cast<void **>(ref+8)=modal;
+    *reinterpret_cast<int *>(modal+menukeys::kOFF_FLAGS)=menukeys::kFLAG_ON;
+    fills.clear();GuardedArrow();
+    Check(rawRegistered && s.nativeUI.load() && fills.empty(),
+        "an active native modal (Alt+X Exit) still yields pointer ownership in Satellite RTS view");
+    *reinterpret_cast<const unsigned **>(ref+4)=nullptr;
+    viewMode=0u;nativeCursor=0;GuardedArrow();
+    Check(!s.nativeUI.load(),"clearing Satellite modal restores panel input");
     MouseBack(s);s.thread=123;g_Image=nullptr;registrations=0;fills.clear();
     for(int i=0;i<1000;++i)Check(Event(WM_MOUSEMOVE)==1,"foreground stationary move is consumed");
     Check(warps==0,"stationary mouse events do not warp the cursor");

@@ -61,14 +61,14 @@ int main(){editorTestRoot=fs::temp_directory_path()/("VRV-editor-reset-"+std::to
             Check((active.count("VrvHitEditor."+std::string(side)+std::to_string(i))!=0)==(i<(int)rows.size()),"only populated editor rows expose edit buttons");}
     for(int section=0;section<kEDITOR_SECTIONS;++section){E().section=section;Check(EditorRows().size()<=kEDITOR_ROWS,"reset actions and geometry fit visible rows");}
     E().profile=0;E().section=0;S().settings.size=25;S().settings.fadeOut=75;S().settings.colour[0]=5;
-    EditorClick(60,385,820,420);const Style defaults;Check(S().settings.size==defaults.size&&S().settings.fadeOut==75&&S().settings.colour[0]==5,"geometry page reset preserves colour and fade pages");
+    EditorClick(60,vrv::hudtune::kSLOT_Y+5,820,420);const Style defaults;Check(S().settings.size==defaults.size&&S().settings.fadeOut==75&&S().settings.colour[0]==5,"geometry page reset preserves colour and fade pages");
     Check(persisted==1&&fs::exists(editorTestRoot/L"VRV-hitmarkers.txt"),"page reset reaches production atomic persistence");
     auto&gun=S().settings.profiles.categories[Gun];gun.custom=true;gun.style.size=25;gun.style.fadeOut=75;
     auto&rocket=S().settings.profiles.categories[Rocket];rocket.custom=true;rocket.style.size=175;
-    E().profile=1;E().section=0;EditorClick(60,385,820,420);
+    E().profile=1;E().section=0;EditorClick(60,vrv::hudtune::kSLOT_Y+5,820,420);
     Check(S().settings.profiles.categories[Gun].style.size==defaults.size&&S().settings.profiles.categories[Gun].style.fadeOut==75,"category page reset affects only that category/page");
     Check(S().settings.profiles.categories[Rocket].style.size==175&&S().settings.fadeOut==75,"other profiles and shared style remain intact");
-    EditorClick(240,385,820,420);Check(S().settings.profiles.categories[Gun].style.fadeOut==defaults.fadeOut&&S().settings.profiles.categories[Rocket].style.size==175,"profile reset restores all selected profile pages only");
+    EditorClick(240,vrv::hudtune::kSLOT_Y+5,820,420);Check(S().settings.profiles.categories[Gun].style.fadeOut==defaults.fadeOut&&S().settings.profiles.categories[Rocket].style.size==175,"profile reset restores all selected profile pages only");
     S().settings.profiles.weapons["custom_rocket"].custom=true;S().settings.profiles.weapons["custom_rocket"].style.size=25;
     E().weapons={"custom_rocket"};E().profile=WeaponCount+1;EditorPress(3);
     Check(S().settings.profiles.weapons["custom_rocket"].style.size==defaults.size&&S().settings.profiles.categories[Rocket].style.size==175,"individual weapon reset preserves category overrides");

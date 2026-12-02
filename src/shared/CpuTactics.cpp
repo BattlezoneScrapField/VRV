@@ -6,6 +6,7 @@
 #include "ServiceTrip.h"
 #include "PocketService.h"
 #include "CombatEvents.h"
+#include "RetreatBoost.h"
 
 #include <AiCmds.h>
 
@@ -158,6 +159,8 @@ void CpuTactics::Init(void)
 	m_MaxX = m_MaxZ = 1.0e6f;
 	memset(m_View, 0, sizeof(m_View));
 	m_ServiceTrips.clear();
+	m_RetreatTrips.clear();
+	vrv::retreatboost::ClearTacticsTrips();
 }
 
 void CpuTactics::Configure(int Brain, int ScrapLevel)
@@ -1934,6 +1937,7 @@ bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken
 		if(NumTaken < MAX_OP_UNITS)
 			Taken[NumTaken++] = pod;
 		TrackServiceTrip(h);
+		TrackRetreatTrip(h);
 		VrvLog("Tactics: team %d unit %d leaves for %s at pod %d, %.0f m off (hp %.0f%%, ammo %.0f%%)", Team, h,
 			hurt ? "repair" : "ammo", pod, DistanceXZ(at, to), 100.0f * GetHealth(h), 100.0f * ammo);
 		return true;
@@ -1944,6 +1948,7 @@ bool CpuTactics::SendForService(int Team, Handle h, Handle *Taken, int &NumTaken
 	const Vector home = SafeGroundNear(V.home.x, V.home.z, 45.0f);
 	Goto(h, home, kTACTICS_PRIORITY);
 	TrackServiceTrip(h);
+	TrackRetreatTrip(h);
 	VrvLog("Tactics: team %d unit %d goes home for %s, no pod serves it (hp %.0f%%, ammo %.0f%%)", Team, h,
 		hurt ? "repair" : "ammo", 100.0f * GetHealth(h), 100.0f * ammo);
 	return true;
@@ -1974,6 +1979,7 @@ void CpuTactics::RepairIdleRigs(void)
 			continue;
 		Goto(h, Pos(pod), kTACTICS_PRIORITY);
 		TrackServiceTrip(h);
+		TrackRetreatTrip(h);
 		VrvLog("Tactics: team %d idle rig %d at %.0f%% drives to repair pod %d", T.team, h, 100.0f * GetHealth(h), pod);
 	}
 }
@@ -2039,6 +2045,92 @@ void CpuTactics::TrackServiceTrip(Handle h)
 		return;
 	if(std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) == m_ServiceTrips.end())
 		m_ServiceTrips.push_back(h);
+}
+
+void CpuTactics::TrackRetreatTrip(Handle h)
+{
+	if(h == 0)
+		return;
+	if(std::find(m_RetreatTrips.begin(), m_RetreatTrips.end(), h) == m_RetreatTrips.end())
+		m_RetreatTrips.push_back(h);
+}
+
+void CpuTactics::PublishRetreatTrips(void)
+{
+	std::vector<Handle> kept;
+	kept.reserve(m_RetreatTrips.size());
+	std::vector<vrv::retreatboost::TripGoal> published;
+	published.reserve(m_RetreatTrips.size() + MAX_OP_UNITS * 2);
+
+	for(Handle h : m_RetreatTrips)
+	{
+		if((h == 0) || !IsAround(h) || !IsAlive2(h) || IsPlayer(h))
+			continue;
+		const int team = GetTeamNum(h);
+		if((team <= 0) || (team >= MAX_TEAMS) || !m_TeamOn[team])
+			continue;
+		const int cmd = GetCurrentCommand(h);
+		if((cmd != CMD_GO) && (cmd != CMD_GET_REPAIR) && (cmd != CMD_GET_RELOAD) && (cmd != CMD_NONE))
+			continue;
+		const float maxAmmo = GetMaxAmmo(h), ammo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
+		const bool needs = (GetHealth(h) < 0.92f) || ((maxAmmo > 0.0f) && (ammo < 0.80f));
+		if(!needs)
+			continue;
+		kept.push_back(h);
+		vrv::retreatboost::TripGoal tg;
+		tg.seq = static_cast<std::uint32_t>(h) & 0xfffffu;
+		const Handle who = GetCurrentWho(h);
+		if(who && IsAround(who))
+		{
+			const Vector wp = Pos(who);
+			tg.goalX = wp.x; tg.goalZ = wp.z; tg.hasGoal = true;
+		}
+		else if(cmd == CMD_GO)
+		{
+			const Vector w = GetCurrentCommandWhere(h);
+			if(std::isfinite(w.x) && std::isfinite(w.z))
+			{
+				tg.goalX = w.x; tg.goalZ = w.z; tg.hasGoal = true;
+			}
+		}
+		else if(m_View[team].hasHome)
+		{
+			tg.goalX = m_View[team].home.x; tg.goalZ = m_View[team].home.z; tg.hasGoal = true;
+		}
+		published.push_back(tg);
+	}
+	m_RetreatTrips.swap(kept);
+
+	for(int i = 0; i < MAX_OPS; ++i)
+	{
+		const Op &O = m_Ops[i];
+		if((O.type == OP_NONE) || (O.stage != ST_RETREAT) || (O.team <= 0) || (O.team >= MAX_TEAMS))
+			continue;
+		const TeamView &V = m_View[O.team];
+		float gx = 0.0f, gz = 0.0f;
+		bool hasGoal = false;
+		if(O.step == 1)
+		{
+			gx = O.flank[0]; gz = O.flank[1]; hasGoal = true;
+		}
+		else if(V.hasHome)
+		{
+			gx = V.home.x + V.dir.x * 70.0f;
+			gz = V.home.z + V.dir.z * 70.0f;
+			hasGoal = true;
+		}
+		for(int u = 0; u < O.numUnits; ++u)
+		{
+			const Handle uh = O.units[u];
+			if(!uh || !IsAround(uh) || !IsAlive2(uh) || IsPlayer(uh))
+				continue;
+			vrv::retreatboost::TripGoal tg;
+			tg.seq = static_cast<std::uint32_t>(uh) & 0xfffffu;
+			tg.goalX = gx; tg.goalZ = gz; tg.hasGoal = hasGoal;
+			published.push_back(tg);
+		}
+	}
+	vrv::retreatboost::SetTacticsTrips(std::move(published));
 }
 
 // T-911 (PocketService.h, owner SRC-794), T-1030 (SRC-903): on its own repair
@@ -2809,6 +2901,7 @@ void CpuTactics::Execute(int Turn, int TPS)
 	for(int i = 0; i < MAX_OPS; ++i)
 		if((m_Ops[i].type != OP_NONE) && (m_Ops[i].team > 0) && (m_Ops[i].team < MAX_TEAMS))
 			Update(m_Ops[i], i, m_View[m_Ops[i].team]);
+	PublishRetreatTrips();
 	const Profile &P = ProfileOf(m_Brain);
 	if(m_Turn < P.startSeconds * m_TPS)
 		return;

@@ -99,7 +99,14 @@ bool NativeUI()
 {
 	if(!g_Image) return false;
 	__try {
-		if(*reinterpret_cast<const int *>(g_Image + menukeys::kRVA_CURSOR_COUNT) > 0) return true;
+		// Satellite view (RTS mode == 4) keeps one native mouse cursor shown during
+		// normal play; only an extra cursor requester (>1) or an active native modal
+		// (e.g. Escape / Alt+X Exit) suspends the Ctrl+. panel's pointer ownership.
+		const int world = *reinterpret_cast<const int *>(g_Image + menukeys::kRVA_CURRENT_WORLD);
+		const int safeWorld = (world >= 0 && world < 4) ? world : 0;
+		const bool inSatellite = *reinterpret_cast<const unsigned *>(g_Image + menukeys::kRVA_VIEW_MODES + safeWorld * 4) == 4u;
+		const int cursorBase = inSatellite ? 1 : 0;
+		if(*reinterpret_cast<const int *>(g_Image + menukeys::kRVA_CURSOR_COUNT) > cursorBase) return true;
 		const unsigned char *ref = g_Image + menukeys::kRVA_MODAL;
 		const unsigned *generation = *reinterpret_cast<const unsigned *const *>(ref + 4);
 		if(!generation || *generation != *reinterpret_cast<const unsigned *>(ref)) return false;

@@ -129,7 +129,7 @@ inline unsigned char *FindPriorityEnemy(unsigned char *image, unsigned char *tur
     if(!(maxRangeSq > 0.0f) || !std::isfinite(maxRangeSq)) return nullptr;
 
     const auto *turretClass = *reinterpret_cast<const unsigned char *const *>(turret + 0x478);
-    if(!turretClass) return nullptr;
+    if(!turretClass || !vrv::messages::Readable(turretClass, 0x33c0)) return nullptr;
     const int turretTeam = static_cast<int>(*reinterpret_cast<const uint32_t *>(turret + 0x2e8) & 0xfu);
     const bool turretIsCraft = CallVirtualBool0(turret, 0xcc);
     const bool checkEmptyFlag = turretIsCraft ? (*reinterpret_cast<const uint8_t *>(turretClass + 0x33bb) != 0) : true;
@@ -221,7 +221,7 @@ inline unsigned char *__cdecl PreemptCheck(unsigned char *proc, uint32_t handle,
     unsigned char *turret = *reinterpret_cast<unsigned char **>(proc + 0x34);
     if(!turret) return cur;
     const auto *turretClass = *reinterpret_cast<const unsigned char *const *>(turret + 0x478);
-    if(!turretClass) return cur;
+    if(!turretClass || !vrv::messages::Readable(turretClass, 0x33c0)) return cur;
     float rangeSq = *reinterpret_cast<const float *>(proc + rangeOff);
     const uint32_t includeMines = *reinterpret_cast<const uint8_t *>(turretClass + 0x33b1);
     const uint32_t ignoreCloak = (*reinterpret_cast<const uint8_t *>(turretClass + 0x2fc0) == 0x41u) ? 1u : 0u;

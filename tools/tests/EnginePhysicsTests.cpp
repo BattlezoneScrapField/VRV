@@ -54,6 +54,7 @@ static vrv::airroll::Input LocalAirRollInput(Handle) {
 static void ApplyAirRoll(Handle,vrv::airroll::Input,float,bool) {
     Check(false,"a synthetic engine image must not run the live Air Roll controller");
 }
+#include "RetreatBoost.h"
 #include "native_input.inc"
 static int nativeFires=0,dispatchCallbacks=0;
 static bool fixtureJet=false;

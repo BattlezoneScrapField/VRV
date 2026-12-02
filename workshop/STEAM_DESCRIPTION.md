@@ -23,12 +23,12 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.8
+VRV - Vacuum Recycler Variant 0.4.9
 ```
 ## Short description
 
 ```
-VRV 0.4.8 adds 3-way Go To modes, reliable satellite formations, working Constructor Empty Scout, AutoBuild fixes, and battle FPS optimizations. Instant Action, MPI Co-op, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
+VRV 0.4.9 preserves AutoBuild weapon loadouts (unified key F), adds 3D Go To markers and radar routes, separates RTS Shift+Click from FPS Shift+Space, and fixes turrets, idle Auto-Defend, AI retreat and FX. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
 ## Description
 
@@ -50,28 +50,20 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.4.8[/h2]
+[h2]What is new in 0.4.9[/h2]
 [list]
-[*]3-way Go To mode (Forced / React / Attack, default Attack) in Game Prefs > Sat, attack-move Go To Nav, reliable group formations on rapid re-orders, per-unit Go To arrival markers and simultaneous Destroy Hunt attacks.
-[*]Picked path visibility with role exceptions (scavengers to pools, constructors to build) and hidden zero-shield bars.
-[*]Constructor Build Empty Scout (20 scrap) works on stock/VSR constructors; AutoBuild fixes open-menu deadlocks, rally-point idle checks and spawn-tick duplicate scavengers while scavengers #2+ claim free pools.
-[*]Activated MFF / MITS magnet mines keep stock 10.5-15 s timers; battle bullet-hole draw capped to ~6 ms/frame; pre-warmed VSR/Hadean killfeed stops mid-match UI stutters; fixed animated loading logo texture.
+[*]AutoBuild preserves customized Factory/Recycler weapon loadouts and uses unified key F across every race/producer (preserving native slots 9/0).
+[*]Holographic 3D Go To markers (F1..F10), configurable Map Radar and Cockpit Radar routes/markers (new Ctrl+. > Routes page, 2-row Ctrl+. tab bar), and persistent builder build-site paths/rings.
+[*]RTS Shift+Click waypoint queue separated from FPS Shift+Space ground Go/Attack (ignoring hovered units); stabilized moving third-person reticle.
+[*]Combat-first turret targeting, empty-turret dry-fire fix with pocket/reload return, 5-min safe-idle Auto-Defend, restored Recycler free pods and full-hull low-ammo bay reload.
+[*]Low-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun FX, Recycler-matched Constructor Empty Scout buildTime and no boarding ragdoll corpse.
 [/list]
 
-[h2]From 0.4.7b / 0.4.7a / 0.4.7 / 0.4.6[/h2]
+[h2]From 0.4.8 / 0.4.7 / 0.4.6 / 0.4.5[/h2]
 [list]
-[*]Air Roll has its own heading in both Options menus and works in online Strategy, ST Capture and MPI via Game > Hotkeys > Air Roll.
-[*]CapsLock uses the Portable Service Pod. Q and E roll gently in the air. Short jumps stay below the default roll height. Adjust the keys and response in Air Roll.
-[*]Mortar Bikes fire in range. Mine-controller work is skipped for craft without dispensers.
-[*]Shell options load first. AI plans load alongside map setup. The starting recycler is preloaded and the killfeed mounts once.
-[/list]
-
-[h2]From 0.4.5[/h2]
-[list]
-[*][b]Untouchable buff & HUD bar:[/b] moving undamaged builds up to +25% speed/agility over 5 min (lighter air-glide for hovercraft); any hit resets for 30 s.
-[*][b]Portable Service Pod & Extractor aura:[/b] bottom weapon-panel row (2 charges, 60 s/15 s cooldown, then scrap fallback); upgraded extractors self-heal and trickle 2%/30 s hull & ammo within 500 m.
-[*][b]Experimental (IA Only, default Off):[/b] articulated pilot/walker death ragdolls and VRV Tactical Radar (APD/RWR/MWS/IFF/TAD/CMS, Ctrl+Alt+R).
-[*][b]AutoBuild, Hadeans & UI:[/b] live mortar ladder, green build zones, tech-locked fallback, Min scavengers, key F AutoBuild, Random Map, stabilized cockpit camera and live Races previews.
+[*][b]0.4.8:[/b] 3-way Go To mode (Forced/React/Attack), attack-move Go To Nav, reliable formations, Picked path role exceptions, Constructor Empty Scout (20 scrap), AutoBuild/scavenger fixes, stock magnet mine timers, 6 ms bullet-hole cap and pre-warmed killfeed.
+[*][b]0.4.7 / 0.4.6:[/b] Air Roll (Q/E in air, gradual height curve, online Game > Hotkeys > Air Roll), CapsLock Portable Service Pod, Mortar Bike firing, parallel loading and preloaded starting recycler.
+[*][b]0.4.5:[/b] Untouchable +25% speed/agility buff & #3932FF bar, weapon-panel Service Pod row, upgraded Extractor aura, Experimental (IA Only) Ragdoll & Tactical Radar, mortar ladder, green build zones, Min scavengers and Random Map.
 [/list]
 [img]https://i.ibb.co/My6yb7Y6/wezaof5i.png[/img]
 [h2]From 0.4.4 / 0.4.3 / 0.4.1 / 0.4.0 / 0.3.20[/h2]
@@ -93,7 +85,8 @@ Orders use the command panel; manual commands override autonomous jobs.
 [*][b]7 - Defend:[/b] guard extractors, escort scavs, patrol, intercept raiders, hit enemy economy.
 [*][b]8 - Secure Pools:[/b] capture/defend pools, flank, raid extractors; turrets auto-face enemies.
 [*][b]9 - Auto Service Pod:[/b] recycler drops pods every 5-15s when idle/funded (cap 8 nearby).
-[*][b]Space / Ctrl+Space:[/b] Reactive Go To (fight en route) / Forced Go To (ignore fire).
+[*][b]F - AutoBuild / Follow Me:[/b] unified AutoBuild hotkey for all producers/races, or Follow Me on an aimed ally.
+[*][b]Space / Ctrl+Space / Shift+Space:[/b] Reactive Go To / Forced Go To / FPS ground Go or Attack ignoring hovered units (RTS Shift+Click queues waypoints).
 [*][b]Ctrl+2 / Nav#:[/b] Forced Go To Nav without stopping to fight.
 [*][b]Slot 5 - Smart Pickup:[/b] healthiest craft in a 2+ group picks you up; rest resume work.
 [/list]
@@ -147,6 +140,15 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.4.9 - AutoBuild loadouts, 3D Go To markers, radar routes and combat fixes[/h2]
+[list]
+[*]AutoBuild loadouts & unified key F: preserves customized Factory/Recycler weapon loadouts (<odf>:%X team clones and live customCost), unifies AutoBuild on key F across all races and producers without conflicting with native slots 9/0, and validates solo-MPI AutoBuild/AutoPod toggles.
+[*]3D Go To markers, radar routes & 2-row Ctrl+. tabs: holographic 3D ground markers with F1..F10 labels, live-configurable routes and destination markers on both Map Radar and Cockpit Radar (new Ctrl+. > Routes page), 2-row bottom tab bar so all 20 Ctrl+. tabs fit cleanly, and persistent constructor build paths and rings.
+[*]Controls & camera: separates RTS Shift+Click waypoint queuing from FPS Shift+Space ground Go/Attack (ignoring hovered units, chat and closed panels) and stabilizes the moving third-person reticle.
+[*]Turrets & unit autonomy: combat-first turret targeting, no dry-firing on empty turrets, pocket-charge wait or bay reload-and-return, 5-minute safe-idle Auto-Defend (keeping stationed turrets in place), restored Recycler free service pods, and bay reload routing for full-hull low-ammo fighters.
+[*]AI, FX & fixes: veteran diagonal strafe-jump nose-down retreat boost (W+A/D+E + nose down, up to ~150% speed) for AI hovercraft retreating to heal or rearm, low-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun particle FX, Constructor Empty Scout buildTime matched to the Recycler, and no death ragdoll corpse when boarding a craft.
+[/list]
+
 [h2]VRV 0.4.8 - Satellite formations, Go To modes, AutoBuild and battle FPS[/h2]
 [list]
 [*]Satellite RTS & Go To modes: 3-way Go To mode (Forced / React / Attack, default Attack) in Game Prefs > Sat, attack-move Go To Nav, reliable group formations on rapid re-orders, per-unit Go To arrival markers, and simultaneous full-group Destroy Hunt attacks.

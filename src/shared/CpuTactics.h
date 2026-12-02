@@ -225,6 +225,8 @@ private:
 	// immediately if 0 charges remain), and stocks both back at a bay.
 	bool AiPocketService(int Team, Handle h, bool OnTrip = false);
 	void TrackServiceTrip(Handle h);
+	void TrackRetreatTrip(Handle h);
+	void PublishRetreatTrips(void);
 	void AiPocketTrips(void);
 	void PocketStock(void);
 	int ServiceUnits(Op &O);
@@ -254,6 +256,7 @@ private:
 	float m_MinX, m_MaxX, m_MinZ, m_MaxZ;
 	TeamView m_View[MAX_TEAMS];
 	std::vector<Handle> m_ServiceTrips;
+	std::vector<Handle> m_RetreatTrips;
 };
 
 #endif // CPU_TACTICS_H__

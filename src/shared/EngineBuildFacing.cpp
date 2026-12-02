@@ -177,8 +177,11 @@ bool __cdecl OrientScout(const SnapCall* call)
         const float height=call->pose[13];
         orient(call->pose);
         if(vrv::constructorscout::IsAlias(reinterpret_cast<const char*>(product+0x68))) {
+            const float ground=call->pose[13];
             vrv::constructorscout::LevelPose(call->pose);
-            if(std::isfinite(height) && height>call->pose[13]) call->pose[13]=height;
+            const float lifted=std::isfinite(ground) ? ground + vrv::constructorscout::kBuildClearance : ground;
+            if(std::isfinite(lifted))
+                call->pose[13]=(std::isfinite(height) && height>lifted) ? height : lifted;
         }
         return true;
     }

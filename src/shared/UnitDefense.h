@@ -102,6 +102,7 @@ public:
 				return true;
 		return false;
 	}
+	void CollectRetreatTrips(std::vector<std::pair<Handle, Handle>> &out) const;
 	// Perimeter job uses the existing saved turret record; slot stores its
 	// depth limit so loaded jobs retain the order's own setting. Computer
 	// turrets take it too when Computer is set (AiDispatch hands them over).
@@ -406,7 +407,7 @@ private:
 	bool IsBaseClass(const char *ObjClass) const;
 	int BaseFortifications(int Team, const Vector &Home, float Radius = 350.0f) const;
 	bool TransferRuntime(bool Loading, bool Legacy = false, bool TurretsBefore311 = false, bool SecureIntent = false);
-	bool PlaceBaseTurret(Handle h, int Deepness, bool Computer);
+	bool PlaceBaseTurret(Handle h, int Deepness, bool Computer, float MinRelocateDistance = 0.0f);
 	void RememberSecure(Handle h, int Team, int Mode);
 	void ForgetSecure(Handle h);
 	void RememberSecureTurrets(int Team, const std::vector<int> &Fresh, int Count,

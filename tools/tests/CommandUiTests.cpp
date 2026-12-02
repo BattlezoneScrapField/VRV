@@ -450,6 +450,16 @@ int main()
 		owner->ApplyTacticalInput(10);
 		Check(commands.size()>=2 && commands.back()=="control.command.item8.trigger",
 			"next turn triggers the listed empty scout slot for native placement and buildTime");
+		// Direct build-list / already-open Build submenu: no "Build" caption,
+		// slot 8 already shows Empty Scout -> triggers slot 8 directly without item3.
+		row3="Power Generator";row8="Empty Scout";
+		commands.clear();
+		owner->UpdateCommandPanel();
+		NativeCommandInput(commandCRC[1]);
+		owner->ApplyTacticalInput(10);
+		Check(commands.size()==1 && commands.front()=="control.command.item8.trigger",
+			"direct build-list rig triggers listed empty scout slot without clicking item3");
+		row3="Build";row8="";
 		// Fallback path: mod rig with all slots full (no listed empty scout) drives to
 		// level ground, waits Recycler buildTime, spends 20 scrap and spawns empty scout.
 		constructorHasListedSlot = false;

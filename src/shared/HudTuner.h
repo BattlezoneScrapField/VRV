@@ -232,25 +232,30 @@ static const int kPANEL_W = 820, kPANEL_H = 420;
 static const int kCOLUMN_X = 414, kTOP = 8, kLINE = 14, kGROUP_GAP = 6, kLEFT_GROUPS = 2;
 static const int kLABEL_W = 66, kVALUE_W = 40, kSTEP_X = 108, kSTEP_PITCH = 29, kSTEP_W = 28, kBUTTON_H = 12, kBORDER = 1;
 static const int kRESET_X = 340, kRESET_W = 60;
-static const int kHELP_Y = 300, kDEFAULT_Y = 328, kSTATUS_Y = 344, kNOTE_Y = 360, kNOTE_W = 820;
-// Saved layouts and reset scopes have a row above the navigation tabs.
-static const int kSLOT_Y = 380, kSLOT_PITCH = 136, kSLOT_LABEL_W = 46, kSLOT_W = 42;
-static const int kTAB_Y = 404, kCLOSE_X = 740, kCLOSE_Y = 404, kCLOSE_W = 80;
+static const int kHELP_Y = 298, kDEFAULT_Y = 325, kSTATUS_Y = 338, kNOTE_Y = 352, kNOTE_W = 820;
+// Saved layouts and reset scopes sit above the two navigation tab rows.
+static const int kSLOT_Y = 368, kSLOT_PITCH = 136, kSLOT_LABEL_W = 46, kSLOT_W = 42;
+static const int kTAB_ROWS = 2, kTABS_PER_ROW = 10, kTAB_TOP_Y = 386, kTAB_ROW_PITCH = 16;
+static const int kTAB_Y = 402, kCLOSE_X = 740, kCLOSE_Y = 402, kCLOSE_W = 80;
 static const int kCLOSE_CODE = -1; // the Close button's code (a step's is its press code, a Reset's its own)
 static inline int SlotX(int slot, bool save) { return (slot - 1) * kSLOT_PITCH + kSLOT_LABEL_W + (save ? 0 : kSLOT_W + 2); }
 
-// The panel's pages (T-494, T-536): tabs in the bottom line between the slots and
+// The panel's pages (T-494, T-536): two rows of tabs at the bottom left of
 // Close, the same in each page's window. Layout is this panel, the others
 // the settings panel (GamePrefs.h). A tab's code: kTAB_BASE + its page; the
 // page shown lights its tab (kPAGE_VAR).
-static const int kPAGES = 19;
-static const char *const kPAGE_LABELS[kPAGES] = { "Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd", "Holes", "Hits", "Races", "Blood", "Pilots", "Spray", "Tac", "Form", "Paths" };
+static const int kPAGES = 20;
+static const char *const kPAGE_LABELS[kPAGES] = {
+	"Layout", "HUD", "Teams", "Start", "Sat", "Combat", "Camera", "Damage", "Radar", "3rd",
+	"Holes", "Hits", "Races", "Blood", "Pilots", "Spray", "Tac", "Form", "Paths", "Routes"
+};
 static const int kTAB_BASE = 40000;
-// Page tabs followed by Close on the same reserved navigation row. Eighteen
-// tabs stay left of Close (kCLOSE_X = 740) at this pitch: 18*38 + 37 = 721.
-static const int kTAB_X = 0, kTAB_PITCH = 38, kTAB_W = 37;
+// Two rows of up to 10 page tabs left of Close (kCLOSE_X = 740): 9*73 + 71 = 728.
+static const int kTAB_X = 0, kTAB_PITCH = 73, kTAB_W = 71;
 static const char *const kPAGE_VAR = "vrv.prefs.page";
-static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * page; }
+static inline int TabRow(int page) { return page / kTABS_PER_ROW; }
+static inline int TabX(int page) { return kTAB_X + kTAB_PITCH * (page % kTABS_PER_ROW); }
+static inline int TabY(int page) { return kTAB_TOP_Y + kTAB_ROW_PITCH * TabRow(page); }
 static inline int TabOf(int code) { return code >= kTAB_BASE && code < kTAB_BASE + kPAGES ? code - kTAB_BASE : -1; }
 
 // A button: where it is and its code.
@@ -281,7 +286,7 @@ static inline std::vector<Box> Buttons()
 		out.push_back({ SlotX(slot, true), kSLOT_Y, kSLOT_W, kBUTTON_H, kSLOT_SAVE + slot });
 		out.push_back({ SlotX(slot, false), kSLOT_Y, kSLOT_W, kBUTTON_H, kSLOT_LOAD + slot });
 	}
-	for(int page = 0; page < kPAGES; ++page) out.push_back({ TabX(page), kTAB_Y, kTAB_W, kBUTTON_H, kTAB_BASE + page });
+	for(int page = 0; page < kPAGES; ++page) out.push_back({ TabX(page), TabY(page), kTAB_W, kBUTTON_H, kTAB_BASE + page });
 	out.push_back({ kCLOSE_X, kCLOSE_Y, kCLOSE_W, kBUTTON_H, kCLOSE_CODE });
     out.push_back({650,kNOTE_Y,170,kBUTTON_H,52003});
 	return out;

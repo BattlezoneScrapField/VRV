@@ -731,7 +731,7 @@ bool UnitDefense::StartBaseTurret(Handle h, int Deepness, bool Computer)
 	return true;
 }
 
-bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
+bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float MinRelocateDistance)
 {
 	if(Deepness < 10 || Deepness > 100 || !IsAround(h) || !IsAlive2(h)) return false;
 	const int team = GetTeamNum(h);
@@ -974,6 +974,8 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer)
 			h,Deepness,groundRejected,spacingRejected,routeRejected,viewRejected,preferred,maximum);
 		return false; // Preserve the prior order when no safe position exists.
 	}
+	if((MinRelocateDistance > 0.0f) && (DistanceXZ(from, place) <= MinRelocateDistance))
+		return false; // Already stationed close to the best post; keep current deployment intact.
 	Turret &T = m_Turret[index];
 	T.job=TURRET_BASE_MOVING; T.pool=base; T.slot=Deepness;
 	T.x=place.x; T.z=place.z; T.viaX=via.x; T.viaZ=via.z;
@@ -1047,6 +1049,28 @@ bool UnitDefense::ReturningToBase(Handle h) const
 {
     for(const Unit &unit:m_Unit) if(unit.h==h && unit.job && unit.role==ROLE_BASE) return true;
     return false;
+}
+
+void UnitDefense::CollectRetreatTrips(std::vector<std::pair<Handle, Handle>> &out) const
+{
+	for(int u = 0; u < m_NumUnits; ++u)
+	{
+		const Unit &U = m_Unit[u];
+		if(!U.h || !U.job) continue;
+		if((U.repairSpot != 0) || (U.state == STATE_REPAIR))
+			out.push_back(std::make_pair(U.h, U.repairSpot));
+		else if(U.role == ROLE_BASE)
+			out.push_back(std::make_pair(U.h, U.post));
+	}
+	for(int t = 0; t < m_NumTurrets; ++t)
+	{
+		const Handle th = m_Turret[t].h;
+		if(!th) continue;
+		if(m_Turret[t].job && (m_Turret[t].repairSpot != 0))
+			out.push_back(std::make_pair(th, m_Turret[t].repairSpot));
+		else if((t < static_cast<int>(m_TurretRetaliation.size())) && (m_TurretRetaliation[t].reloadState == 1))
+			out.push_back(std::make_pair(th, m_TurretRetaliation[t].reloadSpot));
+	}
 }
 
 bool UnitDefense::StartBaseReturn(Handle h)
@@ -6465,12 +6489,10 @@ bool UnitDefense::RelocateIdleTurret(Handle h, int Deepness)
 			const int pTeam = GetTeamNum(T.pool);
 			if(pTeam != team && !IsTeamAllied(team, pTeam)) return false;
 		}
-		const Turret saved = T;
-		if(StartBaseTurret(h, Deepness, false))
+		if(PlaceBaseTurret(h, Deepness, false, 60.0f))
 		{
-			if(DistanceXZ(pos, OnGround(m_Turret[idx].x, m_Turret[idx].z)) > 60.0f)
-				return true;
-			m_Turret[idx] = saved;
+			ForgetSecure(h);
+			return true;
 		}
 		return false;
 	}

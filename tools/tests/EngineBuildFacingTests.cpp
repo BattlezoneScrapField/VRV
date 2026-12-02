@@ -98,7 +98,7 @@ static const Window kProfile185[]={
     {0x17a8a2,23,{0xff,0xb7,0x10,0x17,0x00,0x00,0x8b,0x97,0x9c,0x01,0x00,0x00,0x8d,0x8e,0x40,0x09,0x00,0x00,0xe8,0xaa,0x61,0x0f,0x00}},
 };
 
-static void __fastcall OrientFixture(float* pose) { pose[0] = 1.0f; }
+static void __fastcall OrientFixture(float* pose) { pose[0] = 1.0f; pose[13] = 0.0f; }
 static void __fastcall SnapFixture(float* pose) { pose[12] = 16.0f; pose[14] = 32.0f; }
 static bool CallSnap(void* entry, float* pose, const void* product, const void* rig, const void* ediArg)
 {
@@ -144,9 +144,17 @@ static void TestScoutPlacement(unsigned char* fake)
         CHECK(CallSnap(call,pose,product,rig,ediArg));
         CHECK(pose[0] == 1.0f && pose[12] == 17.5f && pose[14] == 29.25f);
         strcpy_s(reinterpret_cast<char*>(product+0x68),16,"evrvscoutv");
-        pose[8]=0.0f; pose[9]=-0.6f; pose[10]=0.8f; pose[13]=2.25f;
+        pose[8]=0.0f; pose[9]=-0.6f; pose[10]=0.8f; pose[13]=0.0f;
         CHECK(CallSnap(call,pose,product,rig,ediArg));
-        CHECK(pose[5]==1.0f && pose[9]==0.0f && pose[10]==1.0f && pose[13]==2.25f);
+        CHECK(pose[5]==1.0f && pose[9]==0.0f && pose[10]==1.0f &&
+              std::fabs(pose[13] - vrv::constructorscout::kBuildClearance) < 0.001f);
+        // Repeated call on already-lifted build pose must be idempotent (no double-lift).
+        CHECK(CallSnap(call,pose,product,rig,ediArg));
+        CHECK(std::fabs(pose[13] - vrv::constructorscout::kBuildClearance) < 0.001f);
+        // Elevated surface higher than ground+clearance stays preserved.
+        pose[13]=3.25f;
+        CHECK(CallSnap(call,pose,product,rig,ediArg));
+        CHECK(pose[13]==3.25f);
         strcpy_s(reinterpret_cast<char*>(product+0x68),16,"ebgt2g_vsr");
         CHECK(CallSnap(call,pose,product,rig,ediArg));
         CHECK(pose[12] == 16.0f && pose[14] == 32.0f);

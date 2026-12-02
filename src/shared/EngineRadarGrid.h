@@ -141,6 +141,9 @@ inline std::uint16_t* LineIndices(const unsigned char* image,int* first,int* han
 inline bool SubmitRadarRoutes(unsigned char* image,float cellsPerMetre) {
     using VertexRoom=bool(__fastcall*)(int);
     using Unlock=void(__fastcall*)(int);
+    radarroutes::Settings settings{};
+    radarroutes::CopySettings(settings);
+    if(!settings.cockpitOn||settings.showMode==0) return false;
     radarroutes::Snapshot snap{};
     radarroutes::Copy(snap);
     if(snap.count<=0) return false;
@@ -150,7 +153,7 @@ inline bool SubmitRadarRoutes(unsigned char* image,float cellsPerMetre) {
     if(!std::isfinite(centre[0])||!std::isfinite(centre[1])||!std::isfinite(centre[2])||
        !std::isfinite(scale)||scale<=0||!std::isfinite(radius)||radius<=1.0f) return false;
     static thread_local std::vector<gotomarker::Line3D> lines;
-    gotomarker::BuildCockpitRadarRoutes(snap,centre[0],centre[2],radius,lines,1024);
+    gotomarker::BuildCockpitRadarRoutes(snap,centre[0],centre[2],radius,lines,settings,1024);
     if(lines.empty()) return false;
     const int numLines=static_cast<int>(lines.size());
     const int numVerts=numLines*2;
@@ -159,10 +162,11 @@ inline bool SubmitRadarRoutes(unsigned char* image,float cellsPerMetre) {
     int firstVertex=0,vertexBuffer=0,firstIndex=0,indexBuffer=0;
     auto* vertices=LineVerticesCount(image,numVerts,&firstVertex,&vertexBuffer);
     if(!vertices||!vertexBuffer) return false;
-    auto groundY=[image,cellsPerMetre](float wx,float wz) {
+    const float lift=static_cast<float>((std::clamp)(settings.cockpitLiftM,0,20));
+    auto groundY=[image,cellsPerMetre,lift](float wx,float wz) {
         const float y=GroundHeight(image,static_cast<int>(std::floor(wx*cellsPerMetre+0.5f)),
             static_cast<int>(std::floor(wz*cellsPerMetre+0.5f)));
-        return std::isfinite(y)?y+2.5f:2.5f;
+        return std::isfinite(y)?y+lift:lift;
     };
     for(int i=0;i<numLines;++i) {
         const auto& l=lines[static_cast<size_t>(i)];

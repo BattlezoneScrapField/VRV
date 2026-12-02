@@ -13,7 +13,7 @@ namespace vrv {
 // (EngineRadarGrid.h). Never read by simulation logic.
 namespace radarroutes {
 
-static constexpr int kMaxRoutes = 64;
+static constexpr int kMaxRoutes = 128;
 static constexpr int kMaxPoints = 40;
 
 struct Route {
@@ -33,6 +33,70 @@ struct Snapshot {
     Route routes[kMaxRoutes]{};
 };
 
+// Live presentation settings edited on Ctrl+. > Routes (GamePrefs page 19).
+struct Settings {
+    int  showMode       = 1;   // 0=Off, 1=Paths (inherit), 2=Picked, 3=Always
+    bool mapOn          = true;
+    bool cockpitOn      = true;
+    int  lineStyle      = 1;   // 0=Solid, 1=Dash, 2=Dot, 3=DshDot
+    int  lineColor      = 1;   // 0=Kind, 1=Wht, 2=Grn, 3=Cyn, 4=Yel, 5=Red, 6=Org, 7=Pur
+    int  lineAlpha      = 100; // 10..100 %
+    int  mapWidth       = 2;   // 1..5 px
+    int  mapDash        = 6;   // 2..24 px
+    int  mapGap         = 5;   // 1..20 px
+    int  cockpitDashPct = 100; // 25..300 %
+    int  cockpitGapPct  = 100; // 25..300 %
+    int  cockpitLiftM   = 3;   // 0..20 m
+    bool destMark       = true;
+    int  markShape      = 0;   // 0=Plus (+), 1=Cross (X), 2=Diam (<>), 3=Square ([])
+    int  markColor      = 2;   // 0=Kind, 1=Wht, 2=Grn, 3=Cyn, 4=Yel, 5=Red, 6=Org, 7=Pur
+    int  markAlpha      = 100; // 10..100 %
+    int  mapMarkPx      = 5;   // 2..14 px
+    int  mapMarkWidth   = 2;   // 1..4 px
+    int  cockpitMarkPct = 100; // 25..300 %
+    bool moveOn         = true;
+    bool attackOn       = true;
+    bool buildOn        = true;
+    bool poolOn         = true;
+    bool goto3dOn       = true;
+    int  goto3dSizePct  = 100; // 50..200 %
+};
+
+inline void ResolveRgba(int colorIndex, int routeKind, bool isMarker, int alphaPct, float out[4]) {
+    static constexpr float kPalette[8][3] = {
+        { 1.00f, 1.00f, 1.00f }, // 0: Kind (handled below)
+        { 0.98f, 0.99f, 1.00f }, // 1: Wht
+        { 0.16f, 1.00f, 0.28f }, // 2: Grn
+        { 0.20f, 0.94f, 1.00f }, // 3: Cyn
+        { 1.00f, 0.90f, 0.20f }, // 4: Yel
+        { 1.00f, 0.24f, 0.20f }, // 5: Red
+        { 1.00f, 0.56f, 0.14f }, // 6: Org
+        { 0.78f, 0.36f, 1.00f }, // 7: Pur
+    };
+    const int idx = (colorIndex >= 0 && colorIndex <= 7) ? colorIndex : 1;
+    if (idx == 0) {
+        if (routeKind == 1)      { out[0] = 1.00f; out[1] = 0.24f; out[2] = 0.20f; }
+        else if (routeKind == 2) { out[0] = 0.20f; out[1] = 0.94f; out[2] = 1.00f; }
+        else if (routeKind == 3) { out[0] = 1.00f; out[1] = 0.86f; out[2] = 0.22f; }
+        else if (isMarker)       { out[0] = 0.16f; out[1] = 1.00f; out[2] = 0.28f; }
+        else                     { out[0] = 0.98f; out[1] = 0.99f; out[2] = 1.00f; }
+    } else {
+        out[0] = kPalette[idx][0];
+        out[1] = kPalette[idx][1];
+        out[2] = kPalette[idx][2];
+    }
+    const float a = static_cast<float>((std::clamp)(alphaPct, 10, 100)) * 0.01f;
+    out[3] = a;
+}
+
+inline std::uint32_t PackArgb(const float rgba[4]) {
+    const auto toByte = [](float c) -> std::uint32_t {
+        const float clamped = (std::clamp)(c, 0.0f, 1.0f);
+        return static_cast<std::uint32_t>(std::floor(clamped * 255.0f + 0.5f)) & 0xFFu;
+    };
+    return (toByte(rgba[3]) << 24) | (toByte(rgba[0]) << 16) | (toByte(rgba[1]) << 8) | toByte(rgba[2]);
+}
+
 inline std::mutex &Mutex() {
     static std::mutex m;
     return m;
@@ -40,6 +104,11 @@ inline std::mutex &Mutex() {
 
 inline Snapshot &Store() {
     static Snapshot s;
+    return s;
+}
+
+inline Settings &SettingsStore() {
+    static Settings s;
     return s;
 }
 
@@ -56,6 +125,21 @@ inline void Copy(Snapshot &out) {
 inline void Clear() {
     std::lock_guard<std::mutex> lock(Mutex());
     Store().count = 0;
+}
+
+inline void SetSettings(const Settings &settings) {
+    std::lock_guard<std::mutex> lock(Mutex());
+    SettingsStore() = settings;
+}
+
+inline void CopySettings(Settings &out) {
+    std::lock_guard<std::mutex> lock(Mutex());
+    out = SettingsStore();
+}
+
+inline void ResetSettings() {
+    std::lock_guard<std::mutex> lock(Mutex());
+    SettingsStore() = Settings{};
 }
 
 } // namespace radarroutes
@@ -361,7 +445,8 @@ template<class Height>
 inline bool BuildWorldMarkerPasses(vrv::marker::Point center, vrv::marker::Point camera,
                                    int groupSlot, float alphaScale, bool hasIconTexture,
                                    float u, float v, Height height,
-                                   Mesh &groundMesh, Mesh &skyMesh, IconMesh &iconMesh) {
+                                   Mesh &groundMesh, Mesh &skyMesh, IconMesh &iconMesh,
+                                   float sizeScale = 1.0f) {
     groundMesh.vertexCount = groundMesh.indexCount = 0;
     skyMesh.vertexCount = skyMesh.indexCount = 0;
     iconMesh.vertexCount = iconMesh.indexCount = 0;
@@ -372,7 +457,8 @@ inline bool BuildWorldMarkerPasses(vrv::marker::Point center, vrv::marker::Point
     if (!std::isfinite(groundY)) return false;
     float rx = 1.0f, rz = 0.0f, dist = 60.0f;
     HorizontalRight({ center.x, groundY, center.z }, camera, rx, rz, dist);
-    const float scale = (std::clamp)(dist * 0.017f, 0.85f, 3.6f);
+    const float mult = (std::clamp)(std::isfinite(sizeScale) ? sizeScale : 1.0f, 0.5f, 2.0f);
+    const float scale = (std::clamp)(dist * 0.017f, 0.85f, 3.6f) * mult;
     const float ringRadius = 4.6f * scale;
 
     AppendGlowDisc(groundMesh, center.x, center.z, ringRadius, alphaScale, u, v, height);
@@ -398,11 +484,27 @@ struct Line2D {
     float x1, y1, x2, y2;
 };
 
-inline void BuildDashedPolyline2D(const float *px, const float *py, int count,
-                                  float dashPx, float gapPx,
+inline void BuildStyledPolyline2D(const float *px, const float *py, int count,
+                                  int style, float dashPx, float gapPx,
                                   std::vector<Line2D> &out) {
-    if (!px || !py || count < 2 || !(dashPx > 0.5f) || !(gapPx >= 0.0f)) return;
-    const float period = dashPx + gapPx;
+    if (!px || !py || count < 2) return;
+    if (style == 0) {
+        for (int i = 0; i + 1 < count; ++i) {
+            const float ax = px[i], ay = py[i], bx = px[i + 1], by = py[i + 1];
+            if (!std::isfinite(ax) || !std::isfinite(ay) || !std::isfinite(bx) || !std::isfinite(by))
+                continue;
+            const float dx = bx - ax, dy = by - ay;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            if (!(len > 0.25f) || len > 16384.0f) continue;
+            out.push_back({ ax, ay, bx, by });
+        }
+        return;
+    }
+    const float safeDash = (style == 2) ? (std::max)(1.5f, (std::min)(dashPx * 0.35f, 3.0f)) : (std::max)(1.0f, dashPx);
+    const float safeGap  = (std::max)(1.0f, gapPx);
+    const float dotLen   = (std::max)(1.5f, (std::min)(safeDash * 0.35f, 3.0f));
+    const bool  dashDot  = (style == 3);
+    const float period   = dashDot ? (safeDash + safeGap + dotLen + safeGap) : (safeDash + safeGap);
     float phase = 0.0f;
     for (int i = 0; i + 1 < count; ++i) {
         const float ax = px[i], ay = py[i], bx = px[i + 1], by = py[i + 1];
@@ -419,26 +521,83 @@ inline void BuildDashedPolyline2D(const float *px, const float *py, int count,
                 phase = std::fmod(phase, period);
                 if (phase < 0.0f) phase += period;
             }
-            if (phase < dashPx) {
-                const float remDash = dashPx - phase;
-                const float step = (std::min)(remDash, len - pos);
-                if (step > 0.35f) {
-                    out.push_back({ ax + ux * pos, ay + uy * pos,
-                                    ax + ux * (pos + step), ay + uy * (pos + step) });
-                }
-                const float nextPos = pos + step;
-                if (nextPos <= pos) break;
-                pos = nextPos;
-                phase = (step >= remDash - 1e-4f) ? dashPx : (phase + step);
+            float nextBoundary = period;
+            bool on = false;
+            if (phase < safeDash) {
+                on = true;
+                nextBoundary = safeDash;
+            } else if (!dashDot) {
+                on = false;
+                nextBoundary = period;
+            } else if (phase < safeDash + safeGap) {
+                on = false;
+                nextBoundary = safeDash + safeGap;
+            } else if (phase < safeDash + safeGap + dotLen) {
+                on = true;
+                nextBoundary = safeDash + safeGap + dotLen;
             } else {
-                const float remGap = period - phase;
-                const float step = (std::min)(remGap, len - pos);
-                const float nextPos = pos + step;
-                if (nextPos <= pos) break;
-                pos = nextPos;
-                phase = (step >= remGap - 1e-4f) ? 0.0f : (phase + step);
+                on = false;
+                nextBoundary = period;
             }
+            const float rem = nextBoundary - phase;
+            const float step = (std::min)(rem, len - pos);
+            if (on && step > 0.35f) {
+                out.push_back({ ax + ux * pos, ay + uy * pos,
+                                ax + ux * (pos + step), ay + uy * (pos + step) });
+            }
+            const float nextPos = pos + step;
+            if (nextPos <= pos) break;
+            pos = nextPos;
+            phase = (step >= rem - 1e-4f) ? (nextBoundary >= period - 1e-4f ? 0.0f : nextBoundary) : (phase + step);
         }
+    }
+}
+
+inline void BuildDashedPolyline2D(const float *px, const float *py, int count,
+                                  float dashPx, float gapPx,
+                                  std::vector<Line2D> &out) {
+    if (!(dashPx > 0.5f) || !(gapPx >= 0.0f)) return;
+    BuildStyledPolyline2D(px, py, count, 1, dashPx, gapPx, out);
+}
+
+inline void PushThickLine2D(float x1, float y1, float x2, float y2, int widthPx, std::vector<Line2D> &out) {
+    const int w = (std::clamp)(widthPx, 1, 5);
+    const float dx = x2 - x1, dy = y2 - y1;
+    const bool moreHoriz = (dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy);
+    const float ox = moreHoriz ? 0.0f : 1.0f;
+    const float oy = moreHoriz ? 1.0f : 0.0f;
+    static constexpr float kOffsets[5] = { 0.0f, 1.0f, -1.0f, 2.0f, -2.0f };
+    for (int k = 0; k < w; ++k) {
+        const float o = kOffsets[k];
+        out.push_back({ x1 + ox * o, y1 + oy * o, x2 + ox * o, y2 + oy * o });
+    }
+}
+
+inline void BuildMarker2D(float cx, float cy, float armPx, int shape, int widthPx, std::vector<Line2D> &out) {
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !(armPx > 0.5f)) return;
+    const int w = (std::clamp)(widthPx, 1, 4);
+    if (shape == 1) {
+        // Cross ('X')
+        const float d = armPx * 0.78f;
+        PushThickLine2D(cx - d, cy - d, cx + d, cy + d, w, out);
+        PushThickLine2D(cx - d, cy + d, cx + d, cy - d, w, out);
+    } else if (shape == 2) {
+        // Diamond ('<>')
+        PushThickLine2D(cx, cy - armPx, cx + armPx, cy, w, out);
+        PushThickLine2D(cx + armPx, cy, cx, cy + armPx, w, out);
+        PushThickLine2D(cx, cy + armPx, cx - armPx, cy, w, out);
+        PushThickLine2D(cx - armPx, cy, cx, cy - armPx, w, out);
+    } else if (shape == 3) {
+        // Square ('[]')
+        const float d = armPx * 0.85f;
+        PushThickLine2D(cx - d, cy - d, cx + d, cy - d, w, out);
+        PushThickLine2D(cx + d, cy - d, cx + d, cy + d, w, out);
+        PushThickLine2D(cx + d, cy + d, cx - d, cy + d, w, out);
+        PushThickLine2D(cx - d, cy + d, cx - d, cy - d, w, out);
+    } else {
+        // Plus ('+')
+        PushThickLine2D(cx - armPx, cy, cx + armPx, cy, w, out);
+        PushThickLine2D(cx, cy - armPx, cx, cy + armPx, w, out);
     }
 }
 
@@ -491,17 +650,36 @@ inline bool ClipSegmentToCircle(float ax, float az, float bx, float bz,
 
 inline void BuildCockpitRadarRoutes(const radarroutes::Snapshot &snap,
                                     float centreX, float centreZ, float radius,
-                                    std::vector<Line3D> &out, int maxLines = 1536) {
+                                    std::vector<Line3D> &out,
+                                    const radarroutes::Settings &settings,
+                                    int maxLines = 1536) {
     out.clear();
-    if (snap.count <= 0 || !(radius > 1.0f)) return;
+    if (snap.count <= 0 || !(radius > 1.0f) || !settings.cockpitOn || settings.showMode == 0) return;
     const float clipR = radius * 0.96f;
-    const float dashM = (std::max)(6.0f, radius * 0.048f);
-    const float gapM  = (std::max)(4.5f, radius * 0.036f);
-    const float period = dashM + gapM;
-    const float crossArm = (std::max)(6.0f, radius * 0.045f);
+    const float dashScale = static_cast<float>((std::clamp)(settings.cockpitDashPct, 25, 300)) * 0.01f;
+    const float gapScale  = static_cast<float>((std::clamp)(settings.cockpitGapPct, 25, 300)) * 0.01f;
+    const float markScale = static_cast<float>((std::clamp)(settings.cockpitMarkPct, 25, 300)) * 0.01f;
+    const int style = (std::clamp)(settings.lineStyle, 0, 3);
+    const float baseDashM = (std::max)(6.0f, radius * 0.048f) * dashScale;
+    const float dashM = (style == 2) ? (std::max)(2.5f, baseDashM * 0.35f) : baseDashM;
+    const float gapM  = (std::max)(3.0f, radius * 0.036f) * gapScale;
+    const float dotM  = (std::max)(2.5f, baseDashM * 0.35f);
+    const bool dashDot = (style == 3);
+    const float period = dashDot ? (dashM + gapM + dotM + gapM) : (dashM + gapM);
+    const float crossArm = (std::max)(4.0f, radius * 0.045f * markScale);
+
+    auto pushClipped = [&](float x1, float z1, float x2, float z2, const float rgba[4]) {
+        if (static_cast<int>(out.size()) >= maxLines) return;
+        float ox1 = 0, oz1 = 0, ox2 = 0, oz2 = 0;
+        if (ClipSegmentToCircle(x1, z1, x2, z2, centreX, centreZ, clipR, ox1, oz1, ox2, oz2)) {
+            out.push_back({ ox1, oz1, ox2, oz2, rgba[0], rgba[1], rgba[2], rgba[3] });
+        }
+    };
 
     for (int r = 0; r < snap.count && static_cast<int>(out.size()) < maxLines; ++r) {
         const auto &rt = snap.routes[r];
+        float lineRgba[4]{};
+        radarroutes::ResolveRgba(settings.lineColor, rt.kind, false, settings.lineAlpha, lineRgba);
         float phase = 0.0f;
         for (int i = 0; i + 1 < rt.count && static_cast<int>(out.size()) < maxLines; ++i) {
             const float ax = rt.x[i], az = rt.z[i], bx = rt.x[i + 1], bz = rt.z[i + 1];
@@ -511,6 +689,10 @@ inline void BuildCockpitRadarRoutes(const radarroutes::Snapshot &snap,
             float cx1 = 0, cz1 = 0, cx2 = 0, cz2 = 0;
             if (!ClipSegmentToCircle(ax, az, bx, bz, centreX, centreZ, clipR, cx1, cz1, cx2, cz2)) {
                 phase += len;
+                continue;
+            }
+            if (style == 0) {
+                out.push_back({ cx1, cz1, cx2, cz2, lineRgba[0], lineRgba[1], lineRgba[2], lineRgba[3] });
                 continue;
             }
             const float ux = dx / len, uz = dz / len;
@@ -525,47 +707,74 @@ inline void BuildCockpitRadarRoutes(const radarroutes::Snapshot &snap,
                     segPhase = std::fmod(segPhase, period);
                     if (segPhase < 0.0f) segPhase += period;
                 }
+                float nextBoundary = period;
+                bool on = false;
                 if (segPhase < dashM) {
-                    const float remDash = dashM - segPhase;
-                    const float step = (std::min)(remDash, endDist - pos);
-                    if (step > 0.5f) {
-                        out.push_back({
-                            ax + ux * pos, az + uz * pos,
-                            ax + ux * (pos + step), az + uz * (pos + step),
-                            0.96f, 0.98f, 1.0f, 0.94f
-                        });
-                    }
-                    const float nextPos = pos + step;
-                    if (nextPos <= pos) break;
-                    pos = nextPos;
-                    segPhase = (step >= remDash - 1e-4f) ? dashM : (segPhase + step);
+                    on = true;
+                    nextBoundary = dashM;
+                } else if (!dashDot) {
+                    on = false;
+                    nextBoundary = period;
+                } else if (segPhase < dashM + gapM) {
+                    on = false;
+                    nextBoundary = dashM + gapM;
+                } else if (segPhase < dashM + gapM + dotM) {
+                    on = true;
+                    nextBoundary = dashM + gapM + dotM;
                 } else {
-                    const float remGap = period - segPhase;
-                    const float step = (std::min)(remGap, endDist - pos);
-                    const float nextPos = pos + step;
-                    if (nextPos <= pos) break;
-                    pos = nextPos;
-                    segPhase = (step >= remGap - 1e-4f) ? 0.0f : (segPhase + step);
+                    on = false;
+                    nextBoundary = period;
                 }
+                const float rem = nextBoundary - segPhase;
+                const float step = (std::min)(rem, endDist - pos);
+                if (on && step > 0.5f) {
+                    out.push_back({
+                        ax + ux * pos, az + uz * pos,
+                        ax + ux * (pos + step), az + uz * (pos + step),
+                        lineRgba[0], lineRgba[1], lineRgba[2], lineRgba[3]
+                    });
+                }
+                const float nextPos = pos + step;
+                if (nextPos <= pos) break;
+                pos = nextPos;
+                segPhase = (step >= rem - 1e-4f) ? (nextBoundary >= period - 1e-4f ? 0.0f : nextBoundary) : (segPhase + step);
             }
             phase = std::fmod(phase + len, period);
             if (phase < 0.0f) phase += period;
         }
-        if (rt.hasDest && static_cast<int>(out.size()) + 2 <= maxLines) {
+        if (settings.destMark && rt.hasDest && static_cast<int>(out.size()) + 4 <= maxLines) {
             const float dx = rt.destX - centreX, dz = rt.destZ - centreZ;
             if (dx * dx + dz * dz <= clipR * clipR) {
-                float x1, z1, x2, z2;
-                if (ClipSegmentToCircle(rt.destX - crossArm, rt.destZ, rt.destX + crossArm, rt.destZ,
-                                        centreX, centreZ, clipR, x1, z1, x2, z2)) {
-                    out.push_back({ x1, z1, x2, z2, 0.16f, 1.0f, 0.28f, 1.0f });
-                }
-                if (ClipSegmentToCircle(rt.destX, rt.destZ - crossArm, rt.destX, rt.destZ + crossArm,
-                                        centreX, centreZ, clipR, x1, z1, x2, z2)) {
-                    out.push_back({ x1, z1, x2, z2, 0.16f, 1.0f, 0.28f, 1.0f });
+                float markRgba[4]{};
+                radarroutes::ResolveRgba(settings.markColor, rt.kind, true, settings.markAlpha, markRgba);
+                if (settings.markShape == 1) {
+                    const float d = crossArm * 0.78f;
+                    pushClipped(rt.destX - d, rt.destZ - d, rt.destX + d, rt.destZ + d, markRgba);
+                    pushClipped(rt.destX - d, rt.destZ + d, rt.destX + d, rt.destZ - d, markRgba);
+                } else if (settings.markShape == 2) {
+                    pushClipped(rt.destX, rt.destZ - crossArm, rt.destX + crossArm, rt.destZ, markRgba);
+                    pushClipped(rt.destX + crossArm, rt.destZ, rt.destX, rt.destZ + crossArm, markRgba);
+                    pushClipped(rt.destX, rt.destZ + crossArm, rt.destX - crossArm, rt.destZ, markRgba);
+                    pushClipped(rt.destX - crossArm, rt.destZ, rt.destX, rt.destZ - crossArm, markRgba);
+                } else if (settings.markShape == 3) {
+                    const float d = crossArm * 0.85f;
+                    pushClipped(rt.destX - d, rt.destZ - d, rt.destX + d, rt.destZ - d, markRgba);
+                    pushClipped(rt.destX + d, rt.destZ - d, rt.destX + d, rt.destZ + d, markRgba);
+                    pushClipped(rt.destX + d, rt.destZ + d, rt.destX - d, rt.destZ + d, markRgba);
+                    pushClipped(rt.destX - d, rt.destZ + d, rt.destX - d, rt.destZ - d, markRgba);
+                } else {
+                    pushClipped(rt.destX - crossArm, rt.destZ, rt.destX + crossArm, rt.destZ, markRgba);
+                    pushClipped(rt.destX, rt.destZ - crossArm, rt.destX, rt.destZ + crossArm, markRgba);
                 }
             }
         }
     }
+}
+
+inline void BuildCockpitRadarRoutes(const radarroutes::Snapshot &snap,
+                                    float centreX, float centreZ, float radius,
+                                    std::vector<Line3D> &out, int maxLines = 1536) {
+    BuildCockpitRadarRoutes(snap, centreX, centreZ, radius, out, radarroutes::Settings{}, maxLines);
 }
 
 } // namespace gotomarker

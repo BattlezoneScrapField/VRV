@@ -159,10 +159,13 @@ for ($s = 1; $s -le (Layout 'kSLOTS'); $s++) {
 	Button "Save$s" ($x0 + $slotLabel) $slotY $slotW 'Save' @("Cmd($(Q "$press $($slotSave + $s)"));")
 	Button "Load$s" ($x0 + $slotLabel + $slotW + 2) $slotY $slotW 'Load' @("Cmd($(Q "$press $($slotLoad + $s)"));")
 }
-# The pages' tabs (HudTuner.h kPAGES): this is Layout, the page shown is lit.
+# The pages' tabs (HudTuner.h kPAGES): two rows left of Close; this is Layout, the page shown is lit.
 $tabX = Layout 'kTAB_X'; $tabPitch = Layout 'kTAB_PITCH'; $tabW = Layout 'kTAB_W'; $tabBase = Layout 'kTAB_BASE'
+$tabTopY = Layout 'kTAB_TOP_Y'; $tabRowPitch = Layout 'kTAB_ROW_PITCH'; $tabsPerRow = Layout 'kTABS_PER_ROW'
 for ($p = 0; $p -lt $pages.Count; $p++) {
-	Button "T$p" ($tabX + $tabPitch * $p) (Layout 'kTAB_Y') $tabW $pages[$p] @("Cmd($(Q "$press $($tabBase + $p)"));") $p $pageVar
+	$row = [int][math]::Floor($p / $tabsPerRow)
+	$col = $p % $tabsPerRow
+	Button "T$p" ($tabX + $tabPitch * $col) ($tabTopY + $tabRowPitch * $row) $tabW $pages[$p] @("Cmd($(Q "$press $($tabBase + $p)"));") $p $pageVar
 }
 Button 'Close' (Layout 'kCLOSE_X') (Layout 'kCLOSE_Y') (Layout 'kCLOSE_W') 'Close' @("Deactivate($(Q "|$window"));")
 Add '}'

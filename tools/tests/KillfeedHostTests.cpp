@@ -214,7 +214,7 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     S().dirty=true;mountFails=true;mockTime=13;auto e=Event(10);combat::Publish(e,2,1);Update();const int failedAttempts=mounts;Update();Update();Check(mounts==failedAttempts,"failed runtime mount does not retry every frame");mountFails=false;
     S().settings.Set(Enabled,1);S().settings.Set(Rows,9);S().settings.Set(Slide,10);S().section=5;ResetDefaults(false);
     Check(S().settings[Slide]==0&&S().settings[Rows]==9&&S().settings.On(Enabled),"page reset keeps independent Killfeed appearance/scope settings");
-    Click(240,385,820,420);Check(!S().settings.On(Enabled)&&S().settings[Rows]==5&&!combat::Listening(),"visible global reset restores safe defaults and unregisters listener");
+    Click(240,vrv::hudtune::kSLOT_Y+5,820,420);Check(!S().settings.On(Enabled)&&S().settings[Rows]==5&&!combat::Listening(),"visible global reset restores safe defaults and unregisters listener");
     Settings resetSaved;Check(Load(Read(S().folder/L"settings.txt"),resetSaved)&&!resetSaved.On(Enabled),"global reset persists across restart");
     S().settings.Set(Enabled,1);SaveNow();Entry loading;loading.event=Event(20);S().queue.Push(loading,S().settings);Begin();
     Check(S().settings.On(Enabled)&&S().queue.rows.empty()&&combat::Listening(),"actual load/reinitialize restores settings and clears ephemeral rows");

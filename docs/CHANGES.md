@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **VRV 0.4.9 — AutoBuild weapon loadouts, 3D Go To markers, radar routes & 16 gameplay fixes**
+  (2026-12-02). Added `AutoBuildLoadout.h` to resolve native BZCC 2.0.185 `<odf>:%X` team
+  loadout clones and live `customCost` (`[cls + 0x660]`) for Factory and Recycler AutoBuild,
+  and unified AutoBuild on key `F` across all races/producers while preserving native slots
+  `9`/`0`. Added holographic 3D Go To markers (`GotoMarker.h`), Map/Cockpit radar styled
+  routes and destination markers (`EngineMapRoutes.h` verified against `WorldToMap+5` so it
+  installs cleanly alongside `satmap`'s `0x1a91c1` wrapper, `EngineRadarGrid.h`), a dedicated
+  `Ctrl+. > Routes` settings page (`GamePrefs.h` page 19, `rroute.*`), a 2-row bottom tab
+  bar (`HudTuner.h`, `New-HudTuner.ps1`, `GamePrefs.h` `MenuCfg`) fitting all 20 tabs cleanly,
+  always-visible builder paths/rings with idle-rig ghost cleanup (`SatelliteRtsHost.cpp`), separated RTS `Shift+Click` waypoints from
+  FPS `Shift+Space` ground Go/Attack (guarded against chat/closed command panel), and
+  stabilized moving third-person reticles (`EngineThirdPerson.h`). Added combat-first turret
+  targeting (`EngineTurretTarget.h`, `TurretPriority.h`), empty-turret dry-fire suppression
+  and pocket-charge/bay-reload return, 5-minute safe-idle Auto-Defend (`IdleAutoDefend.h`)
+  with deterministic MPI ordering and non-destructive `<= 60 m` turret relocation checks
+  (`UnitDefense.cpp`), restored Recycler free service pods (`AutoPods`), full-hull low-ammo
+  `CMD_GET_RELOAD` fighter routing, enemy AI low-HP retreat and completed ISDF gun towers
+  (`CpuTactics.cpp`), AI veteran diagonal strafe-jump nose-down retreat boost (`RetreatBoost.h`,
+  `EngineRetreatBoost.h` hooking `AiTask::ApplyMoveControls` `0xe5671` and `HoverCraft::Simulate`
+  `0x15dbef` with closed-loop pitch/cross-track trim, Hover Ace lift suppression, and cross-world
+  MPI lockstep trip publication across `UnitOrders`, `UnitDefense`, `HuntTactics`, `HealAll`, and
+  `CpuTactics`), minigun FX refresh (`EngineWeaponRefresh.h`, `WeaponFx.h`), Recycler
+  `buildTime` parity and direct-list/localized Constructor Empty Scout support, and
+  no-boarding death ragdoll guard (`DeathRagdollHost.h`).
+
 - **Ground path page, spreading Space orders, builder and pool routes** (2026-11-30, T-1063,
   SRC-933). Space now queues the formation itself instead of waiting for the native Go To
   to be observed, so a group no longer drives to the one clicked point when the watch

@@ -5,6 +5,35 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.9 — AutoBuild loadouts, 3D Go To markers, radar routes & combat fixes
+
+- AutoBuild & unified key `F`: resolves BZCC 2.0.185 `<odf>:%X` team clones and
+  live `customCost` so AutoBuild preserves Factory/Recycler weapon loadouts;
+  unifies AutoBuild on key `F` for every race and producer (keeping native slots
+  `9`/`0` intact) and validates solo-MPI AutoBuild/AutoPod commands.
+- 3D Go To markers, radar routes & 2-row `Ctrl+.` tabs: holographic 3D ground
+  markers with F1..F10 labels, live-configurable routes and destination markers
+  on both Map Radar (coexisting with rotated Satellite minimap) and Cockpit
+  Radar via a dedicated `Ctrl+. > Routes` page (mirrored in Options), a 2-row
+  bottom tab bar across `Ctrl+.` and Options so all 20 tabs fit cleanly without
+  clipping, and persistent builder site paths/rings (suppressing stale idle rig
+  paths and keeping clean rings on build sites).
+- Controls & third-person camera: separates RTS `Shift+Click` waypoint queuing
+  from FPS `Shift+Space` ground Go/Attack (ignoring hovered units, inactive
+  panels and chat input) and eliminates moving third-person reticle jitter.
+- Combat, turrets & autonomy: combat-first turret targeting with defensive
+  memory checks, no dry-firing on empty turrets, pocket-charge wait / reload-and-return
+  behavior, 5-minute safe-idle Auto-Defend (without uprooting well-stationed
+  turrets), restored Recycler free service pods (with tech-unlock checks), and
+  `CMD_GET_RELOAD` routing for full-hull low-ammo fighters.
+- Enemy AI, FX & polish: veteran diagonal strafe-jump nose-down retreat boost
+  (`W+A/D+E` + nose down, ~133–153% speed) for retreating, repairing and rearming
+  AI hovercraft across player orders, CPU tactics and native repair/reload trips,
+  low-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun
+  particle FX, Constructor Empty Scout `buildTime` matching the Recycler (plus
+  localized/direct-list constructor handling), and no spurious ragdoll corpse on
+  vehicle boarding.
+
 ## VRV 0.4.8 — Satellite formations, Go To modes, AutoBuild & battle FPS
 
 - Satellite RTS & tactical orders: 3-way Go To mode (`Forced` / `React` / `Attack`,

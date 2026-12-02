@@ -810,7 +810,7 @@ public:
 
     // Detects double-LMB click on an owned selectable unit within 350 ms and 8 px.
     bool CheckDoubleClick(int clickedHandle, int x, int y, double nowSec) {
-        if (clickedHandle <= 0) {
+        if (clickedHandle == 0) {
             lastClickHandle_ = 0;
             return false;
         }
@@ -904,7 +904,7 @@ public:
         g.bound = true;
         for (int i = 0; i < count; ++i) {
             const int h = handles[i];
-            if (h <= 0) continue;
+            if (h == 0) continue;
             bool exists = false;
             for (int k = 0; k < g.count; ++k) {
                 if (g.handles[k] == h) { exists = true; break; }
@@ -918,7 +918,7 @@ public:
     }
 
     void PurgeHandle(int handle) {
-        if (handle <= 0) return;
+        if (handle == 0) return;
         for (int s = 0; s < kMaxGroupSlots; ++s) {
             ControlGroup &g = groups_[s];
             int write = 0;
@@ -947,7 +947,7 @@ public:
             int write = 0;
             for (int i = 0; i < g.count; ++i) {
                 const int nh = convertFn(g.handles[i]);
-                if (nh > 0) g.handles[write++] = nh;
+                if (nh != 0) g.handles[write++] = nh;
             }
             g.count = write;
             if (g.count == 0) g.bound = false;
@@ -1135,7 +1135,7 @@ private:
     }
 
     UnitQueue *FindMutable(int unit) {
-        if (unit <= 0) return nullptr;
+        if (unit == 0) return nullptr;
         for (int i = 0; i < activeCount_; ++i) {
             if (queues_[i].unit == unit) return &queues_[i];
         }
@@ -1143,7 +1143,7 @@ private:
     }
 
     UnitQueue *FindOrAlloc(int unit, int team) {
-        if (unit <= 0) return nullptr;
+        if (unit == 0) return nullptr;
         if (UnitQueue *existing = FindMutable(unit)) {
             if (existing->team != team && team > 0) {
                 RemoveUnit(unit);
@@ -1220,7 +1220,7 @@ public:
     }
 
     const UnitQueue *Find(int unit) const {
-        if (unit <= 0) return nullptr;
+        if (unit == 0) return nullptr;
         for (int i = 0; i < activeCount_; ++i) {
             if (queues_[i].unit == unit && queues_[i].count > 0) return &queues_[i];
         }
@@ -1247,7 +1247,7 @@ public:
     }
 
     void RemoveUnit(int unit) {
-        if (unit <= 0) return;
+        if (unit == 0) return;
         for (int i = 0; i < activeCount_; ++i) {
             if (queues_[i].unit == unit) {
                 queues_[i] = queues_[activeCount_ - 1];
@@ -1294,7 +1294,7 @@ public:
         int validPosCount = 0;
         if (unitPositions && unitCount > 1 && targetHandle == 0) {
             for (int i = 0; i < unitCount; ++i) {
-                if (units[i] <= 0) continue;
+                if (units[i] == 0) continue;
                 centroid.x += unitPositions[i].x;
                 centroid.z += unitPositions[i].z;
                 ++validPosCount;
@@ -1308,7 +1308,7 @@ public:
         int queuedUnits = 0;
         for (int i = 0; i < unitCount; ++i) {
             const int h = units[i];
-            if (h <= 0) continue;
+            if (h == 0) continue;
             if (!append) RemoveUnit(h);
             UnitQueue *q = FindOrAlloc(h, team);
             if (!q) continue;
@@ -1411,7 +1411,7 @@ public:
         int i = 0;
         while (i < activeCount_) {
             UnitQueue &q = queues_[i];
-            if (q.unit <= 0 || q.count <= 0) {
+            if (q.unit == 0 || q.count <= 0) {
                 queues_[i] = queues_[activeCount_ - 1];
                 queues_[--activeCount_] = UnitQueue{};
                 continue;
@@ -1421,7 +1421,7 @@ public:
             for (int attempt = 0; attempt <= kMaxWaypoints; ++attempt) {
                 if (q.count <= 0) { RemoveUnit(q.unit); removed = true; break; }
                 WaypointNode &head = q.nodes[0];
-                const UnitRuntimeQuery st = queryUnit(q.unit, q.engagedTarget > 0 ? q.engagedTarget : head.target);
+                const UnitRuntimeQuery st = queryUnit(q.unit, q.engagedTarget != 0 ? q.engagedTarget : head.target);
                 q.role = st.role;
                 if (st.scannedForEnemy) q.lastScanTick = currentTick;
                 if (!st.alive || (q.team > 0 && st.team != q.team) || st.isPlayerHoppedIn || st.role == UNIT_STATIC) {
@@ -1465,7 +1465,7 @@ public:
                         q.hasExpectedCommand = true; q.expectedCommand = 3; q.expectedPosition = head.pos;
                         q.progressPosition = st.pos;
                     }
-                    if (combatRoute && st.currentCmd == 4 && st.currentTarget > 0 && !q.engagedTarget) {
+                    if (combatRoute && st.currentCmd == 4 && st.currentTarget != 0 && !q.engagedTarget) {
                         q.engagedTarget = st.currentTarget; q.engagementOrigin = st.pos;
                         q.hasExpectedCommand = true; q.expectedCommand = 4; q.expectedTarget = st.currentTarget;
                         continue;
@@ -1499,12 +1499,12 @@ public:
                     const float gz = st.commandPosition.z - q.expectedPosition.z;
                     const bool newGoal = q.expectedCommand == 3 && st.commandPositionKnown && gx * gx + gz * gz > 16.0f;
                     if (!resourceTrip && (st.currentCmd != q.expectedCommand ||
-                        (q.expectedTarget > 0 && st.targetAlive && st.currentTarget != q.expectedTarget) || newGoal)) {
+                        (q.expectedTarget != 0 && st.targetAlive && st.currentTarget != q.expectedTarget) || newGoal)) {
                         NoteDrop(q, DROP_NATIVE, st.currentCmd);
                         RemoveUnit(q.unit); removed = true; break;
                     }
                 }
-                if (q.engagedTarget > 0) {
+                if (q.engagedTarget != 0) {
                     const float ux = st.pos.x - q.engagementOrigin.x, uz = st.pos.z - q.engagementOrigin.z;
                     const float ex = st.targetPosition.x - q.engagementOrigin.x, ez = st.targetPosition.z - q.engagementOrigin.z;
                     if (st.targetAlive && (!st.targetRelationKnown || !st.targetAllied) &&
@@ -1514,7 +1514,7 @@ public:
                     }
                     q.engagedTarget = 0; q.headDispatched = false; q.hasExpectedCommand = false;
                 }
-                if (head.target > 0) {
+                if (head.target != 0) {
                     const bool wantsEnemy = head.kind == WP_ATTACK && st.role == UNIT_COMBAT;
                     if (!st.targetAlive || (st.targetRelationKnown && st.targetAllied == wantsEnemy)) {
                         PopHead(q, true); continue;
@@ -1528,7 +1528,7 @@ public:
                     }
                     break;
                 }
-                if (combatRoute && st.nearbyEnemy > 0) {
+                if (combatRoute && st.nearbyEnemy != 0) {
                     if (emit(WP_EXEC_ATTACK_OBJ, st.nearbyEnemy)) {
                         q.engagedTarget = st.nearbyEnemy; q.engagementOrigin = st.pos;
                     }
@@ -1601,9 +1601,9 @@ public:
         for (int i = 0; i < activeCount_; ++i) {
             UnitQueue q = queues_[i];
             q.unit = convertFn(q.unit);
-            if (q.unit <= 0) continue;
+            if (q.unit == 0) continue;
             for (int n = 0; n < q.count; ++n) {
-                if (q.nodes[n].target > 0) {
+                if (q.nodes[n].target != 0) {
                     q.nodes[n].target = convertFn(q.nodes[n].target);
                 }
             }

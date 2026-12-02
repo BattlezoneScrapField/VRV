@@ -118,17 +118,19 @@ int main(int argc, char **argv)
 	for(const auto &r:kROWS) {Check(*HelpOf(r)!=0,"every layout setting has semantic help");CheckTinyText(r.label,kLABEL_W,12,Check);}
 	Check(static_cast<int>(boxes.size()) == 1 + 5 + 31 * 10 - 9 * 4 + 2 * kSLOTS + kSTYLE_COUNT + kPAGES + 1,
 		"layout steps, resets, slots, styles, page tabs, Close and the mode hotkey guide each have a button");
-	// The pages' tabs (T-494): between the slots and Close, each its page's code, none another button's.
+	// The pages' tabs (T-494): two rows left of Close, each its page's code, none another button's.
 	for(int page = 0; page < kPAGES; ++page)
 	{
 		int tabRow = 0, tabStep = 0;
 		bool tabSave = false;
 		Check(TabOf(kTAB_BASE + page) == page && !Decode(kTAB_BASE + page, tabRow, tabStep) && !SlotOf(kTAB_BASE + page, tabSave) &&
 			StyleOfCode(kTAB_BASE + page) < 0, "a tab's code names its page and nothing else");
-		Check(HitCode(TabX(page) + 2.0f, kTAB_Y + 5.0f) == kTAB_BASE + page, "a tab is where the panel shows it");
+		Check(HitCode(TabX(page) + 2.0f, TabY(page) + 5.0f) == kTAB_BASE + page, "a tab is where the panel shows it");
+		CheckTinyText(kPAGE_LABELS[page], kTAB_W - 2 * kBORDER, kBUTTON_H - 2 * kBORDER, Check);
 	}
-	Check(kSLOT_Y+kBUTTON_H<kTAB_Y && TabX(kPAGES - 1) + kTAB_W < kCLOSE_X && TabOf(kTAB_BASE + kPAGES) < 0 && TabOf(kSLOT_LOAD + 1) < 0,
-		"the tabs have their own row above Close and below the saved layouts");
+	Check(kSLOT_Y + kBUTTON_H < kTAB_TOP_Y && kTAB_TOP_Y + kBUTTON_H < kTAB_Y &&
+		TabX(kTABS_PER_ROW - 1) + kTAB_W < kCLOSE_X && TabOf(kTAB_BASE + kPAGES) < 0 && TabOf(kSLOT_LOAD + 1) < 0,
+		"the two tab rows sit below the saved layouts and left of Close without overlap");
 	for(const Box &b : boxes)
 	{
 		Check(b.x >= 0 && b.y >= 0 && b.x + b.w <= kPANEL_W && b.y + b.h <= kPANEL_H, "a button lies inside the panel");
@@ -156,11 +158,10 @@ int main(int argc, char **argv)
 	// The Esc menu's own geometry (owner screenshot 21.02.39, 1914 x 1055,
 	// HUD scale 2.0): a click on the drawn Tac tab is the Tac tab, and the
 	// drawn first row of that page is the row's own button.
-	// The Paths tab narrows the tab pitch from 41 to 38; this is the same
-	// drawn Tac tab under the 1914 x 1055 menu mapping.
-	ToPanel(1433, 985, 1914, 1055, 2.0f, true, px, py);
+	// Two-row tabs (10 per row, pitch 73): Tac (page 16) sits at row 1, col 6 under the 1914 x 1055 menu mapping.
+	ToPanel(1097, 982, 1914, 1055, 2.0f, true, px, py);
 	Check(HitCode(px, py) == kTAB_BASE + 16, "a click on the drawn Tac tab in the Esc menu finds it");
-	ToPanel(1433, 985, 1914, 1055, 2.0f, false, px, py);
+	ToPanel(1097, 982, 1914, 1055, 2.0f, false, px, py);
 	Check(HitCode(px, py) != kTAB_BASE + 16, "the same click at the HUD scale is not the Esc menu's");
 	ToPanel(62, 147, 1914, 1055, 2.0f, true, px, py);
 	Check(std::fabs(px) < 4.0f && std::fabs(py - vrv::gameprefs::kTOP) < 2.0f, "the drawn first settings row is the panel's (0, its kTOP)");

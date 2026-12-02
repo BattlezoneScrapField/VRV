@@ -206,6 +206,7 @@ namespace vrv { namespace pilotretreat { static std::map<Handle,Handle> boarding
 static void ClearCachedODFInfo() {}
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
+#include "RetreatBoost.h"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
 struct MenuOperation {const char *kind,*value;};

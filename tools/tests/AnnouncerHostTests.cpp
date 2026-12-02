@@ -167,8 +167,8 @@ int main(){
      state.event=Double;rows=Rows();for(const auto &row:rows)if(row.key=="r.threshold")Check(row.label=="Kills inside the multi window"&&row.value=="2","a multi-kill row counts quick kills");
      state.event=Shutdown;rows=Rows();for(const auto &row:rows)if(row.key=="r.threshold")Check(row.value=="10","Shutdown ends a 10-kill spree");
      state.section=2;rows=Rows();for(int i=0;i<(int)rows.size();++i)if(rows[i].key=="capacity"){Action(i,1,50);Check(state.config.capacity==32,"a Timing number takes big steps too");}}
-    for(int section=0;section<7;++section){Click(40+section*94,409,820,420);Check(pressed==10+section,"section tab dispatch matches UI");}
-    Click(770,409,820,420);Check(pressed==1,"back button is reachable");
+    for(int section=0;section<7;++section){Click(40+section*94,hudtune::kTAB_Y+5,820,420);Check(pressed==10+section,"section tab dispatch matches UI");}
+    Click(770,hudtune::kCLOSE_Y+5,820,420);Check(pressed==1,"back button is reachable");
     state.lastVoice=1000;state.lastTime=1001;EvidenceReset();Check(state.lastVoice<0 && state.lastTime<0,"new match/save-load rewinds shared voice clock safely");
     state.config.enabled=true;state.config.rules[Double].sound="voice.wav";state.config.rules[Double].volume=50;
     state.voices.push_back({"voice.wav",22050,"Source voice"});now=10;
@@ -271,7 +271,7 @@ int main(){
     Check(state.config.rules[Double].threshold==2&&state.config.rules[Double].sound=="user_voice.wav"&&state.config.rules[Double].volume==25&&state.config.rules[Triple].threshold==77,"Events page resets selected event without overwriting sound choices or other events");
     ResetDefaults(true);Config savedBack;Check(state.config.enabled&&state.config.volume==75&&state.config.rules[Combo10].cooldown==300&&Load(savedSettings,savedBack)&&savedBack.enabled,"global reset restores and persists the defaults, Master ON");
     const auto resetPanel=Panel();Check(resetPanel.find("Reset page to defaults")!=std::string::npos&&resetPanel.find("Reset all to defaults")!=std::string::npos,"reset buttons are permanent controls on every section");
-    Click(60,385,820,420);Check(pressed==2,"page reset click reaches its visible control");Click(240,385,820,420);Check(pressed==3,"global reset click reaches its visible control");
+    Click(60,hudtune::kSLOT_Y+5,820,420);Check(pressed==2,"page reset click reaches its visible control");Click(240,hudtune::kSLOT_Y+5,820,420);Check(pressed==3,"global reset click reaches its visible control");
     EvidenceReset();state.config=Preset(1);state.config.enabled=true;now=300;
     units[2]=Unit();units[2].team=2;units[1].human=true;units[1].team=1;
     const auto ownerIdentity=Participant(1).id;
