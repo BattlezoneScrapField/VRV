@@ -263,7 +263,7 @@ try {
 		return $Text.Substring($a, $b - $a)
 	}
 	function Method([string]$Text, [string]$Signature) {
-		$body = [regex]::Match($Text, '(?s)' + [regex]::Escape($Signature) + '.*?\n\}').Value
+		$body = [regex]::Match($Text, '(?s)' + [regex]::Escape($Signature) + '[^;{]*\{.*?\n\}').Value
 		if (-not $body) { throw "Fixture method missing: $Signature" }
 		return $body
 	}

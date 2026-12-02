@@ -23,6 +23,11 @@ inline int &NativeSeenKeys(void) {static int keys=0;return keys;}
 // The Satellite panel's Logout is a native command: the dispatcher only marks
 // it, and the mission's world-0 turn arms the view fallback (SatelliteRtsHost).
 inline int &SatelliteLogoutRequests(void) {static int pending=0;return pending;}
+// Shift+Space in FPS/3rd-person view ignores hovered units and sends units to
+// the aimed ground point instead of locking onto a unit under the crosshair.
+inline int &ShiftGroundArmed(void) { static int armed = 0; return armed; }
+inline int &ShiftGroundOrderRequested(void) { static int pending = 0; return pending; }
+inline bool TakeShiftGroundOrder(void) { const int p = ShiftGroundOrderRequested(); ShiftGroundOrderRequested() = 0; return p != 0; }
 inline std::uint64_t &PanelEpoch(void) {static std::uint64_t epoch=1;return epoch;}
 // Tilde/cancel/navigation reach native dispatch before the UI timer redraws.
 // Retire the old rows synchronously; keep already accepted orders queued.

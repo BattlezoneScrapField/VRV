@@ -6,6 +6,7 @@
 #include "VrvMessages.h"
 #include "BaseLayout.h"
 #include "TerrainEscape.h"
+#include "PocketService.h"
 
 #include <AiCmds.h>
 
@@ -2011,7 +2012,7 @@ int UnitDefense::PodsNear(const Vector &Where, float Range) const
 	return n;
 }
 
-void UnitDefense::SendForRepair(Handle h, Handle Spot, bool Depot)
+void UnitDefense::SendForRepair(Handle h, Handle Spot, bool Depot, bool ReloadOnly)
 {
 	if(Depot)
 	{
@@ -2022,7 +2023,7 @@ void UnitDefense::SendForRepair(Handle h, Handle Spot, bool Depot)
 		{
 			char cls[64] = "";
 			GetObjInfo(Spot, Get_GOClass, cls);
-			const int cmd = !_stricmp(cls, "CLASS_ARMORY") ? CMD_GET_RELOAD : CMD_GET_REPAIR;
+			const int cmd = (ReloadOnly || !_stricmp(cls, "CLASS_ARMORY")) ? CMD_GET_RELOAD : CMD_GET_REPAIR;
 			SetCommand(h, cmd, kPLAYER_PRIORITY, Spot);
 		}
 	}
@@ -2952,8 +2953,11 @@ bool UnitDefense::ClearFireLane(Handle h, Handle Target) const
 void UnitDefense::GateTurretFire(Handle h) const
 {
 	if(!h || !IsAlive2(h) || IsPlayer(h) || !IsDeployed(h))return;
-	const Handle target=GetCurrentCommand(h)==CMD_ATTACK?GetCurrentWho(h):GetTarget(h);
-	if(!target || !IsAlive2(target) || ClearFireLane(h,target))return;
+	const bool dry=(GetMaxAmmo(h)>0.0f)&&(GetAmmo(h)<=0.02f);
+	if(!dry) {
+		const Handle target=GetCurrentCommand(h)==CMD_ATTACK?GetCurrentWho(h):GetTarget(h);
+		if(!target || !IsAlive2(target) || ClearFireLane(h,target))return;
+	}
 #if defined(VRV_PUBLIC_185)
 	Vrv185HoldFire(h);
 #else
@@ -6315,20 +6319,28 @@ void UnitDefense::StationFire(int t, int TPS)
 	const int team=GetTeamNum(T.h);const Vector pos=PositionOf(T.h);
 	const float reach=WeaponReach(T.h,m_Turn);
 	if(reach<=0) return;
+	auto isCombatTarget = [&](Handle h) -> bool {
+		if(!h) return false;
+		for(int i=0;i<m_NumFoes;++i) if(m_Foe[i].h==h) return true;
+		for(int i=0;i<m_NumGuns;++i) if(m_Gun[i].h==h) return true;
+		return false;
+	};
 	Handle current = attacker ? attacker : (T.fight ? T.fight : GetTarget(T.h));
 	if(!attacker && (!IsEnemyOf(team,current) || DistanceXZ(pos,PositionOf(current))>reach)) current=0;
+	const bool currentIsCombat = isCombatTarget(current);
 	if(T.fight!=current) {T.fight=current;T.fightStarted=m_Turn;T.shotSeen=current?GetLastEnemyShot(current):0;}
 	if(current) {
 		const float hit=GetLastEnemyShot(current);
 		if(hit>T.shotSeen && GetWhoShotMe(current)==T.h) {T.shotSeen=hit;T.fightStarted=m_Turn;}
-		if(attacker || (m_Turn-T.fightStarted<5*TPS && ClearFireLane(T.h,current))) {FireAt(T.h,current,true);return;}
+		if(currentIsCombat && (attacker || (m_Turn-T.fightStarted<5*TPS && ClearFireLane(T.h,current)))) {FireAt(T.h,current,true);return;}
 	} else if(m_Turn-T.fightStarted<TPS) return;
 	for(int i=0;i<m_NumTurrets;++i) if(i!=t && m_Turret[i].job!=TURRET_NONE && m_Turret[i].h && IsAlive2(m_Turret[i].h) &&
 		GetTeamNum(m_Turret[i].h)==team && CompareCraftPlace(T.h,m_Turret[i].h)==0) {T.fightStarted=m_Turn;return;}
-	Handle best=0;float bestScore=0;bool ambiguous=false;
+	Handle best=0;float bestScore=0;int bestTier=2;bool ambiguous=false;
 	const float maxDist=reach*0.95f, maxDist2=(maxDist+0.01f)*(maxDist+0.01f);
-	const auto consider=[&](Handle h) {
+	const auto consider=[&](Handle h, int tier) {
 		if(h==current || h==best || !IsEnemyOf(team,h)) return;
+		if(best && tier>bestTier) return;
 		const Vector hp=PositionOf(h);const float ddx=hp.x-pos.x,ddz=hp.z-pos.z;
 		if(ddx*ddx+ddz*ddz>maxDist2) return;
 		const float distance=DistanceXZ(pos,hp);
@@ -6336,22 +6348,28 @@ void UnitDefense::StationFire(int t, int TPS)
 		int pressure=0;for(int i=0;i<m_NumTurrets;++i) {
 			const Turret &other=m_Turret[i];if(i!=t && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team && other.fight==h) ++pressure;
 		}
-		const float score=distance+60.0f*pressure-(IsBuilding(h)?35.0f:0.0f);
+		const float score=distance+60.0f*pressure;
 		const int cmp=best?CompareCraftPlace(h,best):-1;
-		if(best && (score>bestScore || (score==bestScore && cmp>0))) return;
+		if(best && tier==bestTier && (score>bestScore || (score==bestScore && cmp>0))) return;
 		if(!ClearFireLane(T.h,h)) return;
-		if(!best || score<bestScore || (score==bestScore && cmp<0)) {best=h;bestScore=score;ambiguous=false;}
-		else if(score==bestScore && cmp==0) ambiguous=true;
+		if(!best || tier<bestTier || score<bestScore || (score==bestScore && cmp<0)) {best=h;bestTier=tier;bestScore=score;ambiguous=false;}
+		else if(tier==bestTier && score==bestScore && cmp==0) ambiguous=true;
 	};
-	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h);
-	for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h);
-	for(int i=0;i<m_NumGuns;++i) consider(m_Gun[i].h);
+	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h, 0);
+	for(int i=0;i<m_NumGuns;++i) consider(m_Gun[i].h, 0);
+	if(!current || currentIsCombat) {
+		for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
+	}
+	if(current && !currentIsCombat && (!best || bestTier > 0)) {
+		if(m_Turn-T.fightStarted<5*TPS && ClearFireLane(T.h,current)) {FireAt(T.h,current,true);return;}
+		for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
+	}
 	T.fightStarted=m_Turn;
 	if(!best || ambiguous) return; // No unique reachable alternative: never pack up or chase.
 	if(command==CMD_ATTACK) {Stop(T.h,kPLAYER_PRIORITY);T.orderCmd=CMD_NONE;}
 	T.fight=best;T.shotSeen=GetLastEnemyShot(best);
 	FireAt(T.h,best,true);
-	VrvLog("Turret fire: %d switches from %d to reachable target %d after no hit",T.h,current,best);
+	VrvLog("Turret fire: %d switches from %d to %s target %d",T.h,current,bestTier==0?"combat":"reachable",best);
 }
 
 // T-161 (SRC-141): a turret driving to its post was an easy kill. It answered
@@ -6401,6 +6419,163 @@ bool UnitDefense::TurretDigInWhenShot(int t, const char *JobTag)
 	return true;
 }
 
+bool UnitDefense::HasIncomingServiceTruck(int Team, Handle Target)
+{
+	if(!Target || !IsAround(Target) || Team <= 0) return false;
+	const Vector tp = PositionOf(Target);
+	size_t count = 0;
+	GetAllGameObjectHandles(count, nullptr);
+	if(count == 0) return false;
+	std::vector<Handle> all(count);
+	if(!GetAllGameObjectHandles(count, all.data())) return false;
+	for(size_t i = 0; i < count; ++i)
+	{
+		const Handle h = all[i];
+		if(!h || h == Target || !IsAlive2(h)) continue;
+		const int t = GetTeamNum(h);
+		if(t != Team && !IsTeamAllied(Team, t)) continue;
+		char cls[64] = "";
+		if(!GetObjInfo(h, Get_GOClass, cls) ||
+			(strcmp(cls, "CLASS_SERVICE") != 0 && strcmp(cls, "CLASS_SERVICEH") != 0))
+			continue;
+		if(GetCurrentWho(h) == Target && DistanceXZ(PositionOf(h), tp) <= 180.0f)
+			return true;
+	}
+	return false;
+}
+
+bool UnitDefense::RelocateIdleTurret(Handle h, int Deepness)
+{
+	if(!h || !IsAround(h) || !IsAlive2(h) || IsPlayer(h)) return false;
+	const int team = GetTeamNum(h);
+	if(!IsHumanTeam(team)) return false;
+	const Vector pos = PositionOf(h);
+	int idx = -1;
+	for(int t = 0; t < m_NumTurrets; ++t) if(m_Turret[t].h == h) { idx = t; break; }
+	const bool hadStation = (idx >= 0 && m_Turret[idx].job != TURRET_NONE);
+	if(hadStation)
+	{
+		const Turret &T = m_Turret[idx];
+		// Only relocate a stationed turret that is already settled on a quiet
+		// captured pool or backline post, never one already in transit or repairing.
+		if(T.repairSpot != 0 || T.fight != 0) return false;
+		if(T.job != TURRET_ON_STATION && T.job != TURRET_SECURE_ON_STATION) return false;
+		if(T.pool && IsAround(T.pool))
+		{
+			const int pTeam = GetTeamNum(T.pool);
+			if(pTeam != team && !IsTeamAllied(team, pTeam)) return false;
+		}
+		const Turret saved = T;
+		if(StartBaseTurret(h, Deepness, false))
+		{
+			if(DistanceXZ(pos, OnGround(m_Turret[idx].x, m_Turret[idx].z)) > 60.0f)
+				return true;
+			m_Turret[idx] = saved;
+		}
+		return false;
+	}
+	if(StartBaseTurret(h, Deepness, false)) return true;
+	SetCommand(h, CMD_HUNT, kPLAYER_PRIORITY);
+	return true;
+}
+
+void UnitDefense::UpdateFreeTurretReload(int t, int TPS)
+{
+	Turret &T = m_Turret[t];
+	if(!T.h || T.job != TURRET_NONE || !IsAlive2(T.h) || IsPlayer(T.h)) return;
+	const int team = GetTeamNum(T.h);
+	if(!IsHumanTeam(team)) return;
+	if(m_TurretRetaliation.size() <= (size_t)t) m_TurretRetaliation.resize((size_t)t + 1);
+	TurretRetaliation &R = m_TurretRetaliation[t];
+	const int command = GetCurrentCommand(T.h);
+	const Vector pos = PositionOf(T.h);
+	const bool usesAmmo = GetMaxAmmo(T.h) > 0.0f;
+	const float ammo = usesAmmo ? GetAmmo(T.h) : 1.0f;
+
+	if(R.reloadState == 0)
+	{
+		if(!usesAmmo || ammo > 0.02f || !IsDeployed(T.h) || m_Turn < R.reloadRetry) return;
+		if(command != CMD_NONE && command != CMD_DEPLOY && command != CMD_DEFEND && command != CMD_HUNT) return;
+		if(vrv::pocket::HasCharges(T.h)) { R.reloadRetry = m_Turn + 2 * TPS; return; }
+		if(HasIncomingServiceTruck(team, T.h)) { R.reloadRetry = m_Turn + 3 * TPS; return; }
+		bool depot = false;
+		Handle spot = RepairSpot(team, pos, kREPAIR_POD_RANGE, depot, false, true);
+		if(spot == 0) spot = RepairSpot(team, pos, 1000000.0f, depot, false, true);
+		if(spot == 0) { R.reloadRetry = m_Turn + kREPAIR_RETRY_SECONDS * TPS; return; }
+		R.reloadState = 1;
+		R.reloadSpot = spot;
+		R.reloadDepot = depot ? 1 : 0;
+		R.reloadStarted = m_Turn;
+		R.reloadHomeX = pos.x;
+		R.reloadHomeZ = pos.z;
+		SendForRepair(T.h, spot, depot, true);
+		VrvLog("Turret reload: %d empty (%.0f%%) goes to %s, returns to (%.0f, %.0f)",
+			T.h, 100.0f * ammo, depot ? "service bay/armory" : "pod", R.reloadHomeX, R.reloadHomeZ);
+		return;
+	}
+
+	if(R.reloadState == 1)
+	{
+		if(m_Turn - R.reloadStarted < (TPS + 1) / 2) return;
+		if(command != CMD_GET_RELOAD && command != CMD_GET_REPAIR && command != CMD_GO &&
+			command != CMD_NONE && command != CMD_STOP && command != CMD_UNDEPLOY)
+		{
+			R.reloadState = 0; R.reloadSpot = 0;
+			return;
+		}
+		if((command == CMD_GET_RELOAD || command == CMD_GET_REPAIR) &&
+			GetCurrentWho(T.h) != 0 && GetCurrentWho(T.h) != R.reloadSpot)
+		{
+			R.reloadState = 0; R.reloadSpot = 0;
+			return;
+		}
+		if(command == CMD_GO && IsAround(R.reloadSpot) &&
+			DistanceXZ(GetCurrentCommandWhere(T.h), PositionOf(R.reloadSpot)) > (R.reloadDepot ? kDEPOT_APPROACH + 10.0f : kSTATION_OK))
+		{
+			R.reloadState = 0; R.reloadSpot = 0;
+			return;
+		}
+		const bool reloaded = !usesAmmo || ammo >= 0.85f;
+		const bool gone = !R.reloadSpot || !IsAround(R.reloadSpot);
+		const bool tooLong = (m_Turn - R.reloadStarted) > kREPAIR_MAX_SECONDS * TPS;
+		if(!reloaded && !gone && !tooLong)
+		{
+			if(R.reloadDepot && command != CMD_GET_RELOAD && command != CMD_GET_REPAIR && command != CMD_GO)
+				SendForRepair(T.h, R.reloadSpot, true, true);
+			return;
+		}
+		R.reloadState = 2;
+		R.reloadSpot = 0;
+		R.reloadStarted = m_Turn;
+		Goto(T.h, OnGround(R.reloadHomeX, R.reloadHomeZ), kPLAYER_PRIORITY);
+		VrvLog("Turret reload: %d back at %.0f%% ammo, returning to (%.0f, %.0f)",
+			T.h, 100.0f * ammo, R.reloadHomeX, R.reloadHomeZ);
+		return;
+	}
+
+	// reloadState == 2: driving back to original deployed post, then re-deploying.
+	if(m_Turn - R.reloadStarted < (TPS + 1) / 2) return;
+	if(command != CMD_GO && command != CMD_NONE && command != CMD_STOP && command != CMD_DEPLOY)
+	{
+		R.reloadState = 0;
+		return;
+	}
+	const Vector home = OnGround(R.reloadHomeX, R.reloadHomeZ);
+	if(command == CMD_GO && DistanceXZ(GetCurrentCommandWhere(T.h), home) > kSTATION_OK * 2.0f)
+	{
+		R.reloadState = 0;
+		return;
+	}
+	const float dist = DistanceXZ(pos, home);
+	if(dist <= kSTATION_ARRIVE || command == CMD_NONE || (m_Turn - R.reloadStarted) > kTURRET_GIVE_UP_SECONDS * TPS)
+	{
+		if(!IsDeployed(T.h)) SetCommand(T.h, CMD_DEPLOY, kPLAYER_PRIORITY);
+		R.reloadState = 0;
+		R.reloadRetry = m_Turn + 5 * TPS;
+		VrvLog("Turret reload: %d returned and re-deployed at (%.0f, %.0f)", T.h, pos.x, pos.z);
+	}
+}
+
 void UnitDefense::UpdateTurret(int t, int TPS)
 {
 	Turret &T = m_Turret[t];
@@ -6427,13 +6602,19 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	{
 		const int team = GetTeamNum(T.h);
 		const float repairRatio = (m_RepairRatio > 0.0f) ? vrv::orders::TeamPercent(team, 1, m_RepairRatio) : 0.0f;
-		if((repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio) &&
+		const bool needHealth = (repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio);
+		const bool usesAmmo = GetMaxAmmo(T.h) > 0.0f;
+		const bool needAmmo = usesAmmo && (GetAmmo(T.h) <= 0.02f) && !vrv::pocket::HasCharges(T.h) && !HasIncomingServiceTruck(team, T.h);
+		if((needHealth || needAmmo) &&
 			IsAutonomousOrder(T.h, command, GetCurrentWho(T.h)))
 		{
 			bool depot = false;
-			const Handle spot = RepairSpot(team, pos, kREPAIR_POD_RANGE, depot, true, false);
+			Handle spot = RepairSpot(team, pos, kREPAIR_POD_RANGE, depot, needHealth, needAmmo);
+			if(spot == 0 && needAmmo)
+				spot = RepairSpot(team, pos, 1000000.0f, depot, needHealth, true);
 			if(spot != 0)
 			{
+				const bool reloadOnly = needAmmo && !needHealth;
 				T.job = perimeter ? TURRET_BASE_MOVING : ring ? TURRET_RING_MOVING : secure ? TURRET_SECURE_MOVING : TURRET_MOVING;
 				T.started = m_Turn;
 				T.deployOrdered = 0;
@@ -6443,42 +6624,49 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 				T.repairSpot = spot;
 				T.repairDepot = depot ? 1 : 0;
 				T.repairStarted = m_Turn;
-				T.orderCmd = CMD_GET_REPAIR;
-				SendForRepair(T.h, spot, depot);
-				VrvLog("%s: turret %d at %.0f %% goes for repair first, then to (%.0f, %.0f)",
-					jobTag, T.h, 100.0f * GetHealth(T.h), T.x, T.z);
+				T.orderCmd = reloadOnly ? CMD_GET_RELOAD : CMD_GET_REPAIR;
+				SendForRepair(T.h, spot, depot, reloadOnly);
+				VrvLog("%s: turret %d (hp %.0f%%, ammo %.0f%%) goes for %s first, then to (%.0f, %.0f)",
+					jobTag, T.h, 100.0f * GetHealth(T.h), usesAmmo ? 100.0f * GetAmmo(T.h) : 100.0f,
+					reloadOnly ? "reload" : "repair", T.x, T.z);
 				return;
 			}
 		}
 	}
 	if(T.repairSpot != 0)
 	{
-		// The repair trip before its post. Another order (the player's) ends
-		// the job; healed, or with the spot gone or the trip too long, it
+		// The repair/reload trip before its post. Another order (the player's) ends
+		// the job; resupplied, or with the spot gone or the trip too long, it
 		// drives on to its post.
 		if(m_Turn-T.started < (TPS+1)/2) return;
-		if((command != CMD_GET_REPAIR) && (command != CMD_GO) && (command != CMD_NONE) && (command != CMD_STOP))
+		if((command != CMD_GET_REPAIR) && (command != CMD_GET_RELOAD) && (command != CMD_GO) &&
+			(command != CMD_NONE) && (command != CMD_STOP) && (command != CMD_UNDEPLOY))
 		{
-			VrvLog("%s: turret %d got command %d on its repair trip, job off", jobTag, T.h, command);
+			VrvLog("%s: turret %d got command %d on its resupply trip, job off", jobTag, T.h, command);
 			T.job=TURRET_NONE; T.repairSpot=0; T.fight=0;
 			return;
 		}
-		const bool otherRepair = command==CMD_GET_REPAIR && GetCurrentWho(T.h)!=0 && GetCurrentWho(T.h)!=T.repairSpot;
+		const bool otherRepair = (command==CMD_GET_REPAIR || command==CMD_GET_RELOAD) &&
+			GetCurrentWho(T.h)!=0 && GetCurrentWho(T.h)!=T.repairSpot;
 		const bool otherGoto = command==CMD_GO && IsAround(T.repairSpot) &&
 			DistanceXZ(GetCurrentCommandWhere(T.h),PositionOf(T.repairSpot)) > (T.repairDepot ? kDEPOT_APPROACH+10.0f : kSTATION_OK);
 		if(otherRepair || otherGoto) {T.job=TURRET_NONE;T.repairSpot=0;T.fight=0;return;}
 		const float health = GetHealth(T.h);
-		const bool healed = (m_RepairRatio <= 0.0f) || vrv::orders::TeamPercent(GetTeamNum(T.h),1,m_RepairRatio)<=0.0f || health >= kREPAIRED;
+		const bool reloadOnly = (T.orderCmd == CMD_GET_RELOAD);
+		const bool healed = reloadOnly || (m_RepairRatio <= 0.0f) || vrv::orders::TeamPercent(GetTeamNum(T.h),1,m_RepairRatio)<=0.0f || health >= kREPAIRED;
+		const bool usesAmmo = GetMaxAmmo(T.h) > 0.0f;
+		const bool reloaded = !usesAmmo || (GetAmmo(T.h) >= 0.85f);
 		const bool gone = !IsAround(T.repairSpot);
 		const bool tooLong = (m_Turn-T.repairStarted) > kREPAIR_MAX_SECONDS*TPS;
-		if(!healed && !gone && !tooLong)
+		if(!(healed && reloaded) && !gone && !tooLong)
 		{
-			// At a bay: close in, then ask it for repair.
-			if(T.repairDepot && (command != CMD_GET_REPAIR) && (command != CMD_GO))
-				SendForRepair(T.h, T.repairSpot, true);
+			// At a bay: close in, then ask it for repair/reload.
+			if(T.repairDepot && (command != CMD_GET_REPAIR) && (command != CMD_GET_RELOAD) && (command != CMD_GO))
+				SendForRepair(T.h, T.repairSpot, true, reloadOnly);
 			return;
 		}
-		VrvLog("%s: turret %d back from repair at %.0f %%, on to its post", jobTag, T.h, 100.0f*health);
+		VrvLog("%s: turret %d back from resupply (hp %.0f%%, ammo %.0f%%), on to its post",
+			jobTag, T.h, 100.0f*health, usesAmmo ? 100.0f*GetAmmo(T.h) : 100.0f);
 		T.repairSpot=0; T.started=m_Turn; T.orderCmd=CMD_GO;
 		T.shotSeen=GetLastEnemyShot(T.h); // Shots during repair do not move the reserved return post.
 		const bool hasVia = T.viaX != 0 || T.viaZ != 0;
@@ -7106,7 +7294,7 @@ void UnitDefense::Execute(int Turn, int TPS)
 	{
 		const Turret &T = m_Turret[t];
 		if(!T.h) continue;
-		if(T.job == TURRET_NONE) StationFire(t, TPS);
+		if(T.job == TURRET_NONE) { UpdateFreeTurretReload(t, TPS); StationFire(t, TPS); }
 		GateTurretFire(T.h);
 	}
 

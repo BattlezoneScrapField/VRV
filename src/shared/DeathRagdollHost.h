@@ -660,6 +660,14 @@ inline void ObserveDeath(Handle victim, Handle attacker) {
     if(Enabled()) CaptureDeath(victim, attacker, Entity(victim));
 }
 
+// Boarding a craft removes/destroys the pilot entity; never spawn a corpse for it.
+inline void NoteBoarding(Handle pilot) {
+    if(!pilot) return;
+    replaced[pilot] = GetTime();
+    pending.erase(std::remove_if(pending.begin(), pending.end(),
+        [pilot](const PendingBody& body) { return body.original == pilot; }), pending.end());
+}
+
 inline void __cdecl Sniped(const engine185::Registers* registers) {
     // This branch already passed Craft::SnipePilot's world and occupied seat
     // tests. Capture the pilot class and motion before the seat is cleared.

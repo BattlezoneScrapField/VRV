@@ -49,6 +49,8 @@ inline bool IsAround(Handle h) { return friendlyPoweredTerminal&&h==901; }
 inline bool IsAlive2(Handle h) { return IsAround(h); }
 inline int GetTeamNum(Handle h) { return IsAround(h)?1:0; }
 inline bool IsPowered(Handle h) { return IsAround(h); }
+inline bool IsPlayer(Handle) { return false; }
+static std::string ConstructorScoutFor(Handle) { return {}; }
 inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;strcpy_s(out,64,"CLASS_COMMBUNKER");return true; }
 // The panel's slot-4 satellite row asks the field-entry rule; this fixture
 // exercises preferences, not the satellite, so the row stays out.

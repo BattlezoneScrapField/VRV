@@ -466,6 +466,7 @@ bool ApplyGridDensity(State &s)
 	const int density = s.avionicsGridOverride > 0 ? s.avionicsGridOverride : savedDensity;
 	const bool airLine = RadarValue(s.mine, radarRace, "radar.air.line") != 0.0f;
 	const bool ok = vrv::radargrid::renderer.Apply(density, airLine);
+	vrv::radargrid::renderer.SetRoutes(true);
 	s.gridError = ok ? "" : "Radar grid unavailable; saved selection was not applied.";
 	if(!ok) VrvLog("Radar grid: native adapter unavailable; requested density %d, airborne line %d", density, airLine ? 1 : 0);
 	// T-837: the map radar's heading stick (EngineMapHeading.h); T-847: its

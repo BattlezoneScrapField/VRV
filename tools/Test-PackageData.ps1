@@ -25,7 +25,12 @@ function Write-Fixture([string]$Path, [string]$Text) {
 
 try {
 	New-Item -ItemType Directory -Path $work | Out-Null
-	foreach ($dir in @('tools', 'docs')) { Copy-Item -LiteralPath (Join-Path $repo $dir) -Destination $work -Recurse }
+	Copy-Item -LiteralPath (Join-Path $repo 'tools') -Destination $work -Recurse
+	New-Item -ItemType Directory -Force -Path (Join-Path $work 'docs') | Out-Null
+	foreach ($entry in Get-ChildItem -LiteralPath (Join-Path $repo 'docs')) {
+		if ($entry.Name -ieq 'engine') { continue }
+		Copy-Item -LiteralPath $entry.FullName -Destination (Join-Path $work 'docs') -Recurse
+	}
 	foreach ($name in @('New-Release.ps1', 'New-WorkshopItem.ps1')) {
 		Copy-Item -LiteralPath (Join-Path $BuilderRoot "tools/$name") -Destination (Join-Path $work "tools/$name")
 	}
@@ -138,7 +143,7 @@ try {
 				$suffixes=@('.ps1','.cmd','.bat','.exe')
 				$injected=@(foreach($suffix in $suffixes) { $at=Join-Path $outputRoot ('VRV Documents/unwanted'+$suffix); Write-Fixture $at 'fixture unwanted setup file'; $at })
 				try {
-					$report=& (Join-Path $work 'tools/Test-Publishable.ps1') -Path $outputRoot -NativeWorkshop *>&1 | Out-String
+					$report=& (Join-Path $work 'tools/Test-Publishable.ps1') -Path $outputRoot -NativeWorkshop *>&1 | Out-String -Width 4096
 					Assert ($LASTEXITCODE -eq 1) 'Native content validation accepted external setup files.'
 					foreach($suffix in $suffixes) {
 						Assert ($report.Contains('unwanted'+$suffix+': external setup or executable script is forbidden')) "Native content validation accepted an external $suffix file."

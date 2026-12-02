@@ -20,6 +20,7 @@
 #include "RuntimeAi.h"
 #include "RuntimeFx.h"
 #include "WeaponFx.h"
+#include "EngineWeaponRefresh.h"
 #include "CombatVisualsProfile.h"
 #include "Bz2ClassicHost.h"
 #include "RuntimeSources.h"
@@ -1123,6 +1124,7 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
             VrvLog("Native Constructor empty scouts: %d definition(s)",ProjectConstructorScouts(originals,projected));
+            VrvLog("Native Constructor build lists: %d rig(s) wired with Empty Scout",ProjectConstructorBuildItems(originals,projected,readGame));
             VrvLog("Editor Camera Pods: %d visible, boardable race definition(s)",ProjectEditorCameraPods(originals,projected));
             VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readWreck));
             lap("fire");
@@ -1366,6 +1368,22 @@ bool PrepareWorkshopRuntimeData()
         }
         lap("AIP wait/aliases");
         VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
+        // Stage fresh shadow ODFs for any Weapon/Ordnance/Explosion already loaded during
+        // LoadObjects (before vrv_runtime mounts) so minigun and other preloaded weapons
+        // receive VRV/BZ2 particles and trails instead of stale stock caches.
+        const auto refreshPlan=vrv::weaponrefresh::PrepareLive(projected);
+        if(!refreshPlan.extraBlasts.empty()) {
+            std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);
+            auto& names=vrv::combatvisuals::state.impactNames;
+            auto& blasts=vrv::combatvisuals::state.blasts;
+            for(const auto& item:refreshPlan.extraBlasts) {
+                names.push_back(item.first);
+                const auto src=blasts.find(item.second);
+                if(src!=blasts.end()) blasts[item.first]=src->second;
+            }
+            std::sort(names.begin(),names.end());
+            names.erase(std::unique(names.begin(),names.end()),names.end());
+        }
         // Read every original before mounting output. Refreshing the same game
         // session can never read back its own silenced ODFs as source data.
         total=0;
@@ -1409,6 +1427,10 @@ bool PrepareWorkshopRuntimeData()
             CloseODF("vrv_runtime_probe.odf");
         }
         if(!valid) { IFace_Exec("vrv_runtime_source.cfg"); throw std::runtime_error("runtime mount could not be verified"); }
+        const auto refreshed=vrv::weaponrefresh::ApplyLive(refreshPlan);
+        if(refreshed.ordnances || refreshed.explosions || refreshed.weapons)
+            VrvLog("Native weapon refresh: %d ordnance, %d explosion, %d weapon preloaded class(es)",
+                refreshed.ordnances,refreshed.explosions,refreshed.weapons);
         for(const auto& file:radio) if(file.first.compare(0,10,"vrv_voice_")!=0) {
             PurgeAudioMessage(file.first.c_str());
             PreloadAudioMessage(file.first.c_str());

@@ -88,6 +88,8 @@ static bool PreparePilotSteering() {return true;}
 static void PrepareLaserRocket() {}
 static void PrepareCrosshairSharp() {}
 static void PrepareRuntimeBoost() {}
+static void PrepareMapRoutes() {}
+static void PrepareTurretTarget() {}
 static void PrepareNativeCommands() {}
 static void PrepareNativeCommandMarker() {}
 static void PrepareNativeOrderStream() {}

@@ -162,6 +162,50 @@ static bool TerrainGetHeightAndNormal(const Vector&,float& floor,Vector& normal,
 }
 static std::string nativeBuildProduct;
 static Vector nativePlacement;
+static bool constructorHasListedSlot = false;
+struct CachedODFInfo {
+	bool exists = false;
+	float buildTime = 0.0f;
+	char buildItems[11][48] = {};
+	char upgradedBuildItems[11][48] = {};
+};
+static const CachedODFInfo *GetCachedODFInfo(const char *cfg) {
+	static CachedODFInfo rigInfo, scoutInfo;
+	rigInfo = CachedODFInfo{};
+	scoutInfo = CachedODFInfo{};
+	if(!cfg) return nullptr;
+	if(!_stricmp(cfg, "ivcons_vsr") && constructorHasListedSlot) {
+		rigInfo.exists = true;
+		strcpy_s(rigInfo.buildItems[8], "ivrvscoutv");
+		return &rigInfo;
+	}
+	if(!_stricmp(cfg, "ivrvscoutv") || !_stricmp(cfg, "ivscoutm_vsr")) {
+		scoutInfo.exists = true;
+		scoutInfo.buildTime = 10.0f;
+		return &scoutInfo;
+	}
+	return nullptr;
+}
+static Vector lastGotoSite;
+static int gotoCalls = 0, stopCalls = 0;
+static std::string spawnedFallbackOdf;
+static void Goto(Handle rig, const Vector &site, int priority) {
+	Check(priority == 0, "Constructor fallback Goto uses player priority");
+	++gotoCalls;
+	lastGotoSite = site;
+	ObjectFor(rig).command = CMD_GO;
+}
+static void Stop(Handle rig, int priority) {
+	Check(priority == 0, "Constructor fallback Stop uses player priority");
+	++stopCalls;
+	ObjectFor(rig).command = CMD_STOP;
+}
+static void AddScrap(int, int delta) { fixtureScrap += delta; }
+static Handle BuildObject(const char *odf, int team, const Vector &) {
+	spawnedFallbackOdf = odf ? odf : "";
+	objects.push_back({team, "CLASS_WINGMAN", false, true, false, 0, CMD_NONE, 0, false, spawnedFallbackOdf.c_str()});
+	return HandleFor(static_cast<int>(objects.size()));
+}
 static void Build(Handle rig,const char* product,int priority) {
 	Check(priority==0,"Constructor uses native Build at player priority");
 	nativeBuildProduct=product;ObjectFor(rig).command=CMD_BUILD;
@@ -395,33 +439,54 @@ int main()
 		row3="Build";
 		owner->UpdateCommandPanel();
 		Check(active["VrvCommand6Scout"] && vrv::input::RowListed(6),"root Constructor has Build Empty Scout on 6");
+		// Primary path: rig's [ConstructionRigClass] lists the empty scout (slot 8) ->
+		// opens native Build submenu and triggers slot 8 so Recycler buildTime & placement run.
+		constructorHasListedSlot = true;
+		commands.clear();
 		NativeCommandInput(commandCRC[1]);
 		owner->ApplyTacticalInput(10);
-		Check(nativeBuildProduct=="ivrvscoutv" && nativePlacement.y==0,"digit 6 enters native Build before a placement turn");
-		// The runtime's own empty craft wins when it has one: the engine only
-		// builds what the rig's recipe list holds (VSR's Empty Scout on 8).
-		objects[0].command=CMD_NONE;nativeBuildProduct.clear();
+		Check(!commands.empty() && commands.front()=="control.command.item3.trigger",
+			"digit 6 opens native Build menu when rig lists an empty scout slot");
+		owner->ApplyTacticalInput(10);
+		Check(commands.size()>=2 && commands.back()=="control.command.item8.trigger",
+			"next turn triggers the listed empty scout slot for native placement and buildTime");
+		// Fallback path: mod rig with all slots full (no listed empty scout) drives to
+		// level ground, waits Recycler buildTime, spends 20 scrap and spawns empty scout.
+		constructorHasListedSlot = false;
+		fixtureScrap = 40;
+		gotoCalls = 0; stopCalls = 0; spawnedFallbackOdf.clear();
+		objects[0].command=CMD_NONE;
 		constructorRecipe=false;modEmptyScout=true;
 		owner->m_ConstructorScoutPending=0;owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
-		Check(nativeBuildProduct=="ivscoutm_vsr","a runtime empty scout is the product the rig's list accepts");
-		objects[0].command=CMD_NONE;nativeBuildProduct.clear();
+		Check(gotoCalls==1 && std::string(owner->m_ConstructorScoutFallbackOdf)=="ivscoutm_vsr",
+			"runtime empty scout fallback drives rig to clear level site");
+		objects[0].command=CMD_NONE;gotoCalls=0;owner->m_ConstructorScoutFallbackRig=0;owner->m_ConstructorScoutFallbackDoneTurn=0;
 		constructorRecipe=true;modEmptyScout=false;
-		owner->m_ConstructorScoutPending=0;owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
-		Check(nativeBuildProduct=="ivrvscoutv","the private alias is the stock fallback");
-		owner->ApplyTacticalInput(10);
-		Check(nativePlacement.y>15.0f && nativePlacement.z>0,"native Dropoff uses a raised level site ahead of the rig");
-		objects.push_back({1,"CLASS_WINGMAN",false,true,false,0,CMD_NONE,0,false,"ivrvscoutv"});
-		owner->m_ConstructorScoutDeliveries.push_back(HandleFor(2));
-		owner->ApplyTacticalInput(10);
-		Check(!HasPilot(HandleFor(2)),"the construction delivery is empty after native pilot attachment");
-		objects[0].command=CMD_NONE;
-		levelSite=false;nativeBuildProduct.clear();
 		owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
-		Check(nativeBuildProduct.empty(),"Constructor refuses terrain too steep for the scout");
+		Check(gotoCalls==1 && std::string(owner->m_ConstructorScoutFallbackOdf)=="ivrvscoutv" &&
+			lastGotoSite.y>15.0f && lastGotoSite.z>0,
+			"private alias fallback picks a raised level site ahead of the rig");
+		owner->m_LastTPS = 10;
+		owner->m_TurnCounter = 100;
+		owner->ApplyTacticalInput(10); // arrives (dist <= 24m) and starts buildTime timer (10s * 10tps = 100 turns)
+		Check(stopCalls>=1 && spawnedFallbackOdf.empty() && fixtureScrap==40,
+			"fallback waits Recycler buildTime instead of spawning instantly");
+		owner->m_TurnCounter = 200;
+		owner->ApplyTacticalInput(10);
+		Check(spawnedFallbackOdf=="ivrvscoutv" && fixtureScrap==20 && !HasPilot(HandleFor(static_cast<int>(objects.size()))),
+			"fallback spends 20 scrap and spawns an empty scout after Recycler buildTime");
+		objects[0].command=CMD_NONE;
+		owner->m_ConstructorScoutDeliveries.push_back(HandleFor(static_cast<int>(objects.size())));
+		owner->ApplyTacticalInput(10);
+		Check(!HasPilot(HandleFor(static_cast<int>(objects.size()))),"the construction delivery is empty after native pilot attachment");
+		objects[0].command=CMD_NONE;
+		levelSite=false;gotoCalls=0;owner->m_ConstructorScoutFallbackRig=0;
+		owner->UpdateCommandPanel();NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
+		Check(gotoCalls==0 && owner->m_ConstructorScoutFallbackRig==0,"Constructor refuses terrain too steep for the scout");
 		row3="Service Bay";visible["|CommandPanel.Command6"]=true;
 		owner->UpdateCommandPanel();
 		Check(!active["VrvCommand6Scout"] && !vrv::input::RowListed(6),"the stock Build submenu keeps its own sixth item");
-		row3="";constructorRecipe=false;levelSite=true;
+		row3="";constructorRecipe=false;constructorHasListedSlot=false;levelSite=true;fixtureScrap=40;
 		objects.clear();visible.clear();active.clear();vrv::input::NativeContextChanged();
 	}
 #endif
@@ -596,10 +661,15 @@ int main()
 	ui.PanelKey(9, 10);
 	Check(pods == 1, "recycler 9 toggles Auto Pod");
 	visible["|CommandPanel.Command9"] = true;
-	CheckRows(ui, 0, "a real native production item 9 is never covered");
+	ui.UpdateCommandPanel();
+	Check(!active["VrvCommand9"] && !active["VrvCommand9On"] && ui.m_AutoPodUseKey0 &&
+		(active["VrvCommand0Pod"] || active["VrvCommand0PodOn"]),
+		"a real native production item 9 is never covered; Auto Pod moves to free slot 0 while AutoBuild uses F");
 	ui.PanelKey(9, 10);
 	Check(pods == 1 && commands.back() == "control.command.item9.trigger", "real native row 9 keeps its original action");
-	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = visible["|CommandPanel.Command9"] = false;
+	visible["|CommandPanel.Command0"] = true;
+	CheckRows(ui, 0, "when both native production items 9 and 0 exist, neither is covered");
+	visible["|CommandPanel.Command7"] = visible["|CommandPanel.Command8"] = visible["|CommandPanel.Command9"] = visible["|CommandPanel.Command0"] = false;
 	objects[0].cls = "CLASS_TURRETTANK";
 	CheckRows(ui, 11, "turret exposes Defend, Secure Pools and Defend Pools");
 	ui.PanelKey(8, 10);
@@ -1130,18 +1200,22 @@ int main()
 	Check(ui.NativeCommandKey(9)&&PodToggleRequest(),"native recycler key 9 queues Auto Pod without another native order");
 	ui.ClearTacticalInput();
 	ui.m_HealVars=true;objects={{1,"CLASS_FACTORY",true}};values["vrv.orders.immediatefactory"]=0;
-	Check(ui.NativeCommandKey(0)&&AutoBuildToggleRequest()==2&&values["vrv.orders.immediatefactory"]==1,
-		"Factory slot0 captures an independent immediate AutoBuild request");
-	Check(active["VrvCommand0Off"]&&!active["VrvCommand0On"],"producer toggle starts with an explicit Off caption");
 	ui.UpdateCommandPanel();
-	Check(active["VrvCommand0On"]&&!active["VrvCommand0Off"],"producer On caption follows the immediate switch");
+	Check(ui.m_AutoBuildUseKeyF&&active["VrvCommandFOff"]&&!active["VrvCommandFOn"]&&!active["VrvCommand0Off"]&&!active["VrvCommand0On"],
+		"Factory AutoBuild uses slot 11 (F) with an explicit Off caption across all races");
+	Check(!ui.NativeCommandKey(0)&&AutoBuildToggleRequest()==0,
+		"Factory slot 11 (F) leaves native key 0 untouched");
+	Check(ui.ToggleImmediateBuild()&&AutoBuildToggleRequest()==2&&values["vrv.orders.immediatefactory"]==1,
+		"Factory slot 11 (F) captures an independent immediate AutoBuild request");
+	ui.UpdateCommandPanel();
+	Check(active["VrvCommandFOn"]&&!active["VrvCommandFOff"],"producer On caption follows the immediate switch on slot 11 (F)");
 	visible["|CommandPanel.Command0"]=true;
 	ui.ClearTacticalInput();
 	ui.UpdateCommandPanel();
 	Check(active["VrvCommandFOn"]&&!active["VrvCommandFOff"]&&!active["VrvCommand0Off"]&&!active["VrvCommand0On"],
-		"T-1033: a native 10th production item moves the active AutoBuild row to slot 11 (F)");
+		"T-1033: a native 10th production item keeps the active AutoBuild row on slot 11 (F)");
 	Check(!ui.NativeCommandKey(0)&&AutoBuildToggleRequest()==0,
-		"T-1033: the moved row leaves the native key 0 alone and requests nothing from it");
+		"T-1033: the slot 11 (F) row leaves the native key 0 alone and requests nothing from it");
 	Check(ui.m_AutoBuildUseKeyF&&ui.ToggleImmediateBuild()&&AutoBuildToggleRequest()==2&&values["vrv.orders.immediatefactory"]==0,
 		"T-1033: the slot 11 (F) row still toggles factory AutoBuild");
 	ui.ClearTacticalInput();
@@ -1153,11 +1227,11 @@ int main()
 	values["vrv.orders.immediatefactory"]=0;
 	ui.UpdateCommandPanel();
 	const auto forge=CapturePanelCommand(0,1,2,0,0,0,false);
-	Check(active["VrvCommand0Off"] && forge.sequences.size()==1 && GetHandle(forge.sequences[0])==GetHandle(1),
-		"Forge AutoBuild remains visible and captures only the factory when its drop-off is also selected");
+	Check(active["VrvCommandFOff"] && forge.sequences.size()==1 && GetHandle(forge.sequences[0])==GetHandle(1),
+		"Forge AutoBuild remains visible on slot 11 (F) and captures only the factory when its drop-off is also selected");
 	objects[1].cls="CLASS_RECYCLER";
 	ui.UpdateCommandPanel();
-	Check(!active["VrvCommand0Off"] && CapturePanelCommand(0,1,2,0,0,0,false).sequences.empty(),
+	Check(!active["VrvCommandFOff"] && CapturePanelCommand(0,1,2,0,0,0,false).sequences.empty(),
 		"two selected producers leave AutoBuild ambiguous");
 	objects={{1,"CLASS_TURRETTANK",true},{1,"CLASS_NAVBEACON",true}};
 	const auto guardian=CapturePanelCommand(8,1,0,0,100,0,false);
@@ -1282,10 +1356,17 @@ int main()
 		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;visible["|CommandPanel.Command9"]=false;
 		row2="Scavenger";values["vrv.orders.immediaterecycler"]=values["vrv.orders.immediatefactory"]=0;
 		visual.UpdateCommandPanel();
-		Check(vrv::input::RowListed(key),"the actual producer row is published before native dispatch");
-		Check(vrv::input::QueueKey(key),"native producer key enters the same bridge as tactical digits");
-		Check(visual.NativeCommandKey(key),"a GUI notification of the same native press remains accepted");
-		Check(!PodToggleRequest() && AutoBuildToggleRequest()==0,"a duplicated native/GUI producer notification cannot toggle twice");
+		if(key==0) {
+			Check(visual.m_AutoBuildUseKeyF && !vrv::input::RowListed(0),
+				"universal key F AutoBuild publishes without capturing native key 0");
+			Check(visual.ToggleImmediateBuild() && AutoBuildToggleRequest()==producer,
+				"slot 11 (F) captures the producer AutoBuild request across worlds");
+		} else {
+			Check(vrv::input::RowListed(key),"the actual producer row is published before native dispatch");
+			Check(vrv::input::QueueKey(key),"native producer key enters the same bridge as tactical digits");
+			Check(visual.NativeCommandKey(key),"a GUI notification of the same native press remains accepted");
+			Check(!PodToggleRequest() && AutoBuildToggleRequest()==0,"a duplicated native/GUI producer notification cannot toggle twice");
+		}
 		objects[0].selected=false;visible["|CommandPanel"]=false;vrv::input::NativeContextChanged();
 		visual.UpdateCommandPanel();world=0;
 		simulation.ApplyTacticalInput(10);
@@ -1296,8 +1377,8 @@ int main()
 		Check(key==0?simulation.m_ImmediateBuild[producer-1]==1:simulation.m_Tail.podTeam==0,
 			"a second simulation tick cannot toggle the producer back");
 		world=1;objects[0].selected=true;visible["|CommandPanel"]=true;visual.UpdateCommandPanel();
-		Check(key==0?active["VrvCommand0On"]:active["VrvCommand9"],
-			"visual captions reflect authoritative AutoBuild On or AutoPod Off after the shared request");
+		Check(key==0?active["VrvCommandFOn"]:active["VrvCommand9"],
+			"visual captions reflect authoritative AutoBuild On (slot 11) or AutoPod Off after the shared request");
 		visual.ClearTacticalInput();
 	}
 	for(int failure:{0,1,2,3}) {
@@ -1305,7 +1386,7 @@ int main()
 		UnitOrders visual,simulation;visual.m_HealVars=simulation.m_HealVars=true;visual.ClearTacticalInput();
 		objects={{1,"CLASS_RECYCLER",true}};
 		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;visible["|CommandPanel.Command9"]=false;row2="Scavenger";
-		visual.UpdateCommandPanel();vrv::input::QueueKey(0);
+		visual.UpdateCommandPanel();visual.ToggleImmediateBuild();
 		if(failure==0) objects[0].alive=false;
 		if(failure==1) objects[0].team=2;
 		if(failure==2) objects[0].cls="CLASS_FACTORY";
@@ -1320,11 +1401,12 @@ int main()
 		visual.m_Tail.podTeam=simulation.m_Tail.podTeam=-1;visual.ClearTacticalInput();
 		objects={{1,"CLASS_RECYCLER",true}};visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
 		visible["|CommandPanel.Command9"]=false;row2="Scavenger";
-		Check(visual.NativeCommandKey(0) && visual.NativeCommandKey(9),"GUI-only producer buttons capture their two independent requests");
+		visual.UpdateCommandPanel();
+		Check(visual.ToggleImmediateBuild() && visual.NativeCommandKey(9),"GUI-only producer buttons capture their two independent requests");
 		objects[0].selected=false;world=0;simulation.ApplyTacticalInput(10);
 		Check(simulation.m_ImmediateBuild[0]==1 && simulation.m_Tail.podTeam==0,"GUI-only requests reach simulation with no selection in that world");
 		world=1;objects[0].selected=true;visual.UpdateCommandPanel();
-		Check(active["VrvCommand0On"] && active["VrvCommand9"],"GUI-only clicks show real simulation state in both producer captions");
+		Check(active["VrvCommandFOn"] && active["VrvCommand9"],"GUI-only clicks show real simulation state in both producer captions");
 		visual.m_Tail.podTeam=0; // Deliberately stale visual copy while simulation turns On.
 		Check(visual.NativeCommandKey(9),"AutoPod Off can request On through the same GUI path");
 		world=0;simulation.ApplyTacticalInput(10);

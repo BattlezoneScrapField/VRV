@@ -102,7 +102,7 @@ bool UnitDefense::NearEnemyBase(int team,const Vector&p,float range) const {
 }
 bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector&) const { return false; }
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairAvailable?(int)world.size()-1:0; }
-void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
+void UnitDefense::SendForRepair(Handle h,Handle spot,bool,bool) { world[h].cmd=CMD_GET_REPAIR; world[h].who=spot; }
 HealAll::HealAll() {}
 Handle HealAll::FieldMedic(Handle) const { return fieldMedic; }
 #include "hunt_impl.inc"

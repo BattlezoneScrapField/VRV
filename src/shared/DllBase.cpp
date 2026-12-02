@@ -37,9 +37,12 @@
 #include "EngineThirdPerson.h"
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
+#include "EngineTurretTarget.h"
 #include "CombatVisualsHost.h"
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
+#include "EngineMapRoutes.h"
+#include "GotoMarker.h"
 #include "CamPodWatchHost.h"
 #include "EditorCameraPodsHost.h"
 #include "VideoEditingHost.h"
@@ -79,6 +82,10 @@ bool NativeCommandInput(unsigned long crc)
 		// to close it (T-488, T-1002), as 6-9 do.
 		if(crc==commandCRC[5] && vrv::input::QueueKey(4)) return false;
 		if(crc==commandCRC[6] && vrv::input::QueueKey(5)) return false;
+		if(i==7 && vrv::input::ShiftGroundArmed()) {
+			vrv::input::ShiftGroundOrderRequested() = 1;
+			return true;
+		}
 		vrv::input::NativeContextChanged();
 		return false;
 	}
@@ -249,6 +256,17 @@ void PrepareRuntimeBoost()
 	VrvLog("Runtime boost: timer1ms=%d ecoQosOff=%d(mask=0x%lx) procBoost=%d mmcss=%d threadBoost=%d execState=%d",
 		status.timer1ms?1:0,status.ecoQosDisabled?1:0,status.throttlingMask,
 		status.priorityClassBoosted?1:0,status.mmcssGames?1:0,status.threadBoosted?1:0,status.executionStateActive?1:0);
+}
+void PrepareMapRoutes()
+{
+	VrvLog("Map radar routes overlay: %s",
+		vrv::maproutes::adapter.Install(GetModuleHandleW(nullptr)) ? "active" : "unavailable (engine signature)");
+	vrv::radargrid::renderer.SetRoutes(true);
+}
+void PrepareTurretTarget()
+{
+	VrvLog("Native turret combat-first targeting: %s",
+		vrv::turrettarget::adapter.Install(GetModuleHandleW(nullptr)) ? "active" : "unavailable (engine signature)");
 }
 void PrepareNativeGroupCapacity()
 {
@@ -499,17 +517,10 @@ void DLLAPI DLLBasePreOrdnanceHitCallback(Handle shooterHandle, Handle victimHan
 // function call via the DLLBase class
 PreGetInReturnCodes DLLAPI DLLBasePreGetInCallback(const int curWorld, Handle pilotHandle, Handle emptyCraftHandle)
 {
-	if(Mission)
-	{
-		return Mission->PreGetIn(curWorld, pilotHandle, emptyCraftHandle);
-	}
-	else
-	{
-		// Things are in a bad place here, we should have the Mission
-		// global filled out. Don't crash here, but things will
-		// probably crash soonish :(
-		return PREGETIN_ALLOW;
-	}
+	const PreGetInReturnCodes result = Mission ? Mission->PreGetIn(curWorld, pilotHandle, emptyCraftHandle) : PREGETIN_ALLOW;
+	if(result == PREGETIN_ALLOW && curWorld == 0 && pilotHandle)
+		vrv::ragdoll::NoteBoarding(pilotHandle);
+	return result;
 }
 
 // Stub callback for PrePickupPowerup to turn it into a virtual
@@ -712,10 +723,12 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
+	PrepareMapRoutes();
 	PreparePilotFallingPhysics();
 	PrepareLaserRocket();
 	PrepareCrosshairSharp();
 	PrepareRuntimeBoost();
+	PrepareTurretTarget();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -779,9 +792,11 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
+	PrepareMapRoutes();
 	PrepareLaserRocket();
 	PrepareCrosshairSharp();
 	PrepareRuntimeBoost();
+	PrepareTurretTarget();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -824,9 +839,21 @@ void DLLAPI AddObject(Handle h)
 	missionStart.Object(entered);
 }
 
+static Handle s_LastPlayerPilot = 0;
+
 void DLLAPI DeleteObject(Handle h)
 {
-	if(vrv::ragdoll::Enabled() && GetCurHealth(h) <= 0) vrv::ragdoll::ObserveDeath(h, 0);
+	if(vrv::ragdoll::Enabled() && GetCurHealth(h) <= 0)
+	{
+		Handle curPlayer = GetPlayerHandle();
+		const bool boardedCraft = (h != 0) && (h == s_LastPlayerPilot) &&
+			(curPlayer != 0) && (curPlayer != h) && IsAround(curPlayer) &&
+			IsAlive(curPlayer) && !IsPerson(curPlayer) && GetDistance(h, curPlayer) < 20.0f;
+		if(boardedCraft)
+			vrv::ragdoll::NoteBoarding(h);
+		else
+			vrv::ragdoll::ObserveDeath(h, 0);
+	}
 	vrv::objects::Lifecycle("delete",h);
 	vrv::doublestats::Remove(h);
 	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
@@ -905,6 +932,12 @@ static void UpdateHopAim(void)
 void DLLAPI Update(void)
 {
 	missionStart.FirstTurn();
+	if(GetCurWorld() == 0)
+	{
+		Handle curPlayer = GetPlayerHandle();
+		if(curPlayer && IsAround(curPlayer) && IsPerson(curPlayer) && IsAlive(curPlayer))
+			s_LastPlayerPilot = curPlayer;
+	}
 	RefreshBettyText();
 	{
 		vrv::motion::Scope timing(vrv::motion::Phase::Mission,vrv::motion::trace.Enabled()?GetCurWorld():-1,
@@ -923,6 +956,7 @@ void DLLAPI Update(void)
 
 void DLLAPI PostRun(void)
 {
+	s_LastPlayerPilot = 0;
 	missionStart.End();
 	vrv::hostpolicy::ResetSession();
 	vrv::doublestats::Reset();
@@ -931,6 +965,8 @@ void DLLAPI PostRun(void)
 	vrv::editorpods::pending.Clear();
 	vrv::mdm::Reset();
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
+	if(!vrv::maproutes::adapter.Remove()) VrvLog("Map radar routes overlay: restore unavailable");
+	vrv::radarroutes::Clear();
 	if(!vrv::mapheading::stick.Remove()) VrvLog("Map radar stick: restore unavailable");
 	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();
@@ -952,6 +988,7 @@ void DLLAPI PostRun(void)
 	if(!vrv::thirdperson::Remove()) VrvLog("Third person views: restore unavailable");
 	if(!vrv::exhaust::render.Remove()) VrvLog("Engine exhaust: restore unavailable");
 	if(!vrv::stabilizedarmament::barrelUpdated.Remove()) VrvLog("Tracked armament stabilization: restore unavailable");
+	if(!vrv::turrettarget::adapter.Remove()) VrvLog("Native turret combat-first targeting: restore unavailable");
 	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
 	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");
 	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");

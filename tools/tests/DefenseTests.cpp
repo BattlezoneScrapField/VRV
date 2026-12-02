@@ -14,6 +14,7 @@
 #include "ControllerFixtureInit.h"
 #include "NativeHover.h"
 #include "MotionTrace.h"
+#include "PocketService.h"
 static int GetCurWorld() {return 0;}
 enum { CMD_NONE, CMD_GO, CMD_ATTACK, CMD_DEFEND, CMD_FOLLOW, CMD_FORMATION, CMD_HUNT, CMD_STOP, CMD_DEPLOY, CMD_UNDEPLOY,
     CMD_GET_REPAIR, CMD_GET_RELOAD, CMD_MORPH_SETDEPLOYED, CMD_MORPH_SETUNDEPLOYED, CMD_MORPH_UNLOCK, CMD_DONE, CMD_BUILD, CMD_DROPOFF };

@@ -65,7 +65,7 @@ bool UnitOrders::HuntStands(int,int){return false;}
 bool UnitOrders::HuntLookAround(int,Handle){return false;}
 bool UnitDefense::HasJob(Handle)const{return false;}
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool& depot,bool,bool)const{depot=true;return fixtureService;}
-void UnitDefense::SendForRepair(Handle h,Handle target,bool){objects.at(h).command=CMD_GET_REPAIR;objects.at(h).who=target;}
+void UnitDefense::SendForRepair(Handle h,Handle target,bool,bool){objects.at(h).command=CMD_GET_REPAIR;objects.at(h).who=target;}
 bool UnitDefense::UnblockLineOfFire(Handle,Handle,Vector& p)const{++unblocks;p=Vector(24,0,0);return blocked;}
 Handle HealAll::FieldMedic(Handle)const{return 0;}
 #include <ManualAttackImpl.inc>

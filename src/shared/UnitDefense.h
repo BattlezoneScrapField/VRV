@@ -163,9 +163,11 @@ public:
 	// service pods within Range of Where.
 	int PodsNear(const Vector &Where, float Range) const;
 	// Sends h for repair/reload at Spot: through a pod, or to the bay.
-	static void SendForRepair(Handle h, Handle Spot, bool Depot);
+	static void SendForRepair(Handle h, Handle Spot, bool Depot, bool ReloadOnly = false);
 	// Restores Defend on h if it had a Defend job (used when cancelling group Pick Me Up).
 	bool RestoreDefendOrder(Handle h);
+	// Moves a turret that sat idle in safety for 5 minutes onto active base/pool defense.
+	bool RelocateIdleTurret(Handle h, int Deepness);
 	// Smart scavenger distribution across safe loose-scrap clusters.
 	bool ScrapNear(const Vector &Where, float Range) const;
 	int ScavsNearScrap(int Team, const Vector &Where, float Range, Handle Exclude = 0) const;
@@ -390,6 +392,8 @@ private:
 	void ResumeDefend(int u);
 	void ResumeTurretDefend(int t);
 	void UpdateTurret(int t, int TPS);
+	void UpdateFreeTurretReload(int t, int TPS);
+	static bool HasIncomingServiceTruck(int Team, Handle Target);
 	Handle RetaliationTarget(int t, int TPS);
 	bool UnitGotoIsJobs(const Unit &U) const;
 	bool TurretGotoIsJobs(const Turret &T) const;
@@ -427,6 +431,14 @@ private:
 		Handle target = 0;
 		int targetSince = 0;
 		TurretThreat threats[8] = {};
+		// Free deployed turret out-of-ammo reload-and-return state (non-serialized).
+		int reloadState = 0;       // 0 idle, 1 going to rearm, 2 returning to post
+		Handle reloadSpot = 0;
+		int reloadDepot = 0;
+		int reloadStarted = 0;
+		int reloadRetry = 0;
+		float reloadHomeX = 0.0f;
+		float reloadHomeZ = 0.0f;
 	};
 	std::vector<TurretRetaliation> m_TurretRetaliation;
 	Foe m_Foe[MAX_FOES];

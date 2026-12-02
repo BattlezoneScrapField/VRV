@@ -199,12 +199,12 @@ never reaches a save or other players.
 | **7** | Defend: craft guard pools, scavengers and base; turrets take perimeter stations. | IA and MPI |
 | **8** | Secure Pools: craft and turrets take the forward pools (mode in Esc > VRV Orders). | IA and MPI |
 | **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
-| **0** | With a recycler or factory selected: AutoBuild on / off. | IA and MPI |
 | **CapsLock** | Portable Service Pod: repair and reload with one of two charges (rebind below). | IA and MPI |
 | **Q / E** | Hold to roll the airborne craft left / right around its nose-to-tail axis. | IA, MP Strategy, ST Capture and MPI |
-| **F** | While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
+| **F** | With a recycler or factory selected: AutoBuild on / off. While aiming at a craft of yours: it follows you (Follow Me). | IA and MPI |
 | **P**, **Shift+P** | Flying a camera pod: your view moves to the next or the previous craft to watch; past the end of the list is your own view again. See below. | IA and MPI |
 | **Space** | Attack-move to individual formation places. A combat unit engages enemies along the way, then returns to its assigned place. | IA / MP |
+| **Shift+Space** | Aimed ground Go To / Attack-Move from FPS view, ignoring any unit under the reticle. | IA / MP |
 | **Ctrl+Space** | Forced Go To in formation. Units continue to their places when fired on. | IA / MP |
 | **Ctrl+2, nav** | Go To Nav that does not stop to answer fire (or 2, then Ctrl+ the nav's number). | Local games |
 | **Ctrl+,** | The game's five test cheats on / off at once, the map editor's among them. | Local games |
@@ -290,7 +290,7 @@ only looks around.
 
 ## New keys
 
-Select a deployed Recycler or Factory and use **0 AutoBuild** to toggle that
+Select a deployed Recycler or Factory and use **F AutoBuild** to toggle that
 producer's continuous production. It builds the unit selected for that row
 in **VRV Orders > AutoBuild at Cap** as soon as its cost is available, without
 waiting for storage to fill. Both switches start Off, are independent of the

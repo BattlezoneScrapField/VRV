@@ -51,11 +51,18 @@ inline int ProjectArmoryScouts(const std::map<std::string,std::string>& original
 }
 
 // Construction uses a private scout ODF so its empty handoff is distinguishable
-// from the race's ordinary scout. The rig's inherited build menu stays intact.
-// scrapCost is explicit: the row says 20, so the engine must charge 20 even
-// when the parent Scout is free or priced differently by a mod.
+// from the race's ordinary scout. The rig's inherited build menu stays intact
+// until ProjectConstructorBuildItems appends the alias into a free slot.
+// scrapCost is explicit (20) and buildTime carries the Recycler's exact scout
+// buildTime; buildSupport/buildRequire are "N" so the Constructor can build it
+// at any level spot the player picks with its native laser build animation.
 inline int ProjectConstructorScouts(const std::map<std::string,std::string>& originals,
     std::map<std::string,std::string>& projected) {
+    std::map<std::string,Ini> parsed;
+    for(const auto& file:originals) {
+        if(file.first.size()>4 && Lower(file.first.substr(file.first.size()-4))==".odf")
+            parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
+    }
     int count=0;
     for(char race='a';race<='z';++race) {
         const std::string scout=std::string(1,race)+"vscout";
@@ -65,13 +72,83 @@ inline int ProjectConstructorScouts(const std::map<std::string,std::string>& ori
                 std::vector<std::string>{scout+"m",scout,scout+"m_vsr",scout+"_vsr"};
             for(const auto& parent:candidates) {
                 if(!originals.count(parent+".odf"))continue;
+                std::string buildTime=Unquote(InheritedIniValue(parsed,parent,"gameobjectclass","buildtime"));
+                const float bt=static_cast<float>(atof(buildTime.c_str()));
+                if(!(std::isfinite(bt) && bt>0.0f && bt<600.0f)) buildTime=vsr?"10.0":"15.0";
                 projected[constructorscout::Alias(race,vsr)+".odf"]=Join({
                     "[GameObjectClass]","classLabel = \""+parent+"\"","unitName = \"Empty Scout\"",
-                    "infoName = \""+parent+".inf\"","ignoreMissingInf = true","scrapCost = 20"});
+                    "infoName = \""+parent+".inf\"","ignoreMissingInf = true","scrapCost = 20",
+                    "buildTime = "+buildTime,"buildSupport = \"N\"","buildRequire = \"N\""});
                 ++count;
                 break;
             }
         }
+    }
+    return count;
+}
+// Appends the race's Empty Scout alias into the first free buildItem1..10 slot
+// of every player ConstructionRig / ConstructionRigT ODF (skipping CPU rigs and
+// any rig that already lists an empty scout or fills all 10 slots). That lets
+// the engine's native placement hologram, build laser animation, and exact
+// Recycler buildTime work at the player's chosen location.
+inline int ProjectConstructorBuildItems(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<std::string(const std::string&)>& read={}) {
+    auto sources=originals;
+    CompleteAiOriginals(sources,read?read:[](const std::string&){return std::string();});
+    std::map<std::string,Ini> parsed;
+    for(const auto& file:sources) {
+        if(file.first.size()>4 && Lower(file.first.substr(file.first.size()-4))==".odf")
+            parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
+    }
+    int count=0;
+    for(const auto& file:originals) {
+        if(file.first.size()<=4 || Lower(file.first.substr(file.first.size()-4))!=".odf")continue;
+        const auto name=Lower(file.first.substr(0,file.first.size()-4));
+        if(name.empty() || name[0]<'a' || name[0]>'z')continue;
+        if(name.find("cpu")!=std::string::npos)continue;
+        const auto root=RootClass(parsed,name);
+        if(root!="constructionrig" && root!="constructionrigt")continue;
+        const bool vsr=name.find("vsr")!=std::string::npos;
+        std::string alias=constructorscout::Alias(name[0],vsr);
+        if(!projected.count(alias+".odf")) {
+            const std::string alt=constructorscout::Alias(name[0],!vsr);
+            if(projected.count(alt+".odf")) alias=alt;
+            else continue;
+        }
+        bool alreadyHas=false;
+        int freeSlot=0;
+        for(int slot=1;slot<=10;++slot) {
+            const std::string key="builditem"+std::to_string(slot);
+            std::string val=Unquote(InheritedIniValue(parsed,name,"constructionrigclass",key));
+            if(val.empty()) val=Unquote(InheritedIniValue(parsed,name,"constructionrigtclass",key));
+            if(!val.empty()) {
+                if(constructorscout::IsAlias(val.c_str())) { alreadyHas=true; break; }
+                continue;
+            }
+            // Never step on a BuildGroup<slot> submenu either (e.g. mod group menus).
+            const std::string groupSec="buildgroup"+std::to_string(slot);
+            bool hasGroup=false;
+            std::string walk=name;
+            for(int depth=0;depth<16 && !walk.empty();++depth) {
+                const auto it=parsed.find(walk);
+                if(it==parsed.end())break;
+                if(it->second.count(groupSec)) { hasGroup=true; break; }
+                const auto next=Lower(Unquote(IniValue(it->second,"gameobjectclass","classlabel")));
+                if(next.empty() || next==walk)break;
+                walk=next;
+            }
+            if(hasGroup)continue;
+            if(freeSlot==0) freeSlot=slot;
+        }
+        if(alreadyHas || freeSlot==0)continue;
+        const auto previous=projected.find(file.first);
+        auto lines=Lines(previous==projected.end()?file.second:previous->second);
+        const auto ownIt=parsed.find(name);
+        const std::string targetSec=(ownIt!=parsed.end() && ownIt->second.count("constructionrigtclass") &&
+            !ownIt->second.count("constructionrigclass"))?"ConstructionRigTClass":"ConstructionRigClass";
+        Set(lines,targetSec,"buildItem"+std::to_string(freeSlot),"\""+alias+"\"");
+        projected[file.first]=Join(lines);
+        ++count;
     }
     return count;
 }

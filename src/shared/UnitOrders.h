@@ -6,7 +6,9 @@
 #include "TacticalOrder.h"
 #include "MotionTrace.h"
 #include "ArmoryScouts.h"
+#include "IdleAutoDefend.h"
 #include "AutoBuildOpening.h"
+#include "AutoBuildLoadout.h"
 #include "EngineParallelScrap.h"
 
 #include "HealAll.h"
@@ -659,8 +661,10 @@ private:
 	Handle m_LastFpsSelection[10]{};
 	int m_LastFpsSelectionCount = 0;
 	bool m_FpsWaypointKeyDown = false;
+	bool m_FpsShiftGroundKeyDown = false;
 	Handle m_SatelliteTerminal = 0;
 	void ProcessSatelliteWaypoints(int TPS);
+	void UpdateIdleAutoDefend(int TPS);
 	void ApplyWaypointNetPacket(int Team, const vrv::satrts::WaypointPlanner::NetPacket &Pkt);
 	void SubmitFormationOrder(int Team, const vrv::satrts::HostOrderRequest &Request, bool Network);
 	void ApplyFormationOrder(int Team, const std::vector<int>& Words, bool Network);
@@ -672,6 +676,9 @@ private:
 	bool m_FighterHeavyValue[MAX_FIGHTERS]{};
 	Handle m_ConstructorScoutOffer = 0;
 	Handle m_ConstructorScoutPending = 0;
+	Handle m_ConstructorScoutMenuRig = 0;
+	int m_ConstructorScoutMenuSlot = 0;
+	int m_ConstructorScoutMenuAge = 0;
 	Vector m_ConstructorScoutSite = {};
 	Handle m_ConstructorScoutFallbackRig = 0;
 	int m_ConstructorScoutFallbackDoneTurn = 0;
@@ -679,6 +686,7 @@ private:
 	int m_LastAutoScavTurn = -10000;
 	int m_AutoScavPendingSpawn = 0;
 	std::vector<Handle> m_ConstructorScoutDeliveries;
+	vrv::idledefend::Tracker m_IdleDefend;
 };
 
 #endif // UNIT_ORDERS_H__

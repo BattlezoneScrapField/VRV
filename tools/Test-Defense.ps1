@@ -60,7 +60,8 @@ try {
     if($source.Contains('bool UnitDefense::HoldDefendDistance(')) { $impl+=Method $source 'bool UnitDefense::HoldDefendDistance(' }
     foreach($signature in @('bool UnitDefense::ScrapNear(', 'bool UnitDefense::UnblockLineOfFire(', 'bool UnitDefense::LocalAdvantage(', 'Handle UnitDefense::NearbyDefendTarget(',
         'bool UnitDefense::ClearFireLane(', 'void UnitDefense::GateTurretFire(', 'Handle UnitDefense::ClearMoveTarget(', 'void UnitDefense::HeavyMoveFire(',
-        'Handle UnitDefense::RetaliationTarget(', 'void UnitDefense::StationFire(')) {
+        'Handle UnitDefense::RetaliationTarget(', 'void UnitDefense::StationFire(',
+        'bool UnitDefense::HasIncomingServiceTruck(', 'void UnitDefense::UpdateFreeTurretReload(', 'bool UnitDefense::RelocateIdleTurret(')) {
         if($source.Contains($signature)) {$impl+=Method $source $signature}
     }
     $impl+=(Method $source 'void UnitDefense::Scan(').Replace('UnitDefense::Scan','ScanFixture::ScanNow')

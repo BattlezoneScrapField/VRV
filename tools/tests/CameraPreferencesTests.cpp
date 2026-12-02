@@ -24,8 +24,9 @@ static vrv::damagedirection::Settings damageApplied;
 namespace vrv {namespace radargrid {
 static bool available=true;
 struct FixtureRenderer {
-    int density=100,calls=0;bool airLine=false;
+    int density=100,calls=0;bool airLine=false,routes=false;
     bool Apply(int value,bool line){++calls;if(!available)return false;density=value;airLine=line;return true;}
+    void SetRoutes(bool on){routes=on;}
     int Effective()const{return density;}
 };
 static FixtureRenderer renderer;

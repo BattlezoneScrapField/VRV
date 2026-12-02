@@ -38,7 +38,7 @@ static void Deploy(Handle h) { objects[h].cmd=CMD_DEPLOY; objects[h].deployed=tr
 static void VrvLog(const char*,...) {}
 static Handle repairSpot;
 Handle UnitDefense::RepairSpot(int,const Vector&,float,bool &depot,bool,bool) const { depot=false; return repairSpot; }
-void UnitDefense::SendForRepair(Handle h,Handle spot,bool) { objects[h].cmd=CMD_GO; objects[h].goal=objects[spot].pos; }
+void UnitDefense::SendForRepair(Handle h,Handle spot,bool,bool) { objects[h].cmd=CMD_GO; objects[h].goal=objects[spot].pos; }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); }
 HealAll::HealAll() { memset(this,0,sizeof(*this)); }
 UnitOrders::UnitOrders() { InitOrdersFixture(*this); ResetTail(); }

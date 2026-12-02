@@ -280,6 +280,7 @@ struct CachedODFInfo
 	char classChain[8][48];
 	int numClassLabels;
 	int scrapCost;
+	float buildTime;
 	int numReqs;
 	char reqs[12][48];
 	int numProvides;
@@ -398,6 +399,8 @@ inline const CachedODFInfo *GetCachedODFInfo(const char *ODF)
 	}
 	if(GetODFStringInherited(clean, "GameObjectClass", "scrapCost", buf, sizeof(buf)))
 		info.scrapCost = atoi(buf);
+	if(GetODFStringInherited(clean, "GameObjectClass", "buildTime", buf, sizeof(buf)))
+		info.buildTime = static_cast<float>(atof(buf));
 
 	const int reqCount = GetODFStringInherited(clean, "GameObjectClass", "requireCount", buf, sizeof(buf)) ? atoi(buf) : 0;
 	const int maxReq = (reqCount < 12) ? reqCount : 12;

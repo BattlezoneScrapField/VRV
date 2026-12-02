@@ -282,7 +282,9 @@ foreach ($key in $pictures) { Assert ($package -contains "Data/Previews/vrv_prev
 # line, and where it is in VRV; a card each mod VRV carries.
 $folderText = [IO.File]::ReadAllText((Join-Path $repo 'extras\FOLDER.md')).Replace("`r`n", "`n")
 $owner = 'V:\___VAC\_BATTLEZONE\___vacuum34'
-if (Test-Path -LiteralPath $owner) {
+$ownerReadable = $false
+try { $ownerReadable = Test-Path -LiteralPath $owner -ErrorAction Stop } catch [UnauthorizedAccessException] { $ownerReadable = $false }
+if ($ownerReadable) {
 	foreach ($entry in Get-ChildItem -LiteralPath $owner -Force) {
 		Assert ([regex]::IsMatch($folderText, "(?m)^\| ``$([regex]::Escape($entry.Name))`` \| [^|]+ \| [^|]+ \|$")) "extras\FOLDER.md has $($entry.Name)."
 	}

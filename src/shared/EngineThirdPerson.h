@@ -261,6 +261,34 @@ inline void __cdecl Render() {
     const float v=(*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*.5f;
     marker::Point camera{};marker::cameraPosition(camera);bool shown=false;++frame;
     void* player=*reinterpret_cast<void**>(image+0x48d8c8);
+    // Match CameraPose's render-frame interpolated hull position and smoothed
+    // tracked turret aim so the 3rd-person reticle never sawtooth-stutters at
+    // 20 Hz against the smoothly gliding camera while driving.
+    marker::Point renderOffset{};
+    bool useTrackedLook=false;
+    marker::Point trackedLook{};
+    const auto* playerBytes=static_cast<const unsigned char*>(player);
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    const bool playerReadable=playerBytes && (liveExe
+        ? (reinterpret_cast<std::uintptr_t>(playerBytes)>=0x10000u)
+        : messages::Readable(playerBytes,0x148));
+    const int curWorld=*reinterpret_cast<const int*>(image+0x45d730);
+    const float* turretAim=(playerReadable && curWorld>=0 && curWorld<3)
+        ? trackedturret::aim[curWorld].Direction(playerBytes) : nullptr;
+    if(playerReadable) {
+        float body[16]{};
+        if(RenderedBody(playerBytes,*reinterpret_cast<const float*>(image+0x48c8dc),body,turretAim!=nullptr)) {
+            const auto* sim=reinterpret_cast<const float*>(playerBytes+0x50);
+            if(FinitePose(sim) && FinitePose(body)) {
+                const marker::Point delta{body[12]-sim[12],body[13]-sim[13],body[14]-sim[14]};
+                if(Dot(delta,delta)<100.f) renderOffset=delta;
+            }
+        }
+        if(turretAim && trackedCameraCraft[view]==playerBytes) {
+            marker::Point cand=turretSmoothers[view].trackedLook;
+            if(Unit(cand)) { trackedLook=cand; useTrackedLook=true; }
+        }
+    }
     // One ring by default: the weapons' lasers merged at their mean origin and
     // direction (two rings side by side confused the owner). Off: one each.
     struct Ray {marker::Point origin,direction;float length;};
@@ -268,8 +296,10 @@ inline void __cdecl Render() {
     for(int i=0;i<count;++i) {
         const auto* transform=reinterpret_cast<const float*>(image+0x828160+i*64);
         if(!FinitePose(transform))continue;
-        Ray ray{{transform[12],transform[13],transform[14]},{transform[8],transform[9],transform[10]},0};
+        Ray ray{{transform[12]+renderOffset.x,transform[13]+renderOffset.y,transform[14]+renderOffset.z},
+                {transform[8],transform[9],transform[10]},0};
         ray.length=std::sqrt(Dot(ray.direction,ray.direction));if(!Unit(ray.direction))continue;
+        if(useTrackedLook && Dot(ray.direction,trackedLook)>0.96f) ray.direction=trackedLook;
         rays[total++]=ray;
     }
     if(views[view].single && total>1) {

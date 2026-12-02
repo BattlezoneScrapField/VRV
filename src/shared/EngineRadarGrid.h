@@ -1,9 +1,11 @@
 #pragma once
 #include "EngineMessages.h"
+#include "GotoMarker.h"
 #include "RadarDensity.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace vrv { namespace radargrid {
 // Public185 cockpit terrain grid. Copies are made from the verified loaded
@@ -98,7 +100,7 @@ inline float GroundHeight(const unsigned char* image,int x,int z) {
     }
     return height;
 }
-inline LineVertex* LineVertices(const unsigned char* image,int* first,int* handle) {
+inline LineVertex* LineVerticesCount(const unsigned char* image,int count,int* first,int* handle) {
     const void* function=image+VerticesRva;LineVertex* result=nullptr;
     __asm {
         push 0
@@ -108,25 +110,83 @@ inline LineVertex* LineVertices(const unsigned char* image,int* first,int* handl
         push eax
         push 7
         mov edx,28
-        mov ecx,2
+        mov ecx,count
         call function
         add esp,16
         mov result,eax
     }
     return result;
 }
-inline std::uint16_t* LineIndices(const unsigned char* image,int* first,int* handle) {
+inline std::uint16_t* LineIndicesCount(const unsigned char* image,int count,int* first,int* handle) {
     const void* function=image+IndicesRva;std::uint16_t* result=nullptr;
     __asm {
         mov eax,handle
         push eax
         mov edx,first
-        mov ecx,2
+        mov ecx,count
         call function
         add esp,4
         mov result,eax
     }
     return result;
+}
+inline LineVertex* LineVertices(const unsigned char* image,int* first,int* handle) {
+    return LineVerticesCount(image,2,first,handle);
+}
+inline std::uint16_t* LineIndices(const unsigned char* image,int* first,int* handle) {
+    return LineIndicesCount(image,2,first,handle);
+}
+// White dashed unit routes + bright green '+' destination markers projected
+// inside the 3D tilted Cockpit Radar terrain disc. Pure presentation.
+inline bool SubmitRadarRoutes(unsigned char* image,float cellsPerMetre) {
+    using VertexRoom=bool(__fastcall*)(int);
+    using Unlock=void(__fastcall*)(int);
+    radarroutes::Snapshot snap{};
+    radarroutes::Copy(snap);
+    if(snap.count<=0) return false;
+    const auto* centre=reinterpret_cast<const float*>(image+CentreRva);
+    const float scale=*reinterpret_cast<const float*>(image+ViewScaleRva);
+    const float radius=*reinterpret_cast<const float*>(image+RadiusRva);
+    if(!std::isfinite(centre[0])||!std::isfinite(centre[1])||!std::isfinite(centre[2])||
+       !std::isfinite(scale)||scale<=0||!std::isfinite(radius)||radius<=1.0f) return false;
+    static thread_local std::vector<gotomarker::Line3D> lines;
+    gotomarker::BuildCockpitRadarRoutes(snap,centre[0],centre[2],radius,lines,1024);
+    if(lines.empty()) return false;
+    const int numLines=static_cast<int>(lines.size());
+    const int numVerts=numLines*2;
+    if(!reinterpret_cast<VertexRoom>(image+VertexRoomRva)(numVerts)||
+       !reinterpret_cast<VertexRoom>(image+IndexRoomRva)(numVerts)) return false;
+    int firstVertex=0,vertexBuffer=0,firstIndex=0,indexBuffer=0;
+    auto* vertices=LineVerticesCount(image,numVerts,&firstVertex,&vertexBuffer);
+    if(!vertices||!vertexBuffer) return false;
+    auto groundY=[image,cellsPerMetre](float wx,float wz) {
+        const float y=GroundHeight(image,static_cast<int>(std::floor(wx*cellsPerMetre+0.5f)),
+            static_cast<int>(std::floor(wz*cellsPerMetre+0.5f)));
+        return std::isfinite(y)?y+2.5f:2.5f;
+    };
+    for(int i=0;i<numLines;++i) {
+        const auto& l=lines[static_cast<size_t>(i)];
+        vertices[i*2]={l.x1,groundY(l.x1,l.z1),l.z1,l.r,l.g,l.b,l.a};
+        vertices[i*2+1]={l.x2,groundY(l.x2,l.z2),l.z2,l.r,l.g,l.b,l.a};
+    }
+    reinterpret_cast<Unlock>(image+UnlockVerticesRva)(vertexBuffer);
+    auto* indices=LineIndicesCount(image,numVerts,&firstIndex,&indexBuffer);
+    if(!indices||!indexBuffer) return false;
+    for(int i=0;i<numVerts;++i) indices[i]=static_cast<std::uint16_t>(i);
+    reinterpret_cast<Unlock>(image+UnlockIndicesRva)(indexBuffer);
+    auto* item=static_cast<unsigned char*>(reinterpret_cast<void*(__stdcall*)(unsigned)>(image+AllocateRva)(0x140));
+    if(!item) return false;
+    item=static_cast<unsigned char*>(reinterpret_cast<void*(__thiscall*)(void*)>(image+ConstructRva)(item));
+    if(!item) return false;
+    *reinterpret_cast<unsigned*>(item+0x24)=0;
+    *reinterpret_cast<unsigned*>(item+0xac)=*reinterpret_cast<const unsigned*>(image+LineEffectRva);
+    item[0x20]=1;
+    *reinterpret_cast<unsigned*>(item+0x110)=(*reinterpret_cast<const unsigned*>(image+LineFlagsRva)|0x8065281cU)&*reinterpret_cast<const unsigned*>(image+LineMaskRva);
+    const float matrix[16]={scale,0,0,0, 0,scale,0,0, 0,0,scale,0, -centre[0]*scale,-centre[1]*scale,-centre[2]*scale,1};
+    std::memcpy(item+0xd0,matrix,sizeof(matrix));
+    reinterpret_cast<void(__thiscall*)(void*,int,int,int,void*,int,int,int)>(image+RangeRva)(item,vertexBuffer,indexBuffer,firstVertex,item,numVerts,firstIndex,numLines);
+    reinterpret_cast<void(__thiscall*)(void*)>(image+FinishRva)(item);
+    return true;
 }
 // A line straight down from the player, in the radar's own colour at full
 // strength, under the matrix the grid uses (metres here, so scale s on all axes).
@@ -231,7 +291,7 @@ class Adapter {
     static constexpr int kCopies=4;
     static int CopyIndex(int percent) {return percent==Sparsest?0:percent==Sparse?1:percent==Dense?2:3;}
     static constexpr int kCopyStops[kCopies]={Sparsest,Sparse,Dense,Densest};
-    volatile LONG density_=Standard,limited_=0,airLine_=0;
+    volatile LONG density_=Standard,limited_=0,airLine_=0,routes_=0;
     float inverse_=0;
     bool radiusVerified_=false;
     static void __cdecl Draw() {
@@ -246,6 +306,7 @@ class Adapter {
             self->copies_+static_cast<size_t>(CopyIndex(density))*PageBytes;
         reinterpret_cast<Render>(const_cast<unsigned char*>(selected))();
         if(self->airLine_) SubmitAirLine(self->image_,self->inverse_*16.0f);
+        if(self->routes_) SubmitRadarRoutes(self->image_,self->inverse_*16.0f);
     }
     void ReleaseCopies() {if(copies_){VirtualFree(copies_,0,MEM_RELEASE);copies_=nullptr;}}
 public:
@@ -257,6 +318,7 @@ public:
     bool Limited() const {return limited_!=0;}
     int Selected() const {return static_cast<int>(density_);}
     bool AirLine() const {return airLine_!=0;}
+    bool Routes() const {return routes_!=0;}
     int Effective() const {
         const int density=Normalize(Selected());
         if(!image_||density==Standard) return Standard;
@@ -265,6 +327,10 @@ public:
     }
     bool Set(int density,HMODULE module=GetModuleHandleW(nullptr)) {return Apply(density,AirLine(),module);}
     bool SetAirLine(bool on,HMODULE module=GetModuleHandleW(nullptr)) {return Apply(Selected(),on,module);}
+    bool SetRoutes(bool on,HMODULE module=GetModuleHandleW(nullptr)) {
+        InterlockedExchange(&routes_,on?1:0);
+        return Apply(Selected(),AirLine(),module);
+    }
     bool Apply(int density,bool airLine,HMODULE module=GetModuleHandleW(nullptr)) {
         // The slider hands over any percent: it is rounded to the stop the grid
         // can draw (25, 50, 100, 200 or 400 %).
@@ -274,7 +340,7 @@ public:
                std::memcmp(image_+CallRva,patch_,5)) return false;
             InterlockedExchange(&density_,density);InterlockedExchange(&limited_,0);InterlockedExchange(&airLine_,airLine?1:0);return true;
         }
-        if(density==Standard&&!airLine) {density_=Standard;airLine_=0;return true;}
+        if(density==Standard&&!airLine&&!routes_) {density_=Standard;airLine_=0;return true;}
         if(active_&&active_!=this) return false;
         auto* image=VerifiedGrid(module);
         if(!image||!messages::Readable(image+ScaleRva,4)||!messages::Readable(image+InverseRva,4)) return false;
@@ -319,7 +385,7 @@ public:
         const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
         DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
         if(!flushed||!restored) return false;
-        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;inverse_=0;radiusVerified_=false;ReleaseCopies();
+        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;routes_=0;inverse_=0;radiusVerified_=false;ReleaseCopies();
         return true;
     }
 };

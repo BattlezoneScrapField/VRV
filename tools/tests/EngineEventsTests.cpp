@@ -284,6 +284,9 @@ int main() {
     for(const auto& api:vrv::engine185::ApiSites)
         for(const auto& source:vrv::video::frames::SourceSites)
             Check(source.rva+source.size<=api.rva||source.rva>=api.rva+api.size,"frame semantic source hooks stay outside every verified API site");
+    for(const auto& api:vrv::engine185::ApiSites)
+        for(const auto range:{std::pair<DWORD,size_t>{0x1a8e54,5}, {0xe031e,5}, {0xe01b4,5}, {0xe0279,5}, {0xc4a39,5}, {0xc499a,5}})
+            Check(range.first+range.second<=api.rva||range.first>=api.rva+api.size,"map-route and turret-target native hooks stay outside every verified API site");
     // Execute the production per-instance render guard against real x86
     // vtable dispatch, including native reactivation between timer ticks.
     for(DWORD page:{0x320000U,0x59000U})

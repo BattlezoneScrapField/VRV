@@ -4,6 +4,7 @@
 #include "SatelliteRtsHost.h"
 #include "GamePrefs.h"
 #include "CommandMarker.h"
+#include "GotoMarker.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -626,14 +627,21 @@ int main(){
         livePrefs["sat.qpath"]=static_cast<float>(visible);vrv::marker::submitted.clear();RenderWaypointOverlays();
         Check(vrv::marker::submitted.empty()==(visible==0),"saved queue-path control gates the actual renderer");
     }
-    int vertices=0,indices=0;
+    int vertices=0,indices=0,ribbonMeshes=0,markerMeshes=0;
     for(const auto &mesh:vrv::marker::submitted){
         vertices+=mesh.vertexCount;indices+=mesh.indexCount;
-        Check(mesh.vertexCount%4==0&&mesh.indexCount%6==0,"submitted path mesh contains complete quads");
-        for(int i=0;i<mesh.vertexCount;++i){const auto &v=mesh.vertices[i];Check(std::isfinite(v.x)&&std::isfinite(v.z)&&Near(v.y,TerrainFindFloor(v.x,v.z)+0.30f),"actual path vertices follow terrain with their declared clearance");}
+        Check(mesh.vertexCount>0&&mesh.indexCount>0&&mesh.indexCount%3==0,"submitted path mesh contains complete triangles");
+        bool allRibbon=mesh.vertexCount%4==0&&mesh.indexCount%6==0;
+        for(int i=0;i<mesh.vertexCount;++i){
+            const auto &v=mesh.vertices[i];
+            const float floor=TerrainFindFloor(v.x,v.z);
+            Check(std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&v.y>=floor+0.25f,"actual path and marker vertices stay finite above terrain");
+            if(!Near(v.y,floor+0.30f)) allRibbon=false;
+        }
+        if(allRibbon) ++ribbonMeshes; else ++markerMeshes;
         for(int i=0;i<mesh.indexCount;++i)Check(mesh.indices[i]<mesh.vertexCount,"every submitted path index addresses a real vertex");
     }
-    Check(vertices>4&&indices>6,"actual renderer emits connecting ribbons as well as the destination diamond");
+    Check(ribbonMeshes>=1&&markerMeshes>=1&&vertices>4&&indices>6,"actual renderer emits connecting ribbons as well as the 3D Go To destination marker");
     At<unsigned>(kRvaViewModeTable)=1;At<int>(kRvaSelectedCount)=0;vrv::marker::submitted.clear();RenderWaypointOverlays();
     Check(vrv::marker::submitted.empty(),"FPS does not expose paths of unselected units");
     At<unsigned>(kRvaViewModeTable)=4;RenderWaypointOverlays();Check(!vrv::marker::submitted.empty(),"Satellite shows the local team's unselected queued unit path");

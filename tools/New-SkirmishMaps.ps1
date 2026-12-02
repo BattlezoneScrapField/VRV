@@ -61,7 +61,9 @@ if($CatalogueOutDir) {
 	foreach($outputRoot in @($CatalogueOutDir,$metadataRoot)) {
 	$check=$outputRoot
 	while($check) {
-		if(Test-Path -LiteralPath $check) {
+		$exists = $false
+		try { $exists = Test-Path -LiteralPath $check -ErrorAction Stop } catch [UnauthorizedAccessException] { break }
+		if($exists) {
 			$entry=Get-Item -LiteralPath $check -Force
 			if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw "Catalogue path contains a link: $check"}
 		}

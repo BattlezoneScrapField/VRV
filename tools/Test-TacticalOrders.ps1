@@ -48,7 +48,7 @@ $kSUITE = @(
     'Test-HudBoxes.ps1', 'Test-Crosshair.ps1', 'Test-EngineCrosshairSharp.ps1', 'Test-EngineRuntimeBoost.ps1', 'Test-Extras.ps1', 'Test-Tactics.ps1', 'Test-TargetHud.ps1',
     'Test-HopAim.ps1', 'Test-SatelliteRts.ps1', 'Test-ComBunker.ps1', 'Test-PilotFalling.ps1', 'Test-PilotLanding.ps1', 'Test-PilotRetreat.ps1', 'Test-LaserRocket.ps1',
     'Test-WorkshopSetup.ps1', 'Test-Publishable.ps1 -SelfTest', 'Test-UiAssets.ps1', 'Test-HudColorize.ps1',
-    'Test-ScrapAbsorb.ps1', 'Test-MdmDetonator.ps1'
+    'Test-ScrapAbsorb.ps1', 'Test-MdmDetonator.ps1', 'Test-SessionFixes.ps1'
 )
 # Scripts that write the same files under vrv/ (found by .saipen/evidence/T-651
 # Baseline.ps1): one group runs one script at a time.
@@ -226,7 +226,7 @@ try {
         $n = $results.Count + $running.Count
         $out = Join-Path $work ('{0:d2}-{1}.out' -f $index[$entry.Id], $entry.Script)
         $err = Join-Path $work ('{0:d2}-{1}.err' -f $index[$entry.Id], $entry.Script)
-        $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f (Join-Path $PSScriptRoot $entry.Script))) + $entry.Args
+        $argv = @('-NonInteractive', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f (Join-Path $PSScriptRoot $entry.Script))) + $entry.Args
         $p = Start-Process -FilePath $pwsh -ArgumentList $argv -WorkingDirectory $repo -NoNewWindow -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err
         [pscustomobject]@{ Entry = $entry; Process = $p; Handle = $p.Handle; Out = $out; Err = $err; Watch = [Diagnostics.Stopwatch]::StartNew() }

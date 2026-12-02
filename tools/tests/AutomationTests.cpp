@@ -457,5 +457,29 @@ int main() {
         "clearing the local selection does not restart an already running automatic job");
     Check(u.m_NetworkAuto[1].podTeam==1 && u.m_NetworkAuto[2].podTeam==2 && u.m_AutomationTeam==0,
         "default pod ownership and temporary producer context remain independent for both teams");
+    // Factory & Recycler weapon customization: AutoBuild resolves "<odf>:%X" team clones
+    // and respects live modified customCost without altering base m_Build.odf cache keys.
+    {
+        Reset(u);bases[1]=2;u.m_Build.producer=u.m_AutoBuildNext=UnitOrders::AUTOBUILD_FACTORY;
+        u.m_ImmediateBuild[1]=1;cap=100;scrap=60;tank.scrapCost=55;
+        vrv::autobuild::TestResolver() = [](const char *teamOdf, int &outCost) -> bool {
+            if(!strcmp(teamOdf,"tank:1")) { outCost=66; return true; }
+            if(!strcmp(teamOdf,"scout:1")) { outCost=48; return true; }
+            return false;
+        };
+        u.AutoBuildStep(10);
+        Check(buildCalls==0,
+            "customized Factory Tank (customCost 66) waits when team only holds 60 scrap instead of failing Build");
+        scrap=66;
+        u.AutoBuildStep(10);
+        Check(buildCalls==1 && builtProducer==2 && !strcmp(builtODF,"tank:1") && !strcmp(u.m_Build.odf,"tank"),
+            "Factory AutoBuild queues team-cloned tank:1 to preserve customized weapons while keeping base m_Build.odf");
+        Reset(u);bases[1]=2;u.m_Build.producer=u.m_AutoBuildNext=UnitOrders::AUTOBUILD_RECYCLER;
+        u.m_AutoRecyclerItem=2;u.m_ImmediateBuild[0]=1;cap=100;scrap=48;scout.scrapCost=40;
+        u.AutoBuildStep(10);
+        Check(buildCalls==1 && builtProducer==1 && !strcmp(builtODF,"scout:1") && !strcmp(u.m_Build.odf,"scout"),
+            "Recycler AutoBuild queues team-cloned scout:1 to preserve customized weapons");
+        vrv::autobuild::TestResolver() = nullptr;
+    }
     printf("%s: %d production automation checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);return failures?1:0;
 }

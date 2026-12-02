@@ -10,10 +10,12 @@
 #include "EngineCommandMarker.h"
 #include "EngineMessages.h"
 #include "GamePrefs.h"
+#include "GotoMarker.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
 
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -22,6 +24,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #pragma comment(lib, "user32.lib")
@@ -334,6 +337,7 @@ struct RuntimeHostState {
     bool                 pendingRmbAlt        = false;
     bool                 prevRmbDown          = false;
     bool                 prevMmbDown          = false;
+    bool                 prevSatLmbDown       = false;
     bool                 prevEscDown          = false;
     bool                 groundOrderSpaceDown = false;
     std::atomic<std::uint64_t> groundOrderSpaceQueuedAt{0};
@@ -383,6 +387,7 @@ struct RuntimeHostState {
         pendingRmbClickOrder = false;
         pendingRmbShift = false;
         pendingRmbAlt = false;
+        prevSatLmbDown = false;
         groundOrder.count = 0;
         groundOrderSpaceDown = false;
         groundOrderSpaceQueuedAt.store(0, std::memory_order_relaxed);
@@ -716,11 +721,12 @@ void NoteCursorHit(unsigned char *image) {
 bool CachedCursorHit(unsigned char *image, Vec3 &outGround) {
     const CursorHitCache &c = LastCursorHit();
     if (c.at < 0.0 || NowSeconds() - c.at > 0.25) return false;
-    if (c.x != *reinterpret_cast<const int *>(image + kRvaCursorX) ||
-        c.y != *reinterpret_cast<const int *>(image + kRvaCursorY)) return false;
+    const int dx = *reinterpret_cast<const int *>(image + kRvaCursorX) - c.x;
+    const int dy = *reinterpret_cast<const int *>(image + kRvaCursorY) - c.y;
+    if (dx < -8 || dx > 8 || dy < -8 || dy > 8) return false;
     const Vec3 focus = *reinterpret_cast<const Vec3 *>(image + kRvaFocusSmooth);
-    const float dx = focus.x - c.focus.x, dz = focus.z - c.focus.z;
-    if (!(dx * dx + dz * dz <= 0.25f)) return false;
+    const float fx = focus.x - c.focus.x, fz = focus.z - c.focus.z;
+    if (!(fx * fx + fz * fz <= 0.25f)) return false;
     outGround = c.pos;
     return true;
 }
@@ -1014,6 +1020,8 @@ void __cdecl OnBeforePlayerWasd() {
     // editor or a text box keeps the key native).
     const bool modifiers = KeyDown(VK_CONTROL) || KeyDown(VK_SHIFT) || KeyDown(VK_MENU);
     const bool fps = owner == OWNER_FPS_VEHICLE || owner == OWNER_FPS_PILOT;
+    vrv::input::ShiftGroundArmed() = (fps && !ctx.satelliteView && ctx.commandPanelOpen &&
+        KeyDown(VK_SHIFT) && !KeyDown(VK_CONTROL)) ? 1 : 0;
     const bool key4Down = KeyDown('4');
     // Native item4 can close its menu before this observer runs. Its held
     // physical key still belongs to that build/Hold/member selection.
@@ -1685,9 +1693,19 @@ void __cdecl HookedCommandProcess() {
         std::uint8_t *pLClick = image + kRvaCmdLClick;
         std::uint8_t *pRClick = image + kRvaCmdRClick;
         const int localTeam   = *reinterpret_cast<const int *>(image + kRvaLocalTeam);
+        const auto IsEnemyTarget = [](int hObj, int myTeam) {
+            if (hObj <= 0 || !IsAround(hObj)) return false;
+            const int t = GetTeamNum(hObj);
+            return t > 0 && !IsTeamAllied(t, myTeam);
+        };
 
         // A.4: Shift-toggle single-unit selection & Double-click same-type selection.
-        if (*pLClick != 0 && cfg.IsModern() && *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) == 0) {
+        const bool lmbNow = KeyDown(VK_LBUTTON);
+        const bool lmbPressed = lmbNow && !h.prevSatLmbDown;
+        h.prevSatLmbDown = lmbNow;
+        bool lmbConsumedByToggle = false;
+        if ((*pLClick != 0 || (lmbPressed && !CameraCursorOverUi(image))) &&
+            cfg.IsModern() && *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) == 0) {
             const int pointed = *reinterpret_cast<const int *>(image + kRvaPointedHandle);
             if (pointed > 0 && IsAround(pointed) && GetTeamNum(pointed) == localTeam && IsCraftButNotPerson(pointed)) {
                 const bool shiftDown = KeyDown(VK_SHIFT);
@@ -1699,7 +1717,8 @@ void __cdecl HookedCommandProcess() {
                     const int nextCnt = SelectionController::ToggleUnitInSelection(curSel, curCnt, pointed, nextSel, 10);
                     NativeApplySelection(image, nextSel, nextCnt);
                     ConsumeLeftClick(image);
-                } else if (h.selection.CheckDoubleClick(pointed, cx, cy, NowSeconds())) {
+                    lmbConsumedByToggle = true;
+                } else if (*pLClick != 0 && h.selection.CheckDoubleClick(pointed, cx, cy, NowSeconds())) {
                     UnitSnapshot snaps[128] = {};
                     int snapCount = 0;
                     for (Handle obj : AllObjects()) {
@@ -1758,7 +1777,8 @@ void __cdecl HookedCommandProcess() {
         default:
             break;
         }
-        if (*pLClick != 0 && KeyDown(VK_SHIFT) && selCount > 0 &&
+        if ((*pLClick != 0 || (lmbPressed && !CameraCursorOverUi(image))) &&
+            !lmbConsumedByToggle && KeyDown(VK_SHIFT) && selCount > 0 && !h.shiftClick.pending &&
             *reinterpret_cast<const std::uint8_t *>(image + kRvaDragBoxActive) == 0) {
             Vec3 ground = {};
             int pointed = 0;
@@ -1766,8 +1786,7 @@ void __cdecl HookedCommandProcess() {
                 !(pointed > 0 && IsAround(pointed) && GetTeamNum(pointed) == localTeam && IsCraftButNotPerson(pointed))) {
                 HostOrderRequest req = {};
                 req.kind = HREQ_WAYPOINT_APPEND;
-                req.wpKind = pointed > 0 && IsAround(pointed) &&
-                    !IsTeamAllied(GetTeamNum(pointed), localTeam) ? WP_ATTACK : WP_MOVE;
+                req.wpKind = IsEnemyTarget(pointed, localTeam) ? WP_ATTACK : WP_MOVE;
                 req.pos = ground;
                 req.targetHandle = req.wpKind == WP_ATTACK ? pointed : 0;
                 if(req.wpKind == WP_MOVE && req.targetHandle == 0)
@@ -1795,7 +1814,7 @@ void __cdecl HookedCommandProcess() {
                     HostOrderRequest req = {};
                     req.kind         = HREQ_WAYPOINT_APPEND;
                     req.wpKind       = h.pendingRmbAlt ? WP_PATROL :
-                                       (pointed > 0 && !IsTeamAllied(GetTeamNum(pointed), localTeam) ? WP_ATTACK : WP_MOVE);
+                                       (IsEnemyTarget(pointed, localTeam) ? WP_ATTACK : WP_MOVE);
                     req.pos          = ground;
                     req.targetHandle = (req.wpKind == WP_ATTACK) ? pointed : 0;
                     if(req.wpKind == WP_MOVE && req.targetHandle == 0)
@@ -1829,7 +1848,7 @@ void __cdecl HookedCommandProcess() {
                 HostOrderRequest req = {};
                 req.kind         = HREQ_WAYPOINT_APPEND;
                 req.wpKind       = altDown ? WP_PATROL :
-                                   (pointed > 0 && !IsTeamAllied(GetTeamNum(pointed), localTeam) ? WP_ATTACK : WP_MOVE);
+                                   (IsEnemyTarget(pointed, localTeam) ? WP_ATTACK : WP_MOVE);
                 req.pos          = ground;
                 req.targetHandle = (req.wpKind == WP_ATTACK) ? pointed : 0;
                 if(req.wpKind == WP_MOVE && req.targetHandle == 0)
@@ -2249,7 +2268,10 @@ bool UnitSelectedNow(unsigned char *image, Handle unit) {
 
 void __cdecl RenderWaypointOverlays() {
     RuntimeHostState &h = Host();
-    if (!h.image || (h.overlayCount <= 0 && h.formationPlaces.empty() && h.orderCues.empty())) return;
+    if (!h.image || (h.overlayCount <= 0 && h.formationPlaces.empty() && h.orderCues.empty())) {
+        vrv::radarroutes::Clear();
+        return;
+    }
     if (!vrv::marker::markerImage || !vrv::marker::backend.findSprite) return;
 
     const int spriteCount = *reinterpret_cast<const int *>(vrv::marker::markerImage + 0xa8b2ecc);
@@ -2330,8 +2352,9 @@ void __cdecl RenderWaypointOverlays() {
                 !IsAlive2(cue.target) || !IsVisibleTo(cue.target, team))) continue;
             if(cue.kind == OrderCue::Pool && command != CMD_GO && command != CMD_DEPLOY && command != CMD_UNDEPLOY) continue;
             if(cue.kind == OrderCue::Scavenger && command != CMD_GO && command != CMD_DEPLOY && command != CMD_UNDEPLOY) continue;
-            if(cue.kind == OrderCue::Build && command != CMD_BUILD && command != CMD_DROPOFF && command != CMD_UPGRADE) continue;
-            if(!drawn.emplace(cue.target, cue.kind).second) continue;
+            if(cue.kind == OrderCue::Build && command != CMD_BUILD && command != CMD_DROPOFF &&
+               command != CMD_UPGRADE && command != CMD_DEPLOY) continue;
+            if(!drawn.emplace(cue.kind == OrderCue::Build && !cue.target ? cue.unit : cue.target, cue.kind).second) continue;
             Vector p = hasTarget ? GetPosition(cue.target) : GetPosition(cue.unit);
             if(!hasTarget) { p.x = cue.pos.x; p.y = cue.pos.y; p.z = cue.pos.z; }
             const float attack[] = {1.0f, 0.08f, 0.06f, 0.94f};
@@ -2360,9 +2383,92 @@ void __cdecl RenderWaypointOverlays() {
     const bool inSat = *reinterpret_cast<const std::uint32_t *>(
         image + kRvaViewModeTable + ((world >= 0 && world < 4) ? world : 0) * 4) == 4u;
     if(pathLook.show == 0) {
+        vrv::radarroutes::Clear();
         if (mesh.vertexCount > 0) vrv::marker::Submit(mesh, texture, flags);
         return;
     }
+
+    // Read live camera position once for camera-facing 3D Goto Markers.
+    vrv::marker::Point camPt{ 0.0f, 80.0f, 0.0f };
+    bool haveCamPt = false;
+    {
+        const auto *camera = *reinterpret_cast<const unsigned char *const *>(image + kRvaCameraRecord);
+        if (camera && (liveMarker ? (reinterpret_cast<std::uintptr_t>(camera) >= 0x10000u)
+                                  : vrv::messages::Readable(camera, 0x90))) {
+            float pos3[3]{};
+            std::memcpy(pos3, camera + 0x80, sizeof(pos3));
+            if (std::isfinite(pos3[0]) && std::isfinite(pos3[1]) && std::isfinite(pos3[2])) {
+                camPt = { pos3[0], pos3[1], pos3[2] };
+                haveCamPt = true;
+            }
+        }
+    }
+
+    // Native group slot (1..10 for F1..F10, 0 if ungrouped) from the engine's group table.
+    const auto readUnitGroupSlot = [image, team](Handle unit) -> int {
+        if (unit <= 0 || team <= 0 || team >= 16) return 0;
+        const int maxG = *reinterpret_cast<const int *>(image + kRvaMaxGroups);
+        const int limitG = (maxG > 0 && maxG <= 10) ? maxG : 10;
+        for (int g = 0; g < limitG; ++g) {
+            const int teamBase = team * 10 + g;
+            const int gCount = reinterpret_cast<const int *>(image + kRvaGroupCounts)[teamBase];
+            if (gCount <= 0 || gCount > 10) continue;
+            const int *members = reinterpret_cast<const int *>(image + kRvaGroupMembers + teamBase * 40);
+            for (int m = 0; m < gCount; ++m) {
+                if (members[m] == unit) return g + 1;
+            }
+        }
+        return 0;
+    };
+
+    // Cached unit icon texture (icon_<cfg>.tga -> .dds via engine texture loader 0x2c2310).
+    static std::map<std::string, const unsigned char *> unitIconTextures;
+    static unsigned unitIconCacheGen = 0;
+    if (unitIconCacheGen != h.routeGeneration) {
+        unitIconTextures.clear();
+        unitIconCacheGen = h.routeGeneration;
+    }
+    const auto loadUnitIconTex = [&](Handle unit) -> int {
+        if (!liveMarker || unit <= 0) return 0;
+        char cfg[64] = {};
+        if (!GetObjInfo(unit, Get_CFG, cfg) || !cfg[0]) return 0;
+        std::string key;
+        for (const char *p = cfg; *p && *p != '.' && *p != ':'; ++p) {
+            char c = *p;
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            key += c;
+        }
+        if (key.empty()) return 0;
+        auto it = unitIconTextures.find(key);
+        if (it != unitIconTextures.end()) {
+            if (!it->second) return 0;
+            if (*reinterpret_cast<const int *>(it->second + 0x90) != 0)
+                return static_cast<int>(reinterpret_cast<std::uintptr_t>(it->second));
+            unitIconTextures.erase(it);
+        }
+        const auto loader = reinterpret_cast<void *(__cdecl *)(int, int, const char *, int, int, int)>(
+            const_cast<unsigned char *>(image) + 0x2c2310);
+        const auto tryLoad = [&](const std::string &stem) -> const unsigned char * {
+            const std::string texName = "icon_" + stem + ".tga";
+            const auto *tex = static_cast<const unsigned char *>(loader(0, 0, texName.c_str(), 0x5b, 1, 0));
+            if (tex && vrv::messages::Readable(tex + 0x90, 4) &&
+                *reinterpret_cast<const int *>(tex + 0x90) != 0)
+                return tex;
+            return nullptr;
+        };
+        const unsigned char *found = tryLoad(key);
+        if (!found) {
+            const size_t us = key.find('_');
+            if (us != std::string::npos && us >= 3)
+                found = tryLoad(key.substr(0, us));
+        }
+        unitIconTextures[key] = found;
+        return found ? static_cast<int>(reinterpret_cast<std::uintptr_t>(found)) : 0;
+    };
+
+    vrv::radarroutes::Snapshot radarSnap{};
+    auto heightFn = [image](float x, float z) { return PathTerrainHeight(image, x, z); };
+
     for (int i = 0; i < h.overlayCount; ++i) {
         const OverlayUnitPath &up = h.overlayPaths[i];
         if (up.unit <= 0 || up.count <= 0 || !IsAround(up.unit)) continue;
@@ -2434,7 +2540,33 @@ void __cdecl RenderWaypointOverlays() {
             pattern += len;
         };
 
+        vrv::radarroutes::Route *radRoute = nullptr;
+        if (radarSnap.count < vrv::radarroutes::kMaxRoutes) {
+            radRoute = &radarSnap.routes[radarSnap.count];
+            *radRoute = {};
+            radRoute->unit = up.unit;
+            radRoute->group = readUnitGroupSlot(up.unit) - 1;
+            radRoute->kind = static_cast<int>(up.kind);
+        }
+        auto pushRadarPoint = [&](float wx, float wz) {
+            if (!radRoute || !std::isfinite(wx) || !std::isfinite(wz)) return;
+            if (radRoute->count > 0) {
+                const float dx = wx - radRoute->x[radRoute->count - 1];
+                const float dz = wz - radRoute->z[radRoute->count - 1];
+                if (dx * dx + dz * dz < 4.0f) return;
+            }
+            if (radRoute->count < vrv::radarroutes::kMaxPoints) {
+                radRoute->x[radRoute->count] = wx;
+                radRoute->z[radRoute->count] = wz;
+                ++radRoute->count;
+            } else {
+                radRoute->x[vrv::radarroutes::kMaxPoints - 1] = wx;
+                radRoute->z[vrv::radarroutes::kMaxPoints - 1] = wz;
+            }
+        };
+
         Vector prev = GetPosition(up.unit);
+        pushRadarPoint(prev.x, prev.z);
         for (int n = 0; n < up.count; ++n) {
             const WaypointNode &wp = up.nodes[n];
             if(wp.kind == WP_FOLLOW || (wp.kind == WP_ATTACK && up.role == UNIT_SCAVENGER)) break;
@@ -2476,21 +2608,58 @@ void __cdecl RenderWaypointOverlays() {
                 for (int r = startIdx; r < route.count; ++r) {
                     const Vector p = { route.points[r].x, route.points[r].y, route.points[r].z };
                     drawRibbon(prev, p, lineRgba);
+                    pushRadarPoint(p.x, p.z);
                     prev = p;
                 }
                 drawRibbon(prev, goal, lineRgba);
+                pushRadarPoint(goal.x, goal.z);
             } else if(!up.direct || route.straight) {
                 drawRibbon(prev, goal, lineRgba);
+                pushRadarPoint(goal.x, goal.z);
             }
 
-            float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
-            ApplyColourPalette(endRgba, pathLook.endColour ? pathLook.endColour : pathLook.colour, pathLook.sat, pathLook.endAlpha);
-            endRgba[3] *= alphaBoost;
-            const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
-            AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, pathLook.end, endRgba, u, v);
+            if (radRoute && n == up.count - 1) {
+                radRoute->destX = goal.x;
+                radRoute->destZ = goal.z;
+                radRoute->hasDest = true;
+            }
+
+            // Full 3D Goto Marker at final ground destination (glow disc, 8-arc green
+            // ring, cyan crosshair, green down-arrow, translucent green unit icon, F1..F10).
+            if (n == up.count - 1 && wp.target == 0 && up.kind != OverlayUnitPath::PathPool) {
+                if (mesh.vertexCount > 0) {
+                    vrv::marker::Submit(mesh, texture, flags);
+                    mesh.vertexCount = mesh.indexCount = 0;
+                }
+                const vrv::marker::Point markerCam = haveCamPt
+                    ? camPt
+                    : vrv::marker::Point{ goal.x, goal.y + 45.0f, goal.z - 45.0f };
+                const int groupSlot = (owner == team) ? readUnitGroupSlot(up.unit) : 0;
+                const int iconTex = loadUnitIconTex(up.unit);
+                const float markerAlpha = (std::clamp)(alphaBoost * (selected ? 1.0f : 0.85f), 0.25f, 1.0f);
+                vrv::gotomarker::Mesh groundMesh, skyMesh;
+                vrv::gotomarker::IconMesh iconMesh;
+                if (vrv::gotomarker::BuildWorldMarkerPasses(
+                        { goal.x, goal.y, goal.z }, markerCam, groupSlot, markerAlpha,
+                        iconTex != 0, u, v, heightFn, groundMesh, skyMesh, iconMesh)) {
+                    if (groundMesh.vertexCount > 0) vrv::marker::Submit(groundMesh, texture, flags);
+                    if (skyMesh.vertexCount > 0) vrv::marker::Submit(skyMesh, texture, flags);
+                    if (iconTex != 0 && iconMesh.vertexCount > 0) vrv::marker::Submit(iconMesh, iconTex, flags);
+                }
+            } else {
+                float endRgba[4] = { baseRgba[0], baseRgba[1], baseRgba[2], baseRgba[3] };
+                ApplyColourPalette(endRgba, pathLook.endColour ? pathLook.endColour : pathLook.colour, pathLook.sat, pathLook.endAlpha);
+                endRgba[3] *= alphaBoost;
+                const float r = static_cast<float>(pathLook.endSize) * (selected ? 1.0f : 0.8f);
+                AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, r, pathLook.end, endRgba, u, v);
+            }
             prev = goal;
         }
+        if (radRoute && (radRoute->count >= 2 || radRoute->hasDest)) {
+            ++radarSnap.count;
+        }
     }
+    vrv::radarroutes::Publish(radarSnap);
     if (mesh.vertexCount > 0) {
         vrv::marker::Submit(mesh, texture, flags);
     }
@@ -2924,16 +3093,38 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
         }
     }
     if(look.builders && (look.buildPaths || look.buildRing)) {
+        const bool liveImage = h.image && h.image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+        const auto readRigBuildSite = [&](Handle rigHandle, bool tracked, Vector &outSite) -> bool {
+            if (!liveImage) return false;
+            using GetObjFn = unsigned char *(__fastcall *)(int);
+            unsigned char *obj = reinterpret_cast<GetObjFn>(h.image + kRvaGetObjectBySeqNo)(rigHandle);
+            if (!obj || reinterpret_cast<std::uintptr_t>(obj) < 0x10000u ||
+                !vrv::messages::Readable(obj, 0xa70)) return false;
+            const size_t clsOff = tracked ? 0xa04u : 0x934u;
+            const size_t posOff = tracked ? 0xa60u : 0x990u;
+            const void *buildClass = *reinterpret_cast<const void *const *>(obj + clsOff);
+            if (!buildClass || reinterpret_cast<std::uintptr_t>(buildClass) < 0x10000u) return false;
+            const float *pos = reinterpret_cast<const float *>(obj + posOff);
+            if (!std::isfinite(pos[0]) || !std::isfinite(pos[2])) return false;
+            if (std::abs(pos[0]) < 0.01f && std::abs(pos[2]) < 0.01f) return false;
+            outSite = { pos[0], std::isfinite(pos[1]) ? pos[1] : TerrainFindFloor(pos[0], pos[2]), pos[2] };
+            return true;
+        };
         for(Handle unit : AllObjects()) {
             if(!IsAround(unit) || !IsAlive2(unit) || !IsCraftButNotPerson(unit) || IsPlayer(unit)) continue;
             if(GetTeamNum(unit) != localTeam) continue;
             char cls[64] = {};
             if(!GetObjInfo(unit, Get_GOClass, cls) ||
                (_stricmp(cls, "CLASS_CONSTRUCTIONRIG") && _stricmp(cls, "CLASS_CONSTRUCTIONRIGT"))) continue;
+            const bool trackedRig = (_stricmp(cls, "CLASS_CONSTRUCTIONRIGT") == 0);
             const int command = GetCurrentCommand(unit);
-            if(command != CMD_BUILD && command != CMD_DROPOFF && command != CMD_UPGRADE) continue;
+            Vector rigSite{0.0f, 0.0f, 0.0f};
+            const bool hasRigSite = readRigBuildSite(unit, trackedRig, rigSite);
+            if(command != CMD_BUILD && command != CMD_DROPOFF && command != CMD_UPGRADE &&
+               command != CMD_DEPLOY && !hasRigSite) continue;
             const Handle target = GetCurrentWho(unit);
-            Vector to = target && IsAround(target) ? GetPosition(target) : GetCurrentCommandWhere(unit);
+            Vector to = target && IsAround(target) ? GetPosition(target)
+                      : (hasRigSite ? rigSite : GetCurrentCommandWhere(unit));
             const Vector from = GetPosition(unit);
             if(!std::isfinite(to.x) || !std::isfinite(to.z)) continue;
             if(std::abs(to.x - from.x) < 0.5f && std::abs(to.z - from.z) < 0.5f) continue;

@@ -82,6 +82,8 @@ static bool PreparePilotSteering() {++preparedPilotSteering;return pilotAdapterR
 static void PrepareLaserRocket() {++preparedLaserRockets;}
 static void PrepareCrosshairSharp() {++preparedCrosshairSharp;}
 static void PrepareRuntimeBoost() {}
+static void PrepareMapRoutes() {}
+static void PrepareTurretTarget() {}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }
@@ -90,6 +92,7 @@ namespace vrv { namespace objects { inline void Initialize() {} } }
 namespace vrv { namespace ragdoll {
 inline bool Enabled() { return false; }
 inline void ObserveDeath(Handle, Handle) {}
+inline void NoteBoarding(Handle) {}
 } }
 // ChecksumTraceTests executes the opt-in observer; keep routing isolated
 // from its process-memory hooks while extracting the actual exported Load.

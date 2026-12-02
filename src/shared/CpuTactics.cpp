@@ -1334,15 +1334,15 @@ bool CpuTactics::PlaceFor(int Team, const TeamView &V, const char *ODF, const Ve
 	const char rule = PlaceRule(ODF, false);
 	if((rule == 'A') || (rule == 'B'))
 	{
-		// Close beside a small building in the field; a little further out
-		// beside the base's big ones.
-		static const float field[] = { 18.0f, 22.0f, 27.0f, 32.0f };
+		// Outside the support building's concrete pad (ibcbun ~30 m wide, collisionRadius 11 +
+		// ibgtow 11 => 26+ m) while staying inside BZCC's adjacent build-support radius.
+		static const float field[] = { 28.0f, 32.0f, 38.0f, 44.0f };
 		static const float base[] = { 30.0f, 36.0f, 42.0f, 50.0f };
 		Vector support;
 		if(Home)
 			return V.hasHome && SupportNear(Team, V.home, rule, 250.0f, support) &&
 				RingSite(Team, support, back, base, 4, 18.0f, Out, kREAR_SWING);
-		return SupportNear(Team, Anchor, rule, 90.0f, support) && RingSite(Team, support, side, field, 4, 12.0f, Out, swing);
+		return SupportNear(Team, Anchor, rule, 120.0f, support) && RingSite(Team, support, side, field, 4, 20.0f, Out, swing);
 	}
 	return Home ? (V.hasHome && BuildingSite(Team, V.home, back, Out, kREAR_SWING)) : BuildingSite(Team, Anchor, side, Out, swing);
 }
@@ -1496,6 +1496,37 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 			anchors[numAnchors++] = Pos(best);
 		}
 	}
+	// Finish any already-built field relay bunker ('commbunker' outside home base)
+	// that still has no gun tower beside it, before starting new forward bunkers.
+	for(int i = 0; (i < m_NumThings) && (numAnchors < 10); ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.team != Team) || (T.odf == NULL) || T.mobile || (T.kind != K_BUILDING))
+			continue;
+		const CachedODFInfo *bInfo = GetCachedODFInfo(T.odf);
+		if((bInfo == NULL) || !bInfo->exists || !IsLabel(bInfo->baseClassLabel, { "commbunker" }))
+			continue;
+		if(V.hasHome && (DistanceXZ(T.pos, V.home) < 120.0f))
+			continue;
+		if(Harassed(T.h) || (HostileCombatNear(Team, T.pos, kTOWER_DANGER) > 0))
+			continue;
+		bool guarded = false;
+		for(int k = 0; (k < m_NumThings) && !guarded; ++k)
+			guarded = (m_Things[k].team == Team) && (m_Things[k].kind == K_TOWER) &&
+				(DistanceXZ(m_Things[k].pos, T.pos) < 100.0f);
+		if(guarded)
+			continue;
+		bool duplicate = false;
+		for(int a = 0; (a < numAnchors) && !duplicate; ++a)
+			duplicate = (DistanceXZ(T.pos, anchors[a]) < 120.0f);
+		if(duplicate)
+			continue;
+		// Put orphaned field bunkers at the front of the list so they get towers first.
+		for(int m = numAnchors; m > 0; --m)
+			anchors[m] = anchors[m - 1];
+		anchors[0] = T.pos;
+		++numAnchors;
+	}
 	if(P.forwardTowers && V.hasEnemy)
 	{
 		// Pools first, then the front: on Hard further out and to one flank,
@@ -1590,7 +1621,7 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 			bool home[MAX_QUEUE] = {};
 			int n = 0;
 			Vector at;
-			if(beside && !SupportNear(Team, anchors[a], rule, 70.0f, at))
+			if(beside && !SupportNear(Team, anchors[a], rule, 120.0f, at))
 			{
 				if(!support[0])
 					continue;
@@ -1944,6 +1975,61 @@ void CpuTactics::RepairIdleRigs(void)
 		Goto(h, Pos(pod), kTACTICS_PRIORITY);
 		TrackServiceTrip(h);
 		VrvLog("Tactics: team %d idle rig %d at %.0f%% drives to repair pod %d", T.team, h, 100.0f * GetHealth(h), pod);
+	}
+}
+
+// Low-HP retreat for free/AIP-controlled enemy combat craft: when hull drops
+// below 38% in combat or away from base, try pocket service or pull back to a
+// repair pod / home base instead of fighting to the death.
+void CpuTactics::RetreatWoundedUnits(void)
+{
+	constexpr float kRetreatHealth = 0.38f;
+	std::vector<int> indices;
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.kind != K_COMBAT) || !T.mobile || T.turret || T.constructor ||
+			(T.team <= 0) || (T.team >= MAX_TEAMS) || !m_TeamOn[T.team])
+			continue;
+		const Handle h = T.h;
+		if(!IsAround(h) || !IsAlive2(h) || IsPlayer(h) || Owns(h))
+			continue;
+		if(GetHealth(h) >= kRetreatHealth)
+			continue;
+		const int cmd = GetCurrentCommand(h);
+		if((cmd == CMD_GET_REPAIR) || (cmd == CMD_GET_RELOAD))
+			continue;
+		if((cmd == CMD_GO) && (std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) != m_ServiceTrips.end()))
+			continue;
+		const TeamView &V = m_View[T.team];
+		const bool inDanger = Harassed(h) || (HostileCombatNear(T.team, T.pos, 260.0f) > 0);
+		const bool awayFromHome = V.hasHome && (DistanceXZ(T.pos, V.home) > kSERVICE_HOME);
+		if(!inDanger && !awayFromHome)
+			continue;
+		if((cmd == CMD_GO) && V.hasHome && (DistanceXZ(GetCurrentCommandWhere(h), V.home) <= kSERVICE_HOME))
+			continue;
+		indices.push_back(i);
+	}
+	if(indices.empty())
+		return;
+	std::sort(indices.begin(), indices.end(), [this](int a, int b) {
+		const unsigned sa = static_cast<unsigned>(m_Things[a].h) & 0xfffffu;
+		const unsigned sb = static_cast<unsigned>(m_Things[b].h) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (m_Things[a].h < m_Things[b].h);
+	});
+	Handle taken[MAX_OP_UNITS];
+	int numTaken = 0;
+	for(int idx : indices)
+	{
+		const Thing &T = m_Things[idx];
+		const Handle h = T.h;
+		if(AiPocketService(T.team, h, false) && (GetHealth(h) >= kRetreatHealth))
+			continue;
+		if(SendForService(T.team, h, taken, numTaken))
+		{
+			if(std::find(m_ServiceTrips.begin(), m_ServiceTrips.end(), h) == m_ServiceTrips.end())
+				m_ServiceTrips.push_back(h);
+		}
 	}
 }
 
@@ -2586,7 +2672,7 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 		// was never created, so AddPathPoint refused it and Dropoff dropped
 		// the whole build order (in play: every tower op timed out with the
 		// constructor standing idle and the scrap put aside again).
-		Dropoff(rig, Vector(O.site[0], 0.0f, O.site[1]), kTACTICS_PRIORITY);
+		Dropoff(rig, Ground(O.site[0], O.site[1]), kTACTICS_PRIORITY);
 		SetStage(O, ST_WAIT);
 		return;
 	}
@@ -2604,6 +2690,7 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 		if(built != 0)
 		{
 			KeepBuilt(O.team, built);
+			O.step = 0;
 			if(O.pos + 1 < O.numQueue)
 			{
 				// Up: the next building of the op, placed by its own rule.
@@ -2631,6 +2718,22 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 		if(inStage > 150 * m_TPS || (!working && (inStage > 15 * m_TPS)))
 		{
 			FailSite(O.team, site);
+			// If a placement spot beside the bunker was rejected by terrain/clearance,
+			// try another spot around the same support before giving up the op.
+			if(!working && (O.step < 3))
+			{
+				Vector retry;
+				const Vector anchor(O.anchor[0], 0.0f, O.anchor[1]);
+				if(PlaceFor(O.team, V, odf, anchor, (O.homeMask & (1 << O.pos)) != 0, retry))
+				{
+					++O.step;
+					O.site[0] = retry.x;
+					O.site[1] = retry.z;
+					VrvLog("Tactics: team %d retries %s at (%.0f, %.0f) (attempt %d)", O.team, odf, retry.x, retry.z, O.step + 1);
+					SetStage(O, ST_MOVE);
+					return;
+				}
+			}
 			Release(O, working ? "took too long" : "the constructor stopped");
 		}
 		return;
@@ -2701,6 +2804,8 @@ void CpuTactics::Execute(int Turn, int TPS)
 		}
 	// Idle rigs heal themselves; one with a build order keeps building.
 	RepairIdleRigs();
+	// Free/AIP combat craft at low HP retreat to a repair pod or base when possible.
+	RetreatWoundedUnits();
 	for(int i = 0; i < MAX_OPS; ++i)
 		if((m_Ops[i].type != OP_NONE) && (m_Ops[i].team > 0) && (m_Ops[i].team < MAX_TEAMS))
 			Update(m_Ops[i], i, m_View[m_Ops[i].team]);

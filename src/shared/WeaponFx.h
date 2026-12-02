@@ -58,6 +58,7 @@ struct Doc {
     std::vector<std::string> lines;
     std::vector<std::string> sections;
     std::map<std::string, std::map<std::string, std::vector<size_t>>> keys;
+    Doc() = default;
     explicit Doc(std::vector<std::string> text) : lines(std::move(text)) { Index(); }
     void Index() {
         keys.clear(); sections.clear();
@@ -648,6 +649,52 @@ inline int ProjectWeaponFx(const std::map<std::string, std::string> &originals, 
 inline std::string AliasName(int category, const std::string &explosion) {
     return std::string("vrvd_") + vrv::decals::SourceKeys[(std::clamp)(category, 0, vrv::decals::Sources - 1)] + "_" + explosion;
 }
+// Rewrites "<oldStem>.<section>" values inside a copied ODF to "<newStem>.<section>"
+// when <section> is defined in that ODF (and optionally rewrites any stem listed in
+// extraRemap). Keeps aliased/shadow ODFs independent of pre-mount ParameterDB and
+// ParticleClass caches that still hold the stock unprojected ODF.
+inline std::string RetargetSectionRefs(const std::string &source, const std::string &oldStem, const std::string &newStem,
+    const std::map<std::string, std::string> *extraRemap = nullptr) {
+    auto lines = Lines(source);
+    std::set<std::string> defined;
+    for(const auto &line : lines) {
+        const auto s = Section(line);
+        if(!s.empty()) defined.insert(s);
+    }
+    const auto oldLow = Lower(oldStem);
+    bool changed = false;
+    for(auto &line : lines) {
+        if(!Section(line).empty()) continue;
+        const auto eq = line.find('=');
+        if(eq == line.npos) continue;
+        // Stop before any // comment so comments stay untouched.
+        const auto slash = line.find("//", eq + 1);
+        const auto bodyEnd = (slash == line.npos) ? line.size() : slash;
+        size_t a = eq + 1;
+        while(a < bodyEnd && (line[a] == ' ' || line[a] == '\t')) ++a;
+        size_t b = bodyEnd;
+        while(b > a && (line[b - 1] == ' ' || line[b - 1] == '\t' || line[b - 1] == '\r')) --b;
+        if(a >= b) continue;
+        std::string token = line.substr(a, b - a);
+        if(token.size() >= 2 && token.front() == '"' && token.back() == '"')
+            token = token.substr(1, token.size() - 2);
+        const auto dot = token.find('.');
+        if(dot == token.npos || dot == 0 || dot + 1 >= token.size() || token.find('.', dot + 1) != token.npos) continue;
+        const auto refStem = Lower(token.substr(0, dot));
+        const auto refSec = token.substr(dot + 1);
+        const auto refSecLow = Lower(refSec);
+        std::string replacementStem;
+        if(!oldLow.empty() && refStem == oldLow && defined.count(refSecLow)) replacementStem = newStem;
+        else if(extraRemap) {
+            const auto found = extraRemap->find(refStem);
+            if(found != extraRemap->end()) replacementStem = found->second;
+        }
+        if(replacementStem.empty()) continue;
+        line = line.substr(0, a) + "\"" + replacementStem + "." + refSec + "\"" + line.substr(b);
+        changed = true;
+    }
+    return changed ? Join(lines) : source;
+}
 inline int ProjectDecalSources(const std::map<std::string, std::string> &originals, std::map<std::string, std::string> &projected,
     const std::function<std::string(const std::string &)> &read, std::vector<std::string> &impacts, std::map<std::string, BlastInfo> &blasts) {
     std::map<std::string, std::string> cache;
@@ -735,7 +782,7 @@ inline int ProjectDecalSources(const std::map<std::string, std::string> &origina
             const auto alias = AliasName(by.first, stem);
             const auto file = alias + ".odf";
             if(file.size() > 63 || !SafeOdfName(file) || originals.count(file) || projected.count(file)) continue;
-            files[file] = text(blast.first);
+            files[file] = RetargetSectionRefs(text(blast.first), stem, alias);
             BlastInfo copy = info;
             copy.source = by.first;
             copies[alias] = copy;

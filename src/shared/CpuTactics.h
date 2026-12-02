@@ -218,6 +218,7 @@ private:
 	// A hurt construction rig with no job goes to a repair pod on its own.
 	// Building always wins: a rig with an order is never pulled off the site.
 	void RepairIdleRigs(void);
+	void RetreatWoundedUnits(void);
 	// T-911 (PocketService.h, owner SRC-794), T-1030 (SRC-903): on its own
 	// repair/rearm trip a craft spends pocket charges throughout the trip back
 	// to base whenever it has charges and was not hit in 15 s (skipping
