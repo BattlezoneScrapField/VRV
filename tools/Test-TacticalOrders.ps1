@@ -39,7 +39,7 @@ $kSUITE = @(
     'Test-RuntimeData.ps1', 'Test-NativeJet.ps1', 'Test-AiJet.ps1', 'Test-Boarding.ps1', 'Test-EngineMessages.ps1', 'Test-EnginePhysics.ps1',
     'Test-PackageData.ps1 -Builder release', 'Test-PackageData.ps1 -Builder native', 'Test-HoverMotion.ps1', 'Test-ClassicWrecks.ps1', 'Test-ApcHover.ps1', 'Test-Defense.ps1',
     'Test-HealAll.ps1', 'Test-Automation.ps1', 'Test-ManualAttack.ps1', 'Test-MpiRules.ps1', 'Test-DoubleStats.ps1', 'Test-Preferences.ps1',
-    'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-EngineGroupCapacity.ps1', 'Test-MpiIntent.ps1',
+    'Test-Hunt.ps1', 'Test-Scavenger.ps1', 'Test-GroupOrders.ps1', 'Test-SatelliteOrders.ps1', 'Test-EngineGroupCapacity.ps1', 'Test-MpiIntent.ps1',
     'Test-ObjectScan.ps1', 'Test-KeyBindings.ps1', 'Test-EscapeMenu.ps1', 'Test-Publishable.ps1',
     'Test-AiOverrides.ps1',    'Test-MpiPreset.ps1', 'Test-HostPolicy.ps1', 'Test-EngineHostCommands.ps1', 'Test-MpiProbe.ps1', 'Test-ParallelScrap.ps1',
     'Test-NativeCatalogue.ps1', 'Test-SaveCompatibility.ps1', 'Test-SaveShape.ps1', 'Test-SkirmishCapacity.ps1', 'Test-ServiceRefresh.ps1',
