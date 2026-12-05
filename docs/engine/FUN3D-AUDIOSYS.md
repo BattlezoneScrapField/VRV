@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **6 / 4,992 bytes** of
 them bound to `audiosys.cpp`, so that file is fully covered while the module does not close here:
-`181` procedures remain uncited elsewhere in `fun3d`.
+`7` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -54,7 +54,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xef3c3` | `0xf5931` | FUN_00ed5931 | [AUDIO-OGGMANAGER.md](AUDIO-OGGMANAGER.md) |
-| `0xef3d1` | `0xf1fe9` | FUN_00ed1fe9 | — |
+| `0xef3d1` | `0xf1fe9` | FUN_00ed1fe9 | [T-331-0xf1fe9-FUN_00ed1fe9.md](T-331-0xf1fe9-FUN_00ed1fe9.md) |
 | `0xef471` | `0xee436` | FUN_00ece436 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xef488` | `0xee4af` | FUN_00ece4af | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xef49c` | `0xf5931` | FUN_00ed5931 | [AUDIO-OGGMANAGER.md](AUDIO-OGGMANAGER.md) |
@@ -91,7 +91,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf02af` | `0xf2fc5` | FUN_00ed2fc5 | — |
+| `0xf02af` | `0xf2fc5` | FUN_00ed2fc5 | [T-331-0xf2fc5-FUN_00ed2fc5.md](T-331-0xf2fc5-FUN_00ed2fc5.md) |
 | `0xf05bb` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf06e2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf07f8` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
@@ -202,7 +202,7 @@ Direct call edges:
 | `0xf25ae` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf2627` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf2725` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf2770` | `0x123a5` | FUN_00df23a5 | — |
+| `0xf2770` | `0x123a5` | FUN_00df23a5 | [T-438-0x123a5-FUN_00df23a5.md](T-438-0x123a5-FUN_00df23a5.md) |
 | `0xf29a3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf29bb` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 

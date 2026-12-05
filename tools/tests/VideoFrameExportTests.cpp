@@ -4,6 +4,7 @@
 #include "VideoFrameTimeline.h"
 #include "VideoFrameRecorder.h"
 #include "EngineFrameCapture.h"
+#include "PerformanceCapture.h"
 #include "VideoFrameDrawState.h"
 #include "VideoFrameResources.h"
 #include "VideoFrameCategories.h"
@@ -505,6 +506,27 @@ __declspec(naked) static HRESULT RunPresent(IDXGISwapChain*,UINT,UINT,void*) {
 static void NativeSourceHooks(unsigned char* image,HMODULE module);
 static void NativeCameraSnapshot(unsigned char* image,HMODULE module);
 static void NativeCaptureTargets(unsigned char* image,HMODULE module);
+static void NativePerformanceTrace(const fs::path& root) {
+    vrv::performance::PresentTrace trace;
+    vrv::performance::PresentTrace::Output output;
+    const auto path = root / L"performance.csv";
+    trace.Configure(path, 120);
+    trace.Begin(false);
+    trace.End(true);
+    Check(trace.Arm() && !trace.Arm(), "only the first active mission update arms the presentation trace");
+    trace.Begin(false);
+    trace.End(true);
+    trace.Begin(true);
+    trace.End(true);
+    trace.Begin(false);
+    trace.End(false);
+    trace.Begin(false);
+    trace.End(true);
+    Check(!trace.Take(output, false), "an unfinished trace is kept until the window ends or the mission exits");
+    Check(trace.Take(output, true) && output.samples.size() == 1 && !output.complete && !output.capped,
+          "test and failed presents are excluded from the saved cadence");
+    Check(output.Save() && !output.Save() && !trace.Take(output, true), "a trace saves once without replacing evidence");
+}
 static void NativePresentationHooks() {
     using namespace vrv::messages;
     auto* image=static_cast<unsigned char*>(VirtualAlloc(nullptr,EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));Check(image!=nullptr,"reserve relocated native presentation fixture");
@@ -1042,6 +1064,7 @@ static int RunFixture(int argc,wchar_t** argv) {
     Check(argc>=2,"explicit scratch directory supplied");bool audioProbe=false;fs::path aeFixture,zlibPath,exrFixture,hdrFixture,hdrSessionFixture;
     for(int argument=2;argument<argc;++argument){if(!wcscmp(argv[argument],L"--probe-audio"))audioProbe=true;else if(!wcscmp(argv[argument],L"--ae-fixture")&&argument+1<argc)aeFixture=argv[++argument];else if(!wcscmp(argv[argument],L"--zlib")&&argument+1<argc)zlibPath=argv[++argument];else if(!wcscmp(argv[argument],L"--exr-fixture")&&argument+1<argc)exrFixture=argv[++argument];else if(!wcscmp(argv[argument],L"--hdr-fixture")&&argument+1<argc)hdrFixture=argv[++argument];else if(!wcscmp(argv[argument],L"--hdr-session-fixture")&&argument+1<argc)hdrSessionFixture=argv[++argument];else Check(false,"unknown fixture option");}
     const fs::path root=argv[1];fs::create_directories(root);
+    NativePerformanceTrace(root);
     RenderCaptureTests(root);
     RenderSessionTests(root);
     ExrFiles(exrFixture.empty()?root/L"exr":exrFixture,zlibPath);

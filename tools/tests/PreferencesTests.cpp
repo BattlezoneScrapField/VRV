@@ -18,6 +18,11 @@
 #include "EngineCommandInput.h"
 #include "EngineBuildProgressUi.h"
 #include "NativeOrderStream.h"
+// T-1066: the escape watchdog arms the presentation guard and names the native
+// turn in its Frame: line. This program is not the game -- there is no engine
+// image and no turn counter -- so the guard is the real one and the turn is -1.
+#include "FrameGuard.h"
+namespace vrv { namespace physics { inline int NativeJetTurn(unsigned char*) { return -1; } } }
 static std::map<std::string,int> menu;
 static std::wstring output;
 static std::vector<unsigned char> bytes;

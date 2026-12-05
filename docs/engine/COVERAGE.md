@@ -47,11 +47,11 @@ or a verified leaf table does not turn all inventory entries into authored topic
 | unique inventory bytes | 3,066,875 | the union of all row spans |
 | module-bound | 825 (514,406 B) | 16.8% of inventory |
 | exported interfaces | 446 (31,603 B) | declarations; prose is checked separately |
-| interface-only (no prose anywhere) | 87 (6,736 B) | signature only; never described |
-| topic-cited | 1,279 (1,023,550 B) | 33.3% of inventory |
-| **described (interface or topic)** | **1,541 (1,041,487 B)** | **33.9% of inventory** |
-| **anchored (+ module binding)** | **1,961 (1,192,098 B)** | **38.8% of inventory** |
-| **gap (no signal)** | **12,161 (1,877,553 B)** | **61.2% of inventory** |
+| interface-only (no prose anywhere) | 47 (1,992 B) | signature only; never described |
+| topic-cited | 9,530 (2,629,293 B) | 85.7% of inventory |
+| **described (interface or topic)** | **9,769 (2,645,931 B)** | **86.2% of inventory** |
+| **anchored (+ module binding)** | **9,839 (2,699,146 B)** | **87.9% of inventory** |
+| **gap (no signal)** | **4,283 (370,505 B)** | **12.1% of inventory** |
 
 The individual signals overlap, so their byte counts do not add up to either union. What does add up is
 anchored plus gap: every inventory row is in exactly one of the two. Classification is per row, not per
@@ -66,8 +66,8 @@ lower bound and the unbound remainder is named below it.
 
 | module | source paths | bound procedures | bound bytes | topic-cited (bound) | exported (bound) | debug-named (bound) |
 |---|---|---|---|---|---|---|
-| `core` | 71 | 321 | 184,906 | 166 | 0 | 0 |
-| `fun3d` | 178 | 244 | 157,450 | 63 | 6 | 6 |
+| `core` | 71 | 321 | 184,906 | 304 | 0 | 0 |
+| `fun3d` | 178 | 244 | 157,450 | 237 | 6 | 6 |
 | `network` | 21 | 110 | 72,518 | 110 | 0 | 0 |
 | `audio` | 4 | 29 | 26,341 | 29 | 0 | 0 |
 | `terrain` | 6 | 10 | 23,819 | 10 | 0 | 0 |
@@ -92,41 +92,41 @@ critical path can be worth more than a large table-driven one. The twenty larges
 
 | RVA | inventory name | bytes | module |
 |---|---|---|---|
-| `0x93ec0` | FUN_00e73ec0 | 1,621 | — |
-| `0x125fa9` | FUN_00f05fa9 | 1,610 | — |
-| `0x1bf74c` | FUN_00f9f74c | 1,602 | — |
-| `0x234d00` | FUN_01014d00 | 1,602 | — |
 | `0x22b648` | FUN_0100b648 | 1,598 | — |
 | `0x8e040` | FUN_00e6e040 | 1,598 | — |
-| `0x140282` | FUN_00f20282 | 1,587 | — |
-| `0x895d0` | FUN_00e695d0 | 1,587 | — |
 | `0x89c10` | FUN_00e69c10 | 1,586 | — |
 | `0x19c7d5` | FUN_00f7c7d5 | 1,574 | — |
 | `0x231f2` | FUN_00e031f2 | 1,566 | — |
-| `0x43a02` | FUN_00e23a02 | 1,563 | — |
-| `0x18b06c` | FUN_00f6b06c | 1,562 | — |
 | `0x3006f0` | FUN_010e06f0 | 1,561 | — |
-| `0x20946b` | FUN_00fe946b | 1,559 | — |
 | `0x1fdbf7` | FUN_00fddbf7 | 1,557 | — |
 | `0x756e0` | FUN_00e556e0 | 1,547 | — |
-| `0x217cd7` | FUN_00ff7cd7 | 1,535 | — |
 | `0x146c15` | FUN_00f26c15 | 1,520 | — |
 | `0x179687` | FUN_00f59687 | 1,506 | — |
 | `0x17b6ac` | FUN_00f5b6ac | 1,501 | — |
 | `0x2eb280` | FUN_010cb280 | 1,494 | — |
 | `0x128c44` | FUN_00f08c44 | 1,492 | — |
-| `0x20a53b` | FUN_00fea53b | 1,480 | — |
 | `0x2de3f0` | FUN_010be3f0 | 1,479 | — |
+| `0x2a0cf7` | FUN_01080cf7 | 1,476 | — |
+| `0x2cddc` | FUN_00e0cddc | 1,466 | — |
+| `0x15ce4d` | FUN_00f3ce4d | 1,464 | — |
+| `0x2d5900` | FUN_010b5900 | 1,458 | — |
+| `0x230ff5` | FUN_01010ff5 | 1,448 | — |
+| `0x1573fb` | FUN_00f373fb | 1,444 | — |
+| `0x29856a` | FUN_0107856a | 1,444 | — |
+| `0x285daa` | FUN_01065daa | 1,439 | — |
+| `0x2e426` | FUN_00e0e426 | 1,439 | — |
+| `0xad2ea` | FUN_00e8d2ea | 1,417 | — |
+| `0x1d5292` | FUN_00fb5292 | 1,408 | — |
 
-These 25 rows are 38,887 bytes. The full list of all
-12,161 gap rows is in the machine record.
+These 25 rows are 37,482 bytes. The full list of all
+4,283 gap rows is in the machine record.
 
 ## What 100% would require
 
 - **412,863 `.text` bytes are outside every inventory row.** They cannot be documented
   per function until function recognition reaches them; [byte map](BYTE-MAP.md) shows most are truncated
   row tails, so the fix is row length, not new discovery.
-- **1,877,553 inventory bytes have no coverage signal at all.** Each needs a page that cites it
+- **370,505 inventory bytes have no coverage signal at all.** Each needs a page that cites it
   and states a contract; a citation alone would move it into the described set without adding knowledge.
 - **Runtime behaviour is not measured by any of this.** A procedure with a citation and a module still has
   no proof that the description matches what the shipped code does.
@@ -135,11 +135,11 @@ These 25 rows are 38,887 bytes. The full list of all
 
 ## Invariants
 
-- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 1,192,098 + gap 1,877,553 = 3,069,651
+- 14,122 procedures / 3,069,651 span bytes, 3,066,875 unique; anchored 2,699,146 + gap 370,505 = 3,069,651
 - 8 adjacent span pairs share 732 bytes; the full duplication is 2,776
 - 825 module-bound procedures from 12 modules with 318 source paths
-- 87 interface-only procedures are anchored by a signature and excluded from described
-- described 1,541 = topic-cited 1,279 ∪ commented exports 319; 57 rows carry both
+- 47 interface-only procedures are anchored by a signature and excluded from described
+- described 9,769 = topic-cited 9,530 ∪ commented exports 295; 56 rows carry both
 - module binding and citation are both lower bounds; generated pages never count as topic evidence
 
 Regenerate with `python tools/coverage_ledger.py`; `python tools/verify_coverage.py` re-checks every figure.

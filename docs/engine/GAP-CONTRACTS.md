@@ -133,7 +133,7 @@ Capture `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7` · in
 | `0x17ce26` | sse_twin_branch_body | FUN_00f5ce26 | 1,866 | 446 | 0 | 26 | 19 | 0 |
 | `0x27f2a0` | shared_copy_ctor_body | FUN_0105f2a0 | 1,863 | 351 | 0 | 10 | 9 | 7 |
 
-The 120 bodies are 344,164 bytes. The selection is derived, not hand-picked: no unselected gap row is larger than 1,863 bytes; the largest left is 1,621.
+The 120 bodies are 344,164 bytes. The selection is derived, not hand-picked: no unselected gap row is larger than 1,863 bytes; the largest left is 1,598.
 
 Containment is used where it exists, deliberately: 17 of the 120 bodies have call sites inside bodies this documentation already contracts, and the page cites that contract rather than inventing a subsystem. Everything else is a count.
 
@@ -6127,6 +6127,6 @@ At 1,863 bytes over 351 instructions it averages 5.3 bytes per instruction, the 
 ## Invariants
 
 - selection: `0x15db65`, `0xa973390`, `0x2e138e`, `0x27c630`, `0x8a250`, `0x272cd9`, `0x2b4420`, `0x10129b`, `0x185b5e`, `0x16b1d8`, `0x1c8c86`, `0x103ee7`, `0x1a96fc`, `0x1b83b1`, `0x1537c3`, `0x252890`, `0x2bcc50`, `0x792f0`, `0x20d234`, `0x1613a3`, `0x2cea30`, `0x90520`, `0xc74eb`, `0x98780`, `0x3348d0`, `0x2d2250`, `0x1764fe`, `0x279541`, `0x166c49`, `0x1371c`, `0x29c8ea`, `0x2209a2`, `0x263c50`, `0x254597`, `0x12f6c1`, `0x16dd27`, `0x1fc722`, `0x2ef960`, `0x29d4eb`, `0x2aeb68`, `0x31ad55`, `0x1ade59`, `0x12368d`, `0x1b9e70`, `0x952f0`, `0x16f1d0`, `0x623a3`, `0x13e46d`, `0xd8d27`, `0x248e13`, `0x94550`, `0x245912`, `0x270a63`, `0x20c610`, `0x10f842`, `0x2e52b7`, `0x226368`, `0x91290`, `0x170475`, `0x235390`, `0x1255b4`, `0x25b042`, `0xa542c`, `0x242e22`, `0x13bc75`, `0x257565`, `0x1ca792`, `0xe9971`, `0x1a63e3`, `0x117c7b`, `0x19d438`, `0x9a810`, `0x2d1570`, `0x886d0`, `0x6b5b4`, `0x127915`, `0x48dea`, `0x1b0eb8`, `0x2c2440`, `0x1d6408`, `0x32bb70`, `0x1b370c`, `0x122ba2`, `0x97f10`, `0x25f310`, `0x1879d7`, `0x1d1af3`, `0x132814`, `0x1a6d0e`, `0x2182d6`, `0x240509`, `0x22f7b2`, `0x12c942`, `0x25e9e4`, `0x31de03`, `0x761b0`, `0xe7cbc`, `0xf9f53`, `0x271d6b`, `0x121dde`, `0x86550`, `0x23e3a8`, `0x124d89`, `0xe4160`, `0x18e15d`, `0x302720`, `0x8c560`, `0x2fd780`, `0x312900`, `0x260dd0`, `0x18861a`, `0x11e65c`, `0x142660`, `0x8d000`, `0x17df14`, `0x17ef30`, `0x162fef`, `0x32a4ea`, `0x17ce26`, `0x27f2a0`
-- 344,164 bytes across 120 bodies; no unselected gap row is larger than 1,863 bytes; the largest left is 1,621
+- 344,164 bytes across 120 bodies; no unselected gap row is larger than 1,863 bytes; the largest left is 1,598
 - the `.bind` row: `0xa973310` + `9,995` = `0xa975a1b` = row start + `0x80` + row bytes
 - every number is recomputed from the capture by `tools/gap_contracts.py`; the verifier refuses a page that drops a row, changes a count or loses a caller

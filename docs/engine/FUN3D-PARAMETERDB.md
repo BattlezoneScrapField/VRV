@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **7 / 4,404 bytes** of
 them bound to `parameterdb.cpp`, so that file is fully covered while the module does not close here:
-`181` procedures remain uncited elsewhere in `fun3d`.
+`7` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -54,8 +54,8 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x169127` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x169148` | `0x1e17b` | FUN_00dfe17b | — |
-| `0x169199` | `0x72e9b` | FUN_00e52e9b | — |
+| `0x169148` | `0x1e17b` | FUN_00dfe17b | [T-330-0x1e17b-FUN_00dfe17b.md](T-330-0x1e17b-FUN_00dfe17b.md) |
+| `0x169199` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
 | `0x1691e7` | `0x16982c` | FUN_00f4982c | — |
 | `0x1691f7` | `0x72ea4` | free | — |
 | `0x16923d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
@@ -89,13 +89,13 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x1692a4` | `0x73a29` | __EH_prolog3_GS | — |
-| `0x1692e5` | `0x16a22a` | FUN_00f4a22a | — |
+| `0x1692e5` | `0x16a22a` | FUN_00f4a22a | [T-206-0x16a22a-FUN_00f4a22a.md](T-206-0x16a22a-FUN_00f4a22a.md) |
 | `0x169349` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x169384` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0x169384` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0x16938f` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x169397` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x16939f` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
-| `0x1693a4` | `0x739d3` | FUN_00e539d3 | — |
+| `0x1693a4` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 Referenced strings (exact):
 
@@ -124,13 +124,13 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x1693b1` | `0x73a29` | __EH_prolog3_GS | — |
-| `0x1693f2` | `0x16a22a` | FUN_00f4a22a | — |
+| `0x1693f2` | `0x16a22a` | FUN_00f4a22a | [T-206-0x16a22a-FUN_00f4a22a.md](T-206-0x16a22a-FUN_00f4a22a.md) |
 | `0x169456` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x169491` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0x169491` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0x16949c` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x1694a4` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x1694ac` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
-| `0x1694b1` | `0x739d3` | FUN_00e539d3 | — |
+| `0x1694b1` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 Referenced strings (exact):
 
@@ -165,14 +165,14 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x169838` | `0x338d38` | __EH_prolog3_GS_align | — |
-| `0x169868` | `0x1bf4ad` | FUN_00f9f4ad | — |
+| `0x169868` | `0x1bf4ad` | FUN_00f9f4ad | [T-335-0x1bf4ad-FUN_00f9f4ad.md](T-335-0x1bf4ad-FUN_00f9f4ad.md) |
 | `0x16988e` | `0x7458d` | memset | — |
-| `0x1698bc` | `0x1df14` | FUN_00dfdf14 | — |
-| `0x1698d8` | `0x1dfae` | FUN_00dfdfae | — |
-| `0x1698f4` | `0x1f299` | FUN_00dff299 | — |
-| `0x16993c` | `0x1ebf1` | FUN_00dfebf1 | — |
-| `0x16994b` | `0x1e068` | FUN_00dfe068 | — |
-| `0x169965` | `0x1e17b` | FUN_00dfe17b | — |
+| `0x1698bc` | `0x1df14` | FUN_00dfdf14 | [T-330-0x1df14-FUN_00dfdf14.md](T-330-0x1df14-FUN_00dfdf14.md) |
+| `0x1698d8` | `0x1dfae` | FUN_00dfdfae | [T-330-0x1dfae-FUN_00dfdfae.md](T-330-0x1dfae-FUN_00dfdfae.md) |
+| `0x1698f4` | `0x1f299` | FUN_00dff299 | [T-330-0x1f299-FUN_00dff299.md](T-330-0x1f299-FUN_00dff299.md) |
+| `0x16993c` | `0x1ebf1` | FUN_00dfebf1 | [T-330-0x1ebf1-FUN_00dfebf1.md](T-330-0x1ebf1-FUN_00dfebf1.md) |
+| `0x16994b` | `0x1e068` | FUN_00dfe068 | [T-330-0x1e068-FUN_00dfe068.md](T-330-0x1e068-FUN_00dfe068.md) |
+| `0x169965` | `0x1e17b` | FUN_00dfe17b | [T-330-0x1e17b-FUN_00dfe17b.md](T-330-0x1e17b-FUN_00dfe17b.md) |
 | `0x1699bb` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x169a04` | `0x7458d` | memset | — |
 | `0x169a13` | `0x7458d` | memset | — |
@@ -180,36 +180,36 @@ Direct call edges:
 | `0x169b21` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x169b2c` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x169b40` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x169b6e` | `0xdb5b` | FUN_00dedb5b | — |
-| `0x169b9f` | `0x16a3a7` | FUN_00f4a3a7 | — |
-| `0x169bbf` | `0xdb5b` | FUN_00dedb5b | — |
+| `0x169b6e` | `0xdb5b` | FUN_00dedb5b | [T-248-0xdb5b-FUN_00dedb5b.md](T-248-0xdb5b-FUN_00dedb5b.md) |
+| `0x169b9f` | `0x16a3a7` | FUN_00f4a3a7 | [T-328-0x16a3a7-FUN_00f4a3a7.md](T-328-0x16a3a7-FUN_00f4a3a7.md) |
+| `0x169bbf` | `0xdb5b` | FUN_00dedb5b | [T-248-0xdb5b-FUN_00dedb5b.md](T-248-0xdb5b-FUN_00dedb5b.md) |
 | `0x169c1a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x169c30` | `0x1e2f9` | FUN_00dfe2f9 | — |
-| `0x169c4e` | `0x1eaf4` | FUN_00dfeaf4 | — |
-| `0x169c6d` | `0x1f2ea` | FUN_00dff2ea | — |
+| `0x169c30` | `0x1e2f9` | FUN_00dfe2f9 | [T-330-0x1e2f9-FUN_00dfe2f9.md](T-330-0x1e2f9-FUN_00dfe2f9.md) |
+| `0x169c4e` | `0x1eaf4` | FUN_00dfeaf4 | [T-330-0x1eaf4-FUN_00dfeaf4.md](T-330-0x1eaf4-FUN_00dfeaf4.md) |
+| `0x169c6d` | `0x1f2ea` | FUN_00dff2ea | [T-330-0x1f2ea-FUN_00dff2ea.md](T-330-0x1f2ea-FUN_00dff2ea.md) |
 | `0x169c7e` | `0x1f034` | FUN_00dff034 | — |
-| `0x169ca9` | `0x1ed23` | FUN_00dfed23 | — |
-| `0x169cb8` | `0x1e10f` | FUN_00dfe10f | — |
-| `0x169ccd` | `0xdb5b` | FUN_00dedb5b | — |
+| `0x169ca9` | `0x1ed23` | FUN_00dfed23 | [T-330-0x1ed23-FUN_00dfed23.md](T-330-0x1ed23-FUN_00dfed23.md) |
+| `0x169cb8` | `0x1e10f` | FUN_00dfe10f | [T-330-0x1e10f-FUN_00dfe10f.md](T-330-0x1e10f-FUN_00dfe10f.md) |
+| `0x169ccd` | `0xdb5b` | FUN_00dedb5b | [T-248-0xdb5b-FUN_00dedb5b.md](T-248-0xdb5b-FUN_00dedb5b.md) |
 | `0x169d1e` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x169d30` | `0x1e10f` | FUN_00dfe10f | — |
-| `0x169d88` | `0x1bf5e0` | FUN_00f9f5e0 | — |
+| `0x169d30` | `0x1e10f` | FUN_00dfe10f | [T-330-0x1e10f-FUN_00dfe10f.md](T-330-0x1e10f-FUN_00dfe10f.md) |
+| `0x169d88` | `0x1bf5e0` | FUN_00f9f5e0 | [T-335-0x1bf5e0-FUN_00f9f5e0.md](T-335-0x1bf5e0-FUN_00f9f5e0.md) |
 | `0x169da9` | `0x1bf52b` | FUN_00f9f52b | — |
-| `0x169dbb` | `0x1e068` | FUN_00dfe068 | — |
-| `0x169dc9` | `0x338d13` | FUN_01118d13 | — |
+| `0x169dbb` | `0x1e068` | FUN_00dfe068 | [T-330-0x1e068-FUN_00dfe068.md](T-330-0x1e068-FUN_00dfe068.md) |
+| `0x169dc9` | `0x338d13` | FUN_01118d13 | [T-396-0x338d13-FUN_01118d13.md](T-396-0x338d13-FUN_01118d13.md) |
 | `0x169eda` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x169ef5` | `0x16a43b` | FUN_00f4a43b | — |
-| `0x169f1f` | `0xdb5b` | FUN_00dedb5b | — |
+| `0x169f1f` | `0xdb5b` | FUN_00dedb5b | [T-248-0xdb5b-FUN_00dedb5b.md](T-248-0xdb5b-FUN_00dedb5b.md) |
 | `0x169f82` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x169f94` | `0x1e36c` | FUN_00dfe36c | — |
-| `0x169fd3` | `0x1f34e` | FUN_00dff34e | — |
+| `0x169f94` | `0x1e36c` | FUN_00dfe36c | [T-330-0x1e36c-FUN_00dfe36c.md](T-330-0x1e36c-FUN_00dfe36c.md) |
+| `0x169fd3` | `0x1f34e` | FUN_00dff34e | [T-332-0x1f34e-FUN_00dff34e.md](T-332-0x1f34e-FUN_00dff34e.md) |
 | `0x169fe4` | `0x1f0e7` | FUN_00dff0e7 | — |
-| `0x16a00b` | `0x1ee55` | FUN_00dfee55 | — |
+| `0x16a00b` | `0x1ee55` | FUN_00dfee55 | [T-330-0x1ee55-FUN_00dfee55.md](T-330-0x1ee55-FUN_00dfee55.md) |
 | `0x16a071` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x16a07d` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x16a17a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x16a182` | `0x16a6c0` | FUN_00f4a6c0 | — |
-| `0x16a18d` | `0x16a9f8` | FUN_00f4a9f8 | — |
+| `0x16a18d` | `0x16a9f8` | FUN_00f4a9f8 | [T-206-0x16a9f8-FUN_00f4a9f8.md](T-206-0x16a9f8-FUN_00f4a9f8.md) |
 
 Referenced strings (exact):
 
@@ -277,19 +277,19 @@ Direct call edges:
 |---|---|---|---|
 | `0x16a8ba` | `0x73a29` | __EH_prolog3_GS | — |
 | `0x16a8d8` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x16a8ee` | `0x1e17b` | FUN_00dfe17b | — |
-| `0x16a909` | `0x1bf4ad` | FUN_00f9f4ad | — |
+| `0x16a8ee` | `0x1e17b` | FUN_00dfe17b | [T-330-0x1e17b-FUN_00dfe17b.md](T-330-0x1e17b-FUN_00dfe17b.md) |
+| `0x16a909` | `0x1bf4ad` | FUN_00f9f4ad | [T-335-0x1bf4ad-FUN_00f9f4ad.md](T-335-0x1bf4ad-FUN_00f9f4ad.md) |
 | `0x16a915` | `0x1bf4f8` | FUN_00f9f4f8 | — |
 | `0x16a91a` | `0x1bf52b` | FUN_00f9f52b | — |
-| `0x16a927` | `0x65126` | FUN_00e45126 | — |
-| `0x16a93e` | `0x16406` | FUN_00df6406 | — |
-| `0x16a95a` | `0x1201c` | basic_string<char,std::char_traits<char>,std::allocator<char>_> | — |
-| `0x16a96e` | `0x1e7bd` | FUN_00dfe7bd | — |
+| `0x16a927` | `0x65126` | FUN_00e45126 | [T-335-0x65126-FUN_00e45126.md](T-335-0x65126-FUN_00e45126.md) |
+| `0x16a93e` | `0x16406` | FUN_00df6406 | [T-165-0x16406-FUN_00df6406.md](T-165-0x16406-FUN_00df6406.md) |
+| `0x16a95a` | `0x1201c` | basic_string<char,std::char_traits<char>,std::allocator<char>_> | [T-335-0x1201c-basic_string_char_std__char_traits_char__std__allocator_char___.md](T-335-0x1201c-basic_string_char_std__char_traits_char__std__allocator_char___.md) |
+| `0x16a96e` | `0x1e7bd` | FUN_00dfe7bd | [T-332-0x1e7bd-FUN_00dfe7bd.md](T-332-0x1e7bd-FUN_00dfe7bd.md) |
 | `0x16a97a` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x16a999` | `0x16982c` | FUN_00f4982c | — |
 | `0x16a9a6` | `0x651f3` | FUN_00e451f3 | — |
 | `0x16a9e9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x16a9f2` | `0x739d3` | FUN_00e539d3 | — |
+| `0x16a9f2` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 Referenced strings (exact):
 
@@ -322,19 +322,19 @@ Direct call edges:
 |---|---|---|---|
 | `0x16acf0` | `0x73a29` | __EH_prolog3_GS | — |
 | `0x16ad03` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x16ad21` | `0x1e460` | FUN_00dfe460 | — |
-| `0x16ad7b` | `0x16a22a` | FUN_00f4a22a | — |
-| `0x16adab` | `0x217b9b` | FUN_00ff7b9b | — |
-| `0x16add7` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0x16ad21` | `0x1e460` | FUN_00dfe460 | [T-304-0x1e460-FUN_00dfe460.md](T-304-0x1e460-FUN_00dfe460.md) |
+| `0x16ad7b` | `0x16a22a` | FUN_00f4a22a | [T-206-0x16a22a-FUN_00f4a22a.md](T-206-0x16a22a-FUN_00f4a22a.md) |
+| `0x16adab` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
+| `0x16add7` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0x16ade1` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x16ade9` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x16adf1` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
-| `0x16ae88` | `0x16a22a` | FUN_00f4a22a | — |
+| `0x16ae88` | `0x16a22a` | FUN_00f4a22a | [T-206-0x16a22a-FUN_00f4a22a.md](T-206-0x16a22a-FUN_00f4a22a.md) |
 | `0x16aee6` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x16aef1` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x16aef9` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x16af01` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
-| `0x16af08` | `0x739d3` | FUN_00e539d3 | — |
+| `0x16af08` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 Referenced strings (exact):
 

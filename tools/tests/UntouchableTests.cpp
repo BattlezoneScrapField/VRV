@@ -167,6 +167,65 @@ int main()
 		Pending().clear();
 	}
 
+	// 9. Per-ship persistence across pilot exit and re-entry:
+	//    exiting a ship pauses accumulation without losing progress, resets hasPos
+	//    so unpiloted drift adds no free charge, ticks lockout while empty, keeps
+	//    two ships independent, and re-applies the ship's bonus cleanly on re-entry
+	//    even if the engine reset physics parameters to ODF defaults.
+	{
+		Reset();
+		State &shipA = States()[101];
+		State &shipB = States()[102];
+		shipA.kind = UnitKind::Hover;
+		shipB.kind = UnitKind::Hover;
+		float ax = 0.0f;
+		Step(shipA, ax, 0.0f, 0.0f, 0.5);
+		for(int i = 0; i < 300; ++i) { ax += 5.0f; Step(shipA, ax, 0.0f, 0.0f, 0.5); } // 150 s -> +12.5%
+		Check(Near(Bonus(shipA), 0.125f, 1e-3f) && Near(Bonus(shipB), 0.0f),
+			"ship A accumulates +12.5% independently of ship B");
+
+		float hoverA[kHOVER_FIELDS] = { 2.0f, 5.0f, 1.0f, 20.0f, 8.0f, 0.2f, 0.1f, 0.1f, 0.1f,
+			30.0f, 20.0f, 16.0f, 24.0f, 40.0f, 3.0f, 2.5f, 6.0f, 15.0f };
+		ApplyHover(shipA, hoverA);
+		Check(Near(hoverA[9], 33.75f, 1e-2f), "ship A gets +12.5% forward speed before pilot exits");
+
+		// Pilot exits ship A: PauseUnpiloted preserves progress, clears hasPos, marks lastPiloted=false.
+		for(int i = 0; i < 60; ++i)
+			PauseUnpiloted(shipA, 0.5);
+		Check(Near(Bonus(shipA), 0.125f, 1e-3f) && !shipA.hasPos && !shipA.lastPiloted,
+			"exiting ship A preserves its Untouchable bonus while pausing accumulation");
+
+		// Pilot drives ship B for 60 s (+5%): ship A stays untouched at +12.5%.
+		float bx = 0.0f;
+		Step(shipB, bx, 0.0f, 0.0f, 0.5);
+		for(int i = 0; i < 120; ++i) { bx += 5.0f; Step(shipB, bx, 0.0f, 0.0f, 0.5); }
+		Check(Near(Bonus(shipA), 0.125f, 1e-3f) && Near(Bonus(shipB), 0.05f, 1e-3f),
+			"ship A and ship B retain independent cumulative Untouchable progress");
+
+		// Pilot re-enters ship A after engine reset hoverA back to stock baseline (30.0f),
+		// and ship A drifted 50m while empty -> first Step after re-entry must NOT add free charge,
+		// and ApplyHover must immediately restore the +12.5% speed without compounding.
+		hoverA[9] = 30.0f;
+		hoverA[17] = 15.0f;
+		const double savedSec = shipA.moveSeconds;
+		Step(shipA, ax + 50.0f, 0.0f, 0.0f, 0.5);
+		Check(std::fabs(shipA.moveSeconds - savedSec) < 1e-9,
+			"first tick after re-entry does not award free charge for empty-hull drift");
+		ApplyHover(shipA, hoverA);
+		Check(Near(hoverA[9], 33.75f, 1e-2f) && Near(hoverA[17], 16.875f, 1e-2f),
+			"re-entering ship A restores its preserved Untouchable physics bonus cleanly");
+
+		// Damage to an empty ship still resets its Untouchable progress, and lockout ticks down while empty.
+		NoteDamage(101);
+		Check(Near(Bonus(shipA), 0.0f) && Near(static_cast<float>(shipA.lockout), 30.0f),
+			"damage to an unpiloted ship still resets its Untouchable bonus");
+		for(int i = 0; i < 20; ++i)
+			PauseUnpiloted(shipA, 0.5);
+		Check(Near(static_cast<float>(shipA.lockout), 20.0f, 1e-2f),
+			"damage lockout counts down while ship remains unpiloted");
+		Reset();
+	}
+
 	printf("%s: %d Untouchable checks, %d failed\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

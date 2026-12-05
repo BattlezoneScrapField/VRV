@@ -170,7 +170,10 @@ private:
 	bool StartPatrol(int Team, const TeamView &V);
 	bool StartAmbush(int Team, const TeamView &V);
 	bool StartTower(int Team, const TeamView &V);
+	bool IsScionSpireTeam(int Team) const;
+	int TowerLimit(int Team) const;
 	int TowersStanding(int Team) const;
+	int FieldTowersStanding(int Team, const TeamView &V) const;
 	int PowerCredit(int Team) const;
 	void KeepBuilt(int Team, Handle h);
 	void SaveUp(Op &O, int Cost);

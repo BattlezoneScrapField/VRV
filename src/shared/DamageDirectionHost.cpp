@@ -4,6 +4,7 @@
 #include "HostPolicy.h"
 #include "CombatEvents.h"
 #include "EngineDamageFlash.h"
+#include "FrameGuard.h"
 #include "WorkshopBootstrap.h"
 #include "SatelliteRtsHost.h"
 #include "VrvLog.h"
@@ -97,7 +98,8 @@ bool Rebuild(Style style,float scale,int width,int height) {
     auto& s=S();
     const auto id=std::to_string(s.generation+1),root="VrvDamageDirection"+id,maskRoot="VrvDamageShade"+id,
         aimRoot="VrvDamageAim"+id,cfg="vrv_damage_direction"+id+".cfg";
-    if(!MountDamageDirectionFiles(PresentationFiles(style,s.settings,scale,root,maskRoot,aimRoot,cfg,width,height),cfg,s.generation+1)) return false;
+    const auto files=PresentationFiles(style,s.settings,scale,root,maskRoot,aimRoot,cfg,width,height);
+    if(files.empty()||!MountDamageDirectionFiles(files,cfg,s.generation+1)) return false;
     // Indexed CFG bytes do not prove that every native control was created.
     // Refuse replacement before suppressing the stock flash if any is absent.
     for(int edge=0;edge<EdgeCount;++edge)
@@ -307,8 +309,12 @@ void Update() {
     if(!RefreshViewport(s)){s.hudVisible=false;Hide();return;}
     const int width=s.right-s.left,height=s.bottom-s.top;
     s.cachedStyle=style;s.cachedDuration=Duration();
-    if(!s.ready||!Same(style,s.rendered)||scale!=s.scale||!SameSettings(s.settings,s.renderedSettings)||
-       width!=s.viewportWidth||height!=s.viewportHeight) {
+    const bool rebuild=!s.ready||!Same(style,s.rendered)||scale!=s.scale||!SameSettings(s.settings,s.renderedSettings)||
+       width!=s.viewportWidth||height!=s.viewportHeight;
+    // T-1066: a rebuild deferred by the slow-frame guard must not read as a
+    // failure (s.failed removes the indicators for the whole mission); keep the
+    // mounted set and rebuild after the frames recover. The first set still runs.
+    if(rebuild&&(!vrv::perf::Slow()||!s.ready)) {
         if(!Rebuild(style,scale,width,height)||!native.Install(GetModuleHandleW(nullptr))) {
             s.hudVisible=false;Hide();native.Remove();s.failed=true;
             VrvLog("Incoming damage: replacement unavailable (runtime stream or native signature); stock flash retained");return;

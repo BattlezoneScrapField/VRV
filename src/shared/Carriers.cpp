@@ -199,6 +199,12 @@ void Carriers::UpdateCarrier(int c)
 	Handle target = GetTarget(carrier);
 	if((target == 0) || !IsAlive2(target) || (GetTeamNum(target) == 0) || IsTeamAllied(GetTeamNum(target), GetTeamNum(carrier)))
 		target = GetNearestEnemy(carrier, true, false, m_DefendRange[c]);
+	else if(IsPerson(target))
+	{
+		const Handle nonPilot = GetNearestEnemy(carrier, true, false, m_DefendRange[c]);
+		if(nonPilot != 0)
+			target = nonPilot;
+	}
 	if(target != 0)
 		LaunchWave(c, target);
 }

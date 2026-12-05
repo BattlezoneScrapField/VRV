@@ -18,6 +18,7 @@
 #include "GaugeHud.h"
 #include "Untouchable.h"
 #include "MotionTrace.h"
+#include "FrameGuard.h"
 #include "EngineCommandInput.h"
 #include "EngineCommandCaption.h"
 #include "ConstructorScout.h"
@@ -1102,14 +1103,68 @@ void UnitOrders::RefreshEscape(void)
 	{
 		std::uint64_t start = vrv::motion::Trace::Now();
 		std::uint64_t updates = 0;
+		std::uint64_t tHudTune = 0, tHit = 0, tDmg = 0, tAv = 0, tXh = 0, tKf = 0, tEx = 0, tEd = 0, tSnd = 0;
 		int escape = 0, editor = 0;
+		// T-1066: the UI timer runs about once a frame, so the interval between
+		// two ticks is the frame the player sees. The engine reports that frame
+		// only as a whole ("Program took N ms for 1.0f render cycle"), and the
+		// customer's 1 FPS frames carried ten simulation turns each while every
+		// VRV watchdog stayed silent: no UI tick reached 50 ms and no Defend turn
+		// reached 20 ms. This line divides such a frame into the UI tick's own
+		// cost, the DLL's own work in the turns the engine ran (Update(), which
+		// no Phase scope covers; DllBase.cpp sums it) and the rest: the engine's
+		// render, its native simulation and its native hooks.
+		void Frame(std::uint64_t us)
+		{
+			static std::uint64_t lastFrame = 0, lastTick = 0, lastLog = 0;
+			static int lastTurn = -1, logged = 0;
+			const int turn = vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
+			const std::uint64_t now = vrv::motion::Trace::Now();
+			const std::uint64_t frame = lastFrame ? now - lastFrame : 0;
+			const int turns = (turn >= 0 && lastTurn >= 0) ? turn - lastTurn : -1;
+			const std::uint64_t tick = lastTick;
+			lastFrame = now;
+			lastTick = us;
+			lastTurn = turn;
+			// The interval between two ticks is the frame the player saw: it arms
+			// the presentation guard for the next tick's rebuilds (T-1066).
+			vrv::perf::Frame(static_cast<unsigned>((std::min)(frame, static_cast<std::uint64_t>(600000)) / 1000));
+			// Taken every frame, logged only on a slow one: the DLL's own
+			// per-turn work inside this frame, which no Phase scope covers.
+			std::uint64_t turnTotal = 0, turnMaximum = 0;
+			std::uint32_t turnCalls = 0;
+			vrv::motion::turnCost.Take(turnTotal, turnMaximum, turnCalls);
+			if(frame < 250 * 1000) return;
+			// Bounded output: the first three frames of a stall, then one per
+			// two seconds, and nothing after two hundred lines in one process.
+			if((logged >= 3 && now - lastLog < 2000000ULL) || logged >= 200) return;
+			++logged;
+			lastLog = now;
+			size_t objects = 0;
+			GetAllGameObjectHandles(objects, nullptr);
+			VrvLog("Frame: %llu ms, %d turn(s), the DLL's own %llu ms in %u call(s) (max %llu ms), the UI tick %llu ms, world %d, %zu object(s)",
+				static_cast<unsigned long long>(frame / 1000), turns,
+				static_cast<unsigned long long>(turnTotal / 1000), static_cast<unsigned>(turnCalls),
+				static_cast<unsigned long long>(turnMaximum / 1000),
+				static_cast<unsigned long long>(tick / 1000), GetCurWorld(), objects);
+		}
 		~Watch()
 		{
 			const std::uint64_t us = vrv::motion::Trace::Now() - start;
+			Frame(us);
 			if(us < 50 * 1000) return;
-			VrvLog("UI tick: %llu ms, the per-frame updates %llu ms (escape %d, editor %d)",
+			VrvLog("UI tick: %llu ms, the per-frame updates %llu ms (escape %d, editor %d; hudtune %llu hit %llu dmg %llu av %llu xh %llu kf %llu ex %llu ed %llu snd %llu)",
 				static_cast<unsigned long long>(us / 1000),
-				static_cast<unsigned long long>(updates / 1000), escape, editor);
+				static_cast<unsigned long long>(updates / 1000), escape, editor,
+				static_cast<unsigned long long>(tHudTune / 1000),
+				static_cast<unsigned long long>(tHit / 1000),
+				static_cast<unsigned long long>(tDmg / 1000),
+				static_cast<unsigned long long>(tAv / 1000),
+				static_cast<unsigned long long>(tXh / 1000),
+				static_cast<unsigned long long>(tKf / 1000),
+				static_cast<unsigned long long>(tEx / 1000),
+				static_cast<unsigned long long>(tEd / 1000),
+				static_cast<unsigned long long>(tSnd / 1000));
 		}
 	} watch;
 	if(!m_HealVars) return;
@@ -1188,39 +1243,45 @@ void UnitOrders::RefreshEscape(void)
 		keys.back = held(kVK_BACK);
 		keys.pageUp = held(kVK_PRIOR);
 		keys.pageDown = held(kVK_NEXT);
+		const std::uint64_t htStart = vrv::motion::Trace::Now();
 		vrv::hudtune::Update(keys);
+		watch.tHudTune = vrv::motion::Trace::Now() - htStart;
 	}
 	const std::uint64_t updatesStarted = vrv::motion::Trace::Now();
 	// The objective box's and the scoreboard's switches for the next start (HudBoxes.h).
 	vrv::hudboxes::Update();
 	// The hitmarker: a mark outlives its turn, its settings' files and the
 	// menu's hiding (Hitmarker.h).
-	vrv::hitmarker::Update();
-	vrv::damagedirection::Update();
-	vrv::avionics::Update([this](int target) { return TargetShieldFraction(target); });
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::hitmarker::Update(); watch.tHit = vrv::motion::Trace::Now() - t0; }
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::damagedirection::Update(); watch.tDmg = vrv::motion::Trace::Now() - t0; }
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::avionics::Update([this](int target) { return TargetShieldFraction(target); }); watch.tAv = vrv::motion::Trace::Now() - t0; }
 	vrv::satfog::Update(); // Satellite-only fog and range (T-615).
 	vrv::announcer::Update();
 	// Crosshair style must settle before Killfeed's first empty-feed Prepare()
 	// so Killfeed doesn't mount twice on ticks 1 and 2 (T-1028).
-	vrv::crosshair::Update();
-	vrv::killfeed::Update();
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::crosshair::Update(); watch.tXh = vrv::motion::Trace::Now() - t0; }
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::killfeed::Update(); watch.tKf = vrv::motion::Trace::Now() - t0; }
 	vrv::video::Update();
 	vrv::fonttool::Update(); // The Font Tool's page (FontToolHost.h).
 	// And the extras (Extras.h).
-	vrv::extras::Update();
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::extras::Update(); watch.tEx = vrv::motion::Trace::Now() - t0; }
 	// The wheel zooms the editor's camera (EditorWheel.h, local games).
 	const bool editing = !IsNetworkOn() && IFace_IsActive("EditMenu");
-	vrv::editorwheel::Update(editing);
-	EditorEnvironment(editing);
-	vrv::editorpreview::Update(editing); // The brush overlay at a high camera (EditorPreviewHost.h).
-	vrv::editorbrush::RememberLastFolder(editing); // Load starts at the last saved map (T-723).
-	vrv::editorbrush::BoostPressure(editing); // Blend 10x at every pressure (T-837).
-	// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
-	vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
-	vrv::editorsave::Update(editing);
-	vrv::editorpath::Update(editing);
+	{
+		const auto t0 = vrv::motion::Trace::Now();
+		vrv::editorwheel::Update(editing);
+		EditorEnvironment(editing);
+		vrv::editorpreview::Update(editing); // The brush overlay at a high camera (EditorPreviewHost.h).
+		vrv::editorbrush::RememberLastFolder(editing); // Load starts at the last saved map (T-723).
+		vrv::editorbrush::BoostPressure(editing); // Blend 10x at every pressure (T-837).
+		// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
+		vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
+		vrv::editorsave::Update(editing);
+		vrv::editorpath::Update(editing);
+		watch.tEd = vrv::motion::Trace::Now() - t0;
+	}
 	// Sound points: the editor's Sounds tab and the points' sounds (T-838).
-	vrv::soundpoints::Update(editing, open);
+	{ const auto t0 = vrv::motion::Trace::Now(); vrv::soundpoints::Update(editing, open); watch.tSnd = vrv::motion::Trace::Now() - t0; }
 	watch.updates = vrv::motion::Trace::Now() - updatesStarted;
 	watch.editor = editing ? 1 : 0;
 	if(!open) return;
@@ -1898,8 +1959,13 @@ void UnitOrders::UpdateFighter(int f, int TPS)
 	if(gotoMode <= 0)
 		return;
 
+	const auto isPilot = [](Handle x) {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
 	const int team = GetTeamNum(h);
 	Handle target = 0;
+	Handle pilotFallback = 0;
 	if(shotMs > m_FighterShotMs[f])
 	{
 		m_FighterShotMs[f] = shotMs;
@@ -1910,11 +1976,16 @@ void UnitOrders::UpdateFighter(int f, int TPS)
 			{
 				const int other = GetTeamNum(shooter);
 				if((other != 0) && (other != team) && !IsTeamAllied(team, other))
-					target = shooter;
+				{
+					if(!isPilot(shooter))
+						target = shooter;
+					else
+						pilotFallback = shooter;
+				}
 			}
 		}
 	}
-	if((target == 0) && (gotoMode >= 2))
+	if((target == 0) && ((gotoMode >= 2) || (pilotFallback != 0)))
 	{
 		const Handle enemy = GetNearestEnemy(h, true, false, 180.0f);
 		if((enemy != 0) && IsAlive2(enemy) && (IsCraftOrPerson(enemy) || IsBuilding(enemy)))
@@ -1924,6 +1995,8 @@ void UnitOrders::UpdateFighter(int f, int TPS)
 				target = enemy;
 		}
 	}
+	if(target == 0)
+		target = pilotFallback;
 	if(target == 0)
 		return;
 
@@ -1999,6 +2072,12 @@ bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
 	}
 
 	// The fight is over. Whoever hit it meanwhile and is close is next.
+	// Pilots are strictly lowest priority: prefer any non-pilot enemy in range first.
+	const auto isPilot = [](Handle x) {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
+	Handle pilotShooter = 0;
 	const int shotMs = (int)(GetLastEnemyShot(h) * 1000.0f);
 	if((shotMs > m_FighterShotMs[f]) && !tooFar && !tooLong)
 	{
@@ -2010,15 +2089,19 @@ bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
 			const int other = GetTeamNum(shooter);
 			if((other != 0) && (other != team) && !IsTeamAllied(team, other))
 			{
-				Attack(h, shooter, kPLAYER_PRIORITY);
-				m_FighterTarget[f] = shooter;
-				VrvLog("Reactive Go To: unit %d attacks %d next", h, shooter);
-				return true;
+				if(!isPilot(shooter))
+				{
+					Attack(h, shooter, kPLAYER_PRIORITY);
+					m_FighterTarget[f] = shooter;
+					VrvLog("Reactive Go To: unit %d attacks %d next", h, shooter);
+					return true;
+				}
+				pilotShooter = shooter;
 			}
 		}
 	}
 	const int gotoMode = IsNetworkOn() ? 1 : static_cast<int>(vrv::gameprefs::LiveValue("command.gotomode") + 0.5f);
-	if((gotoMode >= 2) && !m_FighterForced[f] && !tooFar && !tooLong)
+	if(((gotoMode >= 2 && !m_FighterForced[f]) || (pilotShooter != 0)) && !tooFar && !tooLong)
 	{
 		const int team = GetTeamNum(h);
 		const Handle enemy = GetNearestEnemy(h, true, false, 180.0f);
@@ -2034,6 +2117,13 @@ bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
 				return true;
 			}
 		}
+	}
+	if(pilotShooter != 0)
+	{
+		Attack(h, pilotShooter, kPLAYER_PRIORITY);
+		m_FighterTarget[f] = pilotShooter;
+		VrvLog("Reactive Go To: unit %d attacks %d next", h, pilotShooter);
+		return true;
 	}
 	ResumeGoto(f);
 	return true;
@@ -2167,12 +2257,52 @@ static std::string ConstructorScoutFor(Handle rig)
 
 static bool ConstructorRootMenu()
 {
-	// A construction rig lists its build items in the command slots directly
-	// (the ODF's buildItem1..N), it does not show a "Build" caption anywhere.
-	// The old scan for such a caption therefore never matched a real rig and
-	// Build Empty Scout stayed invisible. The only thing that must stay free
-	// is slot 6: when the rig's own list already fills it, that item keeps it.
-	return !IFace_IsVisible("|CommandPanel.Command6");
+	// Never overwrite a native 6th slot (e.g. Build submenu with 6+ items),
+	// and never offer Build Empty Scout inside non-root submenus such as
+	// Upgrade or Go To Nav when fewer than 6 targets exist.
+	if(IFace_IsVisible("|CommandPanel.Command6"))
+		return false;
+	const auto matchesCaption = [](const char *text, const char *fallback, const char *k1, const char *k2) {
+		if(!text || !text[0]) return false;
+		if(_stricmp(text, fallback) == 0) return true;
+		for(const char *key : { k1, k2 }) {
+			if(!key) continue;
+			const char *loc = GetBZCCLocalizedString("CommandPanel", key);
+			if(loc && loc[0] && _stricmp(text, loc) == 0) return true;
+		}
+		return false;
+	};
+	char header[80] = {};
+	IFace_GetString("control.command.item~.text", header, sizeof(header));
+	if(matchesCaption(header, "Upgrade", "MODE_UPGRADE", "CMD_UPGRADE") ||
+		matchesCaption(header, "Go To Nav", "MODE_GO_TO_NAV", "CMD_GO_TO_NAV") ||
+		matchesCaption(header, "Select Nav", "MODE_SELECT_NAV", nullptr) ||
+		matchesCaption(header, "Demolish", "MODE_DEMOLISH", "CMD_DEMOLISH"))
+		return false;
+	// Positive root-menu match: Constructor root menu shows Go To Nav on slot 2
+	// and/or Build on slots 1..5; a direct build-list rig exposes Empty Scout on
+	// slots 1..0. Upgrade lists ("Extractor 302m") match none of these.
+	char row2[80] = {};
+	IFace_GetString("control.command.item2.text", row2, sizeof(row2));
+	if(IFace_IsVisible("|CommandPanel.Command2") &&
+		matchesCaption(row2, "Go To Nav", "MODE_GO_TO_NAV", "CMD_GO_TO_NAV"))
+		return true;
+	for(int s = 1; s <= 5; ++s) {
+		char var[48], text[80] = {};
+		sprintf_s(var, "control.command.item%d.text", s);
+		IFace_GetString(var, text, sizeof(text));
+		if(matchesCaption(text, "Build", "MODE_BUILD", "CMD_BUILD"))
+			return true;
+	}
+	for(int s = 0; s <= 9; ++s) {
+		char var[48], text[80] = {};
+		sprintf_s(var, "control.command.item%d.text", s);
+		IFace_GetString(var, text, sizeof(text));
+		for(const char *p = text; *p; ++p)
+			if(_strnicmp(p, "scout", 5) == 0)
+				return true;
+	}
+	return false;
 }
 
 void UnitOrders::StartConstructorScout()
@@ -7849,7 +7979,7 @@ static void NativeJetPhysicsForImage(unsigned char* object,const unsigned char* 
     // Strictly restricted to genuinely airborne HoverCraft so TrackedVehicles (Service Trucks,
     // Scavengers, Assault Tanks, Recyclers), Walkers, and grounded/pad-parked craft never lift off.
     // Morphed Scion craft (CLASS_MORPHTANK) remain airborne hovercraft (T-1029).
-	if(!podGravityApplied && (!IsDeployed(ship) || isMorphTank(ship)) &&
+	if(!podGravityApplied && IsAlive2(ship) && (!IsDeployed(ship) || isMorphTank(ship)) &&
 	   vrv::untouchable::KindOf(ship)==vrv::untouchable::UnitKind::Hover &&
 	   (liveExe || Readable(object,0x330))) {
 		const float uBonus=vrv::untouchable::BonusOf(ship);
@@ -8371,9 +8501,9 @@ void UnitOrders::TestCheats(void)
 	const auto send = [](const char *cheat) { IFace_ConsoleCmd(cheat); };
 	// One-shot from the menu, but ask every tick: a mission may mark itself
 	// after the first UI tick (the preferences fixture does).
-	// Consume the editor-load marker once, before either branch: a map opened
-	// from the editor must reopen it without waiting for Ctrl+E (T-765).
-	const bool fromEditor = vrv::editorload::Seen();
+	// Consume the editor-load marker ONLY until cheats are restored once,
+	// avoiding 33 Hz CreateFileW/DeleteFileW NTFS disk syscalls all match long.
+	const bool fromEditor = !m_CheatsRestored ? vrv::editorload::Seen() : false;
 	const bool mapCreator = TakeMapCreatorCheats();
 	if(mapCreator)
 	{
@@ -8659,12 +8789,24 @@ void UnitOrders::UntouchableStep(int TPS)
 				for(size_t i = 0; i < fetched; ++i)
 				{
 					const Handle h = handles[i];
-					if((h == 0) || !IsAround(h) || !IsAlive2(h))
+					if((h == 0) || !IsAround(h))
 						continue;
 					const bool craft = IsCraftButNotPerson(h);
 					const bool person = !craft && IsPerson(h);
 					if(!craft && !person)
 						continue;
+					const bool piloted = IsAlive2(h);
+					if(person && !piloted)
+						continue;
+					if(craft && !piloted)
+					{
+						if(GetCurHealth(h) <= 0)
+							continue;
+						auto it = states.find(h);
+						if(it != states.end())
+							vrv::untouchable::PauseUnpiloted(it->second, dt);
+						continue;
+					}
 					auto &st = states[h];
 					vrv::untouchable::IndexHandle(h);
 					if(st.kind == vrv::untouchable::UnitKind::None)
@@ -8684,7 +8826,9 @@ void UnitOrders::UntouchableStep(int TPS)
 					vrv::untouchable::Step(st, pos.x, pos.y, pos.z, dt);
 					const float bonus = vrv::untouchable::Bonus(st);
 					const bool dep = craft && IsDeployed(h);
-					const bool dirty = (std::fabs(bonus - st.lastAppliedBonus) > 1e-5f) || (dep != st.lastDeployed);
+					const bool reentered = craft && !st.lastPiloted;
+					st.lastPiloted = true;
+					const bool dirty = (std::fabs(bonus - st.lastAppliedBonus) > 1e-5f) || (dep != st.lastDeployed) || reentered;
 					if(kind == vrv::untouchable::UnitKind::Hover)
 					{
 						if(!st.hasHover || dirty)
@@ -8742,10 +8886,13 @@ void UnitOrders::UntouchableStep(int TPS)
 				auto &seq = vrv::untouchable::SeqHandles();
 				for(auto it = states.begin(); it != states.end();)
 				{
-					if(!IsAround(it->first) || !IsAlive2(it->first))
+					const Handle eh = it->first;
+					const bool keepCraft = IsAround(eh) && IsCraftButNotPerson(eh) && (GetCurHealth(eh) > 0);
+					const bool keepPerson = IsAround(eh) && !IsCraftButNotPerson(eh) && IsPerson(eh) && IsAlive2(eh);
+					if(!keepCraft && !keepPerson)
 					{
-						const auto seqIt = seq.find(it->first & 0xfffff);
-						if(seqIt != seq.end() && seqIt->second == it->first) seq.erase(seqIt);
+						const auto seqIt = seq.find(eh & 0xfffff);
+						if(seqIt != seq.end() && seqIt->second == eh) seq.erase(seqIt);
 						it = states.erase(it);
 					}
 					else
@@ -9041,14 +9188,25 @@ void UnitOrders::PocketServicePods(int TPS)
 						if((m_Scav[s] == h) && (m_Tail.scavAuto[s] == SCAV_REPAIR))
 							managedTrip = true;
 				}
-				bool deployedDryTurret = false;
-				if(!nativeTrip && !managedTrip && humanTeam && (maxAmmo > 0.0f) && (ammo <= 0.02f) && IsDeployed(h))
+				bool turretInPlace = false;
+				if(!nativeTrip && !managedTrip)
 				{
 					char cls[64] = "";
 					if(GetObjInfo(h, Get_GOClass, cls) && IsClass(cls, "CLASS_TURRETTANK"))
-						deployedDryTurret = true;
+					{
+						const float baseRatio = humanTeam ? m_Defense.RepairRatio() : 0.0f;
+						const float teamRatio = (baseRatio > 0.0f) ? vrv::orders::TeamPercent(team, 1, baseRatio) : 0.0f;
+						// Spend a pocket charge in place whenever below team repair ratio
+						// (at least 45% so critical turrets hold ground instead of retreating)
+						// or dry on ammo; hit-block / 60 s cooldown keeps the turret waiting in place.
+						const float hpTrigger = (teamRatio > 0.45f) ? teamRatio : 0.45f;
+						const bool needHp = GetHealth(h) < hpTrigger;
+						const bool needAmmo = (maxAmmo > 0.0f) && (ammo <= 0.02f);
+						if(needHp || needAmmo)
+							turretInPlace = true;
+					}
 				}
-				if(!nativeTrip && !managedTrip && !deployedDryTurret)
+				if(!nativeTrip && !managedTrip && !turretInPlace)
 					continue;
 				auto &state = vrv::pocket::Of(h);
 				if(!vrv::pocket::Use(state, now, LastHitOf(h)))
@@ -9056,8 +9214,8 @@ void UnitOrders::PocketServicePods(int TPS)
 				ServicePodRestore(h);
 				vrv::servicefx::Emit(h);
 				VrvLog("Pocket service: AI %s %d (team %d) uses a charge %s (%d left)",
-					deployedDryTurret ? "turret" : "craft", h, team,
-					deployedDryTurret ? "in place" : "on its repair trip", state.charges);
+					turretInPlace ? "turret" : "craft", h, team,
+					turretInPlace ? "in place" : "on its repair trip", state.charges);
 				if(nativeTrip && !managedTrip)
 				{
 					const float afterAmmo = (maxAmmo > 0.0f) ? GetAmmo(h) : 1.0f;
@@ -11166,7 +11324,15 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 					{
 						m_Waypoints.SetReactiveMove(unitH, true, shotMs);
 						const bool armed = GetMaxAmmo(unitH) <= 0.0f || GetAmmo(unitH) > 0.08f || m_Heal.FieldMedic(unitH);
-						const Handle shooter = armed ? GetWhoShotMe(unitH) : 0;
+						Handle shooter = armed ? GetWhoShotMe(unitH) : 0;
+						char scls[64] = "";
+						if(shooter && GetObjInfo(shooter, Get_GOClass, scls) && strcmp(scls, "CLASS_PERSON") == 0)
+						{
+							const Handle nonPilot = GetNearestEnemy(unitH, true, false, 180.0f);
+							if(nonPilot && IsAlive2(nonPilot) && (IsCraftOrPerson(nonPilot) || IsBuilding(nonPilot)) &&
+								GetTeamNum(nonPilot) != q.team && !IsTeamAllied(q.team, GetTeamNum(nonPilot)) && IsVisibleTo(nonPilot, q.team))
+								shooter = nonPilot;
+						}
 						if(shooter && IsAlive2(shooter) && (IsCraftOrPerson(shooter) || IsBuilding(shooter)) &&
 							GetTeamNum(shooter) != q.team && !IsTeamAllied(q.team, GetTeamNum(shooter)))
 							q.nearbyEnemy = shooter;
@@ -11234,9 +11400,28 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 			}
 		}
 
-		if(GetCurWorld() == 0 && (nDisp > 0 || m_TurnCounter % vrv::satrts::PathRefreshDivisor(TPS) == 0))
+		if(GetCurWorld() == 0)
 		{
-			PublishOrderVisuals(localTeam);
+			// Visual overlay publishing is presentation-only. Pace periodic refreshes
+			// by monotonic wall-clock interval so a 10-turn simulation catch-up burst
+			// runs PublishOrderVisuals at most once per frame instead of 5-10x.
+			static std::uint64_t lastPublishUs = 0;
+			static int lastPublishTurn = -1;
+			if(m_TurnCounter < lastPublishTurn) lastPublishUs = 0;
+			lastPublishTurn = m_TurnCounter;
+			const int divisor = vrv::satrts::PathRefreshDivisor(TPS);
+			const bool periodicDue = (m_TurnCounter % divisor) == 0;
+			if(nDisp > 0 || periodicDue)
+			{
+				const std::uint64_t nowUs = vrv::motion::Trace::Now();
+				const std::uint64_t minGapUs = static_cast<std::uint64_t>((std::max)(1, divisor)) *
+					static_cast<std::uint64_t>(1000000 / (TPS > 0 ? TPS : 20));
+				if(nDisp > 0 || lastPublishUs == 0 || nowUs < lastPublishUs || (nowUs - lastPublishUs) >= minGapUs)
+				{
+					lastPublishUs = nowUs;
+					PublishOrderVisuals(localTeam);
+				}
+			}
 		}
 	}
 }
@@ -11415,15 +11600,16 @@ void UnitOrders::PublishOrderVisuals(int localTeam)
 		const int team = GetTeamNum(scav);
 		if(team <= 0 || (team != localTeam && !IsTeamAllied(team, localTeam))) continue;
 		const int command = GetCurrentCommand(scav);
+		const Handle who = GetCurrentWho(scav);
 		const int assigned = m_ScavPool[s];
-		if(assigned >= 0 && assigned < m_NumPools && m_Pool[assigned] &&
+		const Handle reserved = assigned >= 0 && assigned < m_NumPools ? m_Pool[assigned] : 0;
+		if(reserved && IsAround(reserved) && (!who || who == reserved) &&
 			(command == CMD_GO || command == CMD_DEPLOY || command == CMD_UNDEPLOY)) {
-			pools[poolCount++] = {scav, m_Pool[assigned]};
+			pools[poolCount++] = {scav, reserved};
 			continue;
 		}
 		if(m_Waypoints.HasActiveQueue(scav)) continue;
 		if(command != CMD_DEPLOY && command != CMD_GO) continue;
-		const Handle who = GetCurrentWho(scav);
 		const Vector where = GetCurrentCommandWhere(scav);
 		Handle closest = 0;
 		float best = 144.0f;

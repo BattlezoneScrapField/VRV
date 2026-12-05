@@ -101,7 +101,11 @@ void RefreshCredits(){
 bool Inspect(const fs::path &path,Voice &voice) {return audio::InspectPcm(path,voice);}
 void Scan() {
     audio::Scan(S().folder,S().voices,S().pools);
-    if(!S().voices.empty())ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}");
+    static std::wstring mountedAnnouncerDir;
+    if(!S().voices.empty() && mountedAnnouncerDir != S().folder.wstring()) {
+        if(ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}"))
+            mountedAnnouncerDir = S().folder.wstring();
+    }
 }
 void DefaultMapping(bool onlyMissing=false) {
     for(const wchar_t*file:{fs::exists(S().folder/L"folder-mode-v1.txt")?L"folder-mapping.txt":L"mapping.txt",L"suggested-mapping.txt"}) {

@@ -204,16 +204,15 @@ colour (`MountHitmarkerFiles`, as the target bars follow their view).
   frame is activated. A red kill frame cannot remain behind a normal mark.
   Texture names contain both generation and style content identity, so
   changes remain visible across stream replacement and mission restarts.
-* Only the currently presented style is rasterized. Switching to another
-  weapon style rebuilds that small frame set; inherited styles share it.
+* Startup prepares the default and configured weapon styles in one mount.
+  Hits reuse these controls. Inherited or identical styles share a frame set.
 
 ## Save/load and delayed kills
 
 Loading either Strategy or Instant restarts the local hitmarker host from
 the current profile. It reinstalls the render callback, clears transient
 hits/previews and creates a fresh control generation on the next UI/hit tick.
-Finding `vrv_hitmark.cfg` in the file system is not evidence that its native
-controls survived loading. No hitmarker state is added to the save format.
+Hitmarker state stays outside the save format.
 
 ObjectKilled can arrive at the end of the destruction sequence, after
 IsAround has become false and the HP interval has already closed. Its

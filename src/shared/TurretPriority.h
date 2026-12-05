@@ -1,17 +1,18 @@
 #pragma once
-// Pure turret target priority classifier: Combat > Pilot > NonCombat.
-// Used by EngineTurretTarget.h (native TurretTank / GunTower hooks) and
-// UnitDefense.cpp (StationFire) so turrets and gun towers always prioritize
-// combat threats in firing range over scavengers, constructors, service trucks,
-// extractors, empty ships and non-combat buildings.
+// Pure combat target priority classifier: Combat > NonCombat > Pilot.
+// Pilots (CLASS_ID_PERSON / IsPerson) are ALWAYS lowest priority, last in line.
+// Used by EngineTurretTarget.h (native turret, gun tower, and combat unit hooks)
+// and UnitDefense.cpp (StationFire) so turrets, towers, and combat units always
+// engage combat threats first, non-combat craft/buildings second, and pilots only
+// when no other enemy target is available.
 #include <cstdint>
 
 namespace vrv { namespace turretprio {
 
 enum class Tier : int {
-    Combat = 0,     // Piloted combat vehicles, turrets, gun towers/spires, weapon mines
-    Pilot = 1,      // Enemy pilots on foot (CLASS_PERSON)
-    NonCombat = 2,  // Scavengers, constructors, service trucks, tugs, empty craft, buildings
+    Combat = 0,     // Piloted combat vehicles, turrets, gun towers/spires, weapon mines, torpedoes
+    NonCombat = 1,  // Scavengers, constructors, service trucks, tugs, empty craft, buildings
+    Pilot = 2,      // Enemy pilots on foot or jetpacking (CLASS_ID_PERSON / IsPerson) — ALWAYS last
 };
 
 // Verified 2.0.185 GameObjectClass FourCC signatures ([GameObjectClass + 0x20]).
@@ -32,7 +33,12 @@ inline constexpr uint32_t kFourccDeployBuilding = 0x44424c44u; // 'DBLD' CLASS_D
 inline constexpr uint32_t kFourccDeployBuildingH= 0x44424c48u; // 'DBLH' CLASS_DEPLOYBUILDINGH
 inline constexpr uint32_t kFourccDeployable     = 0x4445504cu; // 'DEPL' CLASS_DEPLOYABLE
 inline constexpr uint32_t kFourccTrackedDeploy  = 0x544b4450u; // 'TKDP' CLASS_TRACKEDDEPLOYABLE
-inline constexpr uint32_t kClassIdPerson        = 3u;
+
+// Verified 2.0.185 [GameObject + 0x2EC] CLASS_ID_* enum (switch at 0x00EB97B8):
+// 0=NONE, 1=CRAFT, 2=VEHICLE, 3=TORPEDO, 4=POWERUP, 5=PERSON, 6=ANIMAL,
+// 7=STRUCT, 8=BUILDING, 9=SIGN, 10=SCRAP, 11=DEPOSIT, 12=BEACON.
+inline constexpr uint32_t kClassIdTorpedo       = 3u;
+inline constexpr uint32_t kClassIdPerson        = 5u;
 
 inline bool IsNonCombatSupportFourcc(uint32_t fourcc) {
     switch(fourcc) {
@@ -57,17 +63,18 @@ inline bool IsNonCombatSupportFourcc(uint32_t fourcc) {
     }
 }
 
-inline Tier ClassifyTarget(uint32_t fourcc, uint32_t classId, bool isCraft, bool isBuilding, bool hasPilot) {
+inline Tier ClassifyTarget(uint32_t fourcc, uint32_t classId, bool isCraft, bool isBuilding,
+    bool hasPilot, bool isPerson = false) {
     (void)isBuilding;
-    if(fourcc == kFourccTurret || fourcc == kFourccWeaponMine)
+    if(isPerson || classId == kClassIdPerson)
+        return Tier::Pilot;
+    if(fourcc == kFourccTurret || fourcc == kFourccWeaponMine || classId == kClassIdTorpedo)
         return Tier::Combat;
     if(isCraft) {
         if(!hasPilot || IsNonCombatSupportFourcc(fourcc))
             return Tier::NonCombat;
         return Tier::Combat;
     }
-    if(classId == kClassIdPerson)
-        return Tier::Pilot;
     return Tier::NonCombat;
 }
 

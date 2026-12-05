@@ -23,12 +23,12 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.9
+VRV - Vacuum Recycler Variant 0.4.9a
 ```
 ## Short description
 
 ```
-VRV 0.4.9 preserves AutoBuild weapon loadouts (unified key F), adds 3D Go To markers and radar routes, separates RTS Shift+Click from FPS Shift+Space, and fixes turrets, idle Auto-Defend, AI retreat and FX. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
+VRV 0.4.9a holds every presentation rebuild while the game's frames stay below 5 FPS, so a late frame is never made later by VRV. On top of 0.4.9: AutoBuild weapon loadouts (unified key F), 3D Go To markers, radar routes, RTS/FPS input split, turret, AI retreat and FX fixes. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
 ## Description
 
@@ -50,8 +50,9 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.4.9[/h2]
+[h2]What is new in 0.4.9a[/h2]
 [list]
+[*]Presentation guard: while frames stay later than 200 ms (under 5 FPS), no presentation stream is written or mounted (Killfeed, Damage Direction, Hitmarker, Target HUD, Avionics, hit sounds) and no Killfeed icon is generated; rebuilds resume under 80 ms and gameplay is never deferred.
 [*]AutoBuild preserves customized Factory/Recycler weapon loadouts and uses unified key F across every race/producer (preserving native slots 9/0).
 [*]Deep 3D Go To marker, radar route & ground mark customization: new Ctrl+. > 3DMark (38 settings) and Routes (26 settings, 8 shapes) pages, expanded Paths/Form (target ring styles, enemy Attack col / Target end mark, formation marks, click-pulse, synced toggles), 2-row 21-tab bar and persistent builder paths/rings.
 [*]RTS Shift+Click waypoint queue separated from FPS Shift+Space ground Go/Attack (ignoring hovered units); stabilized moving third-person reticle.
@@ -140,6 +141,13 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.4.9a - presentation guard for late frames[/h2]
+[list]
+[*]Presentation guard: while the game's frames stay later than 200 ms (under 5 FPS), VRV writes and mounts no presentation stream (Killfeed, Damage Direction, Hitmarker, Target HUD, Avionics, hit sounds) and generates no Killfeed icon; the rebuilds resume under 80 ms, and gameplay, orders, AI and simulation state are never deferred.
+[*]Deferred rebuilds: a rebuild the guard holds back is not a failure; Damage Direction, the Avionics radar and the Killfeed layout keep their mounted resources and retry after recovery.
+[*]Diagnostics: the UI tick's Frame line states the DLL's own per-turn work in a slow frame beside the engine's simulation turns, the UI tick and the object count.
+[/list]
+
 [h2]VRV 0.4.9 - AutoBuild loadouts, 3D Go To markers, radar routes and combat fixes[/h2]
 [list]
 [*]AutoBuild loadouts & unified key F: preserves customized Factory/Recycler weapon loadouts (<odf>:%X team clones and live customCost), unifies AutoBuild on key F across all races and producers without conflicting with native slots 9/0, and validates solo-MPI AutoBuild/AutoPod toggles.

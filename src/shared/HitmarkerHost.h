@@ -19,13 +19,8 @@ void Turn();
 // The settings page (GamePrefsHost): the player's values now.
 void SetSettings(const Settings &SettingsIn);
 const Settings &Current();
-// The settings as the profile has them, before any mission has applied
-// them: the mission's first files are made with them (WorkshopBootstrap).
-Settings SettingsFromProfile();
 // The settings a table of the profile's values gives (GamePrefs.h Values).
 Settings SettingsFromValues(const std::map<std::string, float> &Values);
-// The crosshair size this mission draws (CrosshairSize.h: 25 to 300 %).
-int ReticlePercent();
 // PreDamage (the engine is about to apply Owner's damage to Victim) and
 // ObjectKilled (the engine's killer), world 0 only.
 void ObserveDamage(int Owner, int Victim, long HpBefore, long MaxHp, float Value,int Source=0);

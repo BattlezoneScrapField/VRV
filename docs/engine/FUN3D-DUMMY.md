@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **5 / 4,922 bytes** of
 them bound to `dummy.cpp`, so that file is fully covered while the module does not close here:
-`181` procedures remain uncited elsewhere in `fun3d`.
+`7` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -119,18 +119,18 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x1bc85` | `0x74530` | __alloca_probe | — |
-| `0x1bcbe` | `0x21b01c` | FUN_00ffb01c | — |
-| `0x1bcda` | `0x1c5f3` | FUN_00dfc5f3 | — |
+| `0x1bcbe` | `0x21b01c` | FUN_00ffb01c | [T-296-0x21b01c-FUN_00ffb01c.md](T-296-0x21b01c-FUN_00ffb01c.md) |
+| `0x1bcda` | `0x1c5f3` | FUN_00dfc5f3 | [T-336-0x1c5f3-FUN_00dfc5f3.md](T-336-0x1c5f3-FUN_00dfc5f3.md) |
 | `0x1bd86` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1bd98` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
-| `0x1bdbd` | `0x336260` | FUN_01116260 | — |
+| `0x1bdbd` | `0x336260` | FUN_01116260 | [T-286-0x336260-FUN_01116260.md](T-286-0x336260-FUN_01116260.md) |
 | `0x1bdcf` | `0x3362d0` | FUN_011162d0 | — |
 | `0x1bde9` | `0x336aa0` | FUN_01116aa0 | [T-148-0x336aa0-FUN_01116aa0.md](T-148-0x336aa0-FUN_01116aa0.md) |
 | `0x1be04` | `0x1b088` | FUN_00dfb088 | — |
 | `0x1be4f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1be61` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x1bedb` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
-| `0x1bef5` | `0x1afc8` | FUN_00dfafc8 | — |
+| `0x1bef5` | `0x1afc8` | FUN_00dfafc8 | [T-436-0x1afc8-FUN_00dfafc8.md](T-436-0x1afc8-FUN_00dfafc8.md) |
 | `0x1c0e6` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
@@ -161,7 +161,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x149ca4` | `0x739f5` | __EH_prolog3 | — |
-| `0x149cb2` | `0x13148f` | FUN_00f1148f | — |
+| `0x149cb2` | `0x13148f` | FUN_00f1148f | [T-323-0x13148f-FUN_00f1148f.md](T-323-0x13148f-FUN_00f1148f.md) |
 | `0x149d16` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x149d28` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x149d36` | `0x2b9ba0` | FUN_01099ba0 | — |
@@ -202,7 +202,7 @@ Direct call edges:
 | `0x14a0fe` | `0x2b9ba0` | FUN_01099ba0 | — |
 | `0x14a114` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x14a12b` | `0x7458d` | memset | — |
-| `0x14a14e` | `0x1a8bf` | FUN_00dfa8bf | — |
+| `0x14a14e` | `0x1a8bf` | FUN_00dfa8bf | [T-290-0x1a8bf-FUN_00dfa8bf.md](T-290-0x1a8bf-FUN_00dfa8bf.md) |
 | `0x14a15d` | `0x739be` | __EH_epilog3 | — |
 
 Referenced strings (exact):

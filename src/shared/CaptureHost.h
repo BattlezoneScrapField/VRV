@@ -7,6 +7,7 @@
 #include "EngineFrameCapture.h"
 #include "EngineFrameLayers.h"
 #include "EngineFrameTargets.h"
+#include "PerformanceCapture.h"
 #include "VideoCaptureTake.h"
 #include "VideoFrameSession.h"
 #include <atomic>
@@ -28,6 +29,7 @@ private:
     SourceHooks sources_;
     PresentationHooks presentation_;
     RenderItemHooks items_;
+    vrv::performance::PresentTrace performance_;
     Report report_=nullptr;
     std::unique_ptr<RenderSession> session_;
     NativeFrameTargets targets_;
@@ -57,6 +59,7 @@ private:
         std::string peak;
         if(session_) {peak=" (GPU peak "+MiB(session_->GpuPeak())+" of "+MiB(session_->GpuLimit())+")";try{session_->Abort(text);}catch(...){}session_.reset();}
         sources_.Enable(false);items_.Enable(false);
+        if(!performance_.Active()) presentation_.Enable(false);
         begun_=snapshotted_=sealed_=stopping_=false;start_.store(false);stop_.store(false);
         Set(CaptureState::Failed,text+peak);
         if(report_)report_(("Capture host: "+text+peak).c_str());
@@ -95,6 +98,7 @@ private:
         const auto status=session_->Status();frames_=status.frames;
         const auto peak=MiB(session_->GpuPeak());
         session_.reset();sources_.Enable(false);items_.Enable(false);stopping_=false;begun_=snapshotted_=sealed_=false;
+        if(!performance_.Active()) presentation_.Enable(false);
         if(error.empty()&&status.stage==RecordingStage::Complete) {
             Set(CaptureState::Complete,std::to_string(frames_)+" frames written to "+status.folder.u8string()+", GPU peak "+peak);
             if(report_)report_(("Capture host: take complete, "+std::to_string(frames_)+" frames, GPU peak "+peak).c_str());
@@ -144,7 +148,7 @@ private:
         catch(const std::exception& failure){Fail(failure.what());}
         catch(...){Fail("Unexpected native render-item failure.");}
     }
-    void BeforePresent(IDXGISwapChain* chain,UINT,UINT) noexcept {
+    void BeforePresent(IDXGISwapChain* chain) noexcept {
         try {
             if(!session_||!begun_)return;
             if(!sealed_&&snapshotted_){session_->SealScene();sealed_=true;}
@@ -159,6 +163,7 @@ private:
         catch(...){Fail("Unexpected native presentation failure.");}
     }
     void AfterPresent(HRESULT result) noexcept {
+        performance_.End(result == S_OK);
         try{if(!session_)return;session_->AfterPresent(result);frames_=session_->Status().frames;
             if(begun_||snapshotted_)return;Set(CaptureState::Recording,"Recording the take in "+folder_+PlayerFrameText());}
         catch(const std::exception& failure){Fail(failure.what());}
@@ -166,12 +171,33 @@ private:
     }
     static void __cdecl Source_(SourceEvent event,Layer layer) noexcept{Host().SourceCallback(event,layer);}
     static void __cdecl Item_(ItemEvent event,std::uintptr_t item) noexcept{Host().ItemCallback(event,item);}
-    static void __cdecl Present_(IDXGISwapChain* chain,UINT flags,UINT target) noexcept{Host().BeforePresent(chain,flags,target);}
+    static void __cdecl Present_(IDXGISwapChain* chain, UINT, UINT flags) noexcept {
+        auto& host = Host();
+        host.BeforePresent(chain);
+        host.performance_.Begin((flags & DXGI_PRESENT_TEST) != 0);
+    }
     static void __cdecl Presented_(HRESULT result) noexcept{Host().AfterPresent(result);}
 public:
     static CaptureHost& Host(){static CaptureHost host;return host;}
     CaptureHost(const CaptureHost&)=delete;
     CaptureHost& operator=(const CaptureHost&)=delete;
+    void ConfigurePerformance(const std::filesystem::path& path, unsigned seconds) {
+        performance_.Configure(path, seconds);
+    }
+    void ArmPerformance() {
+        if(performance_.Arm()) presentation_.Enable(true);
+    }
+    void FlushPerformance(bool shutdown = false) {
+        vrv::performance::PresentTrace::Output output;
+        if(!performance_.Take(output, shutdown)) return;
+        if(!Active()) presentation_.Enable(false);
+        if(!output.samples.empty() && report_) {
+            if(!output.Save()) report_("Performance capture: CSV write failed");
+            else if(output.capped) report_("Performance capture: CSV reached its sample limit");
+            else if(!output.complete) report_("Performance capture: partial CSV saved at mission exit");
+            else report_("Performance capture: CSV saved");
+        }
+    }
     bool Install(HMODULE module,Report report=nullptr) {
         if(installed_.load())return true;
         module_=module;report_=report;
@@ -189,6 +215,7 @@ public:
     // Never runs GPU work off the render owner: an unfinished take is reported
     // and abandoned rather than finalized from an unrelated thread.
     void Shutdown() {
+        FlushPerformance(true);
         if(session_) {
             if(session_->OwnerThread()==GetCurrentThreadId()){try{session_->Abort("The video host shut down before the take finished.");}catch(...){}session_.reset();}
             else {if(report_)report_("Capture host: an unfinished take cannot be finalized off its render thread; it stays incomplete.");session_.release();}
@@ -207,7 +234,7 @@ public:
         epoch_=dropped_=frames_=0;stopping_=false;
         // The frame and render-item gates keep their cheap bypass while idle;
         // a take needs their real callbacks, so they are switched on here.
-        sources_.Enable(true);items_.Enable(true);
+        sources_.Enable(true);items_.Enable(true);presentation_.Enable(true);
         state_.store(static_cast<int>(CaptureState::Armed));
         start_.store(true);reason.clear();return true;
     }

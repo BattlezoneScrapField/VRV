@@ -25,7 +25,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $work 'CombatDrawLegacy.inc'),$legacy,[Text.UTF8Encoding]::new($false))
     $runner=Join-Path $work 'build.cmd';$exe=Join-Path $work 'draw.exe'
     foreach($flags in '/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG'){
-        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/draw.obj`" `"$PSScriptRoot/tests/CombatDrawTests.cpp`"`r`n",[Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /WX /std:c++17 $flags /D VRV_TEST_HOOKS /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work/draw.obj`" `"$PSScriptRoot/tests/CombatDrawTests.cpp`"`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if($LASTEXITCODE){throw 'Combat Draw fixture did not compile.'}
         & $exe

@@ -22,7 +22,7 @@ struct Writer {
     // A square in the node's XY plane (flat: its XZ plane) of two triangles, on one material.
     // flags: the node's render flags; 0x400 = not drawn (T-831).
     void Node(const std::string &name, float x, float y, float z, float side, bool mesh, const std::string &texture = "", bool flat = false,
-              uint32_t flags = 0x650000) {
+              uint32_t flags = 0x650000, const std::string &material = "") {
         Name(name);
         U32(0); U32(1); U32(flags);
         Matrix(x, y, z);
@@ -43,7 +43,7 @@ struct Writer {
         U32(1);
         U32(0); U32(4); U32(6); U32(0);
         U32(kMATERIAL);
-        Name(name + ".material");
+        Name(material.empty() ? name + ".material" : material);
         for (int i = 0; i < 17; ++i) F(0.5f);
         if (!texture.empty()) { U32(kTEXTURE); Name(texture); U32(2); U32(3); }
         else U32(kMATERIAL_END);
@@ -52,7 +52,7 @@ struct Writer {
     }
 };
 
-inline std::string Sample() {
+inline std::string Sample(bool sharedMaterial = false) {
     Writer w;
     w.b = "DOCB";
     w.U32(1); w.U32(1);
@@ -67,7 +67,7 @@ inline std::string Sample() {
     w.U32(kSIBLING);
     w.Node("body", 0, 2, 0, 1, true);
     w.U32(kPUSH);
-    w.Node("top", 0, 3, 0, 0.5f, true);        // 5 up in all, through its parent
+    w.Node("top", 0, 3, 0, 0.5f, true, "", false, 0x650000, sharedMaterial ? "body.material" : "");
     w.U32(kEND);
     w.U32(kSIBLING);
     w.Node("collision", 0, 0, 0, 9, true);     // hidden, and all below it

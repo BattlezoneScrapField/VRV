@@ -321,7 +321,7 @@ void NoteHit(Kind K, int Victims)
 	Note("shown:", K, Victims);
 }
 
-void Rebuild();
+void Rebuild(const std::vector<Style>& warm = {});
 bool PrepareStyle(const Style&style)
 {
 	State&s=S();s.presented=style;
@@ -419,42 +419,67 @@ void Resolve()
 // The marks' files again for the settings now (the page changed a size, a
 // gap, a stroke or a colour): a new stream over the mission's, as the target
 // bars follow their view (WorkshopBootstrap FollowTargetView).
-void Rebuild()
+void Rebuild(const std::vector<Style>& warm)
 {
 	State &s = S();
-	s.stale = false;
 	if(!s.started) return;
-	const std::string root = "VrvHitmark" + std::to_string(s.generation + 1), cfg = "vrv_hitmark" + std::to_string(s.generation + 1) + ".cfg";
-	const int natural=BoxSideUnits(WithStyle(s.settings,s.presented),s.reticleHalf,s.scale);
-	const int side=s.previewPinned?(std::min)(natural,180):natural;
-	for(const auto& cached:s.styleCache) if(cached.side==side && SameStyle(cached.style,s.presented)) {
-		Hide();IFace_Deactivate(s.root.c_str());
-		s.root=cached.root;s.rendered=cached.style;s.renderedSide=side;
-		s.ready=s.renderedValid=true;HideFrames();return;
+	const auto sideFor = [&](const Style& style) {
+		return BoxSideUnits(WithStyle(s.settings, style), s.reticleHalf, s.scale);
+	};
+	const int natural = sideFor(s.presented);
+	const int side = s.previewPinned ? (std::min)(natural, 180) : natural;
+	const auto matches = [](const State::CachedStyle& entry, const Style& style, int size) {
+		return entry.side == size && SameStyle(entry.style, style);
+	};
+	const std::string cfg = "vrv_hitmark" + std::to_string(s.generation + 1) + ".cfg";
+	std::vector<State::CachedStyle> pending;
+	std::map<std::string, std::string> files;
+	size_t bytes = 0;
+	bool limit = false;
+	const auto add = [&](const Style& style, int size) {
+		const auto same = [&](const State::CachedStyle& entry) { return matches(entry, style, size); };
+		if(std::any_of(s.styleCache.begin(), s.styleCache.end(), same) ||
+		   std::any_of(pending.begin(), pending.end(), same)) return;
+		if(s.styleCache.size() + pending.size() >= 256) { limit = true; return; }
+		const std::string root = "VrvHitmark" + std::to_string(s.generation + 1 + pending.size());
+		auto styleFiles = Files(WithStyle(s.settings, style), s.scale, s.reticleHalf, root, cfg, size);
+		size_t addedBytes = 0;
+		for(const auto& file : styleFiles) addedBytes += file.second.size();
+		if(addedBytes > 256U*1024U*1024U - s.styleBytes - bytes) { limit = true; return; }
+		files[cfg] += styleFiles.at(cfg);
+		styleFiles.erase(cfg);
+		files.merge(styleFiles);
+		pending.push_back({style, size, "|" + root});
+		bytes += addedBytes;
+	};
+	add(s.presented, side);
+	for(const auto& style : warm) add(style, sideFor(style));
+	if(limit) VrvLog("Hitmarker: style cache limit reached; keeping existing controls");
+	if(!pending.empty()) {
+		// All style controls use the same mounted resources. Execute their CFG
+		// once, after the complete file set is visible.
+		if(MountHitmarkerFiles(files, cfg, s.generation + 1)) {
+			s.generation += static_cast<int>(pending.size());
+			s.styleCache.insert(s.styleCache.end(), pending.begin(), pending.end());
+			s.styleBytes += bytes;
+			VrvLog("Hitmarker: the files made again, %s (%zu styles, reticle %d units, HUD scale %.2f)",
+				cfg.c_str(), pending.size(), s.reticleHalf * 2, s.scale);
+		} else {
+			VrvLog("Hitmarker: the files stay as they were (the runtime stream could not be mounted)");
+		}
 	}
-	const auto files = Files(WithStyle(s.settings,s.presented), s.scale, s.reticleHalf, root, cfg,side);
-	size_t bytes=0;for(const auto& file:files)bytes+=file.second.size();
-	if(s.styleCache.size()>=256 || bytes>256U*1024U*1024U-s.styleBytes) {
-		s.stale=true;VrvLog("Hitmarker: style cache limit reached; keeping existing controls");return;
-	}
-	if(!MountHitmarkerFiles(files, cfg, s.generation + 1))
-	{
-		VrvLog("Hitmarker: the files stay as they were (the runtime stream could not be mounted)");
-		s.stale=true;
+	s.stale = true;
+	for(const auto& cached : s.styleCache) if(matches(cached, s.presented, side)) {
+		Hide();
+		IFace_Deactivate(s.root.c_str());
+		s.root = cached.root;
+		s.rendered = cached.style;
+		s.renderedSide = side;
+		s.ready = s.renderedValid = true;
+		s.stale = false;
+		HideFrames();
 		return;
 	}
-	Hide();
-	IFace_Deactivate(("|" + root).c_str());
-	++s.generation;
-	s.root = "|" + root;
-	s.ready = true;
-	s.rendered=s.presented;s.renderedValid=true;
-	s.renderedSide=side;
-	s.styleCache.push_back({s.presented,side,s.root});s.styleBytes+=bytes;
-	HideFrames();
-	Hide();
-	s.shown.clear();
-	VrvLog("Hitmarker: the files made again, %s (reticle %d units, HUD scale %.2f)", cfg.c_str(), s.reticleHalf * 2, s.scale);
 }
 
 // Prepare configured weapon graphics while loading or editing the UI. A gun
@@ -463,14 +488,13 @@ void WarmStyles()
 {
 	State& s=S();if(!s.started || !s.settings.enabled)return;
 	WarmSounds();
-	const Style previous=s.presented;const bool pinned=s.previewPinned;
-	s.previewPinned=false;
-	PrepareStyle(s.settings);
+	std::vector<Style> warm = {s.settings};
 	for(const auto& category:s.settings.profiles.categories)
-		if(category.custom)PrepareStyle(category.style);
+		if(category.custom)warm.push_back(category.style);
 	for(const auto& weapon:s.settings.profiles.weapons)
-		if(weapon.second.custom)PrepareStyle(weapon.second.style);
-	s.previewPinned=pinned;PrepareStyle(previous);Hide();
+		if(weapon.second.custom)warm.push_back(weapon.second.style);
+	Rebuild(warm);
+	Hide();
 }
 
 } // namespace
@@ -499,7 +523,7 @@ Settings SettingsFromValues(const std::map<std::string, float> &Values)
 	return Clamped(s);
 }
 
-Settings SettingsFromProfile()
+static Settings SettingsFromProfile()
 {
 	gameprefs::Values values;
 	const std::wstring profile = vrv::profile::Folder();
@@ -509,11 +533,6 @@ Settings SettingsFromProfile()
 		if(fs::exists(path)) gameprefs::Parse(ReadAll(path), values);
 	}
 	return SettingsFromValues(values);
-}
-
-int ReticlePercent()
-{
-	return MissionReticlePercent();
 }
 
 void Begin()
@@ -529,7 +548,11 @@ void Begin()
 	s.settings = SettingsFromProfile();
     const auto soundFolder=fs::path(vrv::profile::Folder())/L"Announcer";
     audio::Scan(soundFolder,s.localSounds,s.soundPools);
-    if(!s.localSounds.empty())ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}");
+    static std::wstring mountedAnnouncerDir;
+    if(!s.localSounds.empty() && mountedAnnouncerDir != soundFolder.wstring()) {
+        if(ExecRuntimeCfg("ConfigureFileSystem(){ConfigureStream(\"base\"){AddDirRecurse(\"@mydocsdir\\Announcer\");}}"))
+            mountedAnnouncerDir = soundFolder.wstring();
+    }
 	s.presented=s.rendered=s.settings;s.renderedValid=true;
 	s.scale = RuntimeHudScale();
 	if(!(s.scale > 0.0f)) s.scale = 2.0f;
@@ -647,7 +670,11 @@ void Update()
 	if(!s.started || (GetCurWorld() != 0)) return;
 	EditorUpdate();
 	if(IFace_GetInteger("options.entered") != 0) { Hide(); return; }
-	if(s.stale) {if(s.settings.enabled && !s.previewing)WarmStyles();else Rebuild();}
+	if(s.stale) {
+		if(s.settings.enabled && !s.previewing) WarmStyles();
+		else if(s.previewing) Rebuild();
+		else s.stale = false;
+	}
 	if(s.started) Show();
 }
 

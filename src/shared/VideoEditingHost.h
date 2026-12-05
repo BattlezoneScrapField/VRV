@@ -3,6 +3,7 @@
 #include "VideoFrameTypes.h"
 namespace vrv { namespace video {
 void Install();
+void ArmPerformance();
 void End();
 void Update();
 void Open(float hudScale=1);

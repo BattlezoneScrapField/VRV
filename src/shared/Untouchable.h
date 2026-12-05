@@ -100,6 +100,7 @@ struct State
 	float lastAppliedBonus = -1.0f;
 	float loadedAppliedBonus = 0.0f;
 	bool lastDeployed = false;
+	bool lastPiloted = true;
 };
 
 struct SavedState
@@ -153,6 +154,18 @@ inline void Step(State &s, float x, float y, float z, double dt)
 	}
 	s.x = x; s.y = y; s.z = z;
 	s.hasPos = true;
+}
+
+// While a craft has no pilot inside, preserve its individual Untouchable
+// progress without accumulating movement or dropping its state. Any active
+// damage lockout continues counting down while unpiloted, and position
+// sampling resets so empty-hull drift never grants free charge on re-entry.
+inline void PauseUnpiloted(State &s, double dt)
+{
+	s.hasPos = false;
+	s.lastPiloted = false;
+	if(std::isfinite(dt) && (dt > 0.0) && (dt <= 5.0) && (s.lockout > 0.0))
+		s.lockout = (s.lockout > dt) ? (s.lockout - dt) : 0.0;
 }
 
 inline void ApplyHover(State &s, float *fields)

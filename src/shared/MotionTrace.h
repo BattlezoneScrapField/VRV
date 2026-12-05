@@ -41,6 +41,28 @@ struct Event {
     Vec goal,previousGoal;
 };
 struct Timing {std::uint64_t calls=0,total=0,maximum=0;};
+// T-1066: a slow frame carried ten simulation turns and no existing VRV timer
+// covered the DLL's own per-turn work (Update() sits outside every Phase
+// scope), so the 800 ms frame could not be split between the UI tick, that
+// work and the engine. Updated by Update() on the simulation thread and reset
+// by the UI tick that logs the frame; relaxed atomics keep the counter safe
+// when prediction worlds call the same DLL.
+struct TurnCost {
+    std::atomic<std::uint64_t> total{0},maximum{0};
+    std::atomic<std::uint32_t> calls{0};
+    void Add(std::uint64_t Micros) {
+        total.fetch_add(Micros,std::memory_order_relaxed);
+        calls.fetch_add(1,std::memory_order_relaxed);
+        auto peak=maximum.load(std::memory_order_relaxed);
+        while(Micros>peak && !maximum.compare_exchange_weak(peak,Micros,std::memory_order_relaxed)) {}
+    }
+    void Take(std::uint64_t& Total,std::uint64_t& Maximum,std::uint32_t& Calls) {
+        Total=total.exchange(0,std::memory_order_relaxed);
+        Maximum=maximum.exchange(0,std::memory_order_relaxed);
+        Calls=calls.exchange(0,std::memory_order_relaxed);
+    }
+};
+inline TurnCost turnCost;
 struct Batch {
     Event events[QueueSize];int count=0,tracked=0,remaining=0;
     bool finished=false;

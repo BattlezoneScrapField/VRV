@@ -84,6 +84,7 @@ static void PrepareCrosshairSharp() {++preparedCrosshairSharp;}
 static void PrepareRuntimeBoost() {}
 static void PrepareMapRoutes() {}
 static void PrepareTurretTarget() {}
+static void PrepareRigApproach() {}
 // The native observer itself runs in ObjectTraceTests; this fixture isolates
 // mission selection and the exported Load subscription path.
 namespace vrv { namespace objects { inline void Initialize() {} } }

@@ -144,7 +144,8 @@ inline bool SubmitRadarRoutes(unsigned char* image,float cellsPerMetre) {
     radarroutes::Settings settings{};
     radarroutes::CopySettings(settings);
     if(!settings.cockpitOn||settings.showMode==0) return false;
-    radarroutes::Snapshot snap{};
+    if(!radarroutes::HasRoutes()) return false;
+    static thread_local radarroutes::Snapshot snap;
     radarroutes::Copy(snap);
     if(snap.count<=0) return false;
     const auto* centre=reinterpret_cast<const float*>(image+CentreRva);

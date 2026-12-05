@@ -156,11 +156,12 @@ inline bool Control(Handle ship,std::uintptr_t key,JetBoost::State state,
     if(!target) target=GetCurrentWho(ship);
     const auto enemy=[team](Handle h) {return h && IsAround(h) && IsAlive2(h) &&
         GetTeamNum(h)>0 && GetTeamNum(h)!=team && !IsTeamAllied(team,GetTeamNum(h));};
+    const auto isPilot=[](Handle h) {char c[64]="";return h && GetObjInfo(h,Get_GOClass,c) && !std::strcmp(c,"CLASS_PERSON");};
     if(!enemy(target) && (command==CMD_HUNT || command==CMD_ATTACK || command==CMD_DEFEND || command==CMD_PATROL))
         target=GetNearestEnemy(ship,true,false,NearFightRange);
     else if(enemy(target)) {
         const auto at=GetPosition(target);
-        if(std::hypot(at.x-pose.posit.x,at.z-pose.posit.z)>220) {
+        if(isPilot(target) || std::hypot(at.x-pose.posit.x,at.z-pose.posit.z)>220) {
             const Handle nearer=GetNearestEnemy(ship,true,false,NearFightRange);
             if(enemy(nearer) && IsVisibleTo(nearer,team)) target=nearer;
         }

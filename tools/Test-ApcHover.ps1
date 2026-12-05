@@ -28,7 +28,7 @@ try {
     if($start -lt 0 -or $end -lt 0) { throw 'Production APC orbit constants are missing.' }
     $impl=$ai.Substring($start,$end-$start+('kAPC_CIRCLE_GAP = 16.0f;').Length)+"`n"
     # Constants the controller reads that the orbit block does not carry.
-    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_BLOCK_TACT','kAPC_BLOCK_MORPH','kAPC_BLOCK_WEAPONS','kAPC_BLOCK_OPTION','kAPC_BLOCK_MINES','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT','kUNSTICK_SECONDS','kUNSTICK_DISTANCE','kREACT_RANGE','kSTALL_SPEED','kSTALL_REACH','kSTALL_RESTART_SECONDS','kSPIN_OMEGA','kSERVICE_BAY_REACH')) {
+    foreach($name in @('kAPC_ENGAGE_RANGE','kOUT_OF_AMMO','kAPC_BLOCK_RAID','kAPC_BLOCK_WAIT','kAPC_BLOCK_LEAD','kAPC_BLOCK_TACT','kAPC_BLOCK_MORPH','kAPC_BLOCK_WEAPONS','kAPC_BLOCK_OPTION','kAPC_BLOCK_MINES','kAPC_GOTO_RIDES','kESCORT_REPAIR_HEALTH','kESCORT_RELOAD_AMMO','kESCORTS_PER_ASSAULT','kUNSTICK_SECONDS','kUNSTICK_DISTANCE','kREACT_RANGE','kFALLBACK_HEALTH','kHOME_DISTANCE','kSTALL_SPEED','kSTALL_REACH','kSTALL_RESTART_SECONDS','kSPIN_OMEGA','kSERVICE_BAY_REACH')) {
         if($impl.Contains("float $name =")) { continue }
         $m=[regex]::Match($ai,'static const (float|int) '+$name+' = [^;]+;')
         if(-not $m.Success) { throw "Production APC constant is missing: $name" }
@@ -42,7 +42,11 @@ try {
     $impl+=Method $ai 'void AiDispatch::StartApcAttack('
     $impl+=Method $ai 'void AiDispatch::FlankApc('
     $impl+=Method $ai 'static bool IsClass('
-    $impl+=Method $ai 'static bool RaidInside('
+    # The playable-area bound is a small struct (one terrain/path read per
+    # target pick); its closing brace ends the declaration with a semicolon.
+    $bounds=[regex]::Match($ai,'(?s)struct RaidBounds\s*\{.*?\n\};').Value
+    if(-not $bounds) { throw 'Production raid bounds are missing.' }
+    $impl+=$bounds+"`n"
     $impl+=Method $ai 'int AiDispatch::RaidTargetCount('
     $impl+=Method $ai 'int AiDispatch::RaidClaims('
     $impl+=Method $ai 'Handle AiDispatch::PickRaidTarget('
@@ -68,6 +72,8 @@ try {
     # The escort's service choice (AiDispatch::Escort) and what it counts.
     $impl+=Method $ai 'int AiDispatch::CountRole('
     $impl+=Method $ai 'int AiDispatch::CountGuards('
+    # A low escort falls back to its base when the team has no service bay.
+    $impl+=Method $ai 'bool AiDispatch::FallBack('
     $impl+=Method $ai 'void AiDispatch::Escort('
     # A computer craft stuck on a slope (AiDispatch::Unstick).
     $impl+=Method $ai 'void AiDispatch::Unstick('

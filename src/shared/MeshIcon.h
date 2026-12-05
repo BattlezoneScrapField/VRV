@@ -276,7 +276,7 @@ inline bool Read(const std::string &bytes, Mesh &out) {
 }
 
 // The picture. `textures`: one picture per surface, empty for its diffuse colour.
-inline crosshair::Picture Draw(const Mesh &mesh, const std::vector<crosshair::Picture> &textures) {
+inline crosshair::Picture DrawReferenced(const Mesh &mesh, const std::vector<const crosshair::Picture *> &textures) {
     constexpr float kDEG = 3.14159265f / 180.f;
     const float cy = cosf(kYAW * kDEG), sy = sinf(kYAW * kDEG), cp = cosf(kPITCH * kDEG), sp = sinf(kPITCH * kDEG);
     const auto view = [&](float x, float y, float z, float *o) {
@@ -306,7 +306,7 @@ inline crosshair::Picture Draw(const Mesh &mesh, const std::vector<crosshair::Pi
     const float lx = -0.35f / length, ly = 0.65f / length, lz = 0.67f / length;
     for (size_t sn = 0; sn < mesh.surfaces.size(); ++sn) {
         const Surface &s = mesh.surfaces[sn];
-        const crosshair::Picture *texture = sn < textures.size() && !textures[sn].rgba.empty() ? &textures[sn] : nullptr;
+        const crosshair::Picture *texture = sn < textures.size() ? textures[sn] : nullptr;
         for (size_t t = 0; t + 2 < s.count; t += 3) {
             const Corner *c = &mesh.corners[s.first + t];
             float p[3][3], n[3][3];
@@ -378,6 +378,13 @@ inline crosshair::Picture Draw(const Mesh &mesh, const std::vector<crosshair::Pi
             o[3] = (uint8_t)(255 * covered / (kSUPER * kSUPER));
         }
     return out;
+}
+
+inline crosshair::Picture Draw(const Mesh &mesh, const std::vector<crosshair::Picture> &textures) {
+    std::vector<const crosshair::Picture *> references;
+    references.reserve(textures.size());
+    for (const auto &texture : textures) references.push_back(texture.rgba.empty() ? nullptr : &texture);
+    return DrawReferenced(mesh, references);
 }
 
 // DX10 R8G8B8A8_UNORM_SRGB with a full mip chain, as the game's own icons have.
@@ -463,11 +470,17 @@ inline std::string Stem(std::string name) {
 inline bool Make(const std::string &meshBytes, const std::function<std::string(const std::string &)> &read, std::string &dds) {
     Mesh mesh;
     if (!Read(meshBytes, mesh)) return false;
+    std::map<std::string, std::string> materials;
     std::map<std::string, crosshair::Picture> loaded;
-    std::vector<crosshair::Picture> textures(mesh.surfaces.size());
+    std::vector<const crosshair::Picture *> textures(mesh.surfaces.size(), nullptr);
     for (size_t i = 0; i < mesh.surfaces.size(); ++i) {
         const Surface &s = mesh.surfaces[i];
-        std::string name = s.material.empty() ? std::string() : MaterialTexture(read(s.material));
+        std::string name;
+        if (!s.material.empty()) {
+            auto material = materials.try_emplace(s.material);
+            if (material.second) material.first->second = MaterialTexture(read(s.material));
+            name = material.first->second;
+        }
         if (name.empty()) name = s.texture;
         if (name.empty()) continue;
         const std::string stem = Stem(Lower(name));
@@ -477,9 +490,9 @@ inline bool Make(const std::string &meshBytes, const std::function<std::string(c
             if (!crosshair::DecodeDds(read(stem + ".dds"), picture, kTEXTURE_SIDE)) picture = crosshair::Picture();
             found = loaded.emplace(stem, std::move(picture)).first;
         }
-        textures[i] = found->second;
+        if (!found->second.rgba.empty()) textures[i] = &found->second;
     }
-    dds = Dds(Draw(mesh, textures));
+    dds = Dds(DrawReferenced(mesh, textures));
     return true;
 }
 

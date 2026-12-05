@@ -4,6 +4,7 @@
 #include "CombatEvents.h"
 #include "EngineMessages.h"
 #include "EngineThirdPerson.h"
+#include "FrameGuard.h"
 #include "GamePrefsHost.h"
 #include "HudCursor.h"
 #include "IFaceText.h"
@@ -800,7 +801,11 @@ void Update(const ShieldReader& shieldOf) {
         BuildBracketList(ship,team,Panel{},shieldOf);
         return;
     }
-    if(!s.ready||scale!=s.mountedScale||right-left!=s.viewportWidth||bottom-top!=s.viewportHeight||!SameLook(s.settings,s.rendered)) {
+    const bool rebuild=!s.ready||scale!=s.mountedScale||right-left!=s.viewportWidth||bottom-top!=s.viewportHeight||!SameLook(s.settings,s.rendered);
+    // T-1066: a rebuild deferred by the slow-frame guard must not read as a
+    // failure (s.failed turns the radar suite off for the whole mission); keep
+    // the mounted set and rebuild after the frames recover. The first set runs.
+    if(rebuild&&(!vrv::perf::Slow()||!s.ready)) {
         if(!Rebuild(scale,right-left,bottom-top)) {
             HideApd();HideWarn();HideTad();HideBox();s.failed=true;s.radarActive=false;
             gameprefs::SetAvionicsGridOverride(0);

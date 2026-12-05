@@ -109,11 +109,16 @@ static bool IsHeavyCraft(const char *c, float speed)
 	return !strcmp(c, "CLASS_ASSAULTTANK") || !strcmp(c, "CLASS_WALKER") || ((speed > 0.0f) && (speed < 24.0f));
 }
 static float GetAmmo(Handle) { return ammo; }
-// Escorts: health, the team's service bay, the guard order.
+// Escorts: health, the team's service bay and home, the guard order.
 static float healthOf[64];
-static Handle serviceBay;
+static Handle serviceBay, homeBay;
 static float GetHealth(Handle h) { return healthOf[h]; }
-static Handle GetObjectByTeamSlot(int, int slot) { return (slot == DLL_TEAM_SLOT_SERVICE) ? serviceBay : 0; }
+static Handle GetObjectByTeamSlot(int, int slot)
+{
+	if(slot == DLL_TEAM_SLOT_SERVICE) return serviceBay;
+	if(slot == DLL_TEAM_SLOT_RECYCLER) return homeBay;
+	return 0;
+}
 static int defendCalls;
 static void Defend2(Handle h, Handle who, int) { ++defendCalls; cmdOf[h] = CMD_DEFEND; whoOf[h] = who; }
 // The playable map: terrain -2000..2000, no edge_path.
@@ -124,6 +129,10 @@ static float GetTerrainMaxZ(void) { return 2000.0f; }
 static bool GetPathPoints(const char *, size_t &count, float *) { count = 0; return false; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static Handle GetNearestEnemy(Handle, bool, bool, float) { return nearestEnemy; }
+// An escort's low-health fallback asks for the last shooter and a spot near
+// the base; this fixture has neither, so the fallback declines.
+static Handle GetWhoShotMe(Handle) { return 0; }
+static Vector GroundNear(const Vector &w, float, float) { return w; }
 static void VrvLog(const char *, ...) {}
 static std::vector<unsigned char> apcStream;
 static size_t apcRead;
@@ -210,6 +219,7 @@ static void Reset(void)
 	reloadCalls = 0;
 	for(int i = 0; i < 64; ++i) healthOf[i] = 1.0f;
 	serviceBay = 0;
+	homeBay = 0;
 	defendCalls = 0;
 }
 
@@ -699,8 +709,9 @@ int main()
 		Check(e.ApcWaitSeconds() == 30, "the ground wait is 30 s by default");
 	}
 
-	// Escorts: a hurt one goes for repair only where the team has a bay or a
-	// truck, is not ordered again on its way, and guards on otherwise.
+	// Escorts: a hurt one goes for repair where the team has a bay or a truck,
+	// retreats to its home base when it has neither (0.4.9 critical-HP
+	// disengagement), is not ordered again on its way, and guards on otherwise.
 	Reset();
 	{
 		perCraft = true;
@@ -711,10 +722,17 @@ int main()
 		d.m_TeamConstructor[5] = 3;
 		healthOf[1] = 0.2f;
 		d.Escort(0);
-		Check((cmdOf[1] == CMD_DEFEND) && (whoOf[1] == 3), "a hurt escort with no bay or truck guards on");
+		Check((defendCalls == 0) && (cmdOf[1] == CMD_NONE), "a hurt escort with no bay or truck does not guard on");
+		objects[7].team = 5;
+		objects[7].pos = Vector(0.0f, 0.0f, 300.0f);
+		homeBay = 7;
+		d.Escort(0);
+		Check((cmdOf[1] == CMD_GO) && (gotoHandles.size() == 1), "a hurt escort with no service retreats to its home base");
+		homeBay = 0;
+		cmdOf[1] = CMD_NONE;
 		const int guards = defendCalls;
 		d.Escort(0);
-		Check(defendCalls == guards, "an escort already guarding its charge is not ordered again");
+		Check(defendCalls == guards, "an escort that declined to fall back is not ordered again");
 		serviceBay = 9;
 		d.Escort(0);
 		Check(cmdOf[1] == CMD_GET_REPAIR, "a hurt escort goes for repair where the team has a service bay");

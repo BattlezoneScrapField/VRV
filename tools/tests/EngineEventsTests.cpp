@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <vector>
 #include <math.h>
 
 using Handle=int;
@@ -25,6 +26,8 @@ static bool IsPlayer(Handle h){return h==7 || h==8;}
 static float GetTime(){return 0;}
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
+#include "EngineTurretTarget.h"
+#include "EngineRigApproach.h"
 enum DAMAGE_TYPE : unsigned char {DAMAGE_TYPE_UNKNOWN,DAMAGE_TYPE_ORDNANCE,DAMAGE_TYPE_EXPLOSION,
     DAMAGE_TYPE_COLLISION,DAMAGE_TYPE_WATER,DAMAGE_TYPE_UNDERWATER,DAMAGE_TYPE_SCRIPT};
 struct DAMAGE {int owner=0,source=0;float base=0,armor=0,shield=0,value=0;
@@ -158,6 +161,100 @@ static BailMission* Mission=nullptr;
 static int bailCalls=0,bailVictim=0;
 #include "bail_impl.inc"
 using Native=unsigned (__thiscall*)(void*,void*);
+
+namespace mocktarget {
+struct World {
+    unsigned char* objs[8]={};
+    int count=0;
+    uint32_t whoShotHandle=0;
+    unsigned char* stockNearest=nullptr;
+    unsigned char* stockPerson=nullptr;
+    unsigned char* stockGech=nullptr;
+    unsigned char* assaultList[8]={};
+    int assaultCount=0;
+    int stockNearestCalls=0;
+    int stockPersonCalls=0;
+};
+static World mw;
+static unsigned char wpnInfoBuf[0x20]={};
+
+static unsigned char __fastcall IsCraft(unsigned char* o)    { return o[0x500]; }
+static unsigned char __fastcall IsBuilding(unsigned char* o) { return o[0x501]; }
+static unsigned char __fastcall IsPerson(unsigned char* o)   { return o[0x502]; }
+static unsigned char __fastcall IsPowerup(unsigned char*)    { return 0; }
+static unsigned char __fastcall IsVisible(unsigned char*,void*,int) { return 1; }
+static const unsigned char* __fastcall GetMat(unsigned char* o) { return o+0x50; }
+static unsigned char __fastcall IsAlly(unsigned char* u,void*,int team) {
+    const int ut=static_cast<int>(*reinterpret_cast<const uint32_t*>(u+0x2e8)&0xfu);
+    return ut==team?1:0;
+}
+static unsigned char __fastcall HasPilot(unsigned char* o) { return o[0x503]; }
+static unsigned char __fastcall IsMine(unsigned char*)     { return 0; }
+static unsigned char __fastcall IsCloaked(unsigned char,unsigned char*) { return 0; }
+static unsigned char* __fastcall FindHandle(uint32_t h) {
+    for(int i=0;i<mw.count;++i)
+        if(mw.objs[i] && *reinterpret_cast<const uint32_t*>(mw.objs[i]+0x2e0)==h) return mw.objs[i];
+    return nullptr;
+}
+static uint32_t __fastcall GetWhoShotMe(unsigned char*) { return mw.whoShotHandle; }
+static const unsigned char* __fastcall GetWpnInfo(unsigned char*) { return wpnInfoBuf; }
+static void __cdecl SpatialImpl(unsigned char** outObjs,int* outCount) {
+    int n=mw.count; if(n>*outCount) n=*outCount;
+    for(int i=0;i<n;++i) outObjs[i]=mw.objs[i];
+    *outCount=n;
+}
+__declspec(naked) static void SpatialStub() {
+    __asm {
+        push dword ptr [esp+4]
+        push edx
+        call SpatialImpl
+        add esp,8
+        ret
+    }
+}
+static unsigned char* __cdecl StockNearestImpl() { ++mw.stockNearestCalls; return mw.stockNearest; }
+__declspec(naked) static void StockNearestStub() {
+    __asm {
+        call StockNearestImpl
+        ret
+    }
+}
+static unsigned char* __fastcall StockPersonStub(unsigned char*,float*) { ++mw.stockPersonCalls; return mw.stockPerson; }
+static unsigned char* __cdecl StockGechImpl() { return mw.stockGech; }
+__declspec(naked) static void StockGechStub() {
+    __asm {
+        call StockGechImpl
+        ret
+    }
+}
+static uint32_t __cdecl StockAllImpl(unsigned char** outArr,int* inOut) {
+    int n=mw.assaultCount; if(n>*inOut) n=*inOut;
+    for(int i=0;i<n;++i) outArr[i]=mw.assaultList[i];
+    *inOut=n;
+    return static_cast<uint32_t>(n);
+}
+__declspec(naked) static void StockAllStub() {
+    __asm {
+        push dword ptr [esp+4]
+        push edx
+        call StockAllImpl
+        add esp,8
+        ret
+    }
+}
+__declspec(naked) static unsigned char* __cdecl CallWithEbx(const void*,void*,uint32_t) {
+    __asm {
+        push ebx
+        mov eax,dword ptr [esp+8]
+        mov ebx,dword ptr [esp+12]
+        mov ecx,dword ptr [esp+16]
+        call eax
+        pop ebx
+        ret
+    }
+}
+} // namespace mocktarget
+
 int main() {
     {
         const float pitch=.44f,roll=-.31f;
@@ -815,6 +912,590 @@ int main() {
         Check(!Vrv185IFaceSetPosition(invalid,900,640),"incoming-damage adapter rejects unrelated or malformed names");
     VirtualFree(fixtureHitmark,0,MEM_RELEASE);fixtureHitmark=nullptr;
     VirtualFree(actor,0,MEM_RELEASE);VirtualFree(kind,0,MEM_RELEASE);VirtualFree(image,0,MEM_RELEASE);
+
+    // Verify all 32 EngineTurretTarget pilot-last hook sites have zero ApiSites overlap,
+    // install/remove cleanly, and execute x86 naked thunks with intact registers & XMM state.
+    {
+        for(const auto& spec : vrv::turrettarget::kHookSiteSpecs) {
+            for(const auto& api : vrv::engine185::ApiSites) {
+                const bool overlaps = (spec.rva < api.rva + api.size) && (spec.rva + 5u > api.rva);
+                Check(!overlaps,"EngineTurretTarget call site does not overlap any EngineApiProfile ApiSite");
+            }
+        }
+
+        auto* timg=static_cast<unsigned char*>(VirtualAlloc(nullptr,vrv::messages::EngineImageSize,MEM_RESERVE,PAGE_NOACCESS));
+        Check(timg!=nullptr,"reserve mock 2.0.185 image for EngineTurretTarget");
+        auto commitPage=[&](DWORD rva,size_t len=64) {
+            const DWORD first=rva&~0xfffu,last=(rva+static_cast<DWORD>(len))&~0xfffu;
+            for(DWORD p=first;p<=last;p+=0x1000u)
+                Check(VirtualAlloc(timg+p,0x1000,MEM_COMMIT,PAGE_EXECUTE_READWRITE)!=nullptr,"commit mock EngineTurretTarget page");
+        };
+        commitPage(0,0x1000);
+        for(const auto& api : vrv::engine185::ApiSites) commitPage(api.rva,api.size+32);
+        for(const auto& spec : vrv::turrettarget::kHookSiteSpecs) commitPage(spec.rva,16);
+        for(DWORD rva : {
+            vrv::turrettarget::detail::kFindNearestEnemyRva, vrv::turrettarget::detail::kFindNearestPersonRva,
+            vrv::turrettarget::detail::kFindAllEnemiesRva,   vrv::turrettarget::detail::kGechConeScanRva,
+            vrv::turrettarget::detail::kFindHandleRva,       vrv::turrettarget::detail::kFindHandleRawRva,
+            vrv::turrettarget::detail::kGetWhoShotMeRva,     vrv::turrettarget::detail::kGetWeaponInfoRva,
+            vrv::turrettarget::detail::kGetPosMatrixRva,     vrv::turrettarget::detail::kIsAllyRva,
+            vrv::turrettarget::detail::kSpatialQueryRva,     vrv::turrettarget::detail::kIsCloakedRva,
+            vrv::turrettarget::detail::kHasPilotRva,         vrv::turrettarget::detail::kIsMineRva
+        }) commitPage(rva,64);
+
+        auto* tdos=reinterpret_cast<IMAGE_DOS_HEADER*>(timg);
+        tdos->e_magic=IMAGE_DOS_SIGNATURE;tdos->e_lfanew=0x100;
+        auto* tnt=reinterpret_cast<IMAGE_NT_HEADERS32*>(timg+0x100);
+        tnt->Signature=IMAGE_NT_SIGNATURE;
+        tnt->FileHeader.Machine=IMAGE_FILE_MACHINE_I386;
+        tnt->FileHeader.TimeDateStamp=vrv::messages::EngineTimestamp;
+        tnt->OptionalHeader.Magic=IMAGE_NT_OPTIONAL_HDR32_MAGIC;
+        tnt->OptionalHeader.SizeOfImage=vrv::messages::EngineImageSize;
+        for(const auto& api : vrv::engine185::ApiSites) std::memcpy(timg+api.rva,api.bytes,api.size);
+
+        static const unsigned char kScanSig[]   = { 0x55, 0x8b, 0xec, 0x81, 0xec, 0x5c, 0x08, 0x00, 0x00 };
+        static const unsigned char kPilotSig[]  = { 0xf6, 0x81, 0xe8, 0x02, 0x00, 0x00, 0xc0 };
+        static const unsigned char kWeaponSig[] = { 0x56, 0x8b, 0xf1, 0xe8, 0x87, 0x3f, 0x14, 0x00, 0x84 };
+        static const unsigned char kPersonSig[] = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x14, 0x53, 0x56, 0x8b };
+        static const unsigned char kAllEnSig[]  = { 0x55, 0x8b, 0xec, 0x81, 0xec, 0x44, 0x08, 0x00, 0x00 };
+        static const unsigned char kGechSig[]   = { 0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf8, 0x81, 0xec, 0x44 };
+        std::memcpy(timg+vrv::turrettarget::detail::kFindNearestEnemyRva,  kScanSig,   sizeof(kScanSig));
+        std::memcpy(timg+vrv::turrettarget::detail::kHasPilotRva,          kPilotSig,  sizeof(kPilotSig));
+        std::memcpy(timg+vrv::turrettarget::detail::kGetWeaponInfoRva,     kWeaponSig, sizeof(kWeaponSig));
+        std::memcpy(timg+vrv::turrettarget::detail::kFindNearestPersonRva, kPersonSig, sizeof(kPersonSig));
+        std::memcpy(timg+vrv::turrettarget::detail::kFindAllEnemiesRva,    kAllEnSig,  sizeof(kAllEnSig));
+        std::memcpy(timg+vrv::turrettarget::detail::kGechConeScanRva,      kGechSig,   sizeof(kGechSig));
+
+        auto writeOrigCall=[&](DWORD siteRva,DWORD targetRva) {
+            const uint32_t rel=static_cast<uint32_t>(targetRva-(siteRva+5u));
+            timg[siteRva]=0xe8;std::memcpy(timg+siteRva+1,&rel,4);
+        };
+        for(const auto& spec : vrv::turrettarget::kHookSiteSpecs) writeOrigCall(spec.rva,spec.originalTarget);
+
+        vrv::turrettarget::Adapter mockTarget;
+        Check(mockTarget.Install(reinterpret_cast<HMODULE>(timg)),"EngineTurretTarget installs all 32 hooks on mock 2.0.185 image");
+        for(const auto& spec : vrv::turrettarget::kHookSiteSpecs)
+            Check(timg[spec.rva]==0xe8,"each patched EngineTurretTarget call site remains a 5-byte relative call");
+
+        // Wire mock native helper implementations after Install so calling patched sites executes real thunks.
+        auto& mw=mocktarget::mw;
+        mw={};
+        *reinterpret_cast<float*>(mocktarget::wpnInfoBuf+0x10)=180.0f;
+
+        auto installJump=[&](DWORD rva,const void* fn) {
+            const uint32_t rel=static_cast<uint32_t>(reinterpret_cast<std::uintptr_t>(fn)-reinterpret_cast<std::uintptr_t>(timg+rva+5u));
+            timg[rva]=0xe9;std::memcpy(timg+rva+1,&rel,4);
+        };
+        installJump(vrv::turrettarget::detail::kGetPosMatrixRva,     &mocktarget::GetMat);
+        installJump(vrv::turrettarget::detail::kIsAllyRva,           &mocktarget::IsAlly);
+        installJump(vrv::turrettarget::detail::kHasPilotRva,         &mocktarget::HasPilot);
+        installJump(vrv::turrettarget::detail::kIsMineRva,           &mocktarget::IsMine);
+        installJump(vrv::turrettarget::detail::kIsCloakedRva,        &mocktarget::IsCloaked);
+        installJump(vrv::turrettarget::detail::kFindHandleRva,       &mocktarget::FindHandle);
+        installJump(vrv::turrettarget::detail::kFindHandleRawRva,    &mocktarget::FindHandle);
+        installJump(vrv::turrettarget::detail::kGetWhoShotMeRva,     &mocktarget::GetWhoShotMe);
+        installJump(vrv::turrettarget::detail::kGetWeaponInfoRva,    &mocktarget::GetWpnInfo);
+        installJump(vrv::turrettarget::detail::kSpatialQueryRva,     &mocktarget::SpatialStub);
+        installJump(vrv::turrettarget::detail::kFindNearestEnemyRva, &mocktarget::StockNearestStub);
+        installJump(vrv::turrettarget::detail::kFindNearestPersonRva,&mocktarget::StockPersonStub);
+        installJump(vrv::turrettarget::detail::kGechConeScanRva,     &mocktarget::StockGechStub);
+        installJump(vrv::turrettarget::detail::kFindAllEnemiesRva,   &mocktarget::StockAllStub);
+        FlushInstructionCache(GetCurrentProcess(),timg,vrv::messages::EngineImageSize);
+
+        void* vtbl[0x150/4]={};
+        vtbl[0xcc/4]=reinterpret_cast<void*>(&mocktarget::IsCraft);
+        vtbl[0xd0/4]=reinterpret_cast<void*>(&mocktarget::IsBuilding);
+        vtbl[0xd4/4]=reinterpret_cast<void*>(&mocktarget::IsPerson);
+        vtbl[0xd8/4]=reinterpret_cast<void*>(&mocktarget::IsPowerup);
+        vtbl[0x138/4]=reinterpret_cast<void*>(&mocktarget::IsVisible);
+
+        std::vector<unsigned char> clsUnit(0x3400,0),clsTank(0x3400,0),clsScav(0x3400,0),clsPilot(0x3400,0);
+        *reinterpret_cast<float*>(clsUnit.data()+0x32ac)=200.0f;
+        *reinterpret_cast<uint32_t*>(clsTank.data()+0x20)=0x57494e47u; // 'WING'
+        *reinterpret_cast<uint32_t*>(clsScav.data()+0x20)=vrv::turretprio::kFourccScavenger;
+        *reinterpret_cast<uint32_t*>(clsPilot.data()+0x20)=0x50455253u; // 'PERS'
+
+        auto makeObj=[&](std::vector<unsigned char>& buf,uint32_t handle,int team,float x,uint32_t classId,
+                         unsigned char* clsPtr,bool isCraft,bool isBldg,bool isPerson,bool hasPilot) {
+            buf.assign(0x600,0);
+            *reinterpret_cast<void***>(buf.data())=vtbl;
+            *reinterpret_cast<float*>(buf.data()+0x80)=x;
+            *reinterpret_cast<uint32_t*>(buf.data()+0x2e0)=handle;
+            *reinterpret_cast<uint32_t*>(buf.data()+0x2e8)=static_cast<uint32_t>(team)|0x4000u;
+            *reinterpret_cast<uint32_t*>(buf.data()+0x2ec)=classId;
+            *reinterpret_cast<uint32_t*>(buf.data()+0x46c)=static_cast<uint32_t>(team)<<10;
+            *reinterpret_cast<unsigned char**>(buf.data()+0x478)=clsPtr;
+            *reinterpret_cast<uint16_t*>(buf.data()+0x4a0)=0xffffu;
+            buf[0x500]=isCraft?1:0; buf[0x501]=isBldg?1:0; buf[0x502]=isPerson?1:0; buf[0x503]=hasPilot?1:0;
+        };
+        std::vector<unsigned char> ally,enemyPilot,enemyScav,enemyTank;
+        makeObj(ally,      100,1,  0.0f,1u,clsUnit.data(), true, false,false,true);
+        makeObj(enemyPilot,201,2, 20.0f,5u,clsPilot.data(),false,false,true, false);
+        makeObj(enemyScav, 202,2, 90.0f,1u,clsScav.data(), true, false,false,true);
+        makeObj(enemyTank, 203,2,140.0f,1u,clsTank.data(), true, false,false,true);
+
+        // 1. ThunkScanPriority: Combat (140m) > NonCombat (90m) > Pilot (20m), and lone Pilot falls back to stock.
+        mw.objs[0]=ally.data(); mw.objs[1]=enemyPilot.data(); mw.objs[2]=enemyScav.data(); mw.objs[3]=enemyTank.data(); mw.count=4;
+        mw.stockNearest=enemyPilot.data();
+        float rSq=40000.0f;
+        unsigned char* scanRes=nullptr;
+        float xmmGuard=123.5f,xmmAfter=0.0f;
+        void* scanThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkScanPriority);
+        unsigned char* allyPtr=ally.data();
+        __asm {
+            movss xmm3,xmmGuard
+            push 0
+            push 0
+            lea edx,rSq
+            mov ecx,allyPtr
+            call scanThunk
+            add esp,8
+            mov scanRes,eax
+            movss xmmAfter,xmm3
+        }
+        Check(scanRes==enemyTank.data() && xmmAfter==xmmGuard,"ThunkScanPriority selects Combat tank over closer Scavenger & Pilot and preserves XMM");
+        mw.count=3; rSq=40000.0f; // ally, enemyPilot (20m), enemyScav (90m)
+        __asm {
+            push 0
+            push 0
+            lea edx,rSq
+            mov ecx,allyPtr
+            call scanThunk
+            add esp,8
+            mov scanRes,eax
+        }
+        Check(scanRes==enemyScav.data(),"ThunkScanPriority selects NonCombat scavenger (90m) over much closer Pilot (20m)");
+        mw.count=2; rSq=40000.0f; mw.stockNearestCalls=0; // ally, enemyPilot only
+        __asm {
+            push 0
+            push 0
+            lea edx,rSq
+            mov ecx,allyPtr
+            call scanThunk
+            add esp,8
+            mov scanRes,eax
+        }
+        Check(scanRes==enemyPilot.data() && mw.stockNearestCalls==1,"ThunkScanPriority falls back to stock FindNearestEnemy when only a Pilot is in range");
+
+        // 2. ThunkWhoShotMeNoPilot: returns 0 for Pilot shooter, returns handle for Combat shooter.
+        mw.objs[0]=ally.data(); mw.objs[1]=enemyPilot.data(); mw.objs[2]=enemyScav.data(); mw.objs[3]=enemyTank.data(); mw.count=4;
+        void* whoThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkWhoShotMeNoPilot);
+        uint32_t whoRes=0;
+        mw.whoShotHandle=201; // enemyPilot
+        __asm {
+            mov ecx,allyPtr
+            call whoThunk
+            mov whoRes,eax
+        }
+        Check(whoRes==0u,"ThunkWhoShotMeNoPilot suppresses pilot retaliation fast-path");
+        mw.whoShotHandle=203; // enemyTank
+        __asm {
+            mov ecx,allyPtr
+            call whoThunk
+            mov whoRes,eax
+        }
+        Check(whoRes==203u,"ThunkWhoShotMeNoPilot preserves combat vehicle retaliation fast-path");
+
+        // 3. ThunkSitTaskWhoShotMe: substitutes Combat/NonCombat enemy when Pilot shoots sitting unit, else returns Pilot handle.
+        void* sitWhoThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkSitTaskWhoShotMe);
+        mw.whoShotHandle=201; mw.count=3; // ally + pilot + scav
+        __asm {
+            mov ecx,allyPtr
+            call sitWhoThunk
+            mov whoRes,eax
+        }
+        Check(whoRes==202u,"ThunkSitTaskWhoShotMe substitutes NonCombat enemy handle when pilot shoots sitting unit");
+        mw.count=2; // ally + pilot only
+        __asm {
+            mov ecx,allyPtr
+            call sitWhoThunk
+            mov whoRes,eax
+        }
+        Check(whoRes==201u,"ThunkSitTaskWhoShotMe returns pilot handle when no other enemy is in range");
+
+        // 4. ThunkOffensivePreempt: preempts auto-attack pilot when NonCombat enters range, respects explicit CMD_ATTACK.
+        std::vector<unsigned char> proc(0x100,0);
+        *reinterpret_cast<uint32_t*>(proc.data()+0x20)=0x11u; // auto-attack
+        *reinterpret_cast<uint32_t*>(proc.data()+0x28)=3u;    // savedCmd != 0
+        *reinterpret_cast<int*>(proc.data()+0x30)=999;        // scan cooldown
+        *reinterpret_cast<unsigned char**>(proc.data()+0x34)=ally.data();
+        *reinterpret_cast<float*>(proc.data()+0x60)=40000.0f;
+        unsigned char* procPtr=proc.data();
+        void* offPreemptThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkOffensivePreempt);
+        unsigned char* preemptRes=nullptr;
+        mw.count=3; // ally, pilot (201), scav (202)
+        __asm {
+            push edi
+            mov edi,procPtr
+            mov ecx,201
+            call offPreemptThunk
+            mov preemptRes,eax
+            pop edi
+        }
+        Check(preemptRes==nullptr && *reinterpret_cast<int*>(proc.data()+0x30)==0,
+            "ThunkOffensivePreempt preempts locked pilot for NonCombat enemy and clears cooldown");
+        // Explicit player CMD_ATTACK (curCmd == 7 && savedCmd == 0) must NOT be preempted:
+        *reinterpret_cast<uint32_t*>(proc.data()+0x20)=7u;
+        *reinterpret_cast<uint32_t*>(proc.data()+0x28)=0u;
+        __asm {
+            push edi
+            mov edi,procPtr
+            mov ecx,201
+            call offPreemptThunk
+            mov preemptRes,eax
+            pop edi
+        }
+        Check(preemptRes==enemyPilot.data(),"ThunkOffensivePreempt honors explicit player CMD_ATTACK on a pilot");
+
+        // 5. ThunkSitAttackPreempt: preempts locked pilot on a GunTower / auto-attacking turret, honors explicit craft CMD_ATTACK.
+        std::vector<unsigned char> task(0x160,0);
+        *reinterpret_cast<unsigned char**>(task.data()+0x14)=ally.data();
+        *reinterpret_cast<int*>(task.data()+0xd4)=555;
+        *reinterpret_cast<unsigned char**>(ally.data()+0x47c)=proc.data();
+        *reinterpret_cast<uint32_t*>(proc.data()+0x20)=0x11u;
+        *reinterpret_cast<uint32_t*>(proc.data()+0x28)=3u;
+        unsigned char* taskPtr=task.data();
+        const void* sitPreemptThunk=reinterpret_cast<const void*>(&vrv::turrettarget::detail::ThunkSitAttackPreempt);
+        preemptRes=mocktarget::CallWithEbx(sitPreemptThunk,taskPtr,201u);
+        Check(preemptRes==nullptr && *reinterpret_cast<int*>(task.data()+0xd4)==0,
+            "ThunkSitAttackPreempt preempts locked pilot and clears sit cooldown");
+        *reinterpret_cast<uint32_t*>(proc.data()+0x20)=7u;
+        *reinterpret_cast<uint32_t*>(proc.data()+0x28)=0u;
+        preemptRes=mocktarget::CallWithEbx(sitPreemptThunk,taskPtr,201u);
+        Check(preemptRes==enemyPilot.data(),"ThunkSitAttackPreempt honors explicit craft CMD_ATTACK on a pilot");
+
+        // 6. ThunkAssaultEnemies: strips pilots & keeps highest-priority tier in outArray.
+        unsigned char* assaultOut[8]={};
+        int assaultCnt=8;
+        float assaultRad=200.0f;
+        mw.assaultList[0]=enemyPilot.data(); mw.assaultList[1]=enemyScav.data(); mw.assaultList[2]=enemyTank.data(); mw.assaultCount=3;
+        void* assaultThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkAssaultEnemies);
+        unsigned char** outPtr=assaultOut;
+        int* cntPtr=&assaultCnt;
+        __asm {
+            movss xmm1,assaultRad
+            push cntPtr
+            mov edx,outPtr
+            mov ecx,allyPtr
+            call assaultThunk
+            add esp,4
+        }
+        Check(assaultCnt==1 && assaultOut[0]==enemyTank.data(),"ThunkAssaultEnemies keeps Combat tank over Scavenger and Pilot");
+        assaultCnt=8; mw.assaultCount=2; // pilot + scav only
+        __asm {
+            movss xmm1,assaultRad
+            push cntPtr
+            mov edx,outPtr
+            mov ecx,allyPtr
+            call assaultThunk
+            add esp,4
+        }
+        Check(assaultCnt==1 && assaultOut[0]==enemyScav.data(),"ThunkAssaultEnemies strips Pilot when NonCombat enemy exists");
+        assaultCnt=8; mw.assaultCount=1; // pilot only
+        __asm {
+            movss xmm1,assaultRad
+            push cntPtr
+            mov edx,outPtr
+            mov ecx,allyPtr
+            call assaultThunk
+            add esp,4
+        }
+        Check(assaultCnt==1 && assaultOut[0]==enemyPilot.data(),"ThunkAssaultEnemies preserves Pilot when no other enemy exists");
+
+        // 7. ThunkGechCone: upgrades cone-detected Pilot to NonCombat/Combat enemy in range.
+        mw.count=4; mw.stockGech=enemyPilot.data();
+        void* gechThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkGechCone);
+        unsigned char* gechRes=nullptr;
+        __asm {
+            movss xmm1,assaultRad
+            mov ecx,allyPtr
+            call gechThunk
+            mov gechRes,eax
+        }
+        Check(gechRes==enemyTank.data(),"ThunkGechCone upgrades cone-detected Pilot to Combat tank in range");
+
+        // 8. ThunkSavPersonScan & ThunkSavPreempt: blocks SAV pilot hunt when non-pilot exists, allows lone pilot.
+        std::vector<unsigned char> savProc(0x100,0);
+        *reinterpret_cast<uint32_t*>(savProc.data()+0x20)=0u;
+        *reinterpret_cast<uint32_t*>(savProc.data()+0x28)=0u;
+        *reinterpret_cast<unsigned char**>(savProc.data()+0x34)=ally.data();
+        *reinterpret_cast<uint32_t*>(savProc.data()+0x3c)=201u;
+        unsigned char* savPtr=savProc.data();
+        void* savPersonThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkSavPersonScan);
+        void* savPreemptThunk=reinterpret_cast<void*>(&vrv::turrettarget::detail::ThunkSavPreempt);
+        mw.count=3; mw.stockPerson=enemyPilot.data(); mw.stockPersonCalls=0;
+        float savRSq=10000.0f;
+        unsigned char* savRes=nullptr;
+        __asm {
+            push esi
+            mov esi,savPtr
+            lea edx,savRSq
+            mov ecx,allyPtr
+            call savPersonThunk
+            mov savRes,eax
+            pop esi
+        }
+        Check(savRes==nullptr && mw.stockPersonCalls==0,"ThunkSavPersonScan suppresses SAV pilot hunt when NonCombat enemy is within 200m");
+        // SAV auto-attacking a pilot (state 7, savedCmd != 0): SavPreempt drops lock, SavPersonScan returns non-null to abort state 7.
+        *reinterpret_cast<uint32_t*>(savProc.data()+0x20)=7u;
+        *reinterpret_cast<uint32_t*>(savProc.data()+0x28)=3u;
+        __asm {
+            push esi
+            mov esi,savPtr
+            mov ecx,201
+            call savPreemptThunk
+            mov savRes,eax
+            pop esi
+        }
+        Check(savRes==nullptr,"ThunkSavPreempt drops SAV auto-attack pilot lock when NonCombat/Combat enemy enters 200m");
+        __asm {
+            push esi
+            mov esi,savPtr
+            lea edx,savRSq
+            mov ecx,allyPtr
+            call savPersonThunk
+            mov savRes,eax
+            pop esi
+        }
+        Check(savRes==enemyScav.data(),"ThunkSavPersonScan signals SAV state-7 abort when auto-attacking pilot while non-pilot exists");
+        // Lone pilot (no Combat/NonCombat): SAV still hunts pilots.
+        mw.count=2; *reinterpret_cast<uint32_t*>(savProc.data()+0x20)=0u; *reinterpret_cast<uint32_t*>(savProc.data()+0x28)=0u;
+        __asm {
+            push esi
+            mov esi,savPtr
+            lea edx,savRSq
+            mov ecx,allyPtr
+            call savPersonThunk
+            mov savRes,eax
+            pop esi
+        }
+        Check(savRes==enemyPilot.data() && mw.stockPersonCalls==1,"ThunkSavPersonScan falls back to stock pilot hunt when zero other enemies exist");
+
+        // Remove restores all 32 call sites cleanly.
+        Check(mockTarget.Remove(),"EngineTurretTarget removes all 32 hooks cleanly");
+        for(const auto& spec : vrv::turrettarget::kHookSiteSpecs) {
+            int32_t rel=0; std::memcpy(&rel,timg+spec.rva+1,4);
+            Check(timg[spec.rva]==0xe8 && static_cast<DWORD>(spec.rva+5u+rel)==spec.originalTarget,
+                "EngineTurretTarget Remove restores original 5-byte call target");
+        }
+        // Corrupted signature rejects Install cleanly without patching any site.
+        std::memcpy(timg+vrv::turrettarget::detail::kFindNearestEnemyRva,kScanSig,sizeof(kScanSig));
+        timg[vrv::turrettarget::detail::kFindNearestEnemyRva]=0x90;
+        Check(!mockTarget.Install(reinterpret_cast<HMODULE>(timg)),"EngineTurretTarget rejects mismatched signature cleanly");
+        VirtualFree(timg,0,MEM_RELEASE);
+    }
+
+    // EngineRigApproach: native BZCC 2.0.185 Builder near-side approach hook
+    // (RigBuild, RigTBuild, Upgrade, UpgradeT).
+    {
+        // 1. Patch site 0x0e7b17 (5 bytes) must not overlap any ApiSites window or EngineTurretTarget site.
+        const DWORD rigSite = vrv::rigapproach::detail::kRvaGotoPlanPathCall;
+        for(const auto& api : vrv::engine185::ApiSites) {
+            const bool overlaps = (rigSite < api.rva + api.size) && (api.rva < rigSite + 5u);
+            Check(!overlaps, "EngineRigApproach patch site never overlaps EngineApiProfile::ApiSites");
+        }
+        for(const auto& ts : vrv::turrettarget::kHookSiteSpecs) {
+            const bool overlaps = (rigSite < ts.rva + 5u) && (ts.rva < rigSite + 5u);
+            Check(!overlaps, "EngineRigApproach patch site never overlaps EngineTurretTarget hooks");
+        }
+
+        // 2. PickNearBuildApproach chooses near-side passable cell inside build range
+        //    around an Extractor backed against a north cliff (far side blocked).
+        {
+            // Extractor at (100, 100), building blocks r <= 13m, cliff blocks z > 106m.
+            // Builder approaches from South (100, 20), buildRadius = 22m.
+            auto passable = [](float x, float z) {
+                if(z > 106.0f) return false; // cliff behind Extractor
+                const float dx = x - 100.0f, dz = z - 100.0f;
+                return (dx * dx + dz * dz) > (13.0f * 13.0f);
+            };
+            float nx = 0.0f, nz = 0.0f;
+            const bool ok = vrv::rigapproach::PickNearBuildApproach(
+                100.0f, 20.0f, 100.0f, 100.0f, 22.0f, false, 0, 0, 0, 0, passable, nx, nz);
+            const float distToCenter = std::hypot(nx - 100.0f, nz - 100.0f);
+            Check(ok && nz < 90.0f && distToCenter < 22.0f && passable(nx, nz),
+                "PickNearBuildApproach picks near-side south cell inside build range for cliff-backed Extractor");
+        }
+        // 3. PickNearBuildApproach stays outside RigBuild footprint AABB and inside buildRadius.
+        {
+            // New build site at (200, 200), footprint [190..210] x [190..210], buildRadius = 26m, builder at (120, 200).
+            auto allOpen = [](float, float) { return true; };
+            float nx = 0.0f, nz = 0.0f;
+            const bool ok = vrv::rigapproach::PickNearBuildApproach(
+                120.0f, 200.0f, 200.0f, 200.0f, 26.0f, true, 190.0f, 190.0f, 210.0f, 210.0f, allOpen, nx, nz);
+            const float distToCenter = std::hypot(nx - 200.0f, nz - 200.0f);
+            const bool outsideFp = (nx < 188.6f || nx > 211.4f || nz < 188.6f || nz > 211.4f);
+            Check(ok && nx < 190.0f && outsideFp && distToCenter < 26.0f,
+                "PickNearBuildApproach stays outside RigBuild footprint AABB on the approaching face");
+        }
+
+        // 4. Mock 2.0.185 PE Install/Remove + live x86 ThunkRigPlanPath execution.
+        auto* rimg = static_cast<unsigned char*>(VirtualAlloc(nullptr, vrv::messages::EngineImageSize, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+        Check(rimg != nullptr, "allocated mock 2.0.185 image for EngineRigApproach");
+        if(rimg) {
+            auto* rdos = reinterpret_cast<IMAGE_DOS_HEADER*>(rimg);
+            rdos->e_magic = IMAGE_DOS_SIGNATURE;
+            rdos->e_lfanew = sizeof(IMAGE_DOS_HEADER);
+            auto* rnt = reinterpret_cast<IMAGE_NT_HEADERS32*>(rimg + rdos->e_lfanew);
+            rnt->Signature = IMAGE_NT_SIGNATURE;
+            rnt->FileHeader.Machine = IMAGE_FILE_MACHINE_I386;
+            rnt->FileHeader.TimeDateStamp = vrv::messages::EngineTimestamp;
+            rnt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR32_MAGIC;
+            rnt->OptionalHeader.SizeOfImage = vrv::messages::EngineImageSize;
+            for(const auto& api : vrv::engine185::ApiSites)
+                std::memcpy(rimg + api.rva, api.bytes, api.size);
+
+            static const unsigned char kGotoPlanSig[]  = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x10, 0x56, 0x57, 0x8b, 0xf9, 0x8b, 0x4f, 0x14 };
+            static const unsigned char kCallCtxSig[]   = { 0x8d, 0x57, 0x1c, 0x8d, 0x4d, 0xf4 };
+            static const unsigned char kPlanPathHead[] = { 0x6a, 0x54, 0xb8 };
+            static const unsigned char kPlanPathTail[] = { 0xe8, 0xea, 0x73, 0xe1, 0xff, 0x8b, 0xf2, 0x8b, 0xf9 };
+            static const unsigned char kLookupHead[]   = { 0x55, 0x8b, 0xec, 0x83, 0xec, 0x1c, 0xf3, 0x0f, 0x2c, 0x05 };
+            static const unsigned char kLookupTail[]   = { 0x53, 0x56 };
+
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaGotoPlanPathEntry, kGotoPlanSig, sizeof(kGotoPlanSig));
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaGotoPlanPathLoad,  kCallCtxSig,  sizeof(kCallCtxSig));
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaPlanPath,          kPlanPathHead, sizeof(kPlanPathHead));
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaPlanPath + 7,      kPlanPathTail, sizeof(kPlanPathTail));
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaLookupNode,        kLookupHead,   sizeof(kLookupHead));
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaLookupNode + 14,   kLookupTail,   sizeof(kLookupTail));
+
+            // Write original 5-byte call at 0x0e7b17 -> 0x25c5ff.
+            rimg[rigSite] = 0xe8;
+            const int32_t origRel = static_cast<int32_t>(vrv::rigapproach::detail::kRvaPlanPath - (rigSite + 5u));
+            std::memcpy(rimg + rigSite + 1, &origRel, 4);
+
+            vrv::rigapproach::Adapter rigAdapter;
+            Check(rigAdapter.Install(reinterpret_cast<HMODULE>(rimg)), "EngineRigApproach installs cleanly on valid 2.0.185 mock");
+
+            // Install a capture stub at PlanPath (0x25c5ff) after Install() checked signatures.
+            struct RigCapture {
+                vrv::rigapproach::Vec3 seenFrom{};
+                vrv::rigapproach::Vec3 seenDest{};
+                int calls = 0;
+            };
+            static RigCapture rigCap;
+            rigCap = {};
+            struct Stubs {
+                static void* __fastcall FakePlanPath(const vrv::rigapproach::Vec3* from, const vrv::rigapproach::Vec3* dest) {
+                    rigCap.seenFrom = *from;
+                    rigCap.seenDest = *dest;
+                    ++rigCap.calls;
+                    return reinterpret_cast<void*>(0x12345678u);
+                }
+            };
+            rimg[vrv::rigapproach::detail::kRvaPlanPath] = 0xe9;
+            const int32_t jmpRel = static_cast<int32_t>(
+                reinterpret_cast<std::uintptr_t>(&Stubs::FakePlanPath) -
+                reinterpret_cast<std::uintptr_t>(rimg + vrv::rigapproach::detail::kRvaPlanPath + 5u));
+            std::memcpy(rimg + vrv::rigapproach::detail::kRvaPlanPath + 1, &jmpRel, 4);
+            FlushInstructionCache(GetCurrentProcess(), rimg, vrv::messages::EngineImageSize);
+
+            // Set up a simple 32x32 cell grid (cellSize = 8m -> invCellSize = 0.125f, origin 0..256)
+            // where the building center around (100,100) [cells 11..13, 11..13] is blocked (cell=1).
+            std::vector<uint8_t> cellGrid(32 * 32, 0u);
+            for(int gz = 11; gz <= 13; ++gz)
+                for(int gx = 11; gx <= 13; ++gx)
+                    cellGrid[gz * 32 + gx] = 1u;
+            *reinterpret_cast<float*>(rimg + vrv::rigapproach::detail::kRvaInvCellSize) = 0.125f;
+            *reinterpret_cast<const uint8_t**>(rimg + vrv::rigapproach::detail::kRvaCellGridPtr) = cellGrid.data();
+            *reinterpret_cast<int32_t*>(rimg + vrv::rigapproach::detail::kRvaCellMinX) = 0;
+            *reinterpret_cast<int32_t*>(rimg + vrv::rigapproach::detail::kRvaCellWidth) = 32;
+            *reinterpret_cast<int32_t*>(rimg + vrv::rigapproach::detail::kRvaCellMinZ) = 0;
+            *reinterpret_cast<int32_t*>(rimg + vrv::rigapproach::detail::kRvaCellHeight) = 32;
+
+            // Invoke ThunkRigPlanPath via the patched call site for all 4 Builder task vtables + 1 non-builder task.
+            struct RigInvoke {
+                static void* Call(unsigned char* taskPtr, const vrv::rigapproach::Vec3* fromPtr,
+                                  const vrv::rigapproach::Vec3* destPtr, float& xmmAfter) {
+                    void* thunk = reinterpret_cast<void*>(&vrv::rigapproach::detail::ThunkRigPlanPath);
+                    void* res = nullptr;
+                    float xmmGuard = 77.25f;
+                    float after = 0.0f;
+                    __asm {
+                        push edi
+                        movss xmm4, xmmGuard
+                        mov edi, taskPtr
+                        mov ecx, fromPtr
+                        mov edx, destPtr
+                        call thunk
+                        mov res, eax
+                        movss after, xmm4
+                        pop edi
+                    }
+                    xmmAfter = after;
+                    return res;
+                }
+            };
+            auto invokePlan = [&](unsigned char* taskPtr, const vrv::rigapproach::Vec3* fromPtr, const vrv::rigapproach::Vec3* destPtr) -> void* {
+                float xmmAfter = 0.0f;
+                void* ret = RigInvoke::Call(taskPtr, fromPtr, destPtr, xmmAfter);
+                Check(std::fabs(xmmAfter - 77.25f) < 1e-5f, "ThunkRigPlanPath preserves XMM registers across call");
+                return ret;
+            };
+
+            const vrv::rigapproach::Vec3 fromPt{ 100.0f, 5.0f, 30.0f };
+            const vrv::rigapproach::Vec3 centerPt{ 100.0f, 5.0f, 100.0f };
+
+            // Test Upgrade & UpgradeT vtables.
+            for(DWORD vtRva : { vrv::rigapproach::detail::kRvaVtblUpgrade, vrv::rigapproach::detail::kRvaVtblUpgradeT }) {
+                std::vector<unsigned char> task(0x200, 0);
+                *reinterpret_cast<std::uintptr_t*>(task.data()) = reinterpret_cast<std::uintptr_t>(rimg + vtRva);
+                *reinterpret_cast<float*>(task.data() + 0x164) = 100.0f;
+                *reinterpret_cast<float*>(task.data() + 0x16c) = 100.0f;
+                *reinterpret_cast<float*>(task.data() + 0x170) = 22.0f * 22.0f;
+                rigCap = {};
+                void* res = invokePlan(task.data(), &fromPt, &centerPt);
+                const float d = std::hypot(rigCap.seenDest.x - 100.0f, rigCap.seenDest.z - 100.0f);
+                Check(res == reinterpret_cast<void*>(0x12345678u) && rigCap.calls == 1 &&
+                      rigCap.seenDest.z < 90.0f && d < 22.0f &&
+                      vrv::rigapproach::CellPassable(rimg, rigCap.seenDest.x, rigCap.seenDest.z),
+                    "ThunkRigPlanPath redirects Upgrade/UpgradeT to near-side passable cell inside build range");
+            }
+
+            // Test RigBuild & RigTBuild vtables.
+            for(DWORD vtRva : { vrv::rigapproach::detail::kRvaVtblRigBuild, vrv::rigapproach::detail::kRvaVtblRigTBuild }) {
+                std::vector<unsigned char> task(0x200, 0);
+                *reinterpret_cast<std::uintptr_t*>(task.data()) = reinterpret_cast<std::uintptr_t>(rimg + vtRva);
+                *reinterpret_cast<float*>(task.data() + 0x158) = 100.0f;
+                *reinterpret_cast<float*>(task.data() + 0x160) = 100.0f;
+                *reinterpret_cast<float*>(task.data() + 0x164) = 90.0f;
+                *reinterpret_cast<float*>(task.data() + 0x16c) = 90.0f;
+                *reinterpret_cast<float*>(task.data() + 0x170) = 110.0f;
+                *reinterpret_cast<float*>(task.data() + 0x178) = 110.0f;
+                *reinterpret_cast<float*>(task.data() + 0x184) = 24.0f * 24.0f;
+                rigCap = {};
+                void* res = invokePlan(task.data(), &fromPt, &centerPt);
+                const float d = std::hypot(rigCap.seenDest.x - 100.0f, rigCap.seenDest.z - 100.0f);
+                Check(res == reinterpret_cast<void*>(0x12345678u) && rigCap.calls == 1 &&
+                      rigCap.seenDest.z < 88.6f && d < 24.0f &&
+                      vrv::rigapproach::CellPassable(rimg, rigCap.seenDest.x, rigCap.seenDest.z),
+                    "ThunkRigPlanPath redirects RigBuild/RigTBuild to near-side passable cell outside footprint");
+            }
+
+            // Test non-builder GotoTask: passes dest through unchanged!
+            {
+                std::vector<unsigned char> task(0x200, 0);
+                *reinterpret_cast<std::uintptr_t*>(task.data()) = reinterpret_cast<std::uintptr_t>(rimg + 0x123456u);
+                rigCap = {};
+                void* res = invokePlan(task.data(), &fromPt, &centerPt);
+                Check(res == reinterpret_cast<void*>(0x12345678u) && rigCap.calls == 1 &&
+                      rigCap.seenDest.x == centerPt.x && rigCap.seenDest.z == centerPt.z,
+                    "ThunkRigPlanPath passes non-builder GotoTask destinations through untouched");
+            }
+
+            Check(rigAdapter.Remove(), "EngineRigApproach removes hook cleanly");
+            int32_t restoredRel = 0;
+            std::memcpy(&restoredRel, rimg + rigSite + 1, 4);
+            Check(rimg[rigSite] == 0xe8 && static_cast<DWORD>(rigSite + 5u + restoredRel) == vrv::rigapproach::detail::kRvaPlanPath,
+                "EngineRigApproach Remove restores original 5-byte PlanPath call");
+
+            // Corrupted signature must refuse Install cleanly.
+            rimg[vrv::rigapproach::detail::kRvaGotoPlanPathEntry] = 0x90;
+            Check(!rigAdapter.Install(reinterpret_cast<HMODULE>(rimg)), "EngineRigApproach rejects mismatched signature cleanly");
+            VirtualFree(rimg, 0, MEM_RELEASE);
+        }
+    }
+
     std::printf("PASS: %d public-engine event, damage and shot ABI checks.\n",checks);
     return 0;
 }

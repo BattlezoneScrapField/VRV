@@ -1,6 +1,7 @@
 #include <ScriptUtils.h>
 #include <windows.h>
 #include <cstdlib>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -454,9 +455,29 @@ void Install() {
     const bool target=s.target.Install(module,0x1b9e70,DrawBytes,sizeof(DrawBytes),TargetGate,0,&s.maskActive)&&s.targetBlit.Install(module,0x1ba92e,MapBytes,sizeof(MapBytes),TargetGate,0,&s.maskActive);
     const unsigned char labelBytes[]={0x55,0x8b,0xec,0x83,0xec,0x1c};
     const bool labels=s.labels.Install(module,0x1b58e4,labelBytes,sizeof(labelBytes),LabelGate,0,&s.maskActive);
-    const bool capture=frames::CaptureHost::Host().Install(module,[](const char* text){VrvLog("%s",text);});
+    auto& captureHost = frames::CaptureHost::Host();
+    const bool capture=captureHost.Install(module,[](const char* text){VrvLog("%s",text);});
+    wchar_t traceSeconds[5] = {};
+    const DWORD traceLength = GetEnvironmentVariableW(L"VRV_PERF_CAPTURE", traceSeconds, _countof(traceSeconds));
+    if(capture && traceLength && traceLength < _countof(traceSeconds)) {
+        wchar_t* end = nullptr;
+        const unsigned long seconds = std::wcstoul(traceSeconds, &end, 10);
+        if(end && !*end && seconds && seconds <= 1800) {
+            try {
+                const auto folder = vrv::profile::Folder();
+                if(!folder.empty()) {
+                    const auto name = L"VRV-performance-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+                        std::to_wstring(GetTickCount64()) + L".csv";
+                    captureHost.ConfigurePerformance(std::filesystem::path(folder) / name, seconds);
+                }
+            } catch(const std::exception& error) {
+                VrvLog("Performance capture: unavailable (%s)", error.what());
+            }
+        }
+    }
     s.clockReady=clock;s.cameraReady=camera;s.installed=true;VrvLog("Video capture: %d",capture);VrvLog("Video editing: camera=%d raw mouse=%d solo clock=%d HUD controls=%d reticle=%d map=%d cockpit=%d target=%d labels=%d",camera,s.window!=nullptr,clock,paint,reticle,map,cockpit,target,labels);
 }
+void ArmPerformance() { frames::CaptureHost::Host().ArmPerformance(); }
 void End() {
     auto& s=S();frames::CaptureHost::Host().Shutdown();s.podReturn=0;s.scale=s.resume=1;s.timeClock={};s.mask=s.maskActive=s.mouse=false;RestoreLens();Hide();
     RestorePodPhysics();
@@ -483,6 +504,7 @@ void Hide(){if(S().open)IFace_Deactivate(Window);S().open=false;S().binding=-1;}
 void Update() {
     auto& s=S();if(!s.installed||GetCurWorld()!=0)return;
     const auto now=GetTickCount64();if(now-s.lastUpdate<15)return;s.lastUpdate=now;
+    frames::CaptureHost::Host().FlushPerformance();
     ApplyPodPhysics();
     if(s.scale!=1&&!TimeAllowed())s.scale=s.resume=1;
     if(IsNetworkOn())aiscript::Reset();

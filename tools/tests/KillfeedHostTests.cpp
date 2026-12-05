@@ -23,6 +23,7 @@ static Unit units[16];static bool mockNetwork=false,validViewport=true,mountFail
 static std::map<std::string,std::map<std::string,std::string>> nativeOdfs;
 static int definitionReads=0;
 static bool stockWarmup=false;
+static std::map<std::string,std::string> iconDependencies;
 static double mockTime=10;static fs::path testProfile;static std::string catalog,mounted;static std::map<std::string,int> integers;static std::map<std::string,std::string> strings;static std::set<std::string> active;
 static int selectedPack=1,selectedTint=0,sheetReads=0,cachedExecutions=0;static bool missingSheet=false,reticleStyleReady=true;static std::map<std::string,std::string> mountedFiles,everMounted;
 static std::map<std::string,std::pair<int,int>> positions;
@@ -47,9 +48,11 @@ bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,si
     else if(!strcmp(key,"unitName"))value="AI Tank";else if(!strcmp(key,"baseName"))value=odf;
     else if(!strcmp(key,"unitIcon")&&!strcmp(odf,"fvtank_vsr"))value="icon_fvtank.tga";
     strcpy_s(out,size,value.c_str());return !value.empty();}
-bool DoesFileExist(const char*name){const std::string n=name;return (stockWarmup&&(n=="ibrecy.odf"||n=="ibpgen.odf"))||n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="broken.msh";}
+bool DoesFileExist(const char*name){const std::string n=name;return iconDependencies.count(n)||(stockWarmup&&(n=="ibrecy.odf"||n=="ibpgen.odf"))||n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="broken.msh";}
 static int meshReads=0;
 bool LoadFile(const char*name,void*out,size_t&size){if(!strcmp(name,"cbrecy00.msh")||!strcmp(name,"broken.msh")){const auto mesh=!strcmp(name,"broken.msh")?std::string(200,'x'):meshfixture::Sample();size=mesh.size();if(!out){++meshReads;return false;}memcpy(out,mesh.data(),size);return true;}
+    if(const auto dependency=iconDependencies.find(name);dependency!=iconDependencies.end()){
+        size=dependency->second.size();if(!out)return false;memcpy(out,dependency->second.data(),size);return true;}
     const auto bytes=!strcmp(name,"sprite.stb")?TestSprites()+TestSprite("gmitsmin","ir_cann",0,64,32,32)+TestSprite("gproxmin","ir_cann",32,64,32,32)+TestSprite("gion","sr_cann",0,64,32,32):catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
 std::string Clean(const char*n){return n&&n[0]=='|'?n+1:n?n:"";}
 static int activations=0,deactivations=0,rootActivations=0,leafActivations=0;
@@ -84,6 +87,30 @@ std::vector<std::string> KfRowControls(int i){std::vector<std::string> out={"Vrv
     for(int k=0;k<vrv::gameprefs::kEDITOR_STEPS;++k)out.push_back("VrvKillfeedSettings.Step"+std::to_string(vrv::gameprefs::EditorStepCode(i,k)));return out;}
 int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[1]);catalog=std::string(std::istreambuf_iterator<char>(in),{});}
     testProfile=fs::temp_directory_path()/("VRV-killfeed-host-"+std::to_string(_getpid()));fs::create_directories(testProfile);
+    {
+        const auto mesh=meshfixture::Sample();
+        const auto dds=[](uint8_t red) {
+            vrv::crosshair::Picture texture;
+            texture.w=texture.h=1;texture.rgba={red,60,90,255};
+            return vrv::meshicon::Dds(texture);
+        };
+        iconDependencies["body.material"]="[texture]\ndiffuse = fixture.dds\n";
+        iconDependencies["fixture.dds"]=dds(255);
+        std::string cold,warm,changed,replaced;
+        bool hit=false;
+        Check(MakeCachedMeshIcon(testProfile,"cache-test",mesh,cold,hit)&&!hit,"cold cache generates the mesh icon");
+        Check(MakeCachedMeshIcon(testProfile,"cache-test",mesh,warm,hit)&&hit&&warm==cold,"warm cache returns the original DDS bytes");
+        iconDependencies["fixture.dds"]=dds(10);
+        Check(MakeCachedMeshIcon(testProfile,"cache-test",mesh,changed,hit)&&!hit&&changed!=cold,
+            "a changed DDS invalidates an icon even when its mesh and material are unchanged");
+        iconDependencies["body.material"]="[texture]\ndiffuse = substitute.dds\n";
+        iconDependencies["substitute.dds"]=dds(255);
+        Check(MakeCachedMeshIcon(testProfile,"cache-test",mesh,replaced,hit)&&!hit&&replaced==cold,
+            "a material redirect invalidates the icon and uses the new diffuse texture");
+        Check(std::distance(fs::directory_iterator(testProfile/L"meshcache-v2"),fs::directory_iterator())==1,
+            "asset revisions replace one cache slot");
+        iconDependencies.clear();
+    }
     units[1].odf="ivscout";units[1].human=true;units[1].name="Owner";units[1].weapons[0]="gmini";units[3].odf="bolt";
     Begin();Check(S().started&&!S().settings.On(Enabled)&&!combat::Listening(),"default OFF registers no cosmetic subscribers");
     {   // T-639: one configuration per frame, made while the feed is empty. Rows
@@ -222,11 +249,8 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     reticleStyleReady=false;mockTime=19.8;Update();
     Check(mounts==loadedMounts&&sheetReads==loadedReads,"empty killfeed does not mount before the reticle style is ready");
     reticleStyleReady=true;stockWarmup=true;mockTime=19.85;Update();
-    Check(mounts==loadedMounts&&S().met.count("ibrecy")==1&&S().met.count("ibpgen")==0,
-        "the initial empty killfeed prepares one stock icon per tick");
-    mockTime=19.9;Update();
-    Check(mounts==loadedMounts&&S().met.count("ibpgen")==1,
-        "the next UI tick prepares the next stock icon without remounting");
+    Check(mounts==loadedMounts+1&&S().met.empty(),
+        "the empty feed mounts without preloading stock kinds absent from the mission");
     stockWarmup=false;mockTime=19.95;Update();
     Check(mounts==loadedMounts+1&&sheetReads>loadedReads&&S().queue.rows.empty(),
         "the ready reticle style mounts once before the first combat row");
@@ -252,6 +276,7 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     ownEvent.killer.local=false;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer hides own outline on other actors");
     ownEvent.killer.local=true;S().signature.clear();Update();Check(active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer highlights a confirmed local kill");
     S().settings.Set(OwnHighlight,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"turning off own outline keeps the row but hides the border");
+    Check(mountedFiles.size()==1&&sheetReads==warmReads,"an outline-only setting reuses the already mounted icon and reticle DDS files");
     S().settings.Set(OwnHighlight,1);S().settings.Set(OwnOpacity,0);S().dirty=true;Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"own outline opacity zero is respected by the actual renderer");
     S().settings.Set(OwnOpacity,100);S().dirty=true;Update();Check(active.count("VrvKillfeed.R0P3.OwnLeft"),"own outline can be restored without another kill");
     ownEvent.suicide=true;S().signature.clear();Update();Check(!active.count("VrvKillfeed.R0P3.OwnLeft"),"production renderer excludes self kills from own-frag highlight");
@@ -461,12 +486,16 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         // As a kind appears: ready before its first kill, and made part of the configuration while the feed is empty.
         Reset();mockTime+=2;Update();const int quiet=mounts;meshReads=0;
         units[9]=Unit{};units[9].odf="cbrecy";units[9].building=true;
-        OnObject(9,true);const int met=S().icons.Find("craft.cbrecy");Check(met&&meshReads==1,"a team's new kind is drawn as it appears");
-        units[10]=Unit{};units[10].odf="evturr";OnObject(10,true);Check(S().icons.Find("craft.evturr")!=0,"and its file found");
-        OnObject(9,true);Check(meshReads==1,"a kind is met once");
+        OnObject(9,true);OnObject(9,true);
+        units[10]=Unit{};units[10].odf="evturr";OnObject(10,true);
+        Check(meshReads==0&&!S().icons.Find("craft.cbrecy")&&!S().icons.Find("craft.evturr"),
+            "new objects and repeated callbacks do not load or rasterize icons during simulation");
         units[11]=Unit{};units[11].odf="ebnone";units[11].team=0;OnObject(11,true);Check(!S().met.count("ebnone"),"a neutral object is not");
         mockNetwork=true;units[11].team=2;OnObject(11,true);Check(!S().met.count("ebnone"),"nor anything in a network game, whose feed has only the local death");mockNetwork=false;units[11].team=0;
-        const double appeared=mockTime;Update();Check(mounts==quiet,"the configuration waits until the kinds stop coming");
+        const double appeared=mockTime;Update();const int met=S().icons.Find("craft.cbrecy");
+        Check(met&&meshReads==1&&!S().icons.Find("craft.evturr"),"one encountered kind gets its icon on the first idle UI tick");
+        Update();Check(S().icons.Find("craft.evturr")&&meshReads==1,"the next kind is resolved on the next tick without revisiting the first");
+        Check(mounts==quiet,"the configuration waits until the kinds stop coming");
         mockTime=appeared+1.2;Update();Check(mounts==quiet+1&&mountedFiles.count("vrv_kfm_cbrecy00.dds")&&mounted.find("vrv_kfm_cbrecy00.tga")!=std::string::npos&&mounted.find("icon_evturr.tga")!=std::string::npos,"the empty feed then takes them all in, once");
         const int taken=mounts;mockTime+=.1;combat::Publish(Event(4705),9,1);mockTime+=.1;Update();Check(mounts==taken&&S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==met&&active.count("VrvKillfeed.R0P3.V"+std::to_string(met))!=0,"so its first kill builds nothing");
     }
@@ -518,6 +547,15 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         }
         mockHudScale=1;
     }
+    auto retryLayout=S().layout;
+    retryLayout.icon=160;
+    retryLayout.rowHeight=164;
+    const auto retryTexture=DeathTexture(retryLayout);
+    Check(!S().deathTextures.count(retryTexture),"the failure fixture requests a new death texture size");
+    S().dirty=true;mountFails=true;
+    Check(!BuildHud(retryLayout,{})&&mountedFiles.count(retryTexture),"the failed mount attempted the new death texture");
+    S().dirty=true;mountFails=false;
+    Check(BuildHud(retryLayout,{})&&mountedFiles.count(retryTexture),"the next successful mount resends the unavailable death texture");
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();
     Check(fs::equivalent(resolvedProfile.parent_path(),fs::temp_directory_path())&&!fs::is_symlink(resolvedProfile)&&resolvedProfile.filename().wstring().find(L"VRV-killfeed-host-")==0,"cleanup remains in allocated test root");fs::remove_all(resolvedProfile);
     std::printf("PASS: %d production Killfeed host checks\n",checks);

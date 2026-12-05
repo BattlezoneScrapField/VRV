@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "EngineCommandInput.h"
+#include "EngineRigApproach.h"
 #include "SatelliteRtsHost.h"
 #include "GamePrefs.h"
 #include "CommandMarker.h"
@@ -85,6 +86,10 @@ static bool GetAllGameObjectHandles(size_t &count,Handle *out){
 }
 static double NowSeconds(){return timeNow;}
 static void VrvLog(const char*,...){}
+// The production overlay renderer verifies unit icon files exist in VFS before
+// calling the native texture loader; the fixture has no icon files, so every
+// lookup misses and the loader is never invoked on the mock image.
+static bool DoesFileExist(const char*){return false;}
 static float TerrainFindFloor(float,float);
 static void NativeApplySelection(unsigned char*,const int*,int);
 static bool IsSelected(int);
@@ -721,6 +726,24 @@ int main(){
     vrv::marker::submitted.clear();
     RenderWaypointOverlays();
     Check(hasColor(0.24f,0.92f,1.0f),"selecting a follower highlights its target without a Follow path");
+    nativeOrders[31]={CMD_DEPLOY,32,{}};
+    PublishOverlayState(direct,1);
+    Check(overlayPath(UNIT_UTILITY,80,85),"a targeted builder deployment publishes the actual target");
+    objects.erase(32);
+    PublishOverlayState(direct,1);
+    Check(!std::any_of(Host().overlayPaths,Host().overlayPaths+Host().overlayCount,
+        [](const OverlayUnitPath& path){return path.unit==31;}) &&
+        !std::any_of(Host().orderCues.begin(),Host().orderCues.end(),
+        [](const OrderCue& cue){return cue.unit==31;}),
+        "a deleted builder target leaves no route or ring at a stale position");
+    objects[10].cls="CLASS_SCAVENGER";
+    nativeOrders[10]={CMD_GO,0,{110,0,120}};
+    objects.erase(30);
+    PublishOverlayState(WaypointPlanner{},1);
+    Check(overlayPath(UNIT_SCAVENGER,110,120) &&
+        !std::any_of(Host().orderCues.begin(),Host().orderCues.end(),
+        [](const OrderCue& cue){return cue.kind==OrderCue::Pool && cue.unit==10;}),
+        "a removed pool cannot hide the scavenger's new ground route or retain its pool ring");
     // Negative BZCC handles (signed int32 with high tag bit set) must work identically
     // to positive handles for group routes, native CMD_FORMATION wingmen, and dual builders.
     Reset(image);

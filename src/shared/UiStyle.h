@@ -117,6 +117,31 @@ inline std::string FlatBackground(int red,int green,int blue) {
 inline std::string ThemeShadeBackground() {
     return FlatBackground(kTHEME_RED*kSHADE_PERCENT/100,kTHEME_GREEN*kSHADE_PERCENT/100,kTHEME_BLUE*kSHADE_PERCENT/100);
 }
+// Public 2.0.185 requests these names in the native unit UI. Supply the
+// installed base icon for variants that lack their own and use the mobile
+// scavenger's icon when the deployed form has none.
+template<class Exists,class Read>
+size_t ProjectUnitIconAliases(std::map<std::string,std::string>& files,Exists exists,Read read) {
+    constexpr const char* aliases[][2]={
+        {"ivturr_vsr","ivturr"}, {"ivscav_vsr","ivscav"},
+        {"fvturr_vsr","fvturr"}, {"fvscout_vsr","fvscout"}, {"fvtank_vsr","fvtank"},
+        {"fvscav_vsr","fvscav"}, {"fvcons_vsr","fvcons"}, {"fvsent_vsr","fvsent"},
+        {"ibscav","ivscav"}, {"fbscav","fvscav"}, {"ibscav_vsr","ibscav"}, {"fbscav_vsr","fbscav"}
+    };
+    size_t added=0;
+    for(const auto& alias:aliases) {
+        const auto target=std::string("icon_")+alias[0];
+        const auto dds=target+".dds",tga=target+".tga";
+        if(files.count(dds)||files.count(tga)||exists(dds)||exists(tga))continue;
+        const auto source=std::string("icon_")+alias[1]+".dds";
+        const auto staged=files.find(source);
+        auto bytes=staged==files.end()?read(source):staged->second;
+        if(bytes.size()<128||bytes.size()>1024U*1024U||bytes.compare(0,4,"DDS ")!=0)continue;
+        files.emplace(dds,std::move(bytes));
+        ++added;
+    }
+    return added;
+}
 template<class Read> inline void ProjectFiles(std::map<std::string,std::string>& files,const std::string& manifest,Read read,const std::string& extrasSettings={}) {
     size_t begin=0,count=0;
     while(begin<manifest.size()) {

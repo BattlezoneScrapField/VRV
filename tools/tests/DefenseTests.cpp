@@ -106,7 +106,7 @@ static void GetPosition(Handle h,Vector &v) {++positionReads;v=objects[h].pos; }
 static bool IsAround(Handle h) { return h>0 && h<4096 && objects[h].team!=0; }
 static bool IsAlive2(Handle h) { return IsAround(h); }
 static bool IsBuilding(Handle h) { return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")||!strcmp(objects[h].cls,"CLASS_ARMORY")); }
-static bool IsCraftButNotPerson(Handle h) {return IsAround(h) && !IsBuilding(h) && (!objects[h].cls || strcmp(objects[h].cls,"CLASS_DEPOSIT")) && (!objects[h].cls || strcmp(objects[h].cls,"CLASS_SCRAP"));}
+static bool IsCraftButNotPerson(Handle h) {return IsAround(h) && !IsBuilding(h) && (!objects[h].cls || (strcmp(objects[h].cls,"CLASS_DEPOSIT") && strcmp(objects[h].cls,"CLASS_SCRAP") && strcmp(objects[h].cls,"CLASS_PERSON")));}
 static bool IsPowerup(Handle h) {return objects[h].cls && (!strcmp(objects[h].cls,"CLASS_SCRAP") || !strncmp(objects[h].cls,"CLASS_POWERUP_",14));}
 static bool IsPowered(Handle h) { return IsBuilding(h) && !unpowered[h]; }
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
@@ -229,6 +229,7 @@ template<class T> static bool Read(T *p,int n) { return Read((void*)p,n*(int)siz
 #include "defense_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
 static void Reset(UnitDefense &d) {
+    vrv::pocket::Reset();
     memset(objectConfigs,0,sizeof(objectConfigs));collisionRadii.clear();collisionReads=0;
     reverseHandles=false;
     memset(targetOf,0,sizeof(targetOf));
@@ -1735,10 +1736,11 @@ int main() {
     d.m_Turn+=10; d.UpdateTurret(0,10);
     Check(d.m_Turret[0].job==TURRET_BASE_MOVING&&objects[2].cmd==CMD_GO,
         "a deployed turret pushed off its place drives back");
-    // Deployed turrets obey the global repair threshold when Defend is given,
-    // retain their reserved station and return after recovery.
+    // Deployed turrets obey the global repair threshold when Defend is given
+    // once pocket service charges are exhausted, retain their reserved station
+    // and return after recovery.
     for(bool deployed:{false,true}) {
-        Reset(d);d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;objects[2].deployed=deployed;
+        Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;objects[2].deployed=deployed;
         bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
         Check(d.StartBaseTurret(2,60),"a hurt turret accepts Defend before resupply");
         Check(d.m_Turret[0].repairSpot==7 && d.m_Turret[0].repairDepot==1,
@@ -1755,20 +1757,21 @@ int main() {
         Check(objects[2].cmd==CMD_GO,"a repaired turret drives back to the reserved post");
     }
     {
-        Reset(d);d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;
+        Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;
         bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
         d.StartBaseTurret(2,60);d.m_Turn+=10;
         Goto(2,Vector(-500,0,500),0);d.UpdateTurret(0,10);
         Check(d.m_Turret[0].job==TURRET_NONE && objects[2].where.x==-500,"a manual GoTo interrupts the repair/return trip without being overwritten");
-        Reset(d);d.SetRepairRatio(0);unitHealth[2]=0.1f;objects[2].deployed=true;
+        Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0);unitHealth[2]=0.1f;objects[2].deployed=true;
         Check(d.StartBaseTurret(2,60) && d.m_Turret[0].repairSpot==0,"global repair Off also applies to deployed turrets");
-        Reset(d);d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;objects[2].deployed=true;
+        Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0.25f);unitHealth[2]=0.1f;objects[2].deployed=true;
         Check(d.StartBaseTurret(2,60) && d.m_Turret[0].repairSpot==0,"without a repair destination Defend retains a valid station");
     }
     // Damage after arrival must trigger the same repair/return trip as
-    // damage at the instant Defend was issued, at every supported TPS.
+    // damage at the instant Defend was issued, at every supported TPS,
+    // once pocket service charges are spent.
     for(int tps:{10,20,30,60}) for(int job:{TURRET_ON_STATION,TURRET_SECURE_ON_STATION,TURRET_BASE_ON_STATION,TURRET_RING_ON_STATION}) {
-        Reset(d);d.m_TPS=tps;d.SetRepairRatio(0.25f);
+        Reset(d);vrv::pocket::Of(2).charges=0;d.m_TPS=tps;d.SetRepairRatio(0.25f);
         Check(d.StartBaseTurret(2,60),"a healthy turret reserves a post before later damage");
         const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
         const int moving=job==TURRET_BASE_ON_STATION?TURRET_BASE_MOVING:job==TURRET_RING_ON_STATION?TURRET_RING_MOVING:
@@ -1803,7 +1806,7 @@ int main() {
         Check(d.m_Turret[0].job==job,"the repaired turret returns to station duty");
     }
     for(int cmd:{CMD_GO,CMD_DEFEND,CMD_FOLLOW}) {
-        Reset(d);d.SetRepairRatio(0.25f);d.StartBaseTurret(2,60);
+        Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0.25f);d.StartBaseTurret(2,60);
         const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
         objects[2].pos=post;objects[2].deployed=true;objects[2].cmd=CMD_NONE;d.m_Turret[0].job=TURRET_BASE_ON_STATION;
         bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
@@ -1811,13 +1814,13 @@ int main() {
         Check(d.m_Turret[0].job==TURRET_NONE && objects[2].cmd==cmd && !d.m_Turret[0].repairSpot,
             "a new manual order wins over station repair");
     }
-    Reset(d);d.SetRepairRatio(0);d.StartBaseTurret(2,60);unitHealth[2]=0.14f;
+    Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0);d.StartBaseTurret(2,60);unitHealth[2]=0.14f;
     objects[2].pos=Vector(d.m_Turret[0].x,0,d.m_Turret[0].z);objects[2].deployed=true;objects[2].cmd=CMD_NONE;
     d.m_Turret[0].job=TURRET_BASE_ON_STATION;
     bases[1][DLL_TEAM_SLOT_SERVICE]=7;objects[7].team=1;objects[7].cls="CLASS_SERVICE";objects[7].pos=Vector(0,0,-200);
     d.m_Turn+=10;d.UpdateTurret(0,10);
     Check(d.m_Turret[0].job==TURRET_BASE_ON_STATION && !d.m_Turret[0].repairSpot,"repair Off also keeps a damaged stationed turret on duty");
-    Reset(d);d.SetRepairRatio(0.25f);d.StartBaseTurret(2,60);
+    Reset(d);vrv::pocket::Of(2).charges=0;d.SetRepairRatio(0.25f);d.StartBaseTurret(2,60);
     {
         const Vector post(d.m_Turret[0].x,0,d.m_Turret[0].z);
         objects[2].pos=post;objects[2].deployed=true;objects[2].cmd=CMD_NONE;d.m_Turret[0].job=TURRET_BASE_ON_STATION;
@@ -2797,6 +2800,143 @@ int main() {
         objects[2].pos = Vector(-300.0f, 0.0f, 0.0f);
         Check(d.RelocateIdleTurret(2, 40) && d.m_Turret[0].job == TURRET_BASE_MOVING && objects[2].cmd == CMD_GO,
             "RelocateIdleTurret relocates a backline turret when a front post is more than 60 m away");
+    }
+    // Pilot-last priority across UnitDefense & AiDispatch: pilots are ALWAYS lowest priority.
+    {
+        Reset(d);
+        // 1. RetaliationTarget ignores CLASS_PERSON shooters so turrets never lock onto shooting pilots.
+        objects[2].pos = Vector(0.0f, 0.0f, 0.0f);
+        objects[2].deployed = true;
+        objects[2].weaponRange = 200.0f;
+        objects[2].cmd = CMD_NONE;
+        objects[10].team = 2; objects[10].pos = Vector(40.0f, 0.0f, 0.0f); objects[10].cls = "CLASS_PERSON";
+        objects[11].team = 2; objects[11].pos = Vector(120.0f, 0.0f, 0.0f); objects[11].cls = "CLASS_SCAVENGER";
+        objects[12].team = 2; objects[12].pos = Vector(140.0f, 0.0f, 0.0f); objects[12].cls = "CLASS_WINGMAN";
+        d.m_Turret[0].h = 2; d.m_Turret[0].job = TURRET_ON_STATION;
+        d.m_NumTurrets = 1;
+        d.m_TurretRetaliation.clear();
+        d.m_Turn = 100;
+        gameTime = 10.0f;
+        shotAt[2] = 9.5f;
+        shooterOf[2] = 10; // enemy pilot shoots the turret
+        Check(d.RetaliationTarget(0, 10) == 0,
+            "RetaliationTarget ignores enemy pilot (CLASS_PERSON) shooters");
+
+        // 2. StationFire immediately preempts a locked pilot with a NonCombat scavenger or Combat unit.
+        targetOf[2] = 10; // turret currently aimed at enemy pilot
+        d.m_Turret[0].fight = 10;
+        d.m_Turret[0].fightStarted = d.m_Turn;
+        d.m_NumFoes = 0; d.m_NumGuns = 0;
+        d.m_NumSoft = 1; d.m_Soft[0] = { 11, 2, objects[11].pos };
+        d.StationFire(0, 10);
+        Check(targetOf[2] == 11 && d.m_Turret[0].fight == 11,
+            "StationFire immediately preempts a locked pilot when a NonCombat enemy is in range");
+        d.m_NumFoes = 1; d.m_Foe[0] = { 12, 2, objects[12].pos, false };
+        d.StationFire(0, 10);
+        Check(targetOf[2] == 12 && d.m_Turret[0].fight == 12,
+            "StationFire preempts NonCombat target when a Combat enemy enters range");
+
+        // 3. ClearMoveTarget demotes Preferred/current pilot below non-pilot enemies, falling back only if alone.
+        objects[1].team = 1; objects[1].pos = Vector(0.0f, 0.0f, 0.0f); objects[1].cmd = CMD_GO; objects[1].weaponRange = 200.0f;
+        targetOf[1] = 10;
+        d.m_ScanTurn = d.m_Turn;
+        Check(d.ClearMoveTarget(1, 10) == 11 || d.ClearMoveTarget(1, 10) == 12,
+            "ClearMoveTarget skips Preferred/current pilot when non-pilot enemies have clear lanes");
+        d.m_NumFoes = 0; d.m_NumSoft = 0; d.m_NumGuns = 0;
+        Check(d.ClearMoveTarget(1, 10) == 10,
+            "ClearMoveTarget falls back to pilot only when zero non-pilot enemies are available");
+
+        // 4. AiDispatch::TurretUnderFire prefers non-pilot enemy over a CLASS_PERSON shooter.
+        AiDispatch pilotCpu;
+        pilotCpu.m_NumUnits = 1; pilotCpu.m_Unit[0] = 2; pilotCpu.m_UnitTeam[0] = 1;
+        pilotCpu.m_TurretFight[0] = 0; pilotCpu.m_TurretShot[0] = 0.0f; pilotCpu.m_TurretGoalSet[0] = 0;
+        objects[2].cmd = CMD_GO; objects[2].deployed = false;
+        shotAt[2] = 11.0f; shooterOf[2] = 10; // pilot shot turret
+        objects[12].pos = Vector(90.0f, 0.0f, 0.0f); // enemy tank inside stop range
+        nearestFoe = 12;
+        Check(pilotCpu.TurretUnderFire(0, 10) && pilotCpu.m_TurretFight[0] == 12 && objects[2].who == 12,
+            "AiDispatch::TurretUnderFire engages nearby non-pilot enemy over shooting pilot");
+        // If already fighting a pilot, entering non-pilot immediately preempts it.
+        pilotCpu.m_TurretFight[0] = 10; objects[2].cmd = CMD_ATTACK; objects[2].who = 10;
+        Check(pilotCpu.TurretUnderFire(0, 10) && pilotCpu.m_TurretFight[0] == 12 && objects[2].who == 12,
+            "AiDispatch::TurretUnderFire preempts locked pilot fight when non-pilot enters reach");
+    }
+    // Pocket Service Pod hold-ground rules for turrets (managed & free-deployed):
+    // while charges > 0, turrets at critical HP or empty ammo stay in place waiting
+    // for pocket cooldown / hit-block; once charges == 0 they drive to repair/reload.
+    {
+        Reset(d);
+        d.SetRepairRatio(0.25f);
+        bases[1][DLL_TEAM_SLOT_SERVICE] = 7;
+        objects[7].team = 1; objects[7].cls = "CLASS_SERVICE"; objects[7].pos = Vector(0, 0, -200);
+        // 1. PlaceBaseTurret: hurt turret WITH pocket charges goes to its Defend post, not the service bay.
+        unitHealth[2] = 0.10f;
+        vrv::pocket::Of(2).charges = 1;
+        vrv::pocket::Of(2).cooldown = 45.0; // on cooldown: must still hold / take post, not drive to bay
+        Check(d.StartBaseTurret(2, 60) && d.m_Turret[0].repairSpot == 0 && d.m_Turret[0].job == TURRET_BASE_MOVING,
+            "turret with pocket charges on cooldown takes Defend post instead of driving to service bay");
+
+        // 2. UpdateTurret: stationed turret at critical HP or dry ammo stays deployed while charges > 0.
+        const Vector post(d.m_Turret[0].x, 0, d.m_Turret[0].z);
+        objects[2].pos = post; objects[2].deployed = true; objects[2].cmd = CMD_NONE;
+        d.m_Turret[0].job = TURRET_BASE_ON_STATION;
+        unitHealth[2] = 0.10f; unitMaxAmmo[2] = 1000; unitAmmo[2] = 0.0f;
+        d.m_Turn += 20;
+        d.UpdateTurret(0, 10);
+        Check(d.m_Turret[0].job == TURRET_BASE_ON_STATION && d.m_Turret[0].repairSpot == 0 && objects[2].deployed,
+            "stationed turret with pocket charges stays deployed at critical HP/ammo waiting for pocket CD");
+        // Once charges drop to 0, it immediately packs up and drives to the service bay.
+        vrv::pocket::Of(2).charges = 0;
+        d.m_Turn += 20;
+        d.UpdateTurret(0, 10);
+        Check(d.m_Turret[0].repairSpot == 7 && d.m_Turret[0].job == TURRET_BASE_MOVING && objects[2].cmd == CMD_GO,
+            "stationed turret drives to service bay once pocket charges reach 0");
+
+        // 3. Free manually-deployed turret: holds ground with pocket charges, repairs when charges == 0.
+        Reset(d);
+        d.SetRepairRatio(0.25f);
+        bases[1][DLL_TEAM_SLOT_SERVICE] = 7;
+        objects[7].team = 1; objects[7].cls = "CLASS_SERVICE"; objects[7].pos = Vector(0, 0, -200);
+        objects[2].pos = Vector(150, 0, 50); objects[2].deployed = true; objects[2].cmd = CMD_NONE;
+        d.m_Turret[0].job = TURRET_NONE;
+        unitHealth[2] = 0.12f;
+        vrv::pocket::Of(2).charges = 2;
+        d.m_Turn += 20;
+        d.UpdateFreeTurretReload(0, 10);
+        Check(objects[2].cmd == CMD_NONE && (d.m_TurretRetaliation.empty() || d.m_TurretRetaliation[0].reloadState == 0),
+            "free deployed turret with pocket charges stays in place at critical HP");
+        vrv::pocket::Of(2).charges = 0;
+        d.m_Turn += 20;
+        d.UpdateFreeTurretReload(0, 10);
+        Check(objects[2].cmd == CMD_GO && !d.m_TurretRetaliation.empty() && d.m_TurretRetaliation[0].reloadSpot == 7,
+            "free deployed turret with 0 pocket charges drives to service bay for critical HP repair");
+    }
+    // Guardian/turret sitting inside a Recycler/Matriarch roof collision mesh (terrain 14):
+    // Defend must route it out to its perimeter post instead of stalling on the pad.
+    {
+        Reset(d);
+        terrain = 14; // 14 m roof collision mesh over recycler at (0,0), radius 18 m.
+        objects[3].pos = Vector(0, 0, 0);
+        objects[2].pos = Vector(2.0f, 1.0f, 2.0f); // parked under Matriarch canopy at floor height
+        unitHealth[2] = 0.55f;
+        Check(d.StartBaseTurret(2, 60) && d.m_Turret[0].job == TURRET_BASE_MOVING && objects[2].cmd == CMD_GO,
+            "Guardian parked inside Matriarch canopy leaves pad on Defend instead of stalling");
+
+        Reset(d);
+        terrain = 14;
+        objects[3].pos = Vector(0, 0, 0);
+        objects[2].pos = Vector(0.0f, 14.0f, 0.0f); // GetPosition reported on roof mesh
+        unitHealth[2] = 0.55f;
+        Check(d.StartBaseTurret(2, 60) && d.m_Turret[0].job == TURRET_BASE_MOVING && objects[2].cmd == CMD_GO,
+            "Guardian with roof-height position on Matriarch leaves pad on Defend");
+
+        // Real 60 m-radius, 80 m-high mesa (terrain 15) must NOT be treated as a building roof.
+        Reset(d);
+        terrain = 15;
+        objects[3].pos = Vector(0, 80.0f, 0);
+        objects[2].pos = Vector(0, 80.0f, 0);
+        Check(!DefenseTravelGround(BuildingExitStart(objects[2].pos, Vector(200, 0, 0), &objects[3].pos), Vector(200, 0, 0)),
+            "real 80 m mesa cliff is still rejected by BuildingExitStart + DefenseTravelGround");
     }
     TestHeavyMoveFire(d,view);
 	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);

@@ -1,4 +1,5 @@
 #include "WorkshopBootstrap.h"
+#include "FrameGuard.h"
 #include "ClassicWrecks.h"
 #include "GamePrefs.h"
 #include "ClassicAudioHost.h"
@@ -148,14 +149,19 @@ std::string ReadResource(const std::string& name)
     if(!text.empty() && text.back()=='\0') text.pop_back();
     return text;
 }
-std::string ReadRadioResource(const std::string& name)
+std::string ReadBinaryResource(const std::string& name,size_t maximum)
 {
     if(!DoesFileExist(name.c_str())) return {};
     size_t length=0; LoadFile(name.c_str(),nullptr,length);
-    if(!length || length>vrv::runtime::MaxFileBytes) return {};
+    if(!length || length>maximum) return {};
     std::string bytes(length,'\0');
-    if(!LoadFile(name.c_str(),&bytes[0],length)) return {};
+    if(!LoadFile(name.c_str(),&bytes[0],length)||length>bytes.size()) return {};
     bytes.resize(length);
+    return bytes;
+}
+std::string ReadRadioResource(const std::string& name)
+{
+    auto bytes=ReadBinaryResource(name,vrv::runtime::MaxFileBytes);
     // LoadFile may include a terminator; RIFF carries its exact binary length.
     if(bytes.size()>=8 && bytes.substr(0,4)=="RIFF") {
         unsigned size=0; for(int i=0;i<4;++i) size|=static_cast<unsigned char>(bytes[4+i])<<(8*i);
@@ -192,7 +198,7 @@ void RewriteOwnedFile(const std::filesystem::path& path,const std::string& text)
     BY_HANDLE_FILE_INFORMATION info={};LARGE_INTEGER zero={};DWORD written=0;
     const bool ok=GetFileInformationByHandle(file,&info) && !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) &&
         SetFilePointerEx(file,zero,nullptr,FILE_BEGIN) && SetEndOfFile(file) &&
-        ::WriteFile(file,text.data(),static_cast<DWORD>(text.size()),&written,nullptr) && written==text.size() && FlushFileBuffers(file);
+        ::WriteFile(file,text.data(),static_cast<DWORD>(text.size()),&written,nullptr) && written==text.size();
     CloseHandle(file);
     if(!ok) throw std::runtime_error("cannot update owned runtime file");
 }
@@ -901,6 +907,22 @@ void FollowTargetView()
     }
 }
 
+// T-1066: a presentation rebuild writes files and mounts a stream, which the
+// customer's log charged 187-297 ms whatever the payload, and it must never add
+// that to a frame that is already late. While the guard holds, the caller keeps
+// its previous resources and retries after the frames recover; the message is
+// rate limited so a long collapse does not fill the log.
+static bool PresentationHeld(const char* family)
+{
+    if(!vrv::perf::Slow()) return false;
+    static unsigned long long next=0;
+    const unsigned long long now=GetTickCount64();
+    if(now>=next) {
+        next=now+2000;
+        VrvLog("Presentation (%s): waits for the game's frames to recover (%u ms)",family,vrv::perf::FrameMs());
+    }
+    return true;
+}
 static std::string PresentationMount(const std::string& stream,const std::string& folder,const std::string& previous,bool retainPrevious)
 {
     std::string mount="ConfigureFileSystem() { ";
@@ -911,6 +933,9 @@ static std::string PresentationMount(const std::string& stream,const std::string
 }
 static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,const std::map<std::string,std::string>& Files,const std::string& Cfg,int Generation,bool retainPrevious=false)
 {
+    // The family's first stream is always made, so the panel appears even on a
+    // machine that never recovers; only the later rebuilds wait.
+    if(!owner.sessions.empty() && PresentationHeld(family)) return false;
     if(!activeRuntimeSession) return false;
     try {
         const std::string stream=std::string("vrv_")+family+std::to_string(Generation);
@@ -937,7 +962,9 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
 // and Session-* folders per match (T-1028).
 static bool MountAccumulatingFiles(HitmarkerStream& owner,const char* family,const std::map<std::string,std::string>& Files,const std::string& Cfg)
 {
+    if(!owner.sessions.empty() && PresentationHeld(family)) return false;
     if(!activeRuntimeSession) return false;
+    const auto started = GetTickCount64();
     try {
         const std::string stream=std::string("vrv_")+family;
         std::vector<std::string> names;
@@ -960,10 +987,17 @@ static bool MountAccumulatingFiles(HitmarkerStream& owner,const char* family,con
             }
         }
         auto& session=*owner.sessions.front();
+        const auto written = GetTickCount64();
         ExecMount(PresentationMount(stream,session.Path().filename().string(),owner.stream,false));
         owner.stream=stream;
+        const auto indexed = GetTickCount64();
         if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new presentation file is not found");
         IFace_ExecScaled(Cfg.c_str(),false);
+        const auto finished = GetTickCount64();
+        if(finished - started >= 50) {
+            VrvLog("Presentation (%s): %zu files, %llu ms write, %llu ms index, %llu ms UI execution",
+                family, Files.size(), written - started, indexed - written, finished - indexed);
+        }
         return true;
     } catch(const std::exception& error) {
         VrvLog("Presentation (%s): the files could not be mounted (%s)",family,error.what());
@@ -973,6 +1007,7 @@ static bool MountAccumulatingFiles(HitmarkerStream& owner,const char* family,con
 bool MountHitmarkerFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int){return MountAccumulatingFiles(hitmarkers,"hitmarkers",files,cfg);}
 bool MountHitmarkerSound(const std::string& bytes,std::string& name)
 {
+    if(!hitmarkerSounds.sessions.empty() && PresentationHeld("hitsounds")) return false;
     if(!activeRuntimeSession||bytes.empty()||hitmarkerSoundCount>=2048||bytes.size()>64*1024*1024-hitmarkerSoundBytes)return false;
     try {
         if(hitmarkerSounds.sessions.empty()) {
@@ -1340,13 +1375,6 @@ bool PrepareWorkshopRuntimeData()
             // runtime stream so MortarLadder::Deploy never fails on addon mount timing.
             projected.emplace(vrv::mortarladder::kCfg,vrv::mortarladder::MarkCfg(scale));
             projected.emplace(vrv::mortarladder::kMarkImage,vrv::mortarladder::MarkTga());
-            // The hitmarker (Hitmarker.h): its window and frames for the
-            // player's settings and the reticle this mission draws. Off by
-            // default, the files are there all the same (the settings page
-            // turns it on without a restart).
-            const int hitReticle=vrv::hitmarker::ReticleHalfUnits(vrv::hitmarker::ReticlePercent());
-            for(auto& file:vrv::hitmarker::Files(vrv::hitmarker::SettingsFromProfile(),scale,hitReticle)) projected.emplace(std::move(file));
-            VrvLog("Native HUD: hitmarkers %s, a %d-unit reticle",vrv::hitmarker::SettingsFromProfile().enabled?"on":"off",hitReticle*2);
             VrvLog("Native HUD: jet and shield bands %s, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
                 ownBars?"by the HUD's own bars":"by the game's ring",view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
@@ -1354,6 +1382,10 @@ bool PrepareWorkshopRuntimeData()
         vrv::uistyle::ProjectFiles(projected,DoesFileExist("vrv_ui_files.list")?ReadResource("vrv_ui_files.list"):std::string(),
             [](const std::string& name){return vrv::uistyle::ReadOptional(name,[](const char* file,char* bytes,size_t& count){return LoadFile(file,bytes,count);});},
             std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
+        const auto unitIconAliases=vrv::uistyle::ProjectUnitIconAliases(projected,
+            [](const std::string& name){return DoesFileExist(name.c_str());},
+            [](const std::string& name){return ReadBinaryResource(name,1024U*1024U);});
+        if(unitIconAliases) VrvLog("Native HUD: %zu missing unit icons aliased from installed textures",unitIconAliases);
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         lap("ui");
         auto layouts=plans.valid()?plans.get():projectPlans();

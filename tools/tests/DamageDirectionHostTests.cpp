@@ -57,6 +57,10 @@ static void RemoveRenderObserver(RenderObserver fn){if(fixtureRenderCb==fn)fixtu
 }}
 static void VrvLog(const char*,...){}
 namespace vrv {namespace satrts {static bool IsSatelliteActive(){return satellite;}}}
+// T-1066: the slow-frame guard (FrameGuard.h) is stripped with the host's
+// includes, so the fixture drives the same entry point.
+static bool slowFrame=false;
+namespace vrv {namespace perf {static bool Slow(){return slowFrame;}}}
 static HMODULE FixtureModule(const wchar_t*){return reinterpret_cast<HMODULE>(fixtureImage);}
 static BOOL FixtureCounter(LARGE_INTEGER* value){value->QuadPart=renderMicros;return TRUE;}
 static BOOL FixtureFrequency(LARGE_INTEGER* value){value->QuadPart=1000000;return TRUE;}
@@ -140,7 +144,7 @@ int main() {
     CHECK(!std::memcmp(fixtureImage+FadeSites[1].rva,FadeSites[1].call.data(),5));
     std::memcpy(fixtureImage+FadeSites[0].rva,FadeSites[0].call.data(),5);CHECK(adapter.Remove());
     Begin();CHECK(fixtureReticleCb!=nullptr&&vrv::combat::fixtureRenderCb!=nullptr);
-    Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==static_cast<size_t>(1+3*EdgeCount*FadeLevels));CHECK(!Lit(Top));
+    Update();CHECK(ReplacesNativeFlash());CHECK(mounted.size()==static_cast<size_t>(1+3*EdgeCount));CHECK(!Lit(Top));
     CheckStrength();
     Hit();CHECK(Lit(Top)&&!Lit(Right)&&!Lit(Bottom)&&!Lit(Left));
     CHECK(AimLit(Top)&&!AimLit(Right)&&!AimLit(Bottom)&&!AimLit(Left));
@@ -217,7 +221,7 @@ int main() {
     CHECK(!Lit(Top)&&visible.count(S().maskRoot+"T")!=0);
     const int beforeResize=mounts;viewportRight=1330;viewportBottom=740;Update();
     CHECK(mounts==beforeResize+1&&S().viewportWidth==1280&&S().viewportHeight==720);
-    CHECK(mounted.size()==static_cast<size_t>(1+3*EdgeCount*FadeLevels)&&mounted.count("VrvDamageAim"+std::to_string(S().generation)+"T_0.dds")==1);
+    CHECK(mounted.size()==static_cast<size_t>(1+3*EdgeCount)&&mounted.count("VrvDamageAim"+std::to_string(S().generation)+"T.dds")==1);
     CHECK(mounted.at("vrv_damage_direction"+std::to_string(S().generation)+".cfg").find("Size(640,90)")!=std::string::npos);
     viewportRight=1970;viewportBottom=1100;
     // Every switch independently owns its layer, including the aim-only case.
@@ -256,6 +260,22 @@ int main() {
         Update();CHECK(!Lit(Top)&&!ReplacesNativeFlash());
         Hit();CHECK(!Lit(Top));
         vrv::hostpolicy::ResetSession();
+        Release();
+    }
+    // T-1066: a rebuild the slow-frame guard holds back is not a failure; the
+    // mounted set stays and the rebuild happens after the frames recover.
+    {
+        Begin();Update();Hit();
+        CHECK(S().ready&&!S().failed);
+        const int before=mounts;
+        Settings changed;changed.icons=S().settings.icons?0:1;
+        SetSettings(changed);
+        slowFrame=true;Update();
+        CHECK(S().ready&&!S().failed);
+        CHECK(mounts==before);
+        slowFrame=false;Update();
+        CHECK(S().ready&&!S().failed);
+        CHECK(mounts>before);
         Release();
     }
     CHECK(VirtualFree(fixtureImage,0,MEM_RELEASE));

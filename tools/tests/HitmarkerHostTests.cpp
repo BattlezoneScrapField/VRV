@@ -82,7 +82,6 @@ static void IFace_Activate(const char*name) {
 static void IFace_Deactivate(const char*name) {activeFrames.erase(name);}
 static void HideFrames(){activeFrames.clear();state.shown.clear();}
 bool PrepareStyle(const Style&);
-void Rebuild();
 static std::string mountedCfg;static bool mountFails=false;static int rebuilds=0;
 static bool MountHitmarkerFiles(const std::map<std::string,std::string>&files,const std::string&cfg,int){++rebuilds;mountedCfg=files.at(cfg);return !mountFails;}
 enum ObjectInfoType {Get_ODF,Get_Weapon0ODF,Get_Weapon1ODF,Get_Weapon2ODF,Get_Weapon3ODF,Get_Weapon4ODF};
@@ -124,7 +123,8 @@ static Settings SettingsFromProfile(){return fixtureProfile;}
 static void ResetEditor(){}
 static void (*drawCallback)()=nullptr;
 static void Vrv185SetReticleDrawCallback(void(*callback)()){drawCallback=callback;}
-[[maybe_unused]] static void ExecRuntimeCfg(const char*){}
+static int runtimeCfgCalls=0;
+static bool ExecRuntimeCfg(const char*){++runtimeCfgCalls;return true;}
 namespace vrv {namespace profile {[[maybe_unused]] static std::wstring Folder(){return L"";}}}
 void ObserveDamage(int Owner,int Victim,long HpBefore,long MaxHp,float Value,int Source=0);
 namespace vrv { namespace satrts {static bool IsSatelliteActive() {return false;} } }
@@ -314,7 +314,14 @@ int main() {
     Check(!state.previewPinned&&!state.previewing&&state.renderedSide==BoxSideUnits(state.settings,state.reticleHalf,state.scale),"real damage exits preview presentation and restores natural gameplay geometry");
     Reset();state.settings.profiles.categories[Rocket].custom=true;
     state.settings.profiles.categories[Rocket].style.size=150;
+    state.settings.profiles.categories[Gun]=state.settings.profiles.categories[Rocket];
+    const int beforeWarm=rebuilds;
     WarmStyles();const int warmedBuilds=rebuilds;
+    Check(warmedBuilds==beforeWarm+1 && state.styleCache.size()==2,
+        "default and distinct weapon styles share one native mount");
+    Check(mountedCfg.find("CreateControl(\"VrvHitmark1\"")!=std::string::npos &&
+        mountedCfg.find("CreateControl(\"VrvHitmark2\"")!=std::string::npos,
+        "the single config creates both original controls");
     const std::string gunRoot=state.root;
     const Style rocketStyle=state.settings.profiles.categories[Rocket].style;
     Check(PrepareStyle(rocketStyle)&&state.root!=gunRoot,"configured rocket has its own preloaded controls");

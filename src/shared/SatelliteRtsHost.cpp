@@ -9,6 +9,7 @@
 #include "EngineEvents.h"
 #include "EngineCommandMarker.h"
 #include "EngineMessages.h"
+#include "EngineRigApproach.h"
 #include "GamePrefs.h"
 #include "GotoMarker.h"
 #include "ProfilePath.h"
@@ -278,6 +279,7 @@ struct OverlayUnitPath {
     int          unit      = 0;
     int          count     = 0;
     UnitRole     role      = UNIT_COMBAT;
+    bool         isTurret  = false;
     bool         direct    = false;
     PathKind     kind      = PathNormal;
     WaypointNode nodes[16] = {};
@@ -306,6 +308,7 @@ struct OrderCue {
     Kind kind;
     UnitRole role = UNIT_COMBAT;
     Vec3 pos{}; // Build: the site when no target handle names it
+    bool isTurret = false;
 };
 
 struct RuntimeHostState {
@@ -1999,9 +2002,10 @@ __declspec(noinline) float PathTerrainCell(const void *fn, int gx, int gz) {
 }
 
 float PathTerrainHeight(const unsigned char *image, float x, float z) {
+    static const unsigned char *const liveExeImage = reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
     static const unsigned char *checkedImage = nullptr;
     static bool directOk = false;
-    if (image && image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr))) {
+    if (image && image == liveExeImage) {
         if (checkedImage != image) {
             constexpr unsigned char sig[] = { 0x56, 0x57, 0x8b, 0xf2, 0x8b, 0xf9, 0xe8 };
             directOk = vrv::messages::Readable(image + 0x27254d, sizeof(sig)) &&
@@ -2095,12 +2099,13 @@ struct PathLook {
     int endColour = 0, endAlpha = 85;
     int targetEnd = 0, targetEndColour = 0;
     int movePaths = 1, attackPaths = 1, queuedPaths = 1;
-    int combat = 1, service = 1, scav = 1, builders = 1;
+    int combat = 1, turrets = 1, service = 1, scav = 1, builders = 1;
     int buildPaths = 1, poolPaths = 1;
     int rings = 2, attackRing = 1, followRing = 1, buildRing = 1, poolRing = 1, scavRing = 1;
     int ringStyle = 0, ringThick = 100, ringAnim = 0;
     int ringColour = 0, attackRingColour = 0, ringAlpha = 100, ringIdleAlpha = 100, ringSize = 100, allies = 1;
-    int RuleFor(UnitRole role) const {
+    int RuleFor(UnitRole role, bool isTurret = false) const {
+        if(isTurret) return turrets;
         switch(role) {
         case UNIT_COMBAT:    return combat;
         case UNIT_SERVICE:   return service;
@@ -2109,7 +2114,7 @@ struct PathLook {
         default:             return 0;
         }
     }
-    bool Wants(UnitRole role) const { return RuleFor(role) != 0; }
+    bool Wants(UnitRole role, bool isTurret = false) const { return RuleFor(role, isTurret) != 0; }
 };
 
 PathLook ReadPathLook() {
@@ -2138,6 +2143,7 @@ PathLook ReadPathLook() {
     p.attackPaths     = pref("path.attack", 1.0f) > 0.5f;
     p.queuedPaths     = pref("path.queued", 1.0f) > 0.5f;
     p.combat          = rule("path.combat", 1.0f);
+    p.turrets         = rule("path.turrets", 1.0f);
     p.service         = rule("path.service", 1.0f);
     p.scav            = rule("path.scav", 1.0f);
     p.builders        = rule("path.builders", 1.0f);
@@ -2338,7 +2344,9 @@ void __cdecl RenderWaypointOverlays() {
     }
     if (vrv::marker::whiteSprite < 0 || vrv::marker::whiteSprite >= spriteCount) return;
     const auto *sprite = vrv::marker::markerImage + 0xa8b5ed0 + vrv::marker::whiteSprite * 48;
-    const bool liveMarker = vrv::marker::markerImage == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    static const unsigned char *const liveMarkerExe =
+        reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+    const bool liveMarker = vrv::marker::markerImage == liveMarkerExe;
     if (!liveMarker && !vrv::messages::Readable(sprite, 48)) return;
     const float u = (*reinterpret_cast<const float *>(sprite + 4) + *reinterpret_cast<const float *>(sprite + 20)) * 0.5f;
     const float v = (*reinterpret_cast<const float *>(sprite + 12) + *reinterpret_cast<const float *>(sprite + 28)) * 0.5f;
@@ -2346,47 +2354,164 @@ void __cdecl RenderWaypointOverlays() {
     const int texture    = *reinterpret_cast<const int *>(sprite);
     const unsigned flags = *reinterpret_cast<const unsigned *>(sprite + 44);
 
-    vrv::marker::Mesh mesh;
+    static thread_local vrv::marker::Mesh mesh;
+    mesh.vertexCount = 0;
+    mesh.indexCount = 0;
     const int team = h.overlayTeam;
     const auto* image = h.image;
     if(team <= 0 || team != *reinterpret_cast<const int *>(image + kRvaLocalTeam)) return;
-    const PathLook pathLook = ReadPathLook();
-    {
-        vrv::marker::PulseStyle ps{};
-        ps.enabled    = QueryPref("pulse.on", 1.0f) > 0.5f;
-        ps.color      = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.color", 2.0f))), 0, 7);
-        ps.sizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.size", 100.0f))), 25, 300);
-        ps.alphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.alpha", 93.0f))), 10, 100);
-        ps.durationMs = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.ms", 640.0f))), 150, 2000);
-        vrv::marker::SetPulseStyle(ps);
+
+    struct CachedOverlayPrefs {
+        float (*reader)(const char *) = nullptr;
+        float rev = -1.0f;
+        PathLook pathLook{};
+        bool formMarksOn = false;
+        float formMarkRadius = 2.0f;
+        int formMarkStyle = 3;
+        float formCol[4] = { 0.20f, 1.0f, 0.30f, 1.0f };
+        bool formTargetsOn = true;
+        bool queuePaths = true;
+        bool directPaths = true;
+        vrv::radarroutes::Settings rset{};
+        vrv::gotomarker::Style g3d{};
+    };
+    static thread_local CachedOverlayPrefs prefCache;
+    const float liveRev = QueryPref("vrv.prefs.rev", 0.0f);
+    const bool prefDirty = (liveRev <= 0.0f) || (liveRev != prefCache.rev) || (h.prefReader != prefCache.reader);
+    if (prefDirty) {
+        prefCache.reader = h.prefReader;
+        prefCache.rev = liveRev;
+        prefCache.pathLook = ReadPathLook();
+        {
+            vrv::marker::PulseStyle ps{};
+            ps.enabled    = QueryPref("pulse.on", 1.0f) > 0.5f;
+            ps.color      = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.color", 2.0f))), 0, 7);
+            ps.sizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.size", 100.0f))), 25, 300);
+            ps.alphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.alpha", 93.0f))), 10, 100);
+            ps.durationMs = (std::clamp)(static_cast<int>(std::lround(QueryPref("pulse.ms", 640.0f))), 150, 2000);
+            vrv::marker::SetPulseStyle(ps);
+        }
+        prefCache.formMarksOn = QueryPref("formation.places", 0.0f) > 0.5f;
+        prefCache.formMarkRadius = (std::clamp)(QueryPref("formation.marker", 2.0f), 1.0f, 6.0f);
+        const int formShapeIdx = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mshape", 0.0f))), 0, 6);
+        static constexpr int kFormShapeMap[7] = { 3, 1, 2, 6, 7, 4, 5 };
+        prefCache.formMarkStyle = kFormShapeMap[formShapeIdx];
+        const int formMarkCol = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mcolor", 2.0f))), 0, 7);
+        const int formMarkAlp = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.malpha", 82.0f))), 10, 100);
+        prefCache.formCol[0] = 0.20f; prefCache.formCol[1] = 1.0f; prefCache.formCol[2] = 0.30f; prefCache.formCol[3] = 1.0f;
+        ApplyColourPalette(prefCache.formCol, formMarkCol, 100, formMarkAlp);
+        prefCache.formTargetsOn = QueryPref("formation.targets", 1.0f) > 0.5f;
+        prefCache.queuePaths = QueryPref("sat.qpath", 1.0f) > 0.5f && prefCache.pathLook.queuedPaths != 0;
+        prefCache.directPaths = QueryPref("formation.paths", 1.0f) > 0.5f;
+
+        vrv::radarroutes::Settings &rset = prefCache.rset;
+        rset = {};
+        rset.showMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.show", 1.0f))), 0, 3);
+        rset.mapOn          = QueryPref("rroute.map", 1.0f) > 0.5f;
+        rset.cockpitOn      = QueryPref("rroute.cockpit", 1.0f) > 0.5f;
+        rset.lineStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.style", 1.0f))), 0, 3);
+        rset.lineColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.color", 1.0f))), 0, 7);
+        rset.lineAlpha      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.alpha", 100.0f))), 10, 100);
+        rset.mapWidth       = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.width", 2.0f))), 1, 5);
+        rset.mapDash        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.dash", 6.0f))), 2, 24);
+        rset.mapGap         = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.gap", 5.0f))), 1, 20);
+        rset.cockpitDashPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cdash", 100.0f))), 25, 300);
+        rset.cockpitGapPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cgap", 100.0f))), 25, 300);
+        rset.cockpitLiftM     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.clift", 3.0f))), 0, 20);
+        rset.cockpitAlpha     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.calpha", 100.0f))), 10, 100);
+        rset.destMark         = QueryPref("rroute.mark", 1.0f) > 0.5f;
+        rset.markShape        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mshape", 0.0f))), 0, 7);
+        rset.markColor        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mcolor", 2.0f))), 0, 7);
+        rset.cockpitMarkColor = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmcolor", 0.0f))), 0, 7);
+        rset.markAlpha        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.malpha", 100.0f))), 10, 100);
+        rset.mapMarkPx        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.msize", 5.0f))), 2, 14);
+        rset.mapMarkWidth     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mwidth", 2.0f))), 1, 4);
+        rset.cockpitMarkPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmsize", 100.0f))), 25, 300);
+        rset.unpickedPct      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.idlea", 100.0f))), 0, 100);
+        rset.moveOn           = QueryPref("rroute.move", 1.0f) > 0.5f;
+        rset.attackOn         = QueryPref("rroute.attack", 1.0f) > 0.5f;
+        rset.buildOn          = QueryPref("rroute.build", 1.0f) > 0.5f;
+        rset.poolOn           = QueryPref("rroute.pool", 1.0f) > 0.5f;
+        rset.goto3dOn         = QueryPref("rroute.goto3d", 1.0f) > 0.5f;
+        rset.goto3dSizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.goto3dsize", 100.0f))), 25, 300);
+        vrv::radarroutes::SetSettings(rset);
+
+        vrv::gotomarker::Style &g3d = prefCache.g3d;
+        g3d = {};
+        g3d.enabled        = rset.goto3dOn;
+        g3d.scope          = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.scope", 0.0f))), 0, 2);
+        g3d.sizePct        = rset.goto3dSizePct;
+        g3d.alphaPct       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.alpha", 100.0f))), 10, 100);
+        g3d.unpickedPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.idlea", 85.0f))), 0, 100);
+        g3d.color          = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.color", 2.0f))), 0, 7);
+        g3d.distScalePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.dscale", 100.0f))), 0, 200);
+        g3d.animMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.anim", 0.0f))), 0, 4);
+        g3d.animSpeedPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.animspd", 100.0f))), 25, 300);
+        g3d.ringStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ring", 1.0f))), 0, 7);
+        g3d.ringRadiusPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringr", 100.0f))), 40, 250);
+        g3d.ringThickPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringw", 100.0f))), 40, 250);
+        g3d.ringColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringcol", 0.0f))), 0, 7);
+        g3d.glowOn         = QueryPref("goto3d.glow", 1.0f) > 0.5f;
+        g3d.glowAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.glowa", 42.0f))), 0, 100);
+        g3d.glowColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.glowcol", 0.0f))), 0, 7);
+        g3d.groundLiftPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.lift", 100.0f))), 25, 300);
+        g3d.beamStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beam", 0.0f))), 0, 4);
+        g3d.beamColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beamcol", 0.0f))), 0, 7);
+        g3d.beamHeightPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beamh", 100.0f))), 40, 300);
+        g3d.beamAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beama", 42.0f))), 10, 100);
+        g3d.crossStyle     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.cross", 1.0f))), 0, 6);
+        g3d.crossColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.crosscol", 3.0f))), 0, 7);
+        g3d.crossSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.crosssz", 100.0f))), 40, 250);
+        g3d.arrowStyle     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrow", 1.0f))), 0, 6);
+        g3d.arrowColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowcol", 0.0f))), 0, 7);
+        g3d.arrowSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowsz", 100.0f))), 40, 250);
+        g3d.arrowLiftPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowy", 100.0f))), 40, 250);
+        g3d.iconMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icon", 1.0f))), 0, 4);
+        g3d.iconSizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.iconsz", 100.0f))), 40, 250);
+        g3d.iconLiftPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icony", 100.0f))), 40, 250);
+        g3d.iconAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icona", 78.0f))), 10, 100);
+        g3d.iconTintMode   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icontint", 0.0f))), 0, 3);
+        g3d.labelOn        = QueryPref("goto3d.label", 1.0f) > 0.5f;
+        g3d.labelColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelcol", 0.0f))), 0, 7);
+        g3d.labelSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelsz", 100.0f))), 40, 250);
+        g3d.labelLiftPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labely", 100.0f))), 40, 250);
+        g3d.labelBackPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelbg", 36.0f))), 0, 100);
     }
+
+    const PathLook &pathLook = prefCache.pathLook;
     const float g3dAnimSeconds = static_cast<float>(GetTickCount64() % 3600000ULL) * 0.001f;
-    const bool formMarksOn = QueryPref("formation.places", 0.0f) > 0.5f;
-    const float formMarkRadius = (std::clamp)(QueryPref("formation.marker", 2.0f), 1.0f, 6.0f);
-    const int formShapeIdx = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mshape", 0.0f))), 0, 6);
-    // Map Form shape (0=Sqr,1=Dia,2=Cir,3=Rng,4=Hex,5=Pls,6=X) -> AppendTerrainMark style (3,1,2,6,7,4,5).
-    static constexpr int kFormShapeMap[7] = { 3, 1, 2, 6, 7, 4, 5 };
-    const int formMarkStyle = kFormShapeMap[formShapeIdx];
-    const int formMarkCol = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.mcolor", 2.0f))), 0, 7);
-    const int formMarkAlp = (std::clamp)(static_cast<int>(std::lround(QueryPref("formation.malpha", 82.0f))), 10, 100);
-    float formCol[4] = { 0.20f, 1.0f, 0.30f, 1.0f };
-    ApplyColourPalette(formCol, formMarkCol, 100, formMarkAlp);
-    std::set<Handle> formationUnitSet;
+    const bool formMarksOn = prefCache.formMarksOn;
+    const float formMarkRadius = prefCache.formMarkRadius;
+    const int formMarkStyle = prefCache.formMarkStyle;
+    const float (&formCol)[4] = prefCache.formCol;
+    const bool queuePaths = prefCache.queuePaths;
+    const bool directPaths = prefCache.directPaths;
+    const vrv::radarroutes::Settings &rset = prefCache.rset;
+    const vrv::gotomarker::Style &g3d = prefCache.g3d;
+
+    static thread_local std::vector<Handle> formationUnitVec;
+    static thread_local std::vector<Handle> formationSlotHandledVec;
+    static thread_local std::vector<std::pair<Handle, OrderCue::Kind>> drawnCuesVec;
+    formationUnitVec.clear();
+    formationSlotHandledVec.clear();
+    const auto hasHandle = [](const std::vector<Handle> &vec, Handle v) {
+        return std::find(vec.begin(), vec.end(), v) != vec.end();
+    };
     for(const auto& slot : h.formationPlaces) {
-        if(IsAround(slot.unit) && GetTeamNum(slot.unit) == team) formationUnitSet.insert(slot.unit);
+        if(IsAround(slot.unit) && GetTeamNum(slot.unit) == team && !hasHandle(formationUnitVec, slot.unit))
+            formationUnitVec.push_back(slot.unit);
     }
-    std::set<Handle> formationSlotHandled;
-    if(QueryPref("formation.targets", 1.0f) > 0.5f && pathLook.rings != 0) {
+    if(prefCache.formTargetsOn && pathLook.rings != 0) {
         const float wave = 0.5f + 0.5f * std::sin(float(GetTickCount64() % 2200) * (6.283185307f / 2200.0f));
         const float sizeScale = static_cast<float>(pathLook.ringSize) / 100.0f;
-        std::set<std::pair<Handle, OrderCue::Kind>> drawn;
+        drawnCuesVec.clear();
         for(const auto& cue : h.orderCues) {
             if(!IsAlive2(cue.unit)) continue;
             const bool hasTarget = cue.target != 0 && IsAround(cue.target);
-            if(cue.kind != OrderCue::Build && !hasTarget) continue;
+            if(!hasTarget && (cue.kind != OrderCue::Build || cue.target)) continue;
             const int owner = GetTeamNum(cue.unit);
             if(owner != team && (!pathLook.allies || !IsTeamAllied(team, owner))) continue;
-            const int roleRule = pathLook.RuleFor(cue.role);
+            const int roleRule = pathLook.RuleFor(cue.role, cue.isTurret);
             int ringRule = 0;
             if(cue.kind == OrderCue::Attack) {
                 if(!pathLook.attackRing || !roleRule) continue;
@@ -2416,7 +2541,9 @@ void __cdecl RenderWaypointOverlays() {
             if(cue.kind == OrderCue::Scavenger && command != CMD_GO && command != CMD_DEPLOY && command != CMD_UNDEPLOY) continue;
             if(cue.kind == OrderCue::Build && command != CMD_BUILD && command != CMD_DROPOFF &&
                command != CMD_UPGRADE && command != CMD_DEPLOY && !(command == CMD_GO && !cue.target)) continue;
-            if(!drawn.emplace(cue.kind == OrderCue::Build && !cue.target ? cue.unit : cue.target, cue.kind).second) continue;
+            const std::pair<Handle, OrderCue::Kind> cueKey{ cue.kind == OrderCue::Build && !cue.target ? cue.unit : cue.target, cue.kind };
+            if(std::find(drawnCuesVec.begin(), drawnCuesVec.end(), cueKey) != drawnCuesVec.end()) continue;
+            drawnCuesVec.push_back(cueKey);
             Vector p = hasTarget ? GetPosition(cue.target) : GetPosition(cue.unit);
             if(!hasTarget) { p.x = cue.pos.x; p.y = cue.pos.y; p.z = cue.pos.z; }
             const float attack[] = {1.0f, 0.08f, 0.06f, 0.94f};
@@ -2443,82 +2570,9 @@ void __cdecl RenderWaypointOverlays() {
         }
         mesh.vertexCount = mesh.indexCount = 0;
     }
-    const bool queuePaths = QueryPref("sat.qpath", 1.0f) > 0.5f && pathLook.queuedPaths != 0;
-    const bool directPaths = QueryPref("formation.paths", 1.0f) > 0.5f;
     const int world = *reinterpret_cast<const int *>(image + kRvaCurWorld);
     const bool inSat = *reinterpret_cast<const std::uint32_t *>(
         image + kRvaViewModeTable + ((world >= 0 && world < 4) ? world : 0) * 4) == 4u;
-
-    vrv::radarroutes::Settings rset{};
-    rset.showMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.show", 1.0f))), 0, 3);
-    rset.mapOn          = QueryPref("rroute.map", 1.0f) > 0.5f;
-    rset.cockpitOn      = QueryPref("rroute.cockpit", 1.0f) > 0.5f;
-    rset.lineStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.style", 1.0f))), 0, 3);
-    rset.lineColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.color", 1.0f))), 0, 7);
-    rset.lineAlpha      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.alpha", 100.0f))), 10, 100);
-    rset.mapWidth       = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.width", 2.0f))), 1, 5);
-    rset.mapDash        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.dash", 6.0f))), 2, 24);
-    rset.mapGap         = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.gap", 5.0f))), 1, 20);
-    rset.cockpitDashPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cdash", 100.0f))), 25, 300);
-    rset.cockpitGapPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cgap", 100.0f))), 25, 300);
-    rset.cockpitLiftM     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.clift", 3.0f))), 0, 20);
-    rset.cockpitAlpha     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.calpha", 100.0f))), 10, 100);
-    rset.destMark         = QueryPref("rroute.mark", 1.0f) > 0.5f;
-    rset.markShape        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mshape", 0.0f))), 0, 7);
-    rset.markColor        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mcolor", 2.0f))), 0, 7);
-    rset.cockpitMarkColor = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmcolor", 0.0f))), 0, 7);
-    rset.markAlpha        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.malpha", 100.0f))), 10, 100);
-    rset.mapMarkPx        = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.msize", 5.0f))), 2, 14);
-    rset.mapMarkWidth     = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.mwidth", 2.0f))), 1, 4);
-    rset.cockpitMarkPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.cmsize", 100.0f))), 25, 300);
-    rset.unpickedPct      = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.idlea", 100.0f))), 0, 100);
-    rset.moveOn           = QueryPref("rroute.move", 1.0f) > 0.5f;
-    rset.attackOn         = QueryPref("rroute.attack", 1.0f) > 0.5f;
-    rset.buildOn          = QueryPref("rroute.build", 1.0f) > 0.5f;
-    rset.poolOn           = QueryPref("rroute.pool", 1.0f) > 0.5f;
-    rset.goto3dOn         = QueryPref("rroute.goto3d", 1.0f) > 0.5f;
-    rset.goto3dSizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("rroute.goto3dsize", 100.0f))), 25, 300);
-    vrv::radarroutes::SetSettings(rset);
-
-    vrv::gotomarker::Style g3d{};
-    g3d.enabled        = rset.goto3dOn;
-    g3d.scope          = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.scope", 0.0f))), 0, 2);
-    g3d.sizePct        = rset.goto3dSizePct;
-    g3d.alphaPct       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.alpha", 100.0f))), 10, 100);
-    g3d.unpickedPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.idlea", 85.0f))), 0, 100);
-    g3d.color          = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.color", 2.0f))), 0, 7);
-    g3d.distScalePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.dscale", 100.0f))), 0, 200);
-    g3d.animMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.anim", 0.0f))), 0, 4);
-    g3d.animSpeedPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.animspd", 100.0f))), 25, 300);
-    g3d.ringStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ring", 1.0f))), 0, 7);
-    g3d.ringRadiusPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringr", 100.0f))), 40, 250);
-    g3d.ringThickPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringw", 100.0f))), 40, 250);
-    g3d.ringColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.ringcol", 0.0f))), 0, 7);
-    g3d.glowOn         = QueryPref("goto3d.glow", 1.0f) > 0.5f;
-    g3d.glowAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.glowa", 42.0f))), 0, 100);
-    g3d.glowColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.glowcol", 0.0f))), 0, 7);
-    g3d.groundLiftPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.lift", 100.0f))), 25, 300);
-    g3d.beamStyle      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beam", 0.0f))), 0, 4);
-    g3d.beamColor      = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beamcol", 0.0f))), 0, 7);
-    g3d.beamHeightPct  = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beamh", 100.0f))), 40, 300);
-    g3d.beamAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.beama", 42.0f))), 10, 100);
-    g3d.crossStyle     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.cross", 1.0f))), 0, 6);
-    g3d.crossColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.crosscol", 3.0f))), 0, 7);
-    g3d.crossSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.crosssz", 100.0f))), 40, 250);
-    g3d.arrowStyle     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrow", 1.0f))), 0, 6);
-    g3d.arrowColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowcol", 0.0f))), 0, 7);
-    g3d.arrowSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowsz", 100.0f))), 40, 250);
-    g3d.arrowLiftPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.arrowy", 100.0f))), 40, 250);
-    g3d.iconMode       = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icon", 1.0f))), 0, 4);
-    g3d.iconSizePct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.iconsz", 100.0f))), 40, 250);
-    g3d.iconLiftPct    = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icony", 100.0f))), 40, 250);
-    g3d.iconAlphaPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icona", 78.0f))), 10, 100);
-    g3d.iconTintMode   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.icontint", 0.0f))), 0, 3);
-    g3d.labelOn        = QueryPref("goto3d.label", 1.0f) > 0.5f;
-    g3d.labelColor     = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelcol", 0.0f))), 0, 7);
-    g3d.labelSizePct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelsz", 100.0f))), 40, 250);
-    g3d.labelLiftPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labely", 100.0f))), 40, 250);
-    g3d.labelBackPct   = (std::clamp)(static_cast<int>(std::lround(QueryPref("goto3d.labelbg", 36.0f))), 0, 100);
 
     const bool radarAny = rset.showMode != 0 && (rset.mapOn || rset.cockpitOn) &&
                           (rset.showMode != 1 || pathLook.show != 0);
@@ -2589,9 +2643,16 @@ void __cdecl RenderWaypointOverlays() {
         const auto loader = reinterpret_cast<void *(__cdecl *)(int, int, const char *, int, int, int)>(
             const_cast<unsigned char *>(image) + 0x2c2310);
         const auto tryLoad = [&](const std::string &stem) -> const unsigned char * {
-            const std::string texName = "icon_" + stem + ".tga";
-            const auto *tex = static_cast<const unsigned char *>(loader(0, 0, texName.c_str(), 0x5b, 1, 0));
-            if (tex && vrv::messages::Readable(tex + 0x90, 4) &&
+            if (stem.empty()) return nullptr;
+            const std::string ddsName = "icon_" + stem + ".dds";
+            const std::string tgaName = "icon_" + stem + ".tga";
+            // Always verify the file exists in VFS before invoking the native
+            // texture loader; calling 0x2c2310 on missing VSR icons logs
+            // "Can't load texture 'icon_*_vsr.tga'" errors and wastes I/O.
+            if (!DoesFileExist(ddsName.c_str()) && !DoesFileExist(tgaName.c_str()))
+                return nullptr;
+            const auto *tex = static_cast<const unsigned char *>(loader(0, 0, tgaName.c_str(), 0x5b, 1, 0));
+            if (tex && (liveMarker || vrv::messages::Readable(tex + 0x90, 4)) &&
                 *reinterpret_cast<const int *>(tex + 0x90) != 0)
                 return tex;
             return nullptr;
@@ -2606,7 +2667,8 @@ void __cdecl RenderWaypointOverlays() {
         return found ? static_cast<int>(reinterpret_cast<std::uintptr_t>(found)) : 0;
     };
 
-    vrv::radarroutes::Snapshot radarSnap{};
+    static thread_local vrv::radarroutes::Snapshot radarSnap;
+    radarSnap.count = 0;
     auto heightFn = [image](float x, float z) { return PathTerrainHeight(image, x, z); };
 
     for (int i = 0; i < h.overlayCount; ++i) {
@@ -2625,11 +2687,11 @@ void __cdecl RenderWaypointOverlays() {
             if (!directPaths || !pathLook.buildPaths || !pathLook.builders) groundAllowed = false;
             else pathRule = (std::max)(pathLook.buildPaths, pathLook.builders);
         } else if (up.direct) {
-            const int roleRule = pathLook.RuleFor(up.role);
+            const int roleRule = pathLook.RuleFor(up.role, up.isTurret);
             if (!directPaths || !roleRule || (isAttackOrder ? !pathLook.attackPaths : !pathLook.movePaths)) groundAllowed = false;
             else pathRule = roleRule;
         } else {
-            const int roleRule = pathLook.RuleFor(up.role);
+            const int roleRule = pathLook.RuleFor(up.role, up.isTurret);
             if (!queuePaths || !roleRule) groundAllowed = false;
             else pathRule = roleRule;
         }
@@ -2678,23 +2740,31 @@ void __cdecl RenderWaypointOverlays() {
             const float nz = (-dx / len) * half;
             const int segs = (std::min)(style == 0 ? 128 : 256, static_cast<int>(len / (style == 0 ? 8.0f : 1.2f)) + 1);
             const float segment = len / static_cast<float>(segs);
+            bool havePrevY = false;
+            float prevY0 = 0.0f, prevY1 = 0.0f;
             for (int s = 0; s < segs; ++s) {
-                const float t0 = static_cast<float>(s) / static_cast<float>(segs);
-                const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
-                const float ax = a.x + dx * t0, az = a.z + dz * t0;
-                const float bx = a.x + dx * t1, bz = a.z + dz * t1;
                 const float phase = style == 0 ? 0.0f : std::fmod(pattern + (static_cast<float>(s) + 0.5f) * segment, period);
                 const bool on = style == 0 ||
                     (style == 3 ? (phase < dash || (phase >= dash + gap && phase < dash + gap + dot)) : phase < dash);
                 if(on) {
-                    const float ry[4] = {
-                        PathTerrainHeight(image, ax - nx, az - nz), PathTerrainHeight(image, ax + nx, az + nz),
-                        PathTerrainHeight(image, bx + nx, bz + nz), PathTerrainHeight(image, bx - nx, bz - nz)
-                    };
+                    const float t0 = static_cast<float>(s) / static_cast<float>(segs);
+                    const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
+                    const float ax = a.x + dx * t0, az = a.z + dz * t0;
+                    const float bx = a.x + dx * t1, bz = a.z + dz * t1;
+                    const float y0 = havePrevY ? prevY0 : PathTerrainHeight(image, ax - nx, az - nz);
+                    const float y1 = havePrevY ? prevY1 : PathTerrainHeight(image, ax + nx, az + nz);
+                    const float y2 = PathTerrainHeight(image, bx + nx, bz + nz);
+                    const float y3 = PathTerrainHeight(image, bx - nx, bz - nz);
+                    const float ry[4] = { y0, y1, y2, y3 };
                     AppendTerrainQuad(mesh, texture, flags,
                                       ax - nx, az - nz, ax + nx, az + nz,
                                       bx + nx, bz + nz, bx - nx, bz - nz,
                                       lineRgba, u, v, ry);
+                    prevY0 = y3;
+                    prevY1 = y2;
+                    havePrevY = true;
+                } else {
+                    havePrevY = false;
                 }
             }
             pattern += len;
@@ -2809,8 +2879,12 @@ void __cdecl RenderWaypointOverlays() {
                     // Intermediate queued waypoints scale slightly smaller for visual hierarchy.
                     wpStyle.sizePct = (std::max)(25, static_cast<int>(std::lround(wpStyle.sizePct * 0.80f)));
                 }
-                vrv::gotomarker::Mesh groundMesh, skyMesh, labelMesh;
-                vrv::gotomarker::IconMesh iconMesh;
+                static thread_local vrv::gotomarker::Mesh groundMesh, skyMesh, labelMesh;
+                static thread_local vrv::gotomarker::IconMesh iconMesh;
+                groundMesh.vertexCount = groundMesh.indexCount = 0;
+                skyMesh.vertexCount = skyMesh.indexCount = 0;
+                labelMesh.vertexCount = labelMesh.indexCount = 0;
+                iconMesh.vertexCount = iconMesh.indexCount = 0;
                 if (vrv::gotomarker::BuildStyledWorldMarkerPasses(
                         { goal.x, goal.y, goal.z }, markerCam, groupSlot, routeKind,
                         markerAlpha, iconTex != 0, g3dAnimSeconds, wpStyle,
@@ -2820,15 +2894,15 @@ void __cdecl RenderWaypointOverlays() {
                     if (iconTex != 0 && iconMesh.vertexCount > 0) vrv::marker::Submit(iconMesh, iconTex, flags);
                     if (labelMesh.vertexCount > 0) vrv::marker::Submit(labelMesh, texture, flags);
                 }
-                if (isFinalWp) formationSlotHandled.insert(up.unit);
+                if (isFinalWp) formationSlotHandledVec.push_back(up.unit);
             } else if (drawGround) {
                 const bool isUnitTarget = (wp.target != 0);
                 if (!isUnitTarget && isFinalWp && up.kind == OverlayUnitPath::PathNormal && formMarksOn &&
-                    formationUnitSet.count(up.unit) != 0 && formationSlotHandled.count(up.unit) == 0) {
+                    hasHandle(formationUnitVec, up.unit) && !hasHandle(formationSlotHandledVec, up.unit)) {
                     // Explicit Form > Formation marks override replaces Paths > Line end on formation seats
                     // without stacking two flat markers on top of each other.
                     AppendTerrainMark(mesh, texture, flags, goal.x, goal.z, formMarkRadius, formMarkStyle, formCol, u, v);
-                    formationSlotHandled.insert(up.unit);
+                    formationSlotHandledVec.push_back(up.unit);
                 } else {
                     // targetEnd: 0=Sam (pathLook.end), 1=Off, 2..7 -> AppendTerrainMark style 1..6.
                     const int endStyle = !isUnitTarget ? pathLook.end
@@ -2856,7 +2930,7 @@ void __cdecl RenderWaypointOverlays() {
     if (formMarksOn && pathLook.show != 0 && !g3d.enabled && !directPaths) {
         for (const auto& slot : h.formationPlaces) {
             if (!IsAround(slot.unit) || GetTeamNum(slot.unit) != team) continue;
-            if (formationSlotHandled.count(slot.unit) != 0) continue;
+            if (hasHandle(formationSlotHandledVec, slot.unit)) continue;
             if (pathLook.show == 1 && !UnitSelectedNow(h.image, slot.unit)) continue;
             const Vec3 p = slot.destination;
             AppendTerrainMark(mesh, texture, flags, p.x, p.z, formMarkRadius, formMarkStyle, formCol, u, v);
@@ -3108,26 +3182,36 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
     struct CacheEntry {
         int          sx = 0, sz = 0, gx = 0, gz = 0;
         float        startX = 0.0f, startZ = 0.0f;
-        unsigned     stamp = 0;
+        ULONGLONG    atMs = 0;
         unsigned     generation = 0;
+        bool         ok = false;
         RouteSamples samples;
     };
-    static CacheEntry cache[128];
-    static unsigned calls = 0;
+    static CacheEntry cache[256];
+    static unsigned nextSlot = 0;
     auto& host = Host();
     constexpr int cacheGrid = 8;
-    ++calls;
+    constexpr ULONGLONG kGoodTtlMs = 2500;
+    constexpr ULONGLONG kFailTtlMs = 4000;
+    const ULONGLONG nowMs = GetTickCount64();
     const int sx = static_cast<int>(std::lround(start.x / cacheGrid));
     const int sz = static_cast<int>(std::lround(start.z / cacheGrid));
     const int gx = static_cast<int>(std::lround(goal.x / cacheGrid));
     const int gz = static_cast<int>(std::lround(goal.z / cacheGrid));
     for (const CacheEntry &entry : cache) {
-        if (entry.stamp == 0 || entry.generation != host.routeGeneration || entry.sx != sx || entry.sz != sz ||
-            entry.gx != gx || entry.gz != gz) continue;
-        if (calls - entry.stamp > 4096) continue;
+        if (entry.atMs == 0 || entry.generation != host.routeGeneration ||
+            entry.sx != sx || entry.sz != sz || entry.gx != gx || entry.gz != gz) continue;
+        const ULONGLONG age = nowMs >= entry.atMs ? (nowMs - entry.atMs) : 0;
+        if (!entry.ok) {
+            // Negative cache BAD_PATH / unreachable pairs so blocked pools, cliffs,
+            // and building footprints never trigger repeated full-map A* stalls.
+            if (age <= kFailTtlMs) return false;
+            continue;
+        }
+        if (age > kGoodTtlMs) continue;
         // A route cached from an older position bends back to where the craft
         // used to be, which drew as a knot or a kink across the terrain.
-        if (formation::DistanceSq({entry.startX, 0, entry.startZ}, start) > 36.0f) continue;
+        if (formation::DistanceSq({entry.startX, 0, entry.startZ}, start) > 100.0f) continue;
         out = entry.samples;
         return out.count >= 2;
     }
@@ -3135,17 +3219,17 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
     --host.routeBudget;
 
     auto* path = routes.find(start, goal);
-    if (!path) return false;
     int copied = 0;
-    if (routes.Usable(*path)) {
-        copied = ThinRoute(path->points, path->count, goal, out);
+    if (path) {
+        if (routes.Usable(*path)) {
+            copied = ThinRoute(path->points, path->count, goal, out);
+        }
+        routes.release(path);
     }
-    routes.release(path);
-    if (copied < 2) return false;
-    // Drop leading points right on top of start or already behind the first
-    // route segment so detours stay intact while start-point kinks disappear,
-    // without discarding a valid 2-point route.
-    {
+    if (copied >= 2) {
+        // Drop leading points right on top of start or already behind the first
+        // route segment so detours stay intact while start-point kinks disappear,
+        // without discarding a valid 2-point route.
         int skip = 0;
         while (copied - skip > 2) {
             const Vec3 &p = out.points[skip], &next = out.points[skip + 1];
@@ -3161,7 +3245,16 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
             out.count = copied;
         }
     }
-    if (copied < 2) return false;
+    CacheEntry &slot = cache[nextSlot++ & 255u];
+    slot.sx = sx; slot.sz = sz; slot.gx = gx; slot.gz = gz;
+    slot.startX = start.x; slot.startZ = start.z;
+    slot.atMs = nowMs;
+    slot.generation = host.routeGeneration;
+    if (copied < 2) {
+        slot.ok = false;
+        slot.samples.count = 0;
+        return false;
+    }
     static bool routed = false;
     if (!routed) {
         routed = true;
@@ -3171,11 +3264,7 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
         const float y = TerrainFindFloor(out.points[i].x, out.points[i].z);
         out.points[i].y = std::isfinite(y) ? y : goal.y;
     }
-    CacheEntry &slot = cache[calls % 128];
-    slot.sx = sx; slot.sz = sz; slot.gx = gx; slot.gz = gz;
-    slot.startX = start.x; slot.startZ = start.z;
-    slot.stamp = calls;
-    slot.generation = host.routeGeneration;
+    slot.ok = true;
     slot.samples = out;
     return true;
 }
@@ -3183,13 +3272,16 @@ bool EngineAiRoute(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
 void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
     RuntimeHostState &h = Host();
     h.overlayTeam  = localTeam;
-    h.routeBudget = 64;
+    // Cap fresh native A* queries per publish; cached & negative-cached routes
+    // are free and do not consume this budget.
+    h.routeBudget = 8;
     h.formationPlaces.clear();
     h.orderCues.clear();
     const PathLook look = ReadPathLook();
     h.overlayCount = 0;
     std::set<Handle> poolScavengers;
     for(const auto& pool : h.poolOrders) {
+        if(!pool.scavenger || !pool.pool || !IsAlive2(pool.scavenger) || !IsAround(pool.pool)) continue;
         if(look.poolRing) h.orderCues.push_back({pool.scavenger, pool.pool, OrderCue::Pool, UNIT_SCAVENGER, {}});
         if(look.scavRing) h.orderCues.push_back({pool.scavenger, pool.scavenger, OrderCue::Scavenger, UNIT_SCAVENGER, {}});
         poolScavengers.insert(pool.scavenger);
@@ -3214,15 +3306,19 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
     for (int i = 0; i < n; ++i) {
         const UnitQueue *q = planner.TrackedSlot(i);
         if (!q || q->unit == 0 || q->count <= 0 || q->team != localTeam || !IsAround(q->unit)) continue;
-        if(!look.Wants(q->role)) continue;
+        char qcls[64] = {};
+        GetObjInfo(q->unit, Get_GOClass, qcls);
+        const bool isTurret = (_stricmp(qcls, "CLASS_TURRETTANK") == 0);
+        if(!look.Wants(q->role, isTurret)) continue;
         const bool formationLeg = IsFormationLeg(q->nodes[0].kind);
         if(formationLeg) h.formationPlaces.push_back({q->unit, q->nodes[0].pos});
         const bool direct = formationLeg || (q->nodes[0].kind == WP_ATTACK && q->nodes[0].target != 0);
         if(outIdx >= RuntimeHostState::kMaxOverlayPaths || (direct ? !showDirectPaths : !showQueuePaths)) continue;
         OverlayUnitPath &dst = h.overlayPaths[outIdx++];
-        dst.unit   = q->unit;
-        dst.role   = q->role;
-        dst.direct = direct;
+        dst.unit     = q->unit;
+        dst.role     = q->role;
+        dst.isTurret = isTurret;
+        dst.direct   = direct;
         dst.kind   = OverlayUnitPath::PathNormal;
         dst.count  = q->count > 16 ? 16 : q->count;
         const Vector unit = GetPosition(q->unit);
@@ -3254,24 +3350,69 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
     const std::vector<Handle> allObjs = AllObjects();
     std::set<Handle> buildRigs;
     if(look.builders && (look.buildPaths || look.buildRing)) {
-        const bool liveImage = h.image && h.image == reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
-        const auto readRigBuildSite = [&](Handle rigHandle, bool tracked, Vector &outSite) -> bool {
+        static const unsigned char *const liveExePtr =
+            reinterpret_cast<const unsigned char *>(GetModuleHandleW(nullptr));
+        const bool liveImage = h.image && h.image == liveExePtr;
+        const auto fastRead = [&](const void *ptr, size_t bytes) -> bool {
+            if (!ptr || reinterpret_cast<std::uintptr_t>(ptr) < 0x10000u) return false;
+            return liveImage ? true : vrv::messages::Readable(ptr, bytes);
+        };
+        const auto readClassRadius = [&](const unsigned char *objCls) -> float {
+            if (!fastRead(objCls, 0x7e4u)) return 0.0f;
+            const float r0 = *reinterpret_cast<const float *>(objCls + 0x7e0u);
+            const float r1 = *reinterpret_cast<const float *>(objCls + 0x11cu);
+            float r = 0.0f;
+            if (std::isfinite(r0) && r0 > r && r0 < 500.0f) r = r0;
+            if (std::isfinite(r1) && r1 > r && r1 < 500.0f) r = r1;
+            return r;
+        };
+        const auto readRigBuildSite = [&](Handle rigHandle, bool tracked, Vector &outSite, float &outBuildRadius) -> bool {
             if (!liveImage) return false;
             using GetObjFn = unsigned char *(__fastcall *)(int);
             unsigned char *obj = reinterpret_cast<GetObjFn>(h.image + kRvaGetObjectBySeqNo)(rigHandle);
             const size_t needBytes = tracked ? 0xa70u : 0x9a0u;
-            if (!obj || reinterpret_cast<std::uintptr_t>(obj) < 0x10000u ||
-                !vrv::messages::Readable(obj, needBytes)) return false;
+            if (!fastRead(obj, needBytes)) return false;
             const size_t clsOff = tracked ? 0xa04u : 0x934u;
             const size_t posOff = tracked ? 0xa60u : 0x990u;
-            const void *buildClass = *reinterpret_cast<const void *const *>(obj + clsOff);
+            const auto *buildClass = *reinterpret_cast<const unsigned char *const *>(obj + clsOff);
             if (!buildClass || reinterpret_cast<std::uintptr_t>(buildClass) < 0x10000u) return false;
             const float *pos = reinterpret_cast<const float *>(obj + posOff);
             if (!std::isfinite(pos[0]) || !std::isfinite(pos[2])) return false;
             if (std::abs(pos[0]) < 0.01f && std::abs(pos[2]) < 0.01f) return false;
             outSite = { pos[0], std::isfinite(pos[1]) ? pos[1] : TerrainFindFloor(pos[0], pos[2]), pos[2] };
+            const float bRad = readClassRadius(buildClass);
+            const auto *rigClass = *reinterpret_cast<const unsigned char *const *>(obj + 0x478u);
+            const float rRad = tracked ? readClassRadius(rigClass) : 10.0f;
+            if (bRad > 1.0f) outBuildRadius = bRad + (rRad > 1.0f ? rRad : 10.0f);
             return true;
         };
+        const auto readTargetBuildRadius = [&](Handle rigHandle, Handle tgtHandle, bool tracked) -> float {
+            if (!liveImage || !tgtHandle) return 0.0f;
+            using GetObjFn = unsigned char *(__fastcall *)(int);
+            unsigned char *tgt = reinterpret_cast<GetObjFn>(h.image + kRvaGetObjectBySeqNo)(tgtHandle);
+            if (!fastRead(tgt, 0x47cu)) return 0.0f;
+            const auto *tgtClass = *reinterpret_cast<const unsigned char *const *>(tgt + 0x478u);
+            const float bRad = readClassRadius(tgtClass);
+            if (bRad <= 1.0f) return 0.0f;
+            float pad = 10.0f;
+            if (tracked) {
+                unsigned char *rig = reinterpret_cast<GetObjFn>(h.image + kRvaGetObjectBySeqNo)(rigHandle);
+                if (fastRead(rig, 0x47cu)) {
+                    const float rRad = readClassRadius(*reinterpret_cast<const unsigned char *const *>(rig + 0x478u));
+                    if (rRad > 1.0f) pad = rRad;
+                }
+            }
+            return bRad + pad;
+        };
+        struct RigApproachCacheEntry {
+            Handle unit = 0;
+            unsigned gen = 0;
+            int fx = 0, fz = 0, tx = 0, tz = 0;
+            float nearX = 0.0f, nearZ = 0.0f;
+            bool ok = false;
+        };
+        static RigApproachCacheEntry rigApproachCache[32]{};
+        static unsigned rigApproachSlot = 0;
         for(Handle unit : allObjs) {
             if(!IsAround(unit) || !IsAlive2(unit) || !IsCraftButNotPerson(unit) || IsPlayer(unit)) continue;
             if(GetTeamNum(unit) != localTeam) continue;
@@ -3281,12 +3422,18 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
             const bool trackedRig = (_stricmp(cls, "CLASS_CONSTRUCTIONRIGT") == 0);
             const int command = GetCurrentCommand(unit);
             Vector rigSite{0.0f, 0.0f, 0.0f};
-            const bool hasRigSite = readRigBuildSite(unit, trackedRig, rigSite);
+            float buildRadius = 22.0f;
+            const bool hasRigSite = readRigBuildSite(unit, trackedRig, rigSite, buildRadius);
             const bool rigBuilding = (command == CMD_BUILD || command == CMD_DROPOFF || command == CMD_UPGRADE ||
                command == CMD_DEPLOY);
             if(!rigBuilding && !(command == CMD_GO && hasRigSite)) continue;
             const Handle target = GetCurrentWho(unit);
-            Vector to = target && IsAround(target) ? GetPosition(target)
+            if(target ? !IsAround(target) : command == CMD_UPGRADE) continue;
+            if (target) {
+                const float tgtRad = readTargetBuildRadius(unit, target, trackedRig);
+                if (tgtRad > 4.0f) buildRadius = tgtRad;
+            }
+            Vector to = target ? GetPosition(target)
                       : (hasRigSite ? rigSite : GetCurrentCommandWhere(unit));
             const Vector from = GetPosition(unit);
             if(!std::isfinite(to.x) || !std::isfinite(to.z)) continue;
@@ -3296,9 +3443,33 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
                 h.orderCues.push_back({unit, target, OrderCue::Build, UNIT_UTILITY, {to.x, to.y, to.z}});
             if(look.buildPaths && showDirectPaths && outIdx < RuntimeHostState::kMaxOverlayPaths) {
                 auto& dst = h.overlayPaths[outIdx++];
-                dst.unit = unit; dst.role = UNIT_UTILITY; dst.direct = true; dst.kind = OverlayUnitPath::PathBuild; dst.count = 1;
+                dst.unit = unit; dst.role = UNIT_UTILITY; dst.isTurret = false; dst.direct = true; dst.kind = OverlayUnitPath::PathBuild; dst.count = 1;
                 dst.nodes[0] = {WP_MOVE, target, {to.x, to.y, to.z}};
-                sampleRoute({from.x, from.y, from.z}, {to.x, to.y, to.z}, dst.routes[0]);
+                Vec3 routeGoal{to.x, to.y, to.z};
+                if (liveImage) {
+                    const int fx = static_cast<int>(std::lround(from.x * 0.25f));
+                    const int fz = static_cast<int>(std::lround(from.z * 0.25f));
+                    const int tx = static_cast<int>(std::lround(to.x * 0.25f));
+                    const int tz = static_cast<int>(std::lround(to.z * 0.25f));
+                    bool hit = false;
+                    for (const auto &ce : rigApproachCache) {
+                        if (ce.unit == unit && ce.gen == h.routeGeneration &&
+                            ce.fx == fx && ce.fz == fz && ce.tx == tx && ce.tz == tz) {
+                            hit = true;
+                            if (ce.ok) routeGoal = { ce.nearX, to.y, ce.nearZ };
+                            break;
+                        }
+                    }
+                    if (!hit) {
+                        float nearX = to.x, nearZ = to.z;
+                        const bool ok = vrv::rigapproach::PickNearBuildApproachFast(
+                            h.image, from.x, from.z, to.x, to.z, buildRadius,
+                            false, 0.0f, 0.0f, 0.0f, 0.0f, false, false, nearX, nearZ);
+                        rigApproachCache[rigApproachSlot++ & 31u] = { unit, h.routeGeneration, fx, fz, tx, tz, nearX, nearZ, ok };
+                        if (ok) routeGoal = { nearX, to.y, nearZ };
+                    }
+                }
+                sampleRoute({from.x, from.y, from.z}, routeGoal, dst.routes[0]);
             }
         }
     }
@@ -3309,15 +3480,16 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
         char cls[64] = {};
         GetObjInfo(unit, Get_GOClass, cls);
         const UnitRole role = RoleForClass(cls);
+        const bool isTurret = (_stricmp(cls, "CLASS_TURRETTANK") == 0);
         const auto command = GetCurrentCommand(unit);
         const auto target = GetCurrentWho(unit);
         if(target && IsAround(target)) {
-            if(command == CMD_ATTACK && IsVisibleTo(target, localTeam)) h.orderCues.push_back({unit, target, OrderCue::Attack, role, {}});
-            if(command == CMD_FOLLOW && team == localTeam) h.orderCues.push_back({unit, target, OrderCue::Follow, role, {}});
+            if(command == CMD_ATTACK && IsVisibleTo(target, localTeam)) h.orderCues.push_back({unit, target, OrderCue::Attack, role, {}, isTurret});
+            if(command == CMD_FOLLOW && team == localTeam) h.orderCues.push_back({unit, target, OrderCue::Follow, role, {}, isTurret});
         }
         if(!showDirectPaths || outIdx >= RuntimeHostState::kMaxOverlayPaths || team != localTeam || planner.HasActiveQueue(unit) ||
            poolScavengers.count(unit) || buildRigs.count(unit)) continue;
-        if(!look.Wants(role)) continue;
+        if(!look.Wants(role, isTurret)) continue;
         if(command == CMD_FORMATION && target && IsAround(target) && look.movePaths) {
             Handle leader = target;
             for(int hop = 0; hop < 4 && leader && IsAround(leader) && GetCurrentCommand(leader) == CMD_FORMATION; ++hop) {
@@ -3354,6 +3526,7 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
                     dst.unit = unit;
                     dst.count = 1;
                     dst.role = role;
+                    dst.isTurret = isTurret;
                     dst.direct = true;
                     dst.kind = OverlayUnitPath::PathNormal;
                     dst.nodes[0] = {WP_MOVE, goalTarget, {g.x, g.y, g.z}};
@@ -3372,6 +3545,7 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
         dst.unit = unit;
         dst.count = 1;
         dst.role = role;
+        dst.isTurret = isTurret;
         dst.direct = true;
         dst.kind = OverlayUnitPath::PathNormal;
         dst.nodes[0] = {attack ? WP_ATTACK : WP_MOVE, target, {g.x, g.y, g.z}};
@@ -3386,7 +3560,7 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
             if(team != localTeam && (!look.allies || !IsTeamAllied(team, localTeam))) continue;
             const Vector from = GetPosition(scav), to = GetPosition(poolUnit);
             auto& dst = h.overlayPaths[outIdx++];
-            dst.unit = scav; dst.role = UNIT_SCAVENGER; dst.direct = true; dst.kind = OverlayUnitPath::PathPool; dst.count = 1;
+            dst.unit = scav; dst.role = UNIT_SCAVENGER; dst.isTurret = false; dst.direct = true; dst.kind = OverlayUnitPath::PathPool; dst.count = 1;
             dst.nodes[0] = {WP_MOVE, 0, {to.x, to.y, to.z}};
             sampleRoute({from.x, from.y, from.z}, {to.x, to.y, to.z}, dst.routes[0]);
         }

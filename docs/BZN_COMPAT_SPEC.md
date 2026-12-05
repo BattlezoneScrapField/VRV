@@ -58,6 +58,39 @@ It refuses overlapping source/output trees and different existing output. A
 bad map is rejected during preflight before any output is written. Older map
 formats are not rewritten by this converter.
 
+## Terrain downgrade (TER v6 -> v5)
+
+Editors from 2.0.206 onward save the terrain file as `TERR` version 6. The
+public 2.0.185 terrain reader rejects any version above 5
+(`Unsupported version %d in terrain`, terrain.cpp line 1134 in capture
+`public-2.0.185-live.exe`, SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`).
+The 2.0.209.1 reader (capture `community-port-209`, SHA-256
+`46f72d02ef9dfb75c33a3954e6b3bb1d11def12ed600cd561f43bb2a77e22458`) accepts
+version 6 and reads one additional 4-byte field per terrain cluster, after
+the version-5 tail (stored at cluster+2908); for older versions that field
+is zero-initialized. No other part of the cluster block changed: the v5
+per-cluster layout is a flags byte, then heights (1024 bytes or a 4-byte
+repeat value), colors (768 or 3), three texture alpha layers (256 or 1
+each), one extra layer (256 or 1), and a 4-byte tail.
+
+`tools/ter_v6_to_v5.py` downgrades a version-6 terrain to version 5 by
+removing that 4-byte field from every cluster and rewriting the header
+version. The walk is validated end to end: the input must parse to exact
+end-of-file over the full cluster grid, and the output must re-parse the
+same way. When the extra field is zero in every cluster (as in the reviewed
+`Lilypad.TER`, all 16384 clusters), the downgrade is lossless. The original
+file is never modified.
+
+```powershell
+python tools/ter_v6_to_v5.py 'input/Lilypad.TER' 'output/Lilypad.TER' A
+```
+
+Version-5 and older terrain files are copied unchanged. The `WAT`, `SKY`
+and `TRN` companions of a 2.0.206+ map keep their older formats and need no
+conversion. Terrain downgrade and map conversion are separate steps: a
+`.bzn` converted for 185 still needs its `.TER` downgraded when the terrain
+was saved by a newer editor.
+
 ## Engine evidence
 
 All ten converted owned binary maps loaded on the measured public 185

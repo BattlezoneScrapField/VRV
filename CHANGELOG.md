@@ -5,6 +5,26 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.9a — the presentation guard for late frames
+
+- Presentation guard (`FrameGuard.h`): while the game's frames stay later than
+  200 ms (under 5 FPS), VRV rebuilds no presentation resource. The Killfeed
+  generates no icon and rewrites no layout, and no presentation stream
+  (Killfeed, Damage Direction, Hitmarker, Target HUD, Avionics, hit sounds) is
+  written or mounted; each caller keeps its previous resources and retries once
+  the frames recover below 80 ms. A game at 25 FPS or better never arms the
+  guard, one hitch arms it for a single frame, and gameplay, orders, AI and
+  simulation state are never deferred. `Test-FrameGuard.ps1` covers the
+  hysteresis with 16 native x86 checks.
+- Diagnostics: the UI tick's `Frame:` line states the DLL's own per-turn work in
+  a frame (total, worst turn, call count) beside the engine's turn count, the UI
+  tick and the world's object count, so one slow-frame log separates VRV from
+  the engine.
+- Deferred rebuilds stay deferrable: a rebuild the guard holds back is not a
+  failure. Damage Direction, the Avionics radar and the Killfeed layout keep
+  their mounted resources and retry after recovery, instead of switching the
+  indicators off for the whole mission or dropping the layout cache.
+
 ## VRV 0.4.9 — AutoBuild loadouts, 3D Go To markers, radar routes & combat fixes
 
 - AutoBuild & unified key `F`: resolves BZCC 2.0.185 `<odf>:%X` team clones and

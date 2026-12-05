@@ -39,14 +39,14 @@ Direct call edges:
 | `0xf4f8b` | `0x73a29` | __EH_prolog3_GS | — |
 | `0xf50f6` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5154` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf5161` | `0x72e9b` | FUN_00e52e9b | — |
+| `0xf5161` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
 | `0xf51b3` | `0x72ea4` | free | — |
 | `0xf51f3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5211` | `0x72ea4` | free | — |
 | `0xf5219` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0xf522d` | `0x7458d` | memset | — |
-| `0xf5241` | `0xf60de` | FUN_00ed60de | — |
-| `0xf5264` | `0x739d3` | FUN_00e539d3 | — |
+| `0xf5241` | `0xf60de` | FUN_00ed60de | [T-337-0xf60de-FUN_00ed60de.md](T-337-0xf60de-FUN_00ed60de.md) |
+| `0xf5264` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 Referenced strings (exact):
 
@@ -81,7 +81,7 @@ Direct call edges:
 | `0xf5bb3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5bc7` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf5bf0` | `0x7458d` | memset | — |
-| `0xf5bfa` | `0x126df` | FUN_00df26df | — |
+| `0xf5bfa` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf5c19` | `0x72ea4` | free | — |
 
 Referenced strings (exact):
@@ -109,14 +109,14 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xf527c` | `0x32dc3c` | FUN_0110dc3c | — |
-| `0xf52d1` | `0x6515d` | FUN_00e4515d | — |
-| `0xf52ef` | `0x72e9b` | FUN_00e52e9b | — |
+| `0xf52d1` | `0x6515d` | FUN_00e4515d | [T-335-0x6515d-FUN_00e4515d.md](T-335-0x6515d-FUN_00e4515d.md) |
+| `0xf52ef` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
 | `0xf5304` | `0x651f3` | FUN_00e451f3 | — |
 | `0xf535f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf539c` | `0xf4f84` | FUN_00ed4f84 | — |
 | `0xf53bb` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf53d6` | `0xf5ee3` | FUN_00ed5ee3 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
-| `0xf53e8` | `0x126df` | FUN_00df26df | — |
+| `0xf53e8` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 
 Referenced strings (exact):
 
@@ -173,7 +173,7 @@ Direct call edges:
 | `0xf5d14` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5d1e` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf5d41` | `0x7458d` | memset | — |
-| `0xf5d4f` | `0x126df` | FUN_00df26df | — |
+| `0xf5d4f` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf5d68` | `0x72ea4` | free | — |
 
 Referenced strings (exact):
@@ -202,12 +202,12 @@ Direct call edges:
 |---|---|---|---|
 | `0xf5999` | `0x126f9` | FUN_00df26f9 | — |
 | `0xf59a4` | `0xf6148` | FUN_00ed6148 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
-| `0xf59af` | `0x126df` | FUN_00df26df | — |
+| `0xf59af` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf59d3` | `0xf40ea` | FUN_00ed40ea | — |
 | `0xf59dd` | `0xf62ab` | FUN_00ed62ab | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf59ee` | `0xf3fe0` | FUN_00ed3fe0 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
-| `0xf59f7` | `0x126df` | FUN_00df26df | — |
-| `0xf5a14` | `0x126df` | FUN_00df26df | — |
+| `0xf59f7` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
+| `0xf5a14` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf5a53` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 
 Referenced strings (exact):
@@ -237,7 +237,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xf58b1` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf590b` | `0x121d8` | FUN_00df21d8 | — |
+| `0xf590b` | `0x121d8` | FUN_00df21d8 | [T-335-0x121d8-FUN_00df21d8.md](T-335-0x121d8-FUN_00df21d8.md) |
 
 Referenced strings (exact):
 

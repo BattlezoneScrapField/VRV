@@ -12,7 +12,7 @@ a link-mesh resolver, a weight diagnostic gated by a global count, and the build
 calling the link resolver and the weight check.
 Each body's own failure literal is quoted; the record layout behind the fields stays open.
 
-Core module after this page: `166/321` bound procedures cited, 155 still uncited.
+Core module after this page: `304/321` bound procedures cited, 17 still uncited.
 
 ## Contracts
 
@@ -192,30 +192,30 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x2e6e92` | `0x73a29` | __EH_prolog3_GS | — |
-| `0x2e6eae` | `0x525d9` | FUN_00e325d9 | — |
-| `0x2e6ee0` | `0x72e9b` | FUN_00e52e9b | — |
-| `0x2e6ef3` | `0x2e722f` | FUN_010c722f | — |
-| `0x2e6efa` | `0x525d9` | FUN_00e325d9 | — |
-| `0x2e6f1e` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e6f31` | `0x525d9` | FUN_00e325d9 | — |
-| `0x2e6f48` | `0x525d9` | FUN_00e325d9 | — |
-| `0x2e6f5d` | `0x52692` | FUN_00e32692 | — |
-| `0x2e6fb4` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e6fc1` | `0x52692` | FUN_00e32692 | — |
-| `0x2e7011` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e7088` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e70b9` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e70cf` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e70dc` | `0x527a6` | FUN_00e327a6 | — |
-| `0x2e7168` | `0x525d9` | FUN_00e325d9 | — |
+| `0x2e6eae` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
+| `0x2e6ee0` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
+| `0x2e6ef3` | `0x2e722f` | FUN_010c722f | [T-313-0x2e722f-FUN_010c722f.md](T-313-0x2e722f-FUN_010c722f.md) |
+| `0x2e6efa` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
+| `0x2e6f1e` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e6f31` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
+| `0x2e6f48` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
+| `0x2e6f5d` | `0x52692` | FUN_00e32692 | [T-167-0x52692-FUN_00e32692.md](T-167-0x52692-FUN_00e32692.md) |
+| `0x2e6fb4` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e6fc1` | `0x52692` | FUN_00e32692 | [T-167-0x52692-FUN_00e32692.md](T-167-0x52692-FUN_00e32692.md) |
+| `0x2e7011` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e7088` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e70b9` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e70cf` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e70dc` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
+| `0x2e7168` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
 | `0x2e7184` | `0x2e6c05` | FUN_010c6c05 | — |
-| `0x2e718a` | `0x525d9` | FUN_00e325d9 | — |
+| `0x2e718a` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
 | `0x2e719c` | `0x72ea4` | free | — |
-| `0x2e71a4` | `0x739d3` | FUN_00e539d3 | — |
-| `0x2e71bb` | `0x32f78a` | FUN_0110f78a | — |
-| `0x2e71e7` | `0x32f78a` | FUN_0110f78a | — |
+| `0x2e71a4` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
+| `0x2e71bb` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |
+| `0x2e71e7` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |
 | `0x2e71fa` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
-| `0x2e7210` | `0x32f78a` | FUN_0110f78a | — |
+| `0x2e7210` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |
 | `0x2e7229` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |
 
 ## Limits

@@ -310,15 +310,17 @@ static Vector OnGround(float x, float z)
 }
 
 // edge_path is the playable boundary; terrain may extend far beyond it.
-// This is rebuilt from synchronized map data, never cached across missions.
-struct DefenseArea
+// This is rebuilt from synchronized map data, never cached across missions,
+// and shared across nested DefenseArea queries within the same call tree.
+struct DefenseAreaData
 {
-	float minX, maxX, minZ, maxZ;
+	float minX = 0.0f, maxX = 0.0f, minZ = 0.0f, maxZ = 0.0f;
 	std::vector<float> edge;
-	DefenseArea()
+	void Build()
 	{
 		minX = GetTerrainMinX(); maxX = GetTerrainMaxX();
 		minZ = GetTerrainMinZ(); maxZ = GetTerrainMaxZ();
+		edge.clear();
 		size_t count = 0; GetPathPoints("edge_path", count, NULL);
 		if(count >= 2 && count <= 1024)
 		{
@@ -383,6 +385,34 @@ struct DefenseArea
 	}
 };
 
+struct DefenseArea
+{
+	static const DefenseAreaData *&Active()
+	{
+		static thread_local const DefenseAreaData *p = nullptr;
+		return p;
+	}
+	const DefenseAreaData *prev;
+	const DefenseAreaData *ref;
+	DefenseAreaData owned;
+	float minX, maxX, minZ, maxZ;
+	DefenseArea() : prev(Active()), ref(prev)
+	{
+		if(!ref)
+		{
+			owned.Build();
+			ref = &owned;
+			Active() = ref;
+		}
+		minX = ref->minX; maxX = ref->maxX; minZ = ref->minZ; maxZ = ref->maxZ;
+	}
+	~DefenseArea() { Active() = prev; }
+	DefenseArea(const DefenseArea &) = delete;
+	DefenseArea &operator=(const DefenseArea &) = delete;
+	bool Inside(const Vector &p) const { return ref->Inside(p); }
+	bool LegInside(const Vector &from,const Vector &to) const { return ref->LegInside(from,to); }
+};
+
 // A flat destination on the rim of a canyon is still unreachable. Check
 // the whole approach, including long moves, instead of only its last 160m.
 static bool DefenseTravelGround(const Vector &From, const Vector &To)
@@ -424,6 +454,43 @@ static bool CraftTravelGround(const Vector &From, const Vector &To)
 		last = y;
 	}
 	return true;
+}
+
+// T-743 / Matriarch roof escape: TerrainFindFloor over a building reads its
+// collision mesh (+14..18 m canopy on fbrecy/ibrecy), so a craft sitting on a
+// recycler/factory/bay pad sees a vertical cliff drop on step 1 of any travel
+// walk. When From is directly under an overhead roof mesh, or sits on a local
+// building roof peak near Anchor (<= 30 m above level ground on both sides),
+// begin the terrain walk just outside the building footprint (kPICKET_LEG_START)
+// toward To. Real mesas (60 m+ wide, 60-120 m high) and rising cliffs fail.
+static Vector BuildingExitStart(const Vector &From, const Vector &To, const Vector *Anchor = nullptr)
+{
+	const float dist = DistanceXZ(From, To);
+	if(!(dist > 1.0f)) return From;
+	const float yFrom = TerrainFindFloor(From.x, From.z);
+	const bool underRoof = yFrom > From.y + 2.5f;
+	const bool onAnchor = (Anchor != nullptr) && (DistanceXZ(From, *Anchor) < kPICKET_LEG_START);
+	if(!underRoof && !onAnchor) return From;
+	const Vector origin = onAnchor ? *Anchor : From;
+	const float odx = To.x - origin.x, odz = To.z - origin.z;
+	const float olen = sqrtf(odx * odx + odz * odz);
+	if(!(olen > kPICKET_LEG_START)) return From;
+	const float ux = odx / olen, uz = odz / olen;
+	const Vector exitPt = OnGround(origin.x + kPICKET_LEG_START * ux, origin.z + kPICKET_LEG_START * uz);
+	if(underRoof)
+	{
+		if(fabsf(exitPt.y - From.y) <= 20.0f) return exitPt;
+		return From;
+	}
+	// Anchor roof peak check: drop from roof to surrounding ground is 2.5..30 m,
+	// and opposite side of the building sits at compatible ground elevation.
+	const float drop = yFrom - exitPt.y;
+	if((drop > 2.5f) && (drop <= 30.0f))
+	{
+		const float yOpp = TerrainFindFloor(origin.x - kPICKET_LEG_START * ux, origin.z - kPICKET_LEG_START * uz);
+		if(fabsf(exitPt.y - yOpp) <= 16.0f) return exitPt;
+	}
+	return From;
 }
 
 static bool SameSecurePool(Handle a, Handle b)
@@ -872,6 +939,16 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	float best = -1.0e30f;
 	int groundRejected=0,spacingRejected=0,routeRejected=0,viewRejected=0,localApproach=0;
 	Vector place(0,0,0), via(0,0,0);
+	const Vector *buildingAnchor = (DistanceXZ(from, home) < kPICKET_LEG_START) ? &home : nullptr;
+	if(!buildingAnchor)
+	{
+		float nearObs = kPICKET_LEG_START;
+		for(const Vector &o : obstacles)
+		{
+			const float d = DistanceXZ(from, o);
+			if(d < nearObs) { nearObs = d; buildingAnchor = &o; }
+		}
+	}
 	// Layer the front before expanding. Never fill gaps behind the base
 	// merely because those points have more space or a nicer all-round view.
 	// When outer rings at high Deepness hit crater walls, fall back to inner
@@ -914,8 +991,9 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 				++localApproach;
 			}
 			const bool hasVia = route.x != 0 || route.z != 0;
+			const Vector legFrom = BuildingExitStart(from, hasVia ? route : p, buildingAnchor);
 			bool reachable = hasVia ? area.Inside(route) && DistanceXZ(home,route) <= maximum+80.0f &&
-				DefenseTravelGround(from,route) && DefenseTravelGround(route,p) : DefenseTravelGround(from,p);
+				DefenseTravelGround(legFrom,route) && DefenseTravelGround(route,p) : DefenseTravelGround(legFrom,p);
 			// Search a local approach around canyon walls. A long map-wide
 			// Secure Pools detour is inappropriate for a base-defense station.
 			if(!reachable)
@@ -930,9 +1008,10 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 							const Vector waypoint = OnGround(0.5f*(from.x+p.x)-side*offset*(p.z-from.z)/distance,
 								0.5f*(from.z+p.z)+side*offset*(p.x-from.x)/distance);
 							const float length = DistanceXZ(from,waypoint)+DistanceXZ(waypoint,p);
+							const Vector wpFrom = BuildingExitStart(from, waypoint, buildingAnchor);
 							if(length >= shortest || !area.Inside(waypoint) || DistanceXZ(home,waypoint)>maximum+80.0f ||
 								fabsf(waypoint.x)+fabsf(waypoint.z)<1.0f || !IsFlatGround(waypoint.x,waypoint.z) ||
-								!DefenseTravelGround(from,waypoint) || !DefenseTravelGround(waypoint,p) ||
+								!DefenseTravelGround(wpFrom,waypoint) || !DefenseTravelGround(waypoint,p) ||
 								!SecurePoolSafe(team,from,waypoint,0,baseSafeMode,false,true) ||
 								!SecurePoolSafe(team,waypoint,p,0,baseSafeMode,false,true)) continue;
 							reachable = true; shortest = length; route = waypoint;
@@ -982,11 +1061,12 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	T.started=m_Turn; T.deployOrdered=0; T.fight=0; T.fightStarted=0;
 	T.shotSeen=GetLastEnemyShot(h); T.orderCmd=CMD_GO;
 	T.repairSpot=0;
-	// Hurt below the global repair threshold: to a pod/bay first, then back
-	// to the reserved post. Goto also packs a deployed turret for this trip.
+	// Hurt below the global repair threshold with no Pocket Service Pod charges
+	// left: drive to a pod/bay first, then back to the reserved post. Turrets
+	// carrying Pocket charges keep their post and heal via Pocket Service Pod.
 	const float health = GetHealth(h);
 	const float repairRatio=(m_RepairRatio > 0.0f) ? vrv::orders::TeamPercent(team,1,m_RepairRatio) : 0.0f;
-	if((repairRatio > 0.0f) && (health < repairRatio))
+	if((repairRatio > 0.0f) && (health < repairRatio) && !vrv::pocket::HasCharges(h))
 	{
 		bool depot = false;
 		const Handle spot = RepairSpot(team, from, kREPAIR_POD_RANGE, depot, true, false);
@@ -1938,20 +2018,21 @@ Handle UnitDefense::RepairSpot(int Team, const Vector &Where, float Range, bool 
 			const Pod &pod = m_Pod[p];
 			if(!IsAround(pod.h) || !area.Inside(pod.pos) || TerrainIsWater(pod.pos.x, pod.pos.z) || !area.LegInside(Where, pod.pos))
 				continue;
+			const Vector repairFrom = BuildingExitStart(Where, pod.pos, nullptr);
 			Vector podApproach;
-			bool podReachable = CraftTravelGround(Where, pod.pos) || CraftGround(Where, pod.pos, podApproach);
+			bool podReachable = CraftTravelGround(repairFrom, pod.pos) || CraftGround(repairFrom, pod.pos, podApproach);
 			if(!podReachable)
 			{
-				const float dist = DistanceXZ(Where, pod.pos);
+				const float dist = DistanceXZ(repairFrom, pod.pos);
 				const float offsets[] = { 60.0f, 120.0f, 180.0f };
 				if(dist > 1.0f)
 					for(float offset : offsets)
 						for(int side : { -1, 1 })
 						{
 							if(podReachable) break;
-							const Vector wp = OnGround(0.5f * (Where.x + pod.pos.x) - side * offset * (pod.pos.z - Where.z) / dist,
-								0.5f * (Where.z + pod.pos.z) + side * offset * (pod.pos.x - Where.x) / dist);
-							if(area.Inside(wp) && CraftTravelGround(Where, wp) &&
+							const Vector wp = OnGround(0.5f * (repairFrom.x + pod.pos.x) - side * offset * (pod.pos.z - repairFrom.z) / dist,
+								0.5f * (repairFrom.z + pod.pos.z) + side * offset * (pod.pos.x - repairFrom.x) / dist);
+							if(area.Inside(wp) && CraftTravelGround(repairFrom, wp) &&
 								(CraftTravelGround(wp, pod.pos) || CraftGround(wp, pod.pos, podApproach)))
 								podReachable = true;
 						}
@@ -2322,7 +2403,9 @@ void UnitDefense::BuildView(int Team, TeamView &V)
 		if(hit && (post.threat == 0))
 		{
 			const Handle shooter = GetWhoShotMe(post.h);
-			if(IsEnemyOf(Team, shooter) && (DistanceXZ(PositionOf(shooter), post.pos) < AnswerReach(shooter, m_Turn)))
+			char scls[64] = "";
+			const bool shooterIsPilot = (shooter != 0) && GetObjInfo(shooter, Get_GOClass, scls) && (strcmp(scls, "CLASS_PERSON") == 0);
+			if(!shooterIsPilot && IsEnemyOf(Team, shooter) && (DistanceXZ(PositionOf(shooter), post.pos) < AnswerReach(shooter, m_Turn)))
 				post.threat = shooter;
 		}
 	}
@@ -3000,15 +3083,26 @@ Handle UnitDefense::ClearMoveTarget(Handle h, Handle Preferred) const
 	const Vector pos = PositionOf(h);
 	const float ownReach = WeaponReach(h, m_Turn);
 	const float range = (ownReach > 0.0f) ? (ownReach * 0.95f) : 185.0f;
+	const auto isPilot = [](Handle x) {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
+	Handle pilotFallback = 0;
 	if(IsEnemyOf(team, Preferred) && (DistanceXZ(pos, PositionOf(Preferred)) <= range) && ClearFireLane(h, Preferred))
-		return Preferred;
+	{
+		if(!isPilot(Preferred)) return Preferred;
+		pilotFallback = Preferred;
+	}
 	const Handle current = GetTarget(h);
 	if((current != Preferred) && IsEnemyOf(team, current) && (DistanceXZ(pos, PositionOf(current)) <= range) && ClearFireLane(h, current))
-		return current;
+	{
+		if(!isPilot(current)) return current;
+		if(!pilotFallback) pilotFallback = current;
+	}
 	Handle best = 0; float bestScore = 0.0f;
 	const float range2 = (range + 0.01f) * (range + 0.01f);
 	const auto consider = [&](Handle candidate) {
-		if(!IsEnemyOf(team, candidate)) return;
+		if(!IsEnemyOf(team, candidate) || isPilot(candidate)) return;
 		const Vector cp = PositionOf(candidate);
 		const float ddx = cp.x - pos.x, ddz = cp.z - pos.z;
 		if((ddx * ddx + ddz * ddz) > range2) return;
@@ -3036,7 +3130,7 @@ Handle UnitDefense::ClearMoveTarget(Handle h, Handle Preferred) const
 			consider(candidate);
 		}
 	}
-	return best;
+	return best ? best : pilotFallback;
 }
 
 void UnitDefense::HeavyMoveFire()
@@ -3804,22 +3898,10 @@ void UnitDefense::UpdateSecureUnit(int u, const TeamView &V, int TPS)
 		}
 	}
 
-	// Self-defense when shot at.
-	const float shot = GetLastEnemyShot(U.h);
-	const bool hit = shot > U.shotSeen;
-	U.shotSeen = shot;
-	if(hit)
-	{
-		const Handle shooter = GetWhoShotMe(U.h);
-		if(IsEnemyOf(team, shooter) && (DistanceXZ(PositionOf(shooter), pos) < AnswerReach(shooter, m_Turn)))
-		{
-			U.state = STATE_RESPOND;
-			U.respondPost = U.post;
-			U.respondBase = false;
-			U.target = shooter;
-		}
-	}
-
+	const auto isPilot = [](Handle x) {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
 	// Engage any nearby enemy (combat or harvester/support) close to the unit.
 	// HoldDefendDistance still prevents suiciding into a protecting tower.
 	Handle nearFoe = ThreatNear(team, pos, 145.0f);
@@ -3830,7 +3912,39 @@ void UnitDefense::UpdateSecureUnit(int u, const TeamView &V, int TPS)
 	if((nearSoft != 0) && ((nearFoe == 0) ||
 		(DistanceXZ(PositionOf(nearSoft), pos) < DistanceXZ(PositionOf(nearFoe), pos))))
 		nearFoe = nearSoft;
-	if(!hit && (nearFoe != 0) && (nearFoe != U.post))
+
+	// Self-defense when shot at (pilots are strictly lowest priority).
+	const float shot = GetLastEnemyShot(U.h);
+	const bool hit = shot > U.shotSeen;
+	U.shotSeen = shot;
+	bool tookNonPilotHit = false;
+	if(hit)
+	{
+		const Handle shooter = GetWhoShotMe(U.h);
+		const bool shooterIsPilot = isPilot(shooter);
+		const bool curIsNonPilot = (U.state == STATE_RESPOND) && IsEnemyOf(team, U.target) && !isPilot(U.target);
+		if(IsEnemyOf(team, shooter) && (DistanceXZ(PositionOf(shooter), pos) < AnswerReach(shooter, m_Turn)))
+		{
+			if(!shooterIsPilot)
+			{
+				U.state = STATE_RESPOND;
+				U.respondPost = U.post;
+				U.respondBase = false;
+				U.target = shooter;
+				tookNonPilotHit = true;
+			}
+			else if(!curIsNonPilot && (nearFoe == 0))
+			{
+				U.state = STATE_RESPOND;
+				U.respondPost = U.post;
+				U.respondBase = false;
+				U.target = shooter;
+			}
+		}
+	}
+
+	if(!tookNonPilotHit && (nearFoe != 0) && (nearFoe != U.post) &&
+		(!hit || ((U.state == STATE_RESPOND) && isPilot(U.target)) || (U.state != STATE_RESPOND)))
 	{
 		U.state = STATE_RESPOND;
 		U.respondPost = U.post;
@@ -4105,15 +4219,31 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 
 	// Shot at: answer a shooter close to the unit immediately, even if the
 	// unit was driving to a post, held outside fixed guns, or raiding.
+	// Pilots are strictly lowest priority: never preempt or ignore non-pilot threats for a pilot.
 	const float shot = GetLastEnemyShot(U.h);
 	const bool hit = shot > U.shotSeen;
 	U.shotSeen = shot;
 	if(hit)
 	{
-		const Handle shooter = GetWhoShotMe(U.h);
+		const auto isPilot = [](Handle x) {
+			char c[64] = "";
+			return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+		};
+		Handle shooter = GetWhoShotMe(U.h);
+		if(isPilot(shooter))
+		{
+			const Handle nearThreat = ThreatNear(team, pos, kSELF_DEFENSE);
+			const Handle nearAlt = nearThreat ? nearThreat : SoftEnemyNear(team, pos, kSELF_DEFENSE);
+			if(nearAlt)
+				shooter = nearAlt;
+			else if((U.state == STATE_RESPOND) && IsEnemyOf(team, U.target) && !isPilot(U.target))
+				shooter = 0;
+		}
 		if(IsEnemyOf(team, shooter) && (DistanceXZ(PositionOf(shooter), pos) < AnswerReach(shooter, m_Turn)))
 		{
+			const bool curIsPilot = (U.state == STATE_RESPOND) && isPilot(U.target);
 			const bool switchTarget = (U.state != STATE_RESPOND) || (U.target == 0) || !IsEnemyOf(team, U.target) ||
+				(curIsPilot && !isPilot(shooter)) ||
 				(DistanceXZ(PositionOf(shooter), pos) + 25.0f < DistanceXZ(PositionOf(U.target), pos));
 			if(switchTarget)
 			{
@@ -6236,7 +6366,13 @@ Handle UnitDefense::RetaliationTarget(int t, int TPS)
 	state.health = health;
 	const float shot = GetLastEnemyShot(turret);
 	const float age = GetTime() - shot;
-	const Handle exposed = shot > state.shot && age >= 0.0f && age < memorySeconds ? GetWhoShotMe(turret) : 0;
+	Handle exposed = shot > state.shot && age >= 0.0f && age < memorySeconds ? GetWhoShotMe(turret) : 0;
+	if(exposed != 0)
+	{
+		char scls[64] = "";
+		if(GetObjInfo(exposed, Get_GOClass, scls) && (strcmp(scls, "CLASS_PERSON") == 0))
+			exposed = 0;
+	}
 	state.shot = shot;
 	// T-1038 (SRC-909): the hull tells what the shot record did not. A hit
 	// from a source the engine does not expose left the turret answering
@@ -6349,9 +6485,14 @@ void UnitDefense::StationFire(int t, int TPS)
 		for(int i=0;i<m_NumGuns;++i) if(m_Gun[i].h==h) return true;
 		return false;
 	};
+	const auto isPilot = [](Handle x) -> bool {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
 	Handle current = attacker ? attacker : (T.fight ? T.fight : GetTarget(T.h));
 	if(!attacker && (!IsEnemyOf(team,current) || DistanceXZ(pos,PositionOf(current))>reach)) current=0;
 	const bool currentIsCombat = isCombatTarget(current);
+	const bool currentIsPilot = !currentIsCombat && isPilot(current);
 	if(T.fight!=current) {T.fight=current;T.fightStarted=m_Turn;T.shotSeen=current?GetLastEnemyShot(current):0;}
 	if(current) {
 		const float hit=GetLastEnemyShot(current);
@@ -6381,12 +6522,17 @@ void UnitDefense::StationFire(int t, int TPS)
 	};
 	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h, 0);
 	for(int i=0;i<m_NumGuns;++i) consider(m_Gun[i].h, 0);
-	if(!current || currentIsCombat) {
+	if(!current || currentIsCombat || currentIsPilot) {
 		for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
 	}
-	if(current && !currentIsCombat && (!best || bestTier > 0)) {
-		if(m_Turn-T.fightStarted<5*TPS && ClearFireLane(T.h,current)) {FireAt(T.h,current,true);return;}
-		for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
+	if(current && !currentIsCombat) {
+		const bool preempted = best && (bestTier == 0 || (currentIsPilot && bestTier == 1));
+		if(!preempted) {
+			if(m_Turn-T.fightStarted<5*TPS && ClearFireLane(T.h,current)) {FireAt(T.h,current,true);return;}
+			if(!currentIsPilot) {
+				for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
+			}
+		}
 	}
 	T.fightStarted=m_Turn;
 	if(!best || ambiguous) return; // No unique reachable alternative: never pack up or chase.
@@ -6421,6 +6567,9 @@ bool UnitDefense::TurretDigInWhenShot(int t, const char *JobTag)
 	const int team = GetTeamNum(T.h);
 	if((shooter == 0) || !IsAround(shooter) || !IsAlive2(shooter) ||
 		(GetTeamNum(shooter) == team) || IsTeamAllied(team, GetTeamNum(shooter)))
+		return false;
+	char scls[64] = "";
+	if(GetObjInfo(shooter, Get_GOClass, scls) && (strcmp(scls, "CLASS_PERSON") == 0))
 		return false;
 	if((GetCurrentCommand(T.h) != CMD_GO) || !TurretGotoIsJobs(T))
 		return false;
@@ -6516,23 +6665,31 @@ void UnitDefense::UpdateFreeTurretReload(int t, int TPS)
 
 	if(R.reloadState == 0)
 	{
-		if(!usesAmmo || ammo > 0.02f || !IsDeployed(T.h) || m_Turn < R.reloadRetry) return;
+		const float repairRatio = (m_RepairRatio > 0.0f) ? vrv::orders::TeamPercent(team, 1, m_RepairRatio) : 0.0f;
+		const bool needHealth = (repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio);
+		const bool needAmmo = usesAmmo && (ammo <= 0.02f);
+		if((!needHealth && !needAmmo) || !IsDeployed(T.h) || m_Turn < R.reloadRetry) return;
 		if(command != CMD_NONE && command != CMD_DEPLOY && command != CMD_DEFEND && command != CMD_HUNT) return;
+		// While Pocket Service Pod charges remain, hold ground even at critical
+		// HP and wait for cooldown/hit-block rather than undeploying to retreat.
 		if(vrv::pocket::HasCharges(T.h)) { R.reloadRetry = m_Turn + 2 * TPS; return; }
 		if(HasIncomingServiceTruck(team, T.h)) { R.reloadRetry = m_Turn + 3 * TPS; return; }
+		const bool reloadOnly = needAmmo && !needHealth;
 		bool depot = false;
-		Handle spot = RepairSpot(team, pos, kREPAIR_POD_RANGE, depot, false, true);
-		if(spot == 0) spot = RepairSpot(team, pos, 1000000.0f, depot, false, true);
+		Handle spot = RepairSpot(team, pos, kREPAIR_POD_RANGE, depot, needHealth, needAmmo);
+		if(spot == 0 && needAmmo) spot = RepairSpot(team, pos, 1000000.0f, depot, needHealth, true);
 		if(spot == 0) { R.reloadRetry = m_Turn + kREPAIR_RETRY_SECONDS * TPS; return; }
 		R.reloadState = 1;
 		R.reloadSpot = spot;
 		R.reloadDepot = depot ? 1 : 0;
+		R.reloadOnly = reloadOnly ? 1 : 0;
 		R.reloadStarted = m_Turn;
 		R.reloadHomeX = pos.x;
 		R.reloadHomeZ = pos.z;
-		SendForRepair(T.h, spot, depot, true);
-		VrvLog("Turret reload: %d empty (%.0f%%) goes to %s, returns to (%.0f, %.0f)",
-			T.h, 100.0f * ammo, depot ? "service bay/armory" : "pod", R.reloadHomeX, R.reloadHomeZ);
+		SendForRepair(T.h, spot, depot, reloadOnly);
+		VrvLog("Turret %s: %d (hp %.0f%%, ammo %.0f%%) goes to %s, returns to (%.0f, %.0f)",
+			reloadOnly ? "reload" : "repair", T.h, 100.0f * GetHealth(T.h), 100.0f * ammo,
+			depot ? "service bay/armory" : "pod", R.reloadHomeX, R.reloadHomeZ);
 		return;
 	}
 
@@ -6557,21 +6714,24 @@ void UnitDefense::UpdateFreeTurretReload(int t, int TPS)
 			R.reloadState = 0; R.reloadSpot = 0;
 			return;
 		}
+		const bool reloadOnly = (R.reloadOnly != 0);
+		const bool healed = reloadOnly || (m_RepairRatio <= 0.0f) ||
+			vrv::orders::TeamPercent(team, 1, m_RepairRatio) <= 0.0f || (GetHealth(T.h) >= kREPAIRED);
 		const bool reloaded = !usesAmmo || ammo >= 0.85f;
 		const bool gone = !R.reloadSpot || !IsAround(R.reloadSpot);
 		const bool tooLong = (m_Turn - R.reloadStarted) > kREPAIR_MAX_SECONDS * TPS;
-		if(!reloaded && !gone && !tooLong)
+		if(!(healed && reloaded) && !gone && !tooLong)
 		{
 			if(R.reloadDepot && command != CMD_GET_RELOAD && command != CMD_GET_REPAIR && command != CMD_GO)
-				SendForRepair(T.h, R.reloadSpot, true, true);
+				SendForRepair(T.h, R.reloadSpot, true, reloadOnly);
 			return;
 		}
 		R.reloadState = 2;
 		R.reloadSpot = 0;
 		R.reloadStarted = m_Turn;
 		Goto(T.h, OnGround(R.reloadHomeX, R.reloadHomeZ), kPLAYER_PRIORITY);
-		VrvLog("Turret reload: %d back at %.0f%% ammo, returning to (%.0f, %.0f)",
-			T.h, 100.0f * ammo, R.reloadHomeX, R.reloadHomeZ);
+		VrvLog("Turret %s: %d back (hp %.0f%%, ammo %.0f%%), returning to (%.0f, %.0f)",
+			reloadOnly ? "reload" : "repair", T.h, 100.0f * GetHealth(T.h), 100.0f * ammo, R.reloadHomeX, R.reloadHomeZ);
 		return;
 	}
 
@@ -6624,9 +6784,13 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 	{
 		const int team = GetTeamNum(T.h);
 		const float repairRatio = (m_RepairRatio > 0.0f) ? vrv::orders::TeamPercent(team, 1, m_RepairRatio) : 0.0f;
-		const bool needHealth = (repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio);
+		// While Pocket Service Pod charges remain, a turret stays at its post
+		// even at critical HP and waits for Pocket Pod cooldown/hit-block rather
+		// than undeploying and retreating to a bay or pod.
+		const bool hasPocket = vrv::pocket::HasCharges(T.h);
+		const bool needHealth = (repairRatio > 0.0f) && (GetHealth(T.h) < repairRatio) && !hasPocket;
 		const bool usesAmmo = GetMaxAmmo(T.h) > 0.0f;
-		const bool needAmmo = usesAmmo && (GetAmmo(T.h) <= 0.02f) && !vrv::pocket::HasCharges(T.h) && !HasIncomingServiceTruck(team, T.h);
+		const bool needAmmo = usesAmmo && (GetAmmo(T.h) <= 0.02f) && !hasPocket && !HasIncomingServiceTruck(team, T.h);
 		if((needHealth || needAmmo) &&
 			IsAutonomousOrder(T.h, command, GetCurrentWho(T.h)))
 		{
@@ -6721,8 +6885,9 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		const Vector next = hasVia ? OnGround(T.viaX,T.viaZ) : station;
 		// Revalidate saved stations and changed maps/bases too. Explicit player
 		// orders were handled above and are never replaced by this recovery.
+		const Vector legFrom = BuildingExitStart(pos, next, !lost ? &home : nullptr);
 		const bool unsafe = validate && (!area.Inside(station) || !area.Inside(next) || !IsFlatGround(station.x,station.z) ||
-			!DefenseTravelGround(pos,next) || (hasVia && !DefenseTravelGround(next,station)));
+			!DefenseTravelGround(legFrom,next) || (hasVia && !DefenseTravelGround(next,station)));
 		const float enemyClearance = (enemyBase && (bearing > 0.0f))
 			? std::min(400.0f, std::max(140.0f, bearing * 0.55f))
 			: 400.0f;
@@ -7003,7 +7168,9 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		{
 			T.shotSeen = shot;
 			const Handle shooter = GetWhoShotMe(T.h);
-			if(IsEnemyOf(GetTeamNum(T.h), shooter))
+			char scls[64] = "";
+			const bool shooterIsPilot = (shooter != 0) && GetObjInfo(shooter, Get_GOClass, scls) && (strcmp(scls, "CLASS_PERSON") == 0);
+			if(!shooterIsPilot && IsEnemyOf(GetTeamNum(T.h), shooter))
 			{
 				Attack(T.h, shooter, kPLAYER_PRIORITY);
 				T.fight = shooter;
@@ -7124,6 +7291,7 @@ void UnitDefense::Execute(int Turn, int TPS)
 	DefWatch watch;
 	watch.turn = Turn;
 	watch.Mark("setup");
+	const DefenseArea turnArea;
 	m_Turn = Turn;
 	if(TPS <= 0)
 		TPS = 10;

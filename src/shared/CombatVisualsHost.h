@@ -1323,8 +1323,10 @@ inline void __cdecl Draw() {
     if(s.holes && state.marks.Count() && view) {
 #ifdef VRV_TEST_HOOKS
         const bool clipDecals=!testDrawAllDecals;
+        const bool budgeted=!testDrawNoBudget;
 #else
         constexpr bool clipDecals=true;
+        constexpr bool budgeted=true;
 #endif
         // A hole under a pixel across cannot be seen; it would still cost a
         // projection and four quads (T-787). 0 = unknown: no such cut.
@@ -1426,7 +1428,7 @@ inline void __cdecl Draw() {
                 if(!mark.parent)groundGeometry.Emit(id,mark,colour,decalPass);
                 else Decal(decalPass,point,normal,mark.radius,colour,mark.seed,mark.decal,mark.grid?mark.lift:nullptr);
                 ++decalPass.marks;++decalShown;++shown;
-                if(clipDecals && shown>=256 && (shown&127)==0 &&
+                if(budgeted && clipDecals && shown>=256 && (shown&127)==0 &&
                     std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()>=6.0)return false;
                 return ++total<s.holeDraw;
             }
@@ -1483,7 +1485,7 @@ inline void __cdecl Draw() {
                 }
             }
             ++shown;
-            if(clipDecals && shown>=256 && (shown&127)==0 &&
+            if(budgeted && clipDecals && shown>=256 && (shown&127)==0 &&
                 std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()>=6.0)return false;
             return ++total<s.holeDraw;
         },acceptCell);

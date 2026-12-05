@@ -90,6 +90,7 @@ static void PrepareCrosshairSharp() {}
 static void PrepareRuntimeBoost() {}
 static void PrepareMapRoutes() {}
 static void PrepareTurretTarget() {}
+static void PrepareRigApproach() {}
 static void PrepareNativeCommands() {}
 static void PrepareNativeCommandMarker() {}
 static void PrepareNativeOrderStream() {}

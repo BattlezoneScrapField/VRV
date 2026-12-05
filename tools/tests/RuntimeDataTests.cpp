@@ -254,6 +254,20 @@ int main(int argc,char** argv) {
             std::map<std::string,std::string> lit;
             vrv::uistyle::ProjectFiles(lit,"",[](const std::string&){return std::string();},"VRV-extras 1\nblackout 0\n");
             Check(!lit.count("vrv_ui_main.tga")&&!lit.count("vrv_ui_plain.tga")&&!lit.count("vrv_ui_black.tga"));
+            const std::string icon = "DDS " + std::string(144,'\0');
+            const auto iconRead = [&](const std::string& name) {
+                if(name=="icon_fvcons.dds"||name=="icon_ivscav.dds")return icon;
+                if(name=="icon_fvtank.dds")return std::string("broken");
+                return std::string();
+            };
+            const auto iconExists = [&](const std::string& name) {
+                return name=="icon_ivscav_vsr.tga" || !iconRead(name).empty();
+            };
+            Check(vrv::uistyle::ProjectUnitIconAliases(lit,iconExists,iconRead)==3);
+            Check(lit.at("icon_fvcons_vsr.dds")==icon);
+            Check(lit.at("icon_ibscav.dds")==icon && lit.at("icon_ibscav_vsr.dds")==icon);
+            Check(!lit.count("icon_ivscav_vsr.dds") && !lit.count("icon_fvtank_vsr.dds"));
+            Check(vrv::uistyle::ProjectUnitIconAliases(lit,iconExists,iconRead)==0);
             const std::map<std::string,std::string> odfs={
                 {"pod.odf","[GameObjectClass]\nclassLabel=\"servicepod\"\n[PowerUpClass]\nsoundPickup=\"pickup01.wav\"\nsoundReject=\"reject.wav\"\n"},
                 {"variant.odf","[GameObjectClass]\nclassLabel=\"pod\"\n"},

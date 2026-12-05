@@ -130,7 +130,7 @@ public:
         lease=CreateFileW(manifest.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
         DWORD written=0;
         if(lease==INVALID_HANDLE_VALUE || !::WriteFile(lease,record.data(),static_cast<DWORD>(record.size()),&written,nullptr) ||
-            written!=record.size() || !FlushFileBuffers(lease)) {
+            written!=record.size()) {
             if(lease!=INVALID_HANDLE_VALUE) {CloseHandle(lease);lease=INVALID_HANDLE_VALUE;DeleteFileW(manifest.c_str());}
             RemoveDirectoryW(directory.c_str());
             throw std::runtime_error("cannot record runtime session ownership");
@@ -166,7 +166,7 @@ public:
         DWORD written=0;
         if(!SetFilePointerEx(lease,zero,nullptr,FILE_END) ||
            !::WriteFile(lease,appended.data(),static_cast<DWORD>(appended.size()),&written,nullptr) ||
-           written!=appended.size() || !FlushFileBuffers(lease))
+           written!=appended.size())
             throw std::runtime_error("cannot append runtime session ownership");
         for(auto& lowered:toAdd) ownedLower.insert(std::move(lowered));
     }

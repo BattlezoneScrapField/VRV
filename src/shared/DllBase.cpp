@@ -20,6 +20,7 @@
 #include "NativeHover.h"
 #include "VrvLog.h"
 #include "MotionProbe.h"
+#include "FrameGuard.h"
 #include "SyncTrace.h"
 #include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
@@ -39,6 +40,7 @@
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
 #include "EngineTurretTarget.h"
+#include "EngineRigApproach.h"
 #include "CombatVisualsHost.h"
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
@@ -266,8 +268,13 @@ void PrepareMapRoutes()
 }
 void PrepareTurretTarget()
 {
-	VrvLog("Native turret combat-first targeting: %s",
+	VrvLog("Native combat/turret pilot-last targeting: %s",
 		vrv::turrettarget::adapter.Install(GetModuleHandleW(nullptr)) ? "active" : "unavailable (engine signature)");
+}
+void PrepareRigApproach()
+{
+	VrvLog("Native builder near-side approach: %s",
+		vrv::rigapproach::adapter.Install(GetModuleHandleW(nullptr)) ? "active" : "unavailable (engine signature)");
 }
 void PrepareNativeGroupCapacity()
 {
@@ -730,6 +737,7 @@ void DLLAPI InitialSetup(void)
 	PrepareCrosshairSharp();
 	PrepareRuntimeBoost();
 	PrepareTurretTarget();
+	PrepareRigApproach();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize();
 	if (Mission == NULL)
@@ -798,6 +806,7 @@ bool DLLAPI Load(bool misnSave)
 	PrepareCrosshairSharp();
 	PrepareRuntimeBoost();
 	PrepareTurretTarget();
+	PrepareRigApproach();
 	vrv::objects::Initialize();
 	vrv::checksum::Initialize(true);
 	// Classic wrecks need ObjectKilled for AI craft as well as players,
@@ -932,9 +941,13 @@ static void UpdateHopAim(void)
 
 void DLLAPI Update(void)
 {
+	// T-1066: this call is the DLL's whole per-turn work, and the engine may
+	// run ten of them inside one slow frame. The UI tick reads the sum.
+	const std::uint64_t entered = vrv::motion::Trace::Now();
 	missionStart.FirstTurn();
 	if(GetCurWorld() == 0)
 	{
+		vrv::video::ArmPerformance();
 		Handle curPlayer = GetPlayerHandle();
 		if(curPlayer && IsAround(curPlayer) && IsPerson(curPlayer) && IsAlive(curPlayer))
 			s_LastPlayerPilot = curPlayer;
@@ -953,11 +966,15 @@ void DLLAPI Update(void)
 	vrv::campod::Tick();
 	vrv::editorpods::Tick();
 	vrv::mdm::Update();
+	vrv::motion::turnCost.Add(vrv::motion::Trace::Now() - entered);
 }
 
 void DLLAPI PostRun(void)
 {
 	s_LastPlayerPilot = 0;
+	// A new mission starts outside any previous mission's late frames, so its
+	// first optional presentation work is not held by the lasts one's frame.
+	vrv::perf::Reset();
 	missionStart.End();
 	vrv::hostpolicy::ResetSession();
 	vrv::doublestats::Reset();
@@ -990,7 +1007,8 @@ void DLLAPI PostRun(void)
 	if(!vrv::thirdperson::Remove()) VrvLog("Third person views: restore unavailable");
 	if(!vrv::exhaust::render.Remove()) VrvLog("Engine exhaust: restore unavailable");
 	if(!vrv::stabilizedarmament::barrelUpdated.Remove()) VrvLog("Tracked armament stabilization: restore unavailable");
-	if(!vrv::turrettarget::adapter.Remove()) VrvLog("Native turret combat-first targeting: restore unavailable");
+	if(!vrv::turrettarget::adapter.Remove()) VrvLog("Native combat/turret pilot-last targeting: restore unavailable");
+	if(!vrv::rigapproach::adapter.Remove()) VrvLog("Native builder near-side approach: restore unavailable");
 	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
 	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");
 	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");

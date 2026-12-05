@@ -17,7 +17,7 @@ vrv.heal.patient 90
 vrv.orders.securemode 2
 vrv.orders.huntmode 3
 vrv.orders.defenddeepness 100
-vrv.orders.buildrecycleritem 9
+vrv.orders.buildrecycleritem 2
 vrv.orders.buildfactoryitem 3
 vrv.orders.buildpriority 2
 vrv.orders.turretdefendshare 100
@@ -81,7 +81,7 @@ vrv.lod 1
 vrv.orders.builddelay 0
 vrv.jet.ai 1
 vrv.pocket.key 20
-vrv.orders.minscavengers 5
+vrv.orders.minscavengers 3
 vrv.orders.portablepod 1
 vrv.orders.portablepodhp 30
 vrv.orders.portablepodammo 15

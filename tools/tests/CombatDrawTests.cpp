@@ -120,6 +120,10 @@ int main(){
         reinterpret_cast<void*>(FakeIndices),reinterpret_cast<void*>(Unlock),reinterpret_cast<void*>(Allocate),
         reinterpret_cast<void*>(Construct),reinterpret_cast<void*>(Material),reinterpret_cast<void*>(SubmitItem),reinterpret_cast<void*>(Finish),nullptr};
     state.settings=FromValues({});
+    // The production 6 ms late-frame budget is a wall-clock safeguard, not a
+    // geometry contract: these fixtures compare full walks byte for byte and
+    // must not truncate one when the host is busy.
+    testDrawNoBudget=true;
     Draw();Check(!cameras && !textures && geometry.empty(),"empty Draw does no camera, texture or geometry work");
     // Many unrelated objects must add no work to drawing a handful of holders.
     for(int h=1;h<=1000;++h)objects.emplace(h,Object{});

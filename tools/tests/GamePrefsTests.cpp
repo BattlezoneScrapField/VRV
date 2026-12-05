@@ -116,7 +116,7 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 436 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0 && LineOf("goto3d.ring") >= 0 && LineOf("pulse.on") >= 0,
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 437 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0 && LineOf("goto3d.ring") >= 0 && LineOf("pulse.on") >= 0,
 		"release settings inventory includes Form, Paths, Routes and 3DMark pages and existing combat and cockpit controls");
 	for(const char* key : {"formation.shape","formation.spacing","formation.columns","formation.slope",
 		"formation.search","formation.footprint","formation.facing","formation.places","formation.marker",
@@ -128,7 +128,7 @@ int main(int argc, char **argv)
 	}
 	for(const char* key : {"path.show","path.color","path.sat","path.alpha","path.width","path.style","path.rate",
 		"path.end","path.endsize","path.endcolor","path.endalpha","path.targetend","path.tgendcol","path.move","path.attack","path.queued",
-		"path.ringidle","path.combat","path.service","path.scav","path.builders","path.buildpaths",
+		"path.ringidle","path.combat","path.turrets","path.service","path.scav","path.builders","path.buildpaths",
 		"path.pool","path.rings","path.attackring","path.followring","path.buildring","path.poolring",
 		"path.scavring","path.ringstyle","path.ringw","path.ringanim","path.ringcolor","path.atkcol","path.ringalpha","path.ringsize","path.allies","path.idlealpha"}) {
 		const int line = LineOf(key);

@@ -532,7 +532,7 @@ static const Line kLINES[] = {
 	{ "Mark opac %", "formation.malpha", kNUMBER, kLIVE, 17, 1, 4, SET_PERCENT, 10, 100, 82 },
 	{ "Direct paths", "formation.paths", kSWITCH, kLIVE, 17, 1, 5, SET_SWITCH, 0, 1, 1 },
 	{ "Target rings", "formation.targets", kSWITCH, kLIVE, 17, 1, 6, SET_SWITCH, 0, 1, 1 },
-	// The Paths page (18): ground path lines, line-end & enemy target marks, and target rings (38 settings).
+	// The Paths page (18): ground path lines, line-end & enemy target marks, and target rings (39 settings).
 	{ "Show paths", "path.show", kCHOICE, kLIVE, 18, 0, 0, SET_PATH_SHOW, 0, 2, 2 },
 	{ "Line colour", "path.color", kCHOICE, kLIVE, 18, 0, 1, SET_PATH_COLOUR, 0, 7, 0 },
 	{ "Saturation %", "path.sat", kNUMBER, kLIVE, 18, 0, 2, SET_PERCENT, 0, 200, 100 },
@@ -553,24 +553,25 @@ static const Line kLINES[] = {
 	{ "Idle rings %", "path.ringidle", kNUMBER, kLIVE, 18, 0, 17, SET_PERCENT, 10, 100, 100 },
 	{ "Allied rings", "path.allies", kSWITCH, kLIVE, 18, 0, 18, SET_SWITCH, 0, 1, 1 },
 	{ "Combat units", "path.combat", kCHOICE, kLIVE, 18, 1, 0, SET_PATH_RULE, 0, 2, 1 },
-	{ "Service units", "path.service", kCHOICE, kLIVE, 18, 1, 1, SET_PATH_RULE, 0, 2, 1 },
-	{ "Scavengers", "path.scav", kCHOICE, kLIVE, 18, 1, 2, SET_PATH_RULE, 0, 2, 1 },
-	{ "Builders", "path.builders", kCHOICE, kLIVE, 18, 1, 3, SET_PATH_RULE, 0, 2, 1 },
-	{ "Build targets", "path.buildpaths", kCHOICE, kLIVE, 18, 1, 4, SET_PATH_RULE, 0, 2, 1 },
-	{ "Pool paths", "path.pool", kCHOICE, kLIVE, 18, 1, 5, SET_PATH_RULE, 0, 2, 1 },
-	{ "All rings", "path.rings", kCHOICE, kLIVE, 18, 1, 6, SET_PATH_SHOW, 0, 2, 2 },
-	{ "Attack rings", "path.attackring", kCHOICE, kLIVE, 18, 1, 7, SET_PATH_RULE, 0, 2, 1 },
-	{ "Follow rings", "path.followring", kCHOICE, kLIVE, 18, 1, 8, SET_PATH_RULE, 0, 2, 1 },
-	{ "Build rings", "path.buildring", kCHOICE, kLIVE, 18, 1, 9, SET_PATH_RULE, 0, 2, 1 },
-	{ "Pool rings", "path.poolring", kCHOICE, kLIVE, 18, 1, 10, SET_PATH_RULE, 0, 2, 1 },
-	{ "Scav rings", "path.scavring", kCHOICE, kLIVE, 18, 1, 11, SET_PATH_RULE, 0, 2, 1 },
-	{ "Ring shape", "path.ringstyle", kCHOICE, kLIVE, 18, 1, 12, SET_RING_STYLE, 0, 7, 0 },
-	{ "Ring thick %", "path.ringw", kNUMBER, kLIVE, 18, 1, 13, SET_PERCENT, 40, 250, 100 },
-	{ "Ring anim", "path.ringanim", kCHOICE, kLIVE, 18, 1, 14, SET_G3D_ANIM, 0, 4, 0 },
-	{ "Ring colour", "path.ringcolor", kCHOICE, kLIVE, 18, 1, 15, SET_PATH_COLOUR, 0, 7, 0 },
-	{ "Attack col", "path.atkcol", kCHOICE, kLIVE, 18, 1, 16, SET_G3D_CROSSCOL, 0, 7, 0 },
-	{ "Ring opacity %", "path.ringalpha", kNUMBER, kLIVE, 18, 1, 17, SET_PERCENT, 10, 100, 100 },
-	{ "Ring size %", "path.ringsize", kNUMBER, kLIVE, 18, 1, 18, SET_PERCENT, 25, 200, 100 },
+	{ "Turrets", "path.turrets", kCHOICE, kLIVE, 18, 1, 1, SET_PATH_RULE, 0, 2, 1 },
+	{ "Service units", "path.service", kCHOICE, kLIVE, 18, 1, 2, SET_PATH_RULE, 0, 2, 1 },
+	{ "Scavengers", "path.scav", kCHOICE, kLIVE, 18, 1, 3, SET_PATH_RULE, 0, 2, 1 },
+	{ "Builders", "path.builders", kCHOICE, kLIVE, 18, 1, 4, SET_PATH_RULE, 0, 2, 1 },
+	{ "Build targets", "path.buildpaths", kCHOICE, kLIVE, 18, 1, 5, SET_PATH_RULE, 0, 2, 1 },
+	{ "Pool paths", "path.pool", kCHOICE, kLIVE, 18, 1, 6, SET_PATH_RULE, 0, 2, 1 },
+	{ "All rings", "path.rings", kCHOICE, kLIVE, 18, 1, 7, SET_PATH_SHOW, 0, 2, 2 },
+	{ "Attack rings", "path.attackring", kCHOICE, kLIVE, 18, 1, 8, SET_PATH_RULE, 0, 2, 1 },
+	{ "Follow rings", "path.followring", kCHOICE, kLIVE, 18, 1, 9, SET_PATH_RULE, 0, 2, 1 },
+	{ "Build rings", "path.buildring", kCHOICE, kLIVE, 18, 1, 10, SET_PATH_RULE, 0, 2, 1 },
+	{ "Pool rings", "path.poolring", kCHOICE, kLIVE, 18, 1, 11, SET_PATH_RULE, 0, 2, 1 },
+	{ "Scav rings", "path.scavring", kCHOICE, kLIVE, 18, 1, 12, SET_PATH_RULE, 0, 2, 1 },
+	{ "Ring shape", "path.ringstyle", kCHOICE, kLIVE, 18, 1, 13, SET_RING_STYLE, 0, 7, 0 },
+	{ "Ring thick %", "path.ringw", kNUMBER, kLIVE, 18, 1, 14, SET_PERCENT, 40, 250, 100 },
+	{ "Ring anim", "path.ringanim", kCHOICE, kLIVE, 18, 1, 15, SET_G3D_ANIM, 0, 4, 0 },
+	{ "Ring colour", "path.ringcolor", kCHOICE, kLIVE, 18, 1, 16, SET_PATH_COLOUR, 0, 7, 0 },
+	{ "Attack col", "path.atkcol", kCHOICE, kLIVE, 18, 1, 17, SET_G3D_CROSSCOL, 0, 7, 0 },
+	{ "Ring opacity %", "path.ringalpha", kNUMBER, kLIVE, 18, 1, 18, SET_PERCENT, 10, 100, 100 },
+	{ "Ring size %", "path.ringsize", kNUMBER, kLIVE, 18, 1, 19, SET_PERCENT, 25, 200, 100 },
 	// The Routes page (19): Map Radar & Cockpit Radar movement lines, destination markers and 3D Go To hologram.
 	{ "Show routes", "rroute.show", kCHOICE, kLIVE, 19, 0, 0, SET_RROUTE_SHOW, 0, 3, 1 },
 	{ "Map radar", "rroute.map", kSWITCH, kLIVE, 19, 0, 1, SET_SWITCH, 0, 1, 1 },
@@ -738,7 +739,7 @@ static inline int LineX(const Line &l) { return l.column ? kCOLUMN_X : 0; }
 static const int kTHIRD_Y[13] = { 0, 16, 32, 48, 64, 98, 132, 166, 182, 198, 214, 230, 246 };
 // Pages 13, 14 and 15 keep slider rows at 31 units and compact choice/switch rows below.
 static const int kBLOOD_Y[10] = { 0, 31, 62, 93, 124, 155, 186, 218, 234, 250 };
-static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : (l.page == 16 || l.page == 18 || l.page == 19 || l.page == 20) ? 14 : kLINE); }
+static inline int LineY(const Line &l) { return l.page == 9 ? kTOP + kTHIRD_Y[l.row] : (l.page == 13 || l.page == 14 || l.page == 15) ? kTOP + kBLOOD_Y[l.row] : kTOP + l.row * (l.page == 6 || l.page == 8 ? 34 : l.page == 18 ? 13 : (l.page == 16 || l.page == 19 || l.page == 20) ? 14 : kLINE); }
 // A value's field reaches left over what its label leaves empty. In 44 units a
 // wide font (BZ1) showed "Standard" as "tANDARD" (T-693); the text is right-aligned,
 // so it stands where it always did. A wide TINY takes 5.6 units a character.
@@ -2051,7 +2052,8 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"path.attack", "Draw ground path lines to attacked targets."},
 	{"path.queued", "Draw queued multi-leg Satellite waypoint path lines (live-synced with Sat > Queue paths)."},
 	{"path.ringidle", "Opacity of a target ring whose owning unit is not selected (when All rings is Always)."},
-	{"path.combat", "Combat craft and turrets: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
+	{"path.combat", "Combat craft (excluding turrets): Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
+	{"path.turrets", "Turrets: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
 	{"path.service", "Service trucks and medics: Off hides, On follows Show paths/rings, Always shows even when Picked and unselected."},
 	{"path.scav", "Scavengers: Off hides, On follows Show paths/rings, Always shows all scavenger paths/rings even when unselected."},
 	{"path.builders", "Construction rigs: Off hides, On follows Show paths/rings, Always shows all builder paths/rings even when unselected."},
@@ -2780,8 +2782,8 @@ static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat
 static const int kMENU_BACK_X = 0, kMENU_TAB_X = 52, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 60, kMENU_TABS_PER_ROW = 10, kMENU_TAB_ROW_PITCH = 15;
 // The Damage, Combat, Holes, Races, Tac, Paths and 3DMark pages carry rows down to row 14+.
 // Their notes and footer stand lower so no row and no note share a pixel.
-static inline int MenuNoteY(int page) { return page == 16 || page == 18 || page == 20 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuNotePitch(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 || page == 20 ? 10 : 12; }
+static inline int MenuNoteY(int page) { return page == 18 ? 259 : page == 16 || page == 20 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuNotePitch(int page) { return page == 18 ? 8 : page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 20 ? 10 : 12; }
 static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 || page == 20 ? 284 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",

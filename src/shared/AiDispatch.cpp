@@ -1590,38 +1590,47 @@ int AiDispatch::RaidClaims(int Team, Handle Target, int Squad) const
 // Inside the playable area: the map's edge_path within the terrain, less a
 // margin (seen in play: soldiers dropped at a building past the edge never
 // fired at it). Without either bound everything counts as inside.
-static bool RaidInside(const Vector &Pos)
+struct RaidBounds
 {
-	float minX = GetTerrainMinX(), maxX = GetTerrainMaxX(), minZ = GetTerrainMinZ(), maxZ = GetTerrainMaxZ();
-	size_t count = 0;
-	GetPathPoints("edge_path", count, NULL);
-	if((count >= 2) && (count <= 1024))
+	float minX = 0.0f, maxX = 0.0f, minZ = 0.0f, maxZ = 0.0f;
+	bool valid = false;
+	RaidBounds()
 	{
-		std::vector<float> points(2 * count);
-		if(GetPathPoints("edge_path", count, points.data()))
+		minX = GetTerrainMinX(); maxX = GetTerrainMaxX();
+		minZ = GetTerrainMinZ(); maxZ = GetTerrainMaxZ();
+		size_t count = 0;
+		GetPathPoints("edge_path", count, NULL);
+		if((count >= 2) && (count <= 1024))
 		{
-			float left = points[0], right = points[0], bottom = points[1], top = points[1];
-			for(size_t i = 1; i < count; ++i)
+			std::vector<float> points(2 * count);
+			if(GetPathPoints("edge_path", count, points.data()))
 			{
-				left = (points[2 * i] < left) ? points[2 * i] : left;
-				right = (points[2 * i] > right) ? points[2 * i] : right;
-				bottom = (points[2 * i + 1] < bottom) ? points[2 * i + 1] : bottom;
-				top = (points[2 * i + 1] > top) ? points[2 * i + 1] : top;
-			}
-			if((right > left) && (top > bottom))
-			{
-				minX = (left > minX) ? left : minX;
-				maxX = (right < maxX) ? right : maxX;
-				minZ = (bottom > minZ) ? bottom : minZ;
-				maxZ = (top < maxZ) ? top : maxZ;
+				float left = points[0], right = points[0], bottom = points[1], top = points[1];
+				for(size_t i = 1; i < count; ++i)
+				{
+					left = (points[2 * i] < left) ? points[2 * i] : left;
+					right = (points[2 * i] > right) ? points[2 * i] : right;
+					bottom = (points[2 * i + 1] < bottom) ? points[2 * i + 1] : bottom;
+					top = (points[2 * i + 1] > top) ? points[2 * i + 1] : top;
+				}
+				if((right > left) && (top > bottom))
+				{
+					minX = (left > minX) ? left : minX;
+					maxX = (right < maxX) ? right : maxX;
+					minZ = (bottom > minZ) ? bottom : minZ;
+					maxZ = (top < maxZ) ? top : maxZ;
+				}
 			}
 		}
+		valid = (maxX > minX) && (maxZ > minZ);
 	}
-	if(!((maxX > minX) && (maxZ > minZ)))
-		return true;
-	return (Pos.x >= minX + kAPC_RAID_EDGE) && (Pos.x <= maxX - kAPC_RAID_EDGE) &&
-		(Pos.z >= minZ + kAPC_RAID_EDGE) && (Pos.z <= maxZ - kAPC_RAID_EDGE);
-}
+	bool Inside(const Vector &Pos) const
+	{
+		if(!valid) return true;
+		return (Pos.x >= minX + kAPC_RAID_EDGE) && (Pos.x <= maxX - kAPC_RAID_EDGE) &&
+			(Pos.z >= minZ + kAPC_RAID_EDGE) && (Pos.z <= maxZ - kAPC_RAID_EDGE);
+	}
+};
 
 // A target for a raider's squad, from where it is now (kAPC_RAID_TIER and
 // the claims above): 0 when the enemy has nothing left to raid.
@@ -1636,6 +1645,7 @@ Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
 	std::vector<Handle> objects(count);
 	if(!count || !GetAllGameObjectHandles(count, objects.data()))
 		return 0;
+	const RaidBounds raidBounds;
 	Handle best = 0;
 	float bestScore = 0.0f;
 	Vector bestPos(0.0f, 0.0f, 0.0f);
@@ -1658,7 +1668,7 @@ Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
 		int tier = building ? (seen ? 0 : 3) : (IsHeavyCraft(objClass, CraftSpeed(h)) ? 1 : 2);
 		Vector pos;
 		GetPosition(h, pos);
-		if(!RaidInside(pos))
+		if(!raidBounds.Inside(pos))
 			continue;
 		float distance = DistanceXZ(From, pos);
 		if(IsClass(objClass, "CLASS_EXTRACTOR"))
@@ -3008,6 +3018,10 @@ void AiDispatch::Commander(int u)
 			return;
 	}
 
+	const auto isPilot = [](Handle x) {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
 	Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
 	const Handle shooter = GetWhoShotMe(h);
 	if((shooter != 0) && IsAround(shooter) && IsAlive2(shooter))
@@ -3018,7 +3032,8 @@ void AiDispatch::Commander(int u)
 			Vector pos, spos;
 			GetPosition(h, pos);
 			GetPosition(shooter, spos);
-			if(DistanceXZ(pos, spos) < kREACT_RANGE)
+			// Pilots are strictly lowest priority: never overwrite a non-pilot enemy with a pilot shooter.
+			if((DistanceXZ(pos, spos) < kREACT_RANGE) && (!isPilot(shooter) || (enemy == 0)))
 				enemy = shooter;
 		}
 	}
@@ -3028,7 +3043,8 @@ void AiDispatch::Commander(int u)
 		if((health < kFALLBACK_HEALTH) && FallBack(u))
 			return;
 		const Handle curTarget = (command == CMD_ATTACK) ? GetCurrentWho(h) : 0;
-		if((command != CMD_ATTACK) || (curTarget == 0) || !IsAround(curTarget))
+		if((command != CMD_ATTACK) || (curTarget == 0) || !IsAround(curTarget) ||
+			(isPilot(curTarget) && !isPilot(enemy)))
 		{
 			if((m_Taunt != NULL) && IsPlayer(enemy))
 				m_Taunt(TeamName(team));
@@ -3380,10 +3396,15 @@ bool AiDispatch::TurretUnderFire(int u, int TPS)
 	m_TurretShot[u] = shot;
 	Vector pos;
 	GetPosition(h, pos);
+	const auto isPilot = [](Handle x) {
+		char c[64] = "";
+		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
+	};
 	const Handle shooter = hit ? GetWhoShotMe(h) : 0;
 	const int shooterTeam = (shooter != 0) ? GetTeamNum(shooter) : 0;
 	const bool hostileShooter = (shooter != 0) && IsAround(shooter) && IsAlive2(shooter) &&
 		(shooterTeam > 0) && (shooterTeam != team) && !IsTeamAllied(team, shooterTeam);
+	const bool shooterIsPilot = hostileShooter && isPilot(shooter);
 
 	if(m_TurretFight[u] != 0)
 	{
@@ -3403,17 +3424,39 @@ bool AiDispatch::TurretUnderFire(int u, int TPS)
 			GetPosition(foe, at);
 			live = DistanceXZ(pos, at) <= kTURRET_LEAVE_RANGE;
 		}
-		// A newer shooter in reach takes over from a foe that is gone.
+		// Preempt a pilot target immediately if any non-pilot enemy enters reach.
+		if(live && isPilot(foe))
+		{
+			const Handle nonPilot = GetNearestEnemy(h, true, false, kTURRET_GUN_REACH);
+			if(nonPilot != 0)
+			{
+				foe = nonPilot;
+				m_TurretFight[u] = foe;
+				Attack(h, foe, 1);
+			}
+		}
+		// A newer shooter in reach takes over from a foe that is gone (preferring non-pilot enemies).
 		if(!live && hostileShooter)
 		{
-			Vector spos;
-			GetPosition(shooter, spos);
-			if(DistanceXZ(pos, spos) <= kTURRET_GUN_REACH)
+			const Handle nonPilot = shooterIsPilot ? GetNearestEnemy(h, true, false, kTURRET_GUN_REACH) : 0;
+			if(nonPilot != 0)
 			{
-				foe = shooter;
+				foe = nonPilot;
 				live = true;
 				m_TurretFight[u] = foe;
 				Attack(h, foe, 1);
+			}
+			else
+			{
+				Vector spos;
+				GetPosition(shooter, spos);
+				if(DistanceXZ(pos, spos) <= kTURRET_GUN_REACH)
+				{
+					foe = shooter;
+					live = true;
+					m_TurretFight[u] = foe;
+					Attack(h, foe, 1);
+				}
 			}
 		}
 		// The longest fight ends only once nobody has hit it for a while.
@@ -3436,10 +3479,12 @@ bool AiDispatch::TurretUnderFire(int u, int TPS)
 	if(command != CMD_GO)
 		return false;
 	Handle enemy = 0;
-	if(hostileShooter)
+	if(hostileShooter && !shooterIsPilot)
 		enemy = shooter;
 	if(enemy == 0)
 		enemy = GetNearestEnemy(h, true, false, kTURRET_STOP_RANGE);
+	if((enemy == 0) && shooterIsPilot)
+		enemy = shooter;
 	if(enemy == 0)
 		return false;
 	// Remember where it was going (the AIP's own Go To included).

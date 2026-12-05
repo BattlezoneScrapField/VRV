@@ -743,13 +743,27 @@ void CpuTactics::Think(int Team, const TeamView &V)
 			}
 		return;
 	}
-	if(StartTower(Team, V))
+	const bool scion = IsScionSpireTeam(Team);
+	if(scion)
+	{
+		bool startedAny = false;
+		const int maxOps = (m_Brain >= MEDIUM) ? 2 : 1;
+		for(int k = 0; k < maxOps; ++k)
+		{
+			if(!StartTower(Team, V))
+				break;
+			startedAny = true;
+		}
+		if(startedAny)
+			return;
+	}
+	else if(StartTower(Team, V))
 		return;
 	if((V.posture < 0) && StartAmbush(Team, V))
 		return;
 	// Ahead on Hard: keep the pressure on. A raid that can start comes first,
 	// else the usual turn between raids, patrols and ambushes.
-	if(P.lure && (V.posture > 0) && StartRaid(Team, V))
+	if(!scion && P.lure && (V.posture > 0) && StartRaid(Team, V))
 		return;
 	// Raid, patrol and ambush take turns at being considered first, so the
 	// few free craft early on do not always end up in the same job.
@@ -770,7 +784,17 @@ void CpuTactics::Think(int Team, const TeamView &V)
 bool CpuTactics::StartRaid(int Team, const TeamView &V)
 {
 	const Profile &P = ProfileOf(m_Brain);
+	const bool scion = IsScionSpireTeam(Team);
 	int raidMax = P.raidMax + ((V.posture > 0) ? 1 : 0);
+	int homeKeep = P.homeKeep;
+	if(scion && ((CountOps(Team, OP_TOWER) > 0) || (FieldTowersStanding(Team, V) * 2 < TowerLimit(Team))))
+	{
+		// Scion prioritizes creeping Gun Spires first, keeping escorts ready
+		// instead of draining all craft into constant raids.
+		if(raidMax > 1)
+			--raidMax;
+		++homeKeep;
+	}
 	if((raidMax <= 0) || (m_Turn < m_NextRaid[Team]) || (CountOps(Team, OP_RAID) >= raidMax))
 		return false;
 	const Handle target = PickRaidTarget(Team, V, V.home, 3000.0f, false);
@@ -778,8 +802,8 @@ bool CpuTactics::StartRaid(int Team, const TeamView &V)
 		return false;
 	// As many craft as are free, raidMin..raidSize, with the home guard kept.
 	Handle units[2 * MAX_OP_UNITS];
-	const int found = Candidates(Team, V, OP_RAID, units, MAX_OP_UNITS + P.homeKeep);
-	int size = found - P.homeKeep;
+	const int found = Candidates(Team, V, OP_RAID, units, MAX_OP_UNITS + homeKeep);
+	int size = found - homeKeep;
 	if(size > P.raidSize)
 		size = P.raidSize;
 	if(size > MAX_OP_UNITS)
@@ -1356,7 +1380,66 @@ bool CpuTactics::PlaceFor(int Team, const TeamView &V, const char *ODF, const Ve
 				RingSite(Team, support, back, base, 4, 18.0f, Out, kREAR_SWING);
 		return SupportNear(Team, Anchor, rule, 120.0f, support) && RingSite(Team, support, side, field, 4, 20.0f, Out, swing);
 	}
+	if(!Home && tower && (rule == 'F'))
+	{
+		// Self-standing turrets (e.g. Scion Gun Spires) can plant tightly on
+		// open forward spots and pool edges without needing a relay bunker.
+		static const float spireRadii[] = { 16.0f, 32.0f, 48.0f, 68.0f, 90.0f };
+		return RingSite(Team, Anchor, side, spireRadii, 5, 24.0f, Out, swing);
+	}
 	return Home ? (V.hasHome && BuildingSite(Team, V.home, back, Out, kREAR_SWING)) : BuildingSite(Team, Anchor, side, Out, swing);
+}
+
+// Scion computer teams ('f' race prefix: fbrecy/fvrecy/fbkiln/fbforg) make
+// self-powered Gun Spires (fbspir*) their first priority across the map.
+bool CpuTactics::IsScionSpireTeam(int Team) const
+{
+	if((Team <= 0) || (Team >= MAX_TEAMS))
+		return false;
+	const auto isScionBaseHandle = [](Handle h) -> bool {
+		if((h == 0) || !IsAround(h) || !IsAlive2(h))
+			return false;
+		char cfg[64] = "";
+		return GetObjInfo(h, Get_CFG, cfg) && ((cfg[0] == 'f') || (cfg[0] == 'F'));
+	};
+	if(isScionBaseHandle(GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_RECYCLER)) ||
+		isScionBaseHandle(GetObjectByTeamSlot(Team, DLL_TEAM_SLOT_FACTORY)))
+		return true;
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.team == Team) && (T.kind == K_BASE) && (T.odf != NULL) && ((T.odf[0] == 'f') || (T.odf[0] == 'F')))
+			return true;
+	}
+	return false;
+}
+
+int CpuTactics::TowerLimit(int Team) const
+{
+	if(IsScionSpireTeam(Team))
+	{
+		static const int kScionMax[NUM_BRAINS] = { 4, 12, 24 };
+		const int b = (m_Brain < EASY) ? EASY : ((m_Brain > HARD) ? HARD : m_Brain);
+		return kScionMax[b];
+	}
+	return ProfileOf(m_Brain).towerMax;
+}
+
+int CpuTactics::FieldTowersStanding(int Team, const TeamView &V) const
+{
+	if(!IsScionSpireTeam(Team))
+		return TowersStanding(Team);
+	int n = 0;
+	for(int i = 0; i < m_NumThings; ++i)
+	{
+		const Thing &T = m_Things[i];
+		if((T.team != Team) || (T.kind != K_TOWER))
+			continue;
+		if(V.hasHome && (DistanceXZ(T.pos, V.home) < 120.0f))
+			continue;
+		++n;
+	}
+	return n;
 }
 
 // The towers the team built that still stand.
@@ -1445,15 +1528,21 @@ void CpuTactics::Waiting(int Team, int Why)
 bool CpuTactics::StartTower(int Team, const TeamView &V)
 {
 	const Profile &P = ProfileOf(m_Brain);
-	if((P.towerMax <= 0) || (m_Turn < m_NextTower[Team]) || (CountOps(Team, OP_TOWER) > 0) ||
-		(TowersStanding(Team) >= P.towerMax))
+	const bool scion = IsScionSpireTeam(Team);
+	const int towerMax = TowerLimit(Team);
+	const int maxTowerOps = (scion && (m_Brain >= MEDIUM)) ? 2 : 1;
+	const int activeTowerOps = CountOps(Team, OP_TOWER);
+	const int standing = FieldTowersStanding(Team, V);
+	if((towerMax <= 0) || (!scion && (m_Turn < m_NextTower[Team])) || (scion && (activeTowerOps == 0) && (m_Turn < m_NextTower[Team])) ||
+		(activeTowerOps >= maxTowerOps) || (standing + activeTowerOps >= towerMax))
 		return false;
 	// An idle constructor of the team.
+	const float minRigHealth = scion ? 0.40f : 0.50f;
 	Handle rig = 0;
 	for(int i = 0; (i < m_NumThings) && (rig == 0); ++i)
 	{
 		const Thing &T = m_Things[i];
-		if((T.team == Team) && T.constructor && (T.health >= 0.5f) && IsAround(T.h) && !IsPlayer(T.h) && !Owns(T.h) &&
+		if((T.team == Team) && T.constructor && (T.health >= minRigHealth) && IsAround(T.h) && !IsPlayer(T.h) && !Owns(T.h) &&
 			(IsIdle(T.h) || (GetCurrentCommand(T.h) == CMD_NONE)))
 			rig = T.h;
 	}
@@ -1462,55 +1551,106 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 		Waiting(Team, WAIT_RIG);
 		return false;
 	}
-	m_NextTower[Team] = m_Turn + 30 * m_TPS;
+	m_NextTower[Team] = m_Turn + (scion ? 8 : 30) * m_TPS;
+	const auto hasActiveTowerOpNear = [&](const Vector &Where, float Range) -> bool {
+		for(int k = 0; k < MAX_OPS; ++k)
+		{
+			const Op &O = m_Ops[k];
+			if((O.type != OP_TOWER) || (O.team != Team))
+				continue;
+			if((DistanceXZ(Vector(O.anchor[0], 0.0f, O.anchor[1]), Where) < Range) ||
+				(DistanceXZ(Vector(O.site[0], 0.0f, O.site[1]), Where) < Range))
+				return true;
+		}
+		return false;
+	};
+	const auto countTowersOrOpsNear = [&](const Vector &Where, float Range) -> int {
+		int count = 0;
+		for(int k = 0; k < m_NumThings; ++k)
+			if((m_Things[k].team == Team) && (m_Things[k].kind == K_TOWER) && (DistanceXZ(m_Things[k].pos, Where) < Range))
+				++count;
+		for(int k = 0; k < MAX_OPS; ++k)
+		{
+			const Op &O = m_Ops[k];
+			if((O.type != OP_TOWER) || (O.team != Team))
+				continue;
+			if((DistanceXZ(Vector(O.anchor[0], 0.0f, O.anchor[1]), Where) < Range) ||
+				(DistanceXZ(Vector(O.site[0], 0.0f, O.site[1]), Where) < Range))
+				++count;
+		}
+		return count;
+	};
 	// Anchors: pools of the team without a tower, the nearest to its base
 	// first, so its towers spread out from home; on Hard then a point further
-	// forward, still on its own half. A pool nearer the enemy's base than its
-	// own, shot at lately or with enemy craft close by waits until it is safer
-	// there (seen in play: a constructor sent alone to a pool in the middle of
-	// the map, killed at once).
-	Vector anchors[10];
+	// forward, still on its own half. For Scion, aggressively expand Gun Spires
+	// like mushrooms across own pools (up to 2 spires), neutral pools, forward
+	// lanes/flanks, and leapfrogging outward from existing field spires.
+	static const int kMAX_ANCHORS = 24;
+	Vector anchors[kMAX_ANCHORS];
 	int numAnchors = 0;
+	const auto addAnchorUnique = [&](const Vector &Spot, float MinGap, int InsertAt) -> bool {
+		if(numAnchors >= kMAX_ANCHORS)
+			return false;
+		for(int a = 0; a < numAnchors; ++a)
+			if(DistanceXZ(Spot, anchors[a]) < MinGap)
+				return false;
+		if((InsertAt < 0) || (InsertAt > numAnchors))
+			InsertAt = numAnchors;
+		for(int m = numAnchors; m > InsertAt; --m)
+			anchors[m] = anchors[m - 1];
+		anchors[InsertAt] = Spot;
+		++numAnchors;
+		return true;
+	};
 	{
-		Handle used[8] = {};
-		while(numAnchors < 6)
+		Handle used[12] = {};
+		int usedCount = 0;
+		const int maxPoolAnchors = scion ? 8 : 6;
+		const int maxSpirePasses = (scion && (m_Brain >= MEDIUM)) ? 2 : 1;
+		for(int pass = 0; (pass < maxSpirePasses) && (numAnchors < maxPoolAnchors); ++pass)
 		{
-			Handle best = 0;
-			float bestScore = 1.0e30f;
-			for(int i = 0; i < m_NumThings; ++i)
+			while(numAnchors < maxPoolAnchors)
 			{
-				const Thing &T = m_Things[i];
-				if((T.team != Team) || (T.kind != K_ECON) || T.mobile)
-					continue;
-				bool taken = false;
-				for(int k = 0; k < numAnchors; ++k)
-					taken = taken || (used[k] == T.h);
-				if(taken)
-					continue;
-				bool guarded = false;
-				for(int k = 0; (k < m_NumThings) && !guarded; ++k)
-					guarded = (m_Things[k].team == Team) && (m_Things[k].kind == K_TOWER) && (DistanceXZ(m_Things[k].pos, T.pos) < kTOWER_GUARD);
-				if(guarded)
-					continue;
-				if((V.hasEnemy && (DistanceXZ(T.pos, V.enemyHome) < DistanceXZ(T.pos, V.home))) || Harassed(T.h) ||
-					(HostileCombatNear(Team, T.pos, kTOWER_DANGER) > 0))
-					continue;
-				const float score = DistanceXZ(T.pos, V.home);
-				if(score < bestScore)
+				Handle best = 0;
+				float bestScore = 1.0e30f;
+				for(int i = 0; i < m_NumThings; ++i)
 				{
-					bestScore = score;
-					best = T.h;
+					const Thing &T = m_Things[i];
+					if((T.team != Team) || (T.kind != K_ECON) || T.mobile)
+						continue;
+					bool taken = false;
+					for(int k = 0; k < usedCount; ++k)
+						taken = taken || (used[k] == T.h);
+					if(taken)
+						continue;
+					if(hasActiveTowerOpNear(T.pos, kTOWER_GUARD))
+						continue;
+					const int nearby = countTowersOrOpsNear(T.pos, kTOWER_GUARD);
+					if(nearby > pass)
+						continue;
+					const bool tooCloseEnemy = V.hasEnemy && (scion && (m_Brain == HARD)
+						? (DistanceXZ(T.pos, V.enemyHome) < 340.0f)
+						: (DistanceXZ(T.pos, V.enemyHome) < DistanceXZ(T.pos, V.home)));
+					if(tooCloseEnemy || Harassed(T.h) || (HostileCombatNear(Team, T.pos, kTOWER_DANGER) > 0))
+						continue;
+					const float score = DistanceXZ(T.pos, V.home);
+					if(score < bestScore)
+					{
+						bestScore = score;
+						best = T.h;
+					}
 				}
+				if(best == 0)
+					break;
+				if(usedCount < 12)
+					used[usedCount++] = best;
+				addAnchorUnique(Pos(best), (pass == 0) ? 40.0f : 1.0f, -1);
 			}
-			if(best == 0)
-				break;
-			used[numAnchors] = best;
-			anchors[numAnchors++] = Pos(best);
 		}
 	}
 	// Finish any already-built field relay bunker ('commbunker' outside home base)
 	// that still has no gun tower beside it, before starting new forward bunkers.
-	for(int i = 0; (i < m_NumThings) && (numAnchors < 10); ++i)
+	for(int i = 0; (i < m_NumThings) && (numAnchors < kMAX_ANCHORS); ++i)
 	{
 		const Thing &T = m_Things[i];
 		if((T.team != Team) || (T.odf == NULL) || T.mobile || (T.kind != K_BUILDING))
@@ -1522,24 +1662,165 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 			continue;
 		if(Harassed(T.h) || (HostileCombatNear(Team, T.pos, kTOWER_DANGER) > 0))
 			continue;
-		bool guarded = false;
-		for(int k = 0; (k < m_NumThings) && !guarded; ++k)
-			guarded = (m_Things[k].team == Team) && (m_Things[k].kind == K_TOWER) &&
-				(DistanceXZ(m_Things[k].pos, T.pos) < 100.0f);
-		if(guarded)
-			continue;
-		bool duplicate = false;
-		for(int a = 0; (a < numAnchors) && !duplicate; ++a)
-			duplicate = (DistanceXZ(T.pos, anchors[a]) < 120.0f);
-		if(duplicate)
+		if(countTowersOrOpsNear(T.pos, 100.0f) > 0)
 			continue;
 		// Put orphaned field bunkers at the front of the list so they get towers first.
-		for(int m = numAnchors; m > 0; --m)
-			anchors[m] = anchors[m - 1];
-		anchors[0] = T.pos;
-		++numAnchors;
+		addAnchorUnique(T.pos, 120.0f, 0);
 	}
-	if(P.forwardTowers && V.hasEnemy)
+	if(scion && V.hasEnemy)
+	{
+		// Scion mushroom doctrine: claim neutral/unoccupied scrap pools, leapfrog
+		// outward from existing field spires with overlapping 210 m fire coverage,
+		// and blanket forward + flank lanes across the map.
+		const float minEnemyGap = (m_Brain == HARD) ? 310.0f : 360.0f;
+		const float spireGap = 115.0f;
+		int insertFront = (numAnchors > 0) ? 1 : 0;
+
+		// 1. Neutral/unclaimed scrap pools (K_POOL) to lock down map economy early.
+		{
+			Handle usedPools[6] = {};
+			int usedCount = 0;
+			const int maxNeutral = (m_Brain == EASY) ? 1 : ((m_Brain == MEDIUM) ? 3 : 5);
+			const int maxPerPool = (m_Brain == HARD) ? 2 : 1;
+			while((usedCount < maxNeutral) && (numAnchors < kMAX_ANCHORS))
+			{
+				Handle best = 0;
+				float bestScore = 1.0e30f;
+				for(int i = 0; i < m_NumThings; ++i)
+				{
+					const Thing &T = m_Things[i];
+					if(T.kind != K_POOL)
+						continue;
+					bool taken = false;
+					for(int k = 0; k < usedCount; ++k)
+						taken = taken || (usedPools[k] == T.h);
+					if(taken)
+						continue;
+					const float dHome = DistanceXZ(T.pos, V.home);
+					const float dEnemy = DistanceXZ(T.pos, V.enemyHome);
+					if((dEnemy <= minEnemyGap) || ((m_Brain < HARD) && (dEnemy + 160.0f < dHome)))
+						continue;
+					if(HostileCombatNear(Team, T.pos, kTOWER_DANGER) > 0)
+						continue;
+					if(countTowersOrOpsNear(T.pos, kTOWER_GUARD) >= maxPerPool)
+						continue;
+					if(dHome < bestScore)
+					{
+						bestScore = dHome;
+						best = T.h;
+					}
+				}
+				if(best == 0)
+					break;
+				usedPools[usedCount++] = best;
+				if(addAnchorUnique(Pos(best), spireGap, insertFront))
+					++insertFront;
+			}
+		}
+
+		// 2. Mushroom leapfrog outward from existing field spires so new spires
+		//    grow inside the 210 m cover of older spires and creep across the map.
+		if(m_Brain >= MEDIUM)
+		{
+			Vector hops[16];
+			float hopDist[16];
+			int numHops = 0;
+			const float step = 150.0f;
+			static const float kAngles[3] = { 0.0f, 0.733038f, -0.733038f }; // 0, +42, -42 deg
+			for(int i = 0; i < m_NumThings; ++i)
+			{
+				const Thing &T = m_Things[i];
+				if((T.team != Team) || (T.kind != K_TOWER) || (DistanceXZ(T.pos, V.home) < 130.0f))
+					continue;
+				float dx = V.enemyHome.x - T.pos.x, dz = V.enemyHome.z - T.pos.z;
+				const float d = sqrtf(dx * dx + dz * dz);
+				if(d <= minEnemyGap + 80.0f)
+					continue;
+				dx /= d; dz /= d;
+				for(int a = 0; a < 3; ++a)
+				{
+					const float ca = cosf(kAngles[a]), sa = sinf(kAngles[a]);
+					const float rx = dx * ca - dz * sa, rz = dx * sa + dz * ca;
+					const Vector want(T.pos.x + rx * step, 0.0f, T.pos.z + rz * step);
+					Vector g;
+					if(!GroundFor(want, g, 50.0f))
+						continue;
+					if((DistanceXZ(g, V.enemyHome) <= minEnemyGap) || (HostileCombatNear(Team, g, kTOWER_DANGER) > 0))
+						continue;
+					if(countTowersOrOpsNear(g, spireGap) > 0)
+						continue;
+					bool dup = false;
+					for(int h = 0; (h < numHops) && !dup; ++h)
+						dup = (DistanceXZ(g, hops[h]) < spireGap);
+					if(dup)
+						continue;
+					const float dh = DistanceXZ(g, V.home);
+					int pos = numHops;
+					if(numHops < 16)
+						++numHops;
+					else if(dh >= hopDist[15])
+						continue;
+					else
+						pos = 15;
+					while((pos > 0) && (dh < hopDist[pos - 1]))
+					{
+						hops[pos] = hops[pos - 1];
+						hopDist[pos] = hopDist[pos - 1];
+						--pos;
+					}
+					hops[pos] = g;
+					hopDist[pos] = dh;
+				}
+			}
+			for(int h = 0; (h < numHops) && (numAnchors < kMAX_ANCHORS); ++h)
+				if(addAnchorUnique(hops[h], spireGap, insertFront))
+					++insertFront;
+		}
+
+		// 3. Map-wide forward + dual-flank grid spreading across the battlefield.
+		static const float kDepths[4] = { 0.25f, 0.40f, 0.55f, 0.68f };
+		static const float kMaxReach[4] = { 340.0f, 540.0f, 760.0f, 960.0f };
+		static const float kLaterals[5] = { 0.0f, 210.0f, -210.0f, 400.0f, -400.0f };
+		const int numDepths = (m_Brain == EASY) ? 2 : ((m_Brain == MEDIUM) ? 3 : 4);
+		const int numLaterals = (m_Brain == EASY) ? 3 : 5;
+		for(int di = 0; (di < numDepths) && (numAnchors < kMAX_ANCHORS); ++di)
+		{
+			const float reach = (kDepths[di] * V.enemyDistance < kMaxReach[di]) ? (kDepths[di] * V.enemyDistance) : kMaxReach[di];
+			if(reach < 150.0f)
+				continue;
+			for(int li = 0; (li < numLaterals) && (numAnchors < kMAX_ANCHORS); ++li)
+			{
+				const float lat = kLaterals[li];
+				const Vector want(V.home.x + V.dir.x * reach + V.side.x * lat, 0.0f,
+					V.home.z + V.dir.z * reach + V.side.z * lat);
+				Vector spot;
+				if(!GroundFor(want, spot, 60.0f))
+					continue;
+				if((DistanceXZ(spot, V.enemyHome) <= minEnemyGap) || (HostileCombatNear(Team, spot, kTOWER_DANGER) > 0))
+					continue;
+				if(countTowersOrOpsNear(spot, spireGap) > 0)
+					continue;
+				addAnchorUnique(spot, spireGap, -1);
+			}
+		}
+
+		// 4. Outer base perimeter ring fallback so Scion keeps growing spires even under pressure.
+		static const float kRingLat[3] = { 0.0f, 170.0f, -170.0f };
+		for(int ri = 0; (ri < 3) && (numAnchors < kMAX_ANCHORS); ++ri)
+		{
+			const Vector want(V.home.x + V.dir.x * 185.0f + V.side.x * kRingLat[ri], 0.0f,
+				V.home.z + V.dir.z * 185.0f + V.side.z * kRingLat[ri]);
+			Vector spot;
+			if(!GroundFor(want, spot, 50.0f))
+				continue;
+			if((DistanceXZ(spot, V.enemyHome) <= minEnemyGap) || (HostileCombatNear(Team, spot, kTOWER_DANGER) > 0))
+				continue;
+			if(countTowersOrOpsNear(spot, 105.0f) > 0)
+				continue;
+			addAnchorUnique(spot, 105.0f, -1);
+		}
+	}
+	else if(P.forwardTowers && V.hasEnemy)
 	{
 		// Pools first, then the front: on Hard further out and to one flank,
 		// so the towers press the attack instead of ringing the base.
@@ -1572,28 +1853,17 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 			const Vector spot = forward[k];
 			if((DistanceXZ(spot, V.enemyHome) <= 400.0f) || (DefenceAt(Team, spot, 260.0f) != 0))
 				continue;
-			bool near = false;
-			for(int a = 0; (a < numAnchors) && !near; ++a)
-				near = DistanceXZ(spot, anchors[a]) < 180.0f;
-			if(near)
+			if(countTowersOrOpsNear(spot, 160.0f) > 0)
 				continue;
-			for(int t = 0; (t < m_NumThings) && !near; ++t)
-				near = (m_Things[t].team == Team) && (m_Things[t].kind == K_TOWER) &&
-					(DistanceXZ(m_Things[t].pos, spot) < 160.0f);
-			if(near)
-				continue;
-			for(int m = numAnchors; m > insert; --m)
-				anchors[m] = anchors[m - 1];
-			anchors[insert] = spot;
-			++numAnchors;
-			++insert;
+			if(addAnchorUnique(spot, 180.0f, insert))
+				++insert;
 		}
 	}
 	// The towers the constructor can build, the dearest first on Hard, else
 	// the cheapest; when one cannot go up (no support it may stand beside,
 	// a requirement nothing provides) the next is tried.
 	char towers[4][32] = {};
-	const int numTowers = TowerChoices(Team, rig, P.forwardTowers, towers, 4);
+	const int numTowers = TowerChoices(Team, rig, P.forwardTowers || scion, towers, 4);
 	bool anyTower = false;
 	char why[160] = ""; // for the log: what each tower lacks
 	for(int c = 0; c < numTowers; ++c)
@@ -1688,7 +1958,7 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 			// Escorts from the free craft the team can spare (UpdateTower).
 			{
 				Handle escorts[2 * MAX_OP_UNITS];
-				int want = (m_Brain == EASY) ? 1 : kRIG_ESCORTS;
+				int want = (m_Brain == EASY) ? 1 : ((scion && (m_Brain == HARD)) ? 3 : kRIG_ESCORTS);
 				const int share = (int)(kHELD_SHARE[m_Brain] * (float)V.ownCombat) - Held(Team);
 				if(want > share)
 					want = share;
@@ -1707,7 +1977,7 @@ bool CpuTactics::StartTower(int Team, const TeamView &V)
 				strcat_s(plan, queue[k]);
 			}
 			VrvLog("Tactics: team %d fortifies (%.0f, %.0f) with constructor %d and %d escort(s): %s; first at (%.0f, %.0f) (%d scrap, %d of %d towers stand)",
-				Team, anchors[a].x, anchors[a].z, rig, O->numUnits, plan, site.x, site.z, GetScrap(Team), TowersStanding(Team), P.towerMax);
+				Team, anchors[a].x, anchors[a].z, rig, O->numUnits, plan, site.x, site.z, GetScrap(Team), standing, towerMax);
 			return true;
 		}
 	}
@@ -2454,8 +2724,6 @@ void CpuTactics::HomePods(int Team)
 		if((T.kind == K_POD) && (T.team > 0) && IsTeamAllied(Team, T.team) && (DistanceXZ(T.pos, at) < kPOD_NEAR_BASE))
 			++pods;
 	}
-	if(pods >= kMAX_BASE_PODS)
-		return;
 	char cfg[64] = "";
 	if(!GetObjInfo(recy, Get_CFG, cfg))
 		return;
@@ -2463,6 +2731,42 @@ void CpuTactics::HomePods(int Team)
 	if((info == NULL) || !info->exists)
 		return;
 	const char *odf = NULL;
+	const bool scionTeam = IsScionSpireTeam(Team);
+	int scionRigs = 0;
+	if(scionTeam)
+	{
+		for(int i = 0; i < m_NumThings; ++i)
+			if((m_Things[i].team == Team) && m_Things[i].constructor)
+				++scionRigs;
+	}
+	const int wantScionRigs = (m_Brain >= MEDIUM) ? 2 : 1;
+	// Scion teams keep 2 Builders alive on Medium/Hard so Gun Spire expansion
+	// never stalls while the AIP's primary Builder constructs base structures.
+	if(scionTeam && (scionRigs < wantScionRigs))
+	{
+		for(int item = 1; item <= 9; ++item)
+		{
+			const char *cand = info->buildItems[item];
+			if((cand == NULL) || (cand[0] == '\0'))
+				continue;
+			const CachedODFInfo *rigInfo = GetCachedODFInfo(cand);
+			if((rigInfo != NULL) && rigInfo->exists && IsClass(rigInfo->baseClassLabel, "constructionrig"))
+			{
+				const int rigCost = rigInfo->scrapCost;
+				if((rigCost <= 0) || (GetScrap(Team) >= rigCost))
+				{
+					Build(recy, cand, kTACTICS_PRIORITY);
+					m_PodDoneTurn[Team] = m_Turn + 1;
+					VrvLog("Tactics: team %d Matriarch trains extra Scion Builder %s (%d scrap; %d/%d active)",
+						Team, cand, rigCost, scionRigs, wantScionRigs);
+					return;
+				}
+				break;
+			}
+		}
+	}
+	if(pods >= kMAX_BASE_PODS)
+		return;
 	for(int item = 1; item <= 9; ++item)
 	{
 		const char *cand = info->buildItems[item];
@@ -2785,7 +3089,12 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 	{
 		KeepUnits(O);
 		const int enemies = HostileCombatNear(O.team, rigAt, kRIG_DANGER);
-		if((enemies > O.numUnits) || ((enemies > 0) && (GetHealth(rig) < 0.6f)))
+		int spireCover = 0;
+		if(IsScionSpireTeam(O.team))
+			for(int k = 0; k < m_NumThings; ++k)
+				if((m_Things[k].team == O.team) && (m_Things[k].kind == K_TOWER) && (DistanceXZ(m_Things[k].pos, rigAt) < 200.0f))
+					++spireCover;
+		if((enemies > O.numUnits + spireCover) || ((enemies > 0) && (GetHealth(rig) < (spireCover > 0 ? 0.45f : 0.6f))))
 		{
 			FailSite(O.team, Vector(O.site[0], 0.0f, O.site[1]));
 			const Vector home = V.hasHome ? Ground(V.home.x + V.dir.x * 60.0f, V.home.z + V.dir.z * 60.0f) : rigAt;
@@ -2913,8 +3222,14 @@ void CpuTactics::UpdateTower(Op &O, int Index, const TeamView &V)
 				return;
 			}
 			++m_TowersBuilt[O.team];
-			VrvLog("Tactics: team %d %s stands at (%.0f, %.0f), %d of %d towers", O.team, odf, site.x, site.z, TowersStanding(O.team),
-				ProfileOf(m_Brain).towerMax);
+			if(IsScionSpireTeam(O.team))
+			{
+				m_NextTower[O.team] = m_Turn + 4 * m_TPS;
+				if(m_NextThink[O.team] > m_Turn + 4 * m_TPS)
+					m_NextThink[O.team] = m_Turn + 4 * m_TPS;
+			}
+			VrvLog("Tactics: team %d %s stands at (%.0f, %.0f), %d of %d towers", O.team, odf, site.x, site.z, FieldTowersStanding(O.team, V),
+				TowerLimit(O.team));
 			Release(O, "built");
 			return;
 		}
@@ -3015,12 +3330,28 @@ void CpuTactics::Execute(int Turn, int TPS)
 			Update(m_Ops[i], i, m_View[m_Ops[i].team]);
 	PublishRetreatTrips();
 	const Profile &P = ProfileOf(m_Brain);
-	if(m_Turn < P.startSeconds * m_TPS)
-		return;
 	for(int t = 1; t < MAX_TEAMS; ++t)
 	{
-		if(!m_TeamOn[t] || (m_Turn < m_NextThink[t]) || !BaseStands(t))
+		if(!m_TeamOn[t] || (m_Turn < m_NextThink[t]))
 			continue;
+		const bool scion = IsScionSpireTeam(t);
+		if(m_Turn < P.startSeconds * m_TPS)
+		{
+			if(!scion || (m_Turn < (P.startSeconds / 2) * m_TPS) || !m_View[t].hasHome || m_View[t].threatened)
+				continue;
+			m_NextThink[t] = m_Turn + P.thinkSeconds * m_TPS + (t % 3) * m_TPS;
+			StartTower(t, m_View[t]);
+			continue;
+		}
+		if(!BaseStands(t))
+		{
+			if(scion && m_View[t].hasHome && !m_View[t].threatened)
+			{
+				m_NextThink[t] = m_Turn + P.thinkSeconds * m_TPS + (t % 3) * m_TPS;
+				StartTower(t, m_View[t]);
+			}
+			continue;
+		}
 		// Spread the teams over the think period.
 		m_NextThink[t] = m_Turn + P.thinkSeconds * m_TPS + (t % 3) * m_TPS;
 		Think(t, m_View[t]);
@@ -3050,7 +3381,7 @@ void CpuTactics::Execute(int Turn, int TPS)
 			VrvLog("Tactics: %d:00 team %d, %d free craft, %d/%d combat craft against it (%s): raids %d, patrols %d, ambushes %d, "
 				"towers %d of %d standing%s%s%s, scrap %d of %d; busy craft commands:%s", m_Turn / (60 * m_TPS), t, free, m_View[t].ownCombat,
 				m_View[t].enemyCombat, kPosture[m_View[t].posture + 1], CountOps(t, OP_RAID), CountOps(t, OP_PATROL), CountOps(t, OP_AMBUSH),
-				TowersStanding(t), P.towerMax, CountOps(t, OP_TOWER) ? " (one under way)" : "",
+				FieldTowersStanding(t, m_View[t]), TowerLimit(t), CountOps(t, OP_TOWER) ? " (under way)" : "",
 				(m_Waiting[t] != WAIT_NONE) ? " - waiting: " : "", (m_Waiting[t] != WAIT_NONE) ? kWAIT_NAME[m_Waiting[t]] : "",
 				GetScrap(t), GetMaxScrap(t), busy);
 		}

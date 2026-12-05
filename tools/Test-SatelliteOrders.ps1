@@ -26,6 +26,9 @@ try {
         $apply="#define VRV_TEST_FORMATION_ORDERS`n"+$apply
     }
     $body=$apply+"`nvoid UnitOrders::Run(int TPS){`nconst int localTeam=GetLocalPlayerTeamNumber();`n"+$simulation+"`n}`n"
+    if($source.Contains('void UnitOrders::PublishOrderVisuals(')){
+        $body="#define VRV_TEST_POOL_VISUALS`n"+$body+"`n"+(Extract $source 'void UnitOrders::PublishOrderVisuals(')
+    }
     if($apply.Contains('marker::NoteGroundOrder')){$body="#define VRV_TEST_GROUND_ORDER_PACKET`n"+$body}
     [IO.File]::WriteAllText((Join-Path $work 'satellite_orders_impl.inc'),$body,[Text.UTF8Encoding]::new($false))
     if($HeaderSource){

@@ -73,6 +73,7 @@ struct State
 	std::string stickError; // the map radar's heading stick (T-837)
 	std::string experimentalError; // T-1018: write-failure reporting for VRV-experimental.txt
 	int avionicsGridOverride = 0; // T-1018: RLD mode density override (0 = player setting)
+	std::uint32_t revision = 1; // Bumped on any preference load/edit so hot overlays cache settings in O(1)
 };
 State &Current() { static State state; return state; }
 // The view's values as the first mission of this game found them, before
@@ -137,6 +138,7 @@ float Kept(const State &s, int line)
 }
 void Put(State &s, int line, float value)
 {
+    if(++s.revision > 16000000u) s.revision = 1;
     if(UsesExperimentalRadar(kLINES[line])) {
         const int next = value != 0.0f ? 1 : 0;
         if(IFace_GetInteger(experimental::kRADAR_VAR) != next) IFace_SetInteger(experimental::kRADAR_VAR, next);
@@ -424,6 +426,7 @@ int AdoptMenu(State &s)
 
 bool Store(const Values &values)
 {
+	if(++Current().revision > 16000000u) Current().revision = 1;
 	const fs::path path = ProfileFile(L"VRV-prefs.txt");
 	const bool saved = !path.empty() && WriteAll(path, Text(values));
 	if(!saved) VrvLog("Settings: could not write %ls", path.c_str());
@@ -1387,6 +1390,7 @@ void Begin()
     s.hotkeys = false;
     s.hotkeyMode = 0;
     s.backDown = false;
+    if(++s.revision > 16000000u) s.revision = 1;
 }
 
 void Restore()
@@ -1394,6 +1398,7 @@ void Restore()
 	State &s = Current();
 	if(s.restored) return;
 	s.restored = true;
+	if(++s.revision > 16000000u) s.revision = 1;
 	Load(s.mine);
 	const int radarLine = LineOf(experimental::kRADAR_PREF);
 	if(radarLine >= 0 && UsesExperimentalRadar(kLINES[radarLine])) {
@@ -1668,10 +1673,21 @@ void FollowMapStick()
 
 float LiveValue(const char *key)
 {
-	if(key && !strcmp(key,"sat.viewstamp")) return static_cast<float>(Current().viewStamp);
-	if(key && !strcmp(key,"sat.viewcommand")) return static_cast<float>(Current().viewCommand);
-	const int idx = LineOf(key);
-	if(idx < 0) return 0.0f;
+	if(!key || !*key) return 0.0f;
+	if(!strcmp(key,"vrv.prefs.rev")) return static_cast<float>(Current().revision);
+	if(!strcmp(key,"sat.viewstamp")) return static_cast<float>(Current().viewStamp);
+	if(!strcmp(key,"sat.viewcommand")) return static_cast<float>(Current().viewCommand);
+	static const std::vector<std::pair<const char *, int>> sortedLines = [] {
+		std::vector<std::pair<const char *, int>> v;
+		v.reserve(kLINE_COUNT);
+		for(int i = 0; i < kLINE_COUNT; ++i) v.emplace_back(kLINES[i].key, i);
+		std::sort(v.begin(), v.end(), [](const auto &a, const auto &b) { return strcmp(a.first, b.first) < 0; });
+		return v;
+	}();
+	const auto it = std::lower_bound(sortedLines.begin(), sortedLines.end(), key,
+		[](const auto &entry, const char *k) { return strcmp(entry.first, k) < 0; });
+	if(it == sortedLines.end() || strcmp(it->first, key) != 0) return 0.0f;
+	const int idx = it->second;
 	const State &s = Current();
 	if(UsesExperimentalRadar(kLINES[idx])) return Kept(s, idx);
 	if(!s.restored) return kLINES[idx].game;

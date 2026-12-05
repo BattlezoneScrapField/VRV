@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **4 / 4,824 bytes** of
 them bound to `constructionrigt.cpp`, so that file is fully covered while the module does not close here:
-`181` procedures remain uncited elsewhere in `fun3d`.
+`7` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -52,25 +52,25 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xb972a` | `0xba744` | FUN_00e9a744 | — |
-| `0xb9760` | `0x2714ca` | FUN_010514ca | — |
-| `0xb9793` | `0x3365b0` | FUN_011165b0 | — |
-| `0xb97ca` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0xb9760` | `0x2714ca` | FUN_010514ca | [T-444-0x2714ca-FUN_010514ca.md](T-444-0x2714ca-FUN_010514ca.md) |
+| `0xb9793` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
+| `0xb97ca` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0xb984d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb98d5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb995d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb99e5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb9a0a` | `0x225407` | FUN_01005407 | — |
-| `0xb9a4e` | `0x225c62` | FUN_01005c62 | — |
-| `0xb9aa4` | `0x3365b0` | FUN_011165b0 | — |
-| `0xb9adb` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0xb9a4e` | `0x225c62` | FUN_01005c62 | [T-309-0x225c62-FUN_01005c62.md](T-309-0x225c62-FUN_01005c62.md) |
+| `0xb9aa4` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
+| `0xb9adb` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0xb9b5d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb9bde` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb9c5f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb9ce0` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xb9d28` | `0x271ac0` | FUN_01051ac0 | — |
+| `0xb9d28` | `0x271ac0` | FUN_01051ac0 | [T-173-0x271ac0-FUN_01051ac0.md](T-173-0x271ac0-FUN_01051ac0.md) |
 | `0xb9d5d` | `0x27191c` | FUN_0105191c | [T-146-0x27191c-FUN_0105191c.md](T-146-0x27191c-FUN_0105191c.md) |
-| `0xb9d8d` | `0x22605e` | FUN_0100605e | — |
-| `0xb9db8` | `0x22605e` | FUN_0100605e | — |
+| `0xb9d8d` | `0x22605e` | FUN_0100605e | [T-309-0x22605e-FUN_0100605e.md](T-309-0x22605e-FUN_0100605e.md) |
+| `0xb9db8` | `0x22605e` | FUN_0100605e | [T-309-0x22605e-FUN_0100605e.md](T-309-0x22605e-FUN_0100605e.md) |
 | `0xb9dd2` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):
@@ -102,9 +102,9 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xba321` | `0x2714ca` | FUN_010514ca | — |
-| `0xba34e` | `0x3365b0` | FUN_011165b0 | — |
-| `0xba385` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0xba321` | `0x2714ca` | FUN_010514ca | [T-444-0x2714ca-FUN_010514ca.md](T-444-0x2714ca-FUN_010514ca.md) |
+| `0xba34e` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
+| `0xba385` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0xba408` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xba485` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xba502` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
@@ -140,19 +140,19 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xba7a5` | `0x21e843` | FUN_00ffe843 | — |
-| `0xba7f9` | `0x21e7a7` | FUN_00ffe7a7 | — |
+| `0xba7f9` | `0x21e7a7` | FUN_00ffe7a7 | [T-335-0x21e7a7-FUN_00ffe7a7.md](T-335-0x21e7a7-FUN_00ffe7a7.md) |
 | `0xba851` | `0x21e843` | FUN_00ffe843 | — |
-| `0xba8a0` | `0x3365b0` | FUN_011165b0 | — |
-| `0xba8d7` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0xba8a0` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
+| `0xba8d7` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0xba95a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xba9df` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xbaa64` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xbaae9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xbab16` | `0x270a63` | FUN_01050a63 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
-| `0xbab4d` | `0x2714ca` | FUN_010514ca | — |
-| `0xbab8b` | `0x271661` | FUN_01051661 | — |
-| `0xbabe6` | `0x3365b0` | FUN_011165b0 | — |
-| `0xbac1d` | `0x217b9b` | FUN_00ff7b9b | — |
+| `0xbab4d` | `0x2714ca` | FUN_010514ca | [T-444-0x2714ca-FUN_010514ca.md](T-444-0x2714ca-FUN_010514ca.md) |
+| `0xbab8b` | `0x271661` | FUN_01051661 | [T-335-0x271661-FUN_01051661.md](T-335-0x271661-FUN_01051661.md) |
+| `0xbabe6` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
+| `0xbac1d` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0xbaca2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xbad1f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xbad9c` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
@@ -191,11 +191,11 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xbaf6d` | `0x739f5` | __EH_prolog3 | — |
-| `0xbaf7a` | `0x1831a7` | FUN_00f631a7 | — |
+| `0xbaf7a` | `0x1831a7` | FUN_00f631a7 | [T-327-0x1831a7-FUN_00f631a7.md](T-327-0x1831a7-FUN_00f631a7.md) |
 | `0xbb012` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xbb01f` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
-| `0xbb03a` | `0x1f3296` | FUN_00fd3296 | — |
-| `0xbb053` | `0x1f3296` | FUN_00fd3296 | — |
+| `0xbb03a` | `0x1f3296` | FUN_00fd3296 | [T-335-0x1f3296-FUN_00fd3296.md](T-335-0x1f3296-FUN_00fd3296.md) |
+| `0xbb053` | `0x1f3296` | FUN_00fd3296 | [T-335-0x1f3296-FUN_00fd3296.md](T-335-0x1f3296-FUN_00fd3296.md) |
 | `0xbb131` | `0x739be` | __EH_epilog3 | — |
 
 Referenced strings (exact):

@@ -95,14 +95,15 @@ static bool foreground=true;
 static int JetKeyState(int key) { return (key > 0 && key < 256) ? fixtureKeys[key] : 0; }
 static bool GameWindowForeground() { return foreground; }
 static const char *row3 = "";
-static const char *row7 = "", *row8 = "";
+static const char *row7 = "", *row8 = "", *rowTilde = "";
 static const char *GetBZCCLocalizedString(const char *Prefix, const char *Key) {
 	if(strcmp(Prefix,"CommandPanel")) return nullptr;
 	if(!strcmp(Key,"MODE_MORPH_SETDEPLOYED")) return "Morphen erzwingen";
 	if(!strcmp(Key,"MODE_MORPH_SETUNDEPLOYED")) return "EntMorphen erzwingen";
 	return nullptr;
 }
-static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:
+static void IFace_GetString(const char *Name, char *Out, int Size) { strncpy_s(Out, Size, !strcmp(Name,"control.command.item~.text")?rowTilde:
+	!strcmp(Name,"control.command.item1.text")?row1:!strcmp(Name,"control.command.item6.text")?row6:
 	!strcmp(Name,"control.command.item7.text")?row7:!strcmp(Name,"control.command.item8.text")?row8:
 	!strcmp(Name,"control.command.item3.text")?row3:row2, _TRUNCATE); }
 static bool IsNetworkOn() { return network; }
@@ -496,7 +497,22 @@ int main()
 		row3="Service Bay";visible["|CommandPanel.Command6"]=true;
 		owner->UpdateCommandPanel();
 		Check(!active["VrvCommand6Scout"] && !vrv::input::RowListed(6),"the stock Build submenu keeps its own sixth item");
-		row3="";constructorRecipe=false;constructorHasListedSlot=false;levelSite=true;fixtureScrap=40;
+		// Upgrade submenu with fewer than 6 upgradeable structures (Command6 hidden,
+		// rows showing "Extractor 302m" etc.): must NOT inject Build Empty Scout on slot 6!
+		visible["|CommandPanel.Command6"]=false;
+		visible["|CommandPanel.Command2"]=true;
+		row1="Extractor 302m";row2="Extractor 348m";row3="Extractor 368m";
+		owner->UpdateCommandPanel();
+		Check(!active["VrvCommand6Scout"] && !vrv::input::RowListed(6),
+			"Constructor Upgrade submenu with < 6 structures never shows Build Empty Scout on slot 6");
+		// Explicit Upgrade submenu header on item~ also suppresses Build Empty Scout.
+		row1="Build";row2="Go To Nav";row3="Upgrade";
+		rowTilde="Upgrade";
+		owner->UpdateCommandPanel();
+		Check(!active["VrvCommand6Scout"] && !vrv::input::RowListed(6),
+			"Upgrade submenu header on item~ suppresses Build Empty Scout");
+		rowTilde="";
+		row1="Follow Me";row2="Go To Nav";row3="";constructorRecipe=false;constructorHasListedSlot=false;levelSite=true;fixtureScrap=40;
 		objects.clear();visible.clear();active.clear();vrv::input::NativeContextChanged();
 	}
 #endif

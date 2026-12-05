@@ -1,6 +1,7 @@
 #pragma once
 #include "CommandMarker.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <mutex>
@@ -116,19 +117,41 @@ inline Settings &SettingsStore() {
     return s;
 }
 
+inline std::atomic<int> &RouteCount() {
+    static std::atomic<int> c{ 0 };
+    return c;
+}
+
+inline bool HasRoutes() {
+    return RouteCount().load(std::memory_order_relaxed) > 0;
+}
+
 inline void Publish(const Snapshot &snap) {
+    const int n = (std::clamp)(snap.count, 0, kMaxRoutes);
     std::lock_guard<std::mutex> lock(Mutex());
-    Store() = snap;
+    Snapshot &dst = Store();
+    dst.count = n;
+    for (int i = 0; i < n; ++i) dst.routes[i] = snap.routes[i];
+    RouteCount().store(n, std::memory_order_release);
 }
 
 inline void Copy(Snapshot &out) {
+    if (!HasRoutes()) {
+        out.count = 0;
+        return;
+    }
     std::lock_guard<std::mutex> lock(Mutex());
-    out = Store();
+    const Snapshot &src = Store();
+    const int n = (std::clamp)(src.count, 0, kMaxRoutes);
+    out.count = n;
+    for (int i = 0; i < n; ++i) out.routes[i] = src.routes[i];
 }
 
 inline void Clear() {
+    if (!HasRoutes()) return;
     std::lock_guard<std::mutex> lock(Mutex());
     Store().count = 0;
+    RouteCount().store(0, std::memory_order_release);
 }
 
 inline void SetSettings(const Settings &settings) {

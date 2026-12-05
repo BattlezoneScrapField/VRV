@@ -11,6 +11,19 @@ static void Check(bool ok,int line,const char* expression) {++checks;if(!ok){std
 static bool Near(float a,float b) {return std::fabs(a-b)<1e-5f;}
 static Weights Facing(Vec vector) {return Bearing(vector,{1,0,0},{0,1,0},{0,0,1});}
 static unsigned U32(const std::string& text,int at) {unsigned value=0;std::memcpy(&value,text.data()+at,4);return value;}
+static void CheckFadeTile(const std::string& atlas,const std::string& source,int frame,bool wrap) {
+    const int w=static_cast<int>(U32(source,16)),h=static_cast<int>(U32(source,12));
+    const int atlasWidth=static_cast<int>(U32(atlas,16)),atlasHeight=static_cast<int>(U32(atlas,12));
+    const auto tile=TileAt(w,h,frame);
+    CHECK(tile.x>0&&tile.y>0&&tile.x+w<atlasWidth&&tile.y+h<atlasHeight);
+    for(int y=-1;y<=h;++y)for(int x=-1;x<=w;++x) {
+        const int fromX=wrap?(x+w)%w:std::clamp(x,0,w-1);
+        const int fromY=wrap?(y+h)%h:std::clamp(y,0,h-1);
+        const auto from=148+(fromY*w+fromX)*4;
+        const auto to=148+((tile.y+y)*atlasWidth+tile.x+x)*4;
+        CHECK(std::memcmp(source.data()+from,atlas.data()+to,4)==0);
+    }
+}
 int main(int argc,char** argv) {
     CHECK(Facing({0,0,10})==Weights({1,0,0,0}));CHECK(Facing({0,0,-10})==Weights({0,0,1,0}));
     CHECK(Facing({10,0,0})==Weights({0,1,0,0}));CHECK(Facing({-10,0,0})==Weights({0,0,0,1}));
@@ -196,29 +209,23 @@ int main(int argc,char** argv) {
         aimParsed.aimRadius==90&&aimParsed.aimShiftX==-12&&aimParsed.aimShiftY==7&&aimParsed.aimAlpha==55&&aimParsed.aimTime==33);
     CHECK(SameSettings(aimParsed,aimParsed)&&!SameSettings(aimParsed,defaults));
     const auto presentation=PresentationFiles({},defaults,2,"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3","damage3.cfg",1920,1080);
-    CHECK(presentation.size()==static_cast<size_t>(1+3*EdgeCount*FadeLevels));
+    CHECK(presentation.size()==static_cast<size_t>(1+3*EdgeCount));
     const auto& config=presentation.at("damage3.cfg");
-    for(int i=0;i<EdgeCount;++i){
-        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageShade3")+EdgeId(edge)+"_"+std::to_string(FadeLevels-1);
-        const auto& texture=presentation.at(name+".dds");const int w=static_cast<int>(U32(texture,16)),h=static_cast<int>(U32(texture,12));
-        const auto token="Image(\""+name+".tga\"";const auto at=config.find(token);CHECK(at!=config.npos);
-        int u0=0,v0=0,u1=w,v1=h;
-        if(config[at+token.size()]==',')CHECK(sscanf_s(config.c_str()+at+token.size()+1,"%d,%d,%d,%d",&u0,&v0,&u1,&v1)==4);
-        // Native Image normalizes these pixel coordinates. At the boundary,
-        // bilinear wrap samples half a texel on either side of the vertex.
-        const int coordinate=edge==Top?v1:edge==Bottom?v0:edge==Left?u1:u0;
-        const int dimension=edge==Top||edge==Bottom?h:w;
-        const int a=(coordinate+dimension-1)%dimension,b=coordinate%dimension;
-        const auto alpha=[&](int n){const int x=edge==Top||edge==Bottom?w/2:n,y=edge==Top||edge==Bottom?n:h/2;return static_cast<unsigned char>(texture[151+(y*w+x)*4]);};
-        CHECK(alpha(a)+alpha(b)==0);
-    }
-    for(int i=0;i<EdgeCount;++i)for(const char* root:{"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3"})
-        CHECK(config.find(std::string("CreateControl(\"")+root+EdgeId(static_cast<Edge>(i))+"\", \"STATIC\")")!=config.npos);
-    for(int i=0;i<EdgeCount;++i){
-        const auto edge=static_cast<Edge>(i);const auto name=std::string("VrvDamageAim3")+EdgeId(edge)+"_"+std::to_string(FadeLevels-1);
-        const auto& texture=presentation.at(name+".dds");
-        CHECK(static_cast<int>(U32(texture,16))==AimWidthPx(edge,defaults,2)&&static_cast<int>(U32(texture,12))==AimHeightPx(edge,defaults,2));
-        CHECK(U32(texture,128)==29);
+    const std::array<std::string,3> roots{{"VrvDamageDirection3","VrvDamageShade3","VrvDamageAim3"}};
+    for(int i=0;i<EdgeCount;++i)for(size_t layer=0;layer<roots.size();++layer) {
+        const auto edge=static_cast<Edge>(i);
+        const auto name=roots[layer]+EdgeId(edge);
+        const auto& atlas=presentation.at(name+".dds");
+        CHECK(config.find("CreateControl(\""+name+"\", \"STATIC\")")!=config.npos);
+        CHECK(U32(atlas,128)==29);
+        for(int frame=0;frame<FadeLevels;++frame) {
+            const auto source=layer==0?Texture({},edge,frame,2):layer==1?MaskTexture({},defaults,edge,frame):
+                AimTexture({},defaults.aimAlpha,edge,frame,AimWidthPx(edge,defaults,2),AimHeightPx(edge,defaults,2));
+            const auto tile=TileAt(static_cast<int>(U32(source,16)),static_cast<int>(U32(source,12)),frame);
+            const auto image="Image(\""+name+".tga\""+tile.Crop()+")";
+            CHECK(config.find(image)!=config.npos);
+            CheckFadeTile(atlas,source,frame,layer!=1);
+        }
     }
     CHECK(PresentationFiles({},defaults,0,"Root","Shade","Aim","file.cfg",1920,1080).empty());
     // Every admitted slider extreme must produce drawable assets and a
@@ -226,19 +233,18 @@ int main(int argc,char** argv) {
     for(int size:{25,300})for(int stretch:{25,300})for(float scale:{.5f,8.f}) {
         Settings extreme;extreme.aimSize=size;extreme.aimLength=stretch;extreme.aimThickness=stretch;
         const auto assets=PresentationFiles({},extreme,scale,"Edge","Mask","Aim","extreme.cfg",640,480);
+        for(const auto& [name,bytes]:assets)if(name!="extreme.cfg") CHECK(U32(bytes,16)<=2048&&U32(bytes,12)<=2048);
         size_t aimBytes=0;
         for(int i=0;i<EdgeCount;++i) {
             const auto edge=static_cast<Edge>(i);
             const auto rect=AimPlacement(extreme,edge,scale,320,240,0,0,640,480);
             CHECK(rect.w>0&&rect.h>0&&rect.x>=0&&rect.y>=0&&rect.x+rect.w<=640&&rect.y+rect.h<=480);
-            for(int frame=0;frame<FadeLevels;++frame) {
-                const auto& dds=assets.at(std::string("Aim")+EdgeId(edge)+"_"+std::to_string(frame)+".dds");
-                CHECK(dds.substr(0,4)=="DDS "&&U32(dds,16)>=4&&U32(dds,12)>=4);
-                bool lit=false;for(size_t p=151;p<dds.size();p+=4)lit=lit||dds[p]!=0;
-                CHECK(lit);aimBytes+=dds.size();
-            }
+            const auto& dds=assets.at(std::string("Aim")+EdgeId(edge)+".dds");
+            CHECK(dds.substr(0,4)=="DDS "&&U32(dds,16)>=4&&U32(dds,12)>=4);
+            bool lit=false;for(size_t p=151;p<dds.size();p+=4)lit=lit||dds[p]!=0;
+            CHECK(lit);aimBytes+=dds.size();
         }
-        CHECK(aimBytes<=static_cast<size_t>(EdgeCount*FadeLevels)*(148+256*256*4));
+        CHECK(aimBytes<=static_cast<size_t>(EdgeCount)*(148+FadeLevels*258*258*4));
     }
     if(argc==2) {
         std::filesystem::create_directories(argv[1]);

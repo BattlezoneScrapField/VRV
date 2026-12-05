@@ -29,41 +29,41 @@ Measured call degree for the whole inventory, with the largest hubs. These are d
 
 | name | RVA | span | callers | status |
 |---|---|---|---|---|
-| FUN_00deab90 | 0xab90 | 24 | 6 | unresolved |
-| guard_check_icall | 0xabb0 | 1 | 6 | machine contract |
+| FUN_00deab90 | 0xab90 | 24 | 6 | explicit topic scope |
+| guard_check_icall | 0xabb0 | 1 | 6 | explicit topic scope |
 | FUN_00deabb1 | 0xabb1 | 25 | 6 | explicit topic scope |
-| FUN_00deac2f | 0xac2f | 6 | 6 | machine contract |
-| FUN_00deac35 | 0xac35 | 51 | 6 | unresolved |
-| FUN_00deac68 | 0xac68 | 28 | 6 | unresolved |
-| FUN_00deadf8 | 0xadf8 | 37 | 6 | unresolved |
+| FUN_00deac2f | 0xac2f | 6 | 6 | explicit topic scope |
+| FUN_00deac35 | 0xac35 | 51 | 6 | explicit topic scope |
+| FUN_00deac68 | 0xac68 | 28 | 6 | explicit topic scope |
+| FUN_00deadf8 | 0xadf8 | 37 | 6 | explicit topic scope |
 | FUN_00deae1d | 0xae1d | 38 | 6 | explicit topic scope |
-| FUN_00deae50 | 0xae50 | 64 | 6 | unresolved |
-| FUN_00deae90 | 0xae90 | 11 | 6 | unresolved |
-| FUN_00deae9c | 0xae9c | 87 | 6 | unresolved |
+| FUN_00deae50 | 0xae50 | 64 | 6 | explicit topic scope |
+| FUN_00deae90 | 0xae90 | 11 | 6 | explicit topic scope |
+| FUN_00deae9c | 0xae9c | 87 | 6 | explicit topic scope |
 | FUN_00deaef3 | 0xaef3 | 57 | 6 | explicit topic scope |
-| FUN_00deaf2c | 0xaf2c | 31 | 6 | unresolved |
-| FUN_00deaf4b | 0xaf4b | 195 | 6 | unresolved |
-| FUN_00deb038 | 0xb038 | 47 | 6 | unresolved |
+| FUN_00deaf2c | 0xaf2c | 31 | 6 | explicit topic scope |
+| FUN_00deaf4b | 0xaf4b | 195 | 6 | explicit topic scope |
+| FUN_00deb038 | 0xb038 | 47 | 6 | explicit topic scope |
 
 
 ## Largest fan-out bodies
 
 | name | RVA | span | callees | status |
 |---|---|---|---|---|
-| FUN_00df7195 | 0x17195 | 228 | 8 | unresolved |
-| FUN_00df976e | 0x1976e | 220 | 8 | unresolved |
+| FUN_00df7195 | 0x17195 | 228 | 8 | explicit topic scope |
+| FUN_00df976e | 0x1976e | 220 | 8 | explicit topic scope |
 | FUN_00dfbc5c | 0x1bc5c | 1,176 | 8 | explicit topic scope |
-| FUN_00dfc1df | 0x1c1df | 569 | 8 | unresolved |
-| FUN_00e01e17 | 0x21e17 | 1,084 | 8 | unresolved |
-| FUN_00e062aa | 0x262aa | 333 | 8 | unresolved |
-| FUN_00e0667b | 0x2667b | 603 | 8 | unresolved |
-| FUN_00e0bc68 | 0x2bc68 | 1,009 | 8 | unresolved |
-| FUN_00e0c96f | 0x2c96f | 669 | 8 | unresolved |
+| FUN_00dfc1df | 0x1c1df | 569 | 8 | explicit topic scope |
+| FUN_00e01e17 | 0x21e17 | 1,084 | 8 | explicit topic scope |
+| FUN_00e062aa | 0x262aa | 333 | 8 | explicit topic scope |
+| FUN_00e0667b | 0x2667b | 603 | 8 | explicit topic scope |
+| FUN_00e0bc68 | 0x2bc68 | 1,009 | 8 | explicit topic scope |
+| FUN_00e0c96f | 0x2c96f | 669 | 8 | explicit topic scope |
 | FUN_00e0cddc | 0x2cddc | 1,466 | 8 | unresolved |
 | FUN_00e0e426 | 0x2e426 | 1,439 | 8 | unresolved |
-| FUN_00e12bd1 | 0x32bd1 | 1,129 | 8 | unresolved |
-| FUN_00e13d79 | 0x33d79 | 405 | 8 | unresolved |
-| FUN_00e15938 | 0x35938 | 252 | 8 | unresolved |
+| FUN_00e12bd1 | 0x32bd1 | 1,129 | 8 | explicit topic scope |
+| FUN_00e13d79 | 0x33d79 | 405 | 8 | explicit topic scope |
+| FUN_00e15938 | 0x35938 | 252 | 8 | explicit topic scope |
 | FUN_00e1923f | 0x3923f | 234 | 8 | unresolved |
 
 
@@ -86,9 +86,9 @@ from the inventory into a sample of P0 exports:
 |---|---|---|---|---|---|---|
 | `SetCameraPosition` | 0xda755 | 109 | 6 | 3 | legacy topic citation | PlayRecording 0xaeebe, PlayRecording 0xaf09a, FUN_00e8f338 0xaf4e5 |
 | `GetCameraPosition` | 0xda719 | 60 | 5 | 0 | legacy topic citation | FUN_00e8f0ba 0xaf0f9, FUN_00e8f338 0xaf72f, FUN_00e8f338 0xaf8df |
-| `CameraPath` | 0xd6407 | 223 | 0 | 4 | declaration only | — |
-| `CameraObject` | 0xd62b0 | 198 | 0 | 4 | declaration only | — |
-| `FreeCamera` | 0xd650a | 74 | 0 | 1 | declaration only | — |
+| `CameraPath` | 0xd6407 | 223 | 0 | 4 | explicit topic scope | — |
+| `CameraObject` | 0xd62b0 | 198 | 0 | 4 | explicit topic scope | — |
+| `FreeCamera` | 0xd650a | 74 | 0 | 1 | explicit topic scope | — |
 | `SetGravity` | 0xd3654 | 33 | 0 | 0 | SDK comment | — |
 | `SetVelocity` | 0xd845d | 59 | 0 | 2 | explicit topic scope | — |
 | `GetVelocity` | 0xd45ec | 78 | 0 | 1 | explicit topic scope | — |

@@ -105,6 +105,16 @@ int main(int argc, char **argv) {
     std::string made;
     bool asked = false;
     Check(Make(sample, [&](const std::string &name) { if (name == "wall01.dds") asked = true; return std::string(); }, made) && asked && !made.empty(), "Make asks for the XSI node's texture and works without it");
+    std::map<std::string, unsigned> reads;
+    const auto shared = meshfixture::Sample(true);
+    const auto redDds = Dds(red);
+    Check(Make(shared, [&](const std::string &name) {
+        ++reads[name];
+        if (name == "body.material" || name == "xsi.material") return std::string("[texture]\ndiffuse = common.dds\n");
+        return name == "common.dds" ? redDds : std::string();
+    }, made) && made == Dds(textured), "sharing one material and DDS preserves the complete icon bytes");
+    Check(reads["body.material"] == 1 && reads["common.dds"] == 1,
+          "each shared material and diffuse DDS is fetched once per generated icon");
     Check(!Make("nothing", [](const std::string &) { return std::string(); }, made), "Make refuses what is no mesh");
 
     // The installed game and packs.

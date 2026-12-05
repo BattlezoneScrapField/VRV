@@ -1,5 +1,6 @@
 #include <ScriptUtils.h>
 #include <Windows.h>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -7,6 +8,7 @@
 #include <tuple>
 #include "KillfeedHost.h"
 #include "KillfeedUi.h"
+#include "FrameGuard.h"
 #include "HostPolicy.h"
 #include "CrosshairHost.h"
 #include "CrosshairSize.h"
@@ -27,6 +29,11 @@ struct Weapon {std::string id,ord,category,name,reticle,object;};
 // exports unchanged, the size rescales the sprite table's subrectangles.
 struct Raster {std::string bytes;int w=0,h=0;};
 struct DefinitionField {bool found=false;std::string text;};
+struct EncounteredKind {
+    std::string odf;
+    hitmarker::TargetKind target;
+    bool person, building;
+};
 using DefinitionKey=std::tuple<std::string,std::string,std::string,std::string,size_t>;
 struct State {
     std::map<DefinitionKey,DefinitionField> definitions;
@@ -50,7 +57,7 @@ struct State {
     // child controls Render has shown (T-639: rows toggle only those).
     Geometry geometry;int builtRows=0;std::array<std::vector<std::string>,10> shown;
     fs::path folder;bool started=false,made=false,open=false,ready=false,dirty=true,buildFailed=false;
-    size_t nextStockIcon=0;
+    std::deque<EncounteredKind> pendingKinds;
     bool keys[9]={};int section=0,row=0,generation=0,trace=400;
     uint64_t synthetic=0;double last=-1;Layout layout;std::string signature,status="Killfeed OFF. Choose a preset, load it, then enable.";
 };
@@ -62,7 +69,7 @@ bool Write(const fs::path&p,const std::string&text){if(p.empty())return false;st
 std::string Resource(const char*name){size_t n=0;if(!DoesFileExist(name))return {};LoadFile(name,nullptr,n);if(!n||n>65536)return {};std::string out(n,'\0');if(!LoadFile(name,&out[0],n))return {};out.resize(n);return out;}
 void SaveNow(){if(!Write(S().folder/L"settings.txt",Save(S().settings)))S().status="Settings save failed; current changes are temporary.";}
 void Reset(){S().queue.Reset();S().preview.Reset();S().attribution.Reset();S().combo.Reset();S().signature.clear();}
-void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();s.definitions.clear();
+void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();s.pendingKinds.clear();s.definitions.clear();
     s.icons.Add("craft.extractor","vrv_kf_extractor");
     s.icons.Add("craft.extractor_upgraded","vrv_kf_extractor_u");
     s.icons.Add("craft.environment","vrv_kf_environment");
@@ -71,7 +78,7 @@ void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();s.def
     for(const auto&text:{Resource("vrv_killfeed_icons.txt"),Read(s.folder/L"icons.txt")}){std::istringstream in(text);std::string line,key,texture;
         while(std::getline(in,line)){if(line.empty()||line[0]=='#')continue;std::istringstream row(line);if(!(row>>key>>texture))continue;
             key=Id(key);texture=Id(texture);if(key.empty()||texture.empty())continue;
-            if(DoesFileExist((texture+".dds").c_str())||DoesFileExist((texture+".tga").c_str()))s.icons.Add(key,texture);}}    s.sprites=ReadReticles(Resource("sprite.stb"));s.sheetRasters.clear();s.warmStyle.clear();s.dirty=true;}
+            if(DoesFileExist((texture+".dds").c_str())||DoesFileExist((texture+".tga").c_str()))s.icons.Add(key,texture);}}    s.sprites=ReadReticles(Resource("sprite.stb"));s.sheetRasters.clear();s.warmStyle.clear();s.assetsReady=false;s.dirty=true;}
 // ODF definitions are immutable during a mission; names and loadouts of
 // individual craft are still captured live. The cache is dropped wherever the
 // mission's other ODF-derived findings are (ReadIcons). Cache failed lookups
@@ -115,6 +122,71 @@ constexpr double kMET_SETTLE=1;
 // when the game or a pack has the file: no Hadean or Cerberi ODF names one, their packs have
 // them all. With draw, a picture from its mesh: that reads files, so only at a kill and
 // once a kind, never at a shot. A new icon reaches the screen with the next rebuild (OnKill).
+bool WriteCache(const fs::path&p,const std::string&data){if(p.empty())return false;std::error_code ec;fs::create_directories(p.parent_path(),ec);if(ec)return false;
+    const auto temp=fs::path(p.wstring()+L"."+std::to_wstring(GetCurrentProcessId())+L".tmp");
+    {std::ofstream out(temp,std::ios::binary|std::ios::trunc);if(!out.write(data.data(),data.size()))return false;}
+    return MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING)!=0;}
+uint64_t HashBytes(const std::string&data){uint64_t h=14695981039346656037ULL;
+    for(unsigned char c:data){h^=c;h*=1099511628211ULL;}return h;}
+std::string AssetSignature(const std::string& bytes) {
+    return std::to_string(bytes.size()) + ":" + std::to_string(HashBytes(bytes));
+}
+bool IconDependency(const std::string& name) {
+    return name.size() <= 128 && name.find("..")==name.npos &&
+        (name.size()>=4 && (name.compare(name.size()-4,4,".dds")==0 ||
+         (name.size()>=9 && name.compare(name.size()-9,9,".material")==0))) &&
+        std::all_of(name.begin(),name.end(),[](char c) {
+            return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.';
+        });
+}
+bool MakeCachedMeshIcon(const fs::path& folder,const std::string& stem,const std::string& mesh,std::string& dds,bool& cachedIcon) {
+    cachedIcon=false;
+    if(mesh.empty())return false;
+    if(folder.empty())return meshicon::Make(mesh,&GameFile,dds);
+    // Keep at most 256 records. A slot collision is a miss. Version the
+    // record so a change to the rasterizer can invalidate older pictures.
+    const auto path=folder/L"meshcache-v2"/(std::to_string(HashBytes(stem)%256)+".bin");
+    const auto key="VRV mesh icon 2 "+stem+" "+AssetSignature(mesh)+"\n";
+    constexpr size_t maxBytes=64*1024,maxDependencies=128;
+    constexpr size_t iconDdsBytes=148+4*(4*meshicon::kSIDE*meshicon::kSIDE-1)/3;
+    std::ifstream input(path,std::ios::binary|std::ios::ate);
+    const auto size=input.tellg();
+    if(size>0 && size<=static_cast<std::streamoff>(maxBytes)) {
+        std::string cached(static_cast<size_t>(size),'\0');
+        input.seekg(0);
+        if(input.read(cached.data(),static_cast<std::streamsize>(size)) && cached.compare(0,key.size(),key)==0) {
+            size_t at=key.size(),count=0;
+            while(at<cached.size()) {
+                if(cached[at]=='\n') {
+                    if(cached.size()-at-1==iconDdsBytes && cached.compare(at+1,4,"DDS ")==0) {
+                        dds=cached.substr(at+1);
+                        cachedIcon=true;
+                        return true;
+                    }
+                    break;
+                }
+                const auto end=cached.find('\n',at),separator=cached.find('|',at);
+                if(end==cached.npos||separator>=end||++count>maxDependencies)break;
+                const auto name=cached.substr(at,separator-at);
+                if(!IconDependency(name)||AssetSignature(GameFile(name))!=cached.substr(separator+1,end-separator-1))break;
+                at=end+1;
+            }
+        }
+    }
+    input.close();
+    std::string record=key;
+    bool cacheable=true;
+    size_t count=0;
+    if(!meshicon::Make(mesh,[&](const std::string& name) {
+        auto bytes=GameFile(name);
+        if(cacheable && ++count<=maxDependencies && IconDependency(name))
+            record+=name+"|"+AssetSignature(bytes)+"\n";
+        else cacheable=false;
+        return bytes;
+    },dds))return false;
+    if(cacheable && record.size()+1+dds.size()<=maxBytes) WriteCache(path,record+"\n"+dds);
+    return true;
+}
 int KindIcon(const std::string&craft,bool draw){State&s=S();if(craft.empty())return 0;
     const auto seen=s.kinds.find(craft);
     if(seen!=s.kinds.end()&&(seen->second!=0||!draw))return (std::max)(seen->second,0);
@@ -130,8 +202,13 @@ int KindIcon(const std::string&craft,bool draw){State&s=S();if(craft.empty())ret
         const auto stem=meshicon::Stem(Id(geometry));const auto texture="vrv_kfm_"+stem;
         if(!stem.empty()&&s.icons.FindTexture(texture))icon=s.icons.FindTexture(texture);
         else if(!stem.empty()&&s.icons.entries.size()<kMAX_ICONS){const auto started=GetTickCount64();std::string dds;
-            if(meshicon::Make(GameFile(stem+".msh"),&GameFile,dds)){icon=share(texture);s.drawn[texture+".dds"]=std::move(dds);
-                VrvLog("Killfeed: %s drawn from %s.msh in %llu ms",id.c_str(),stem.c_str(),GetTickCount64()-started);}}
+            const auto meshBytes=GameFile(stem+".msh");
+            bool cached=false;
+            if(MakeCachedMeshIcon(s.folder,stem,meshBytes,dds,cached)){
+                icon=share(texture);s.drawn[texture+".dds"]=std::move(dds);
+                const auto elapsed=GetTickCount64()-started;
+                if(!cached)VrvLog("Killfeed: %s drawn from %s.msh in %llu ms",id.c_str(),stem.c_str(),elapsed);
+                else if(elapsed>=50)VrvLog("Killfeed: %s cache hit for %s.msh in %llu ms",id.c_str(),stem.c_str(),elapsed);}}
         if(!icon){VrvLog("Killfeed: no picture for %s (mesh '%s')",craft.c_str(),stem.c_str());icon=kNO_PICTURE;}}
     s.kinds[craft]=icon;return (std::max)(icon,0);}
 // At a kill: what has only a generic building or nothing gets its own picture.
@@ -191,7 +268,26 @@ crosshair::Picture CraftPicture(){
         std::memcpy(&picture.rgba[(y*32+x)*4],colour,3);picture.rgba[(y*32+x)*4+3]=255;}
     return picture;
 }
-Snapshot Capture(int h){Snapshot out;if(!h)return out;char odf[64]={},cls[64]={},base[64]={},name[64]={};
+int CraftIcon(const std::string& craft, hitmarker::TargetKind target, bool person, bool building) {
+    auto& icons = S().icons;
+    int icon=target==hitmarker::kEXTRACTOR
+        ?icons.Find(UpgradedExtractor(craft)?"craft.extractor_upgraded":"craft.extractor")
+        :icons.Find("craft."+craft);
+    if(!icon&&!craft.empty()) {
+        char base[64]={};DefinitionText(craft.c_str(),"GameObjectClass","baseName",base,sizeof(base));
+        icon=icons.Find("craft."+Id(base));
+    }
+    if(!icon&&!craft.empty()) {
+        char texture[64]={};DefinitionText(craft.c_str(),"GameObjectClass","unitIcon",texture,sizeof(texture));
+        icon=icons.FindTexture(texture);
+    }
+    if(!icon) icon=KindIcon(craft,false);
+    if(icon) return icon;
+    if(person||target==hitmarker::kPILOT) return icons.Find("craft.pilot");
+    if(building||target==hitmarker::kBUILDING) return icons.Find("craft.building");
+    return icons.Find("craft.generic");
+}
+Snapshot Capture(int h){Snapshot out;if(!h)return out;char odf[64]={},cls[64]={},name[64]={};
     GetObjInfo(h,Get_CFG,odf);CleanODFName(odf);GetObjInfo(h,Get_GOClass,cls);out.craft=Id(odf);
     const bool human=IsPlayer(h)!=0;
     if(human){const char*raw=GetPlayerName(h);if(raw)out.name=std::string(raw,strnlen(raw,128));}
@@ -200,13 +296,7 @@ Snapshot Capture(int h){Snapshot out;if(!h)return out;char odf[64]={},cls[64]={}
     const auto target=hitmarker::KillTarget(hitmarker::TargetOf(person,building,IsCraftButNotPerson(h)!=0,cls),cls);
     if(out.name.empty()){static const char*const names[]={"AI Combat Unit","Service Unit","AI Pilot","Building","Extractor","Unknown Unit"};out.name=human?"Unknown Player":names[target];}
     out.name=SafeName(out.name);
-    if(target==hitmarker::kEXTRACTOR)out.craftIcon=S().icons.Find(UpgradedExtractor(out.craft)?"craft.extractor_upgraded":"craft.extractor");
-    else out.craftIcon=S().icons.Find("craft."+out.craft);
-    if(!out.craftIcon&&!out.craft.empty()){DefinitionText(odf,"GameObjectClass","baseName",base,sizeof(base));out.craftIcon=S().icons.Find("craft."+Id(base));}
-    if(!out.craftIcon&&!out.craft.empty()){char texture[64]={};DefinitionText(odf,"GameObjectClass","unitIcon",texture,sizeof(texture));out.craftIcon=S().icons.FindTexture(texture);}
-    if(!out.craftIcon)out.craftIcon=KindIcon(out.craft,false);
-    if(!out.craftIcon){if(person||target==hitmarker::kPILOT)out.craftIcon=S().icons.Find("craft.pilot");else if(building||target==hitmarker::kBUILDING)out.craftIcon=S().icons.Find("craft.building");}
-    if(!out.craftIcon&&!person&&!building&&target!=hitmarker::kPILOT&&target!=hitmarker::kBUILDING)out.craftIcon=S().icons.Find("craft.generic");
+    out.craftIcon=CraftIcon(out.craft,target,person,building);
     out.known=!out.craft.empty();return out;
 }
 std::string NativeOdfId(const char* raw){
@@ -328,15 +418,23 @@ void OnDamage(int owner,int victim,int source,float value){
     attribution.Source(owner,victim,AtSource(owner,source,std::move(odf)),now);
 }
 bool NonCombat(int h){char cls[64]={};GetObjInfo(h,Get_GOClass,cls);return hitmarker::NeverKilled(cls);}
-// A team's object of a kind new to this mission: its icon gets ready now, with what
-// appears with it, for the configuration to take in while the feed is empty (Render).
-// Objects of a loaded game do not come this way: those wait for their first kill. Nor
-// does a network game, whose feed shows only the local death (Eligible): no rebuild for it.
-void MeetKind(int h){State&s=S();if(GetCurWorld()!=0||!s.started||IsNetworkOn()||!GetTeamNum(h))return;char odf[64]={},cls[64]={};GetObjInfo(h,Get_CFG,odf);CleanODFName(odf);
-    // VRV's wrecks and what is not worth a row (beacons, props) take no icon.
-    if(!odf[0]||!_strnicmp(odf,"vrv_wreck_",10)||!s.met.insert(Id(odf)).second||NonCombat(h))return;
-    GetObjInfo(h,Get_GOClass,cls);if(hitmarker::KillTarget(hitmarker::TargetOf(IsPerson(h)!=0,IsBuilding(h)!=0,IsCraftButNotPerson(h)!=0,cls),cls)==hitmarker::kOTHER)return;
-    const auto icons=s.icons.entries.size();auto snapshot=Capture(h);DrawKind(snapshot);if(s.icons.entries.size()!=icons)s.metAt=GetTime();}
+// Object creation runs on the simulation path. Keep only the kind and its
+// classification for the UI, since the object can be gone by the next tick.
+void MeetKind(int h) {
+    State& s=S();
+    if(GetCurWorld()!=0||!s.started||!s.settings.On(Enabled)||IsNetworkOn()||!GetTeamNum(h)||s.met.size()>=kMAX_ICONS) return;
+    char odf[64]={},cls[64]={};
+    GetObjInfo(h,Get_CFG,odf);CleanODFName(odf);
+    auto kind=Id(odf);
+    if(kind.empty()||kind.compare(0,10,"vrv_wreck_")==0||s.met.count(kind)) return;
+    GetObjInfo(h,Get_GOClass,cls);
+    if(hitmarker::NeverKilled(cls)) return;
+    const bool person=IsPerson(h)!=0,building=IsBuilding(h)!=0;
+    const auto target=hitmarker::KillTarget(hitmarker::TargetOf(person,building,IsCraftButNotPerson(h)!=0,cls),cls);
+    if(target==hitmarker::kOTHER) return;
+    s.met.insert(kind);
+    s.pendingKinds.push_back({std::move(kind),target,person,building});
+}
 void OnObject(int h,bool added){S().attribution.Forget(h,added);if(added)MeetKind(h);}
 void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCurWorld()!=0||!s.started||!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Killfeed)||NonCombat(victim))return;
     combat::Kill k=event;{char cls[64]={};GetObjInfo(victim,Get_GOClass,cls);k.target=hitmarker::KillTarget(k.target,cls);}
@@ -473,15 +571,15 @@ void WarmSheets(){State&s=S();const auto style=s.settings.On(WeaponReticle)&&s.s
 bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();HideHud();WarmSheets();s.buildFailed=false;const auto started=GetTickCount64();const auto cfg="vrv_killfeed_hud"+std::to_string(s.generation+1)+".cfg";
     // Textures depend on the settings and the selected pack/tint, never on the
     // team palette: a new team re-emits the CFG but reuses every indexed sheet.
-    const std::string assets=Save(s.settings)+s.reticleStyle;
-    const std::string family=assets+":"+s.palette.Signature()+":"+std::to_string(layout.scale)+":"+
+    const std::string assets=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon)?s.reticleStyle:std::string();
+    const std::string family=Save(s.settings)+assets+":"+s.palette.Signature()+":"+std::to_string(layout.scale)+":"+
         std::to_string(layout.cfgScale)+":"+std::to_string(layout.rowHeight)+":"+std::to_string(layout.limitWidth);
     // layout is the frame (the widest row); the fitted widths only add
     // background buckets to the same configuration.
     std::string key=std::to_string(layout.width)+":"+std::to_string(layout.icon);for(int w:fitWidths)key+=","+std::to_string(w);
     // A temporary dirty flag (new team, preview) must not re-export textures:
     // only an actual asset input change does.
-    if(assets!=s.assetFamily){s.assetFamily=assets;s.deathTextures.clear();s.assetsReady=false;}
+    if(assets!=s.assetFamily){s.assetFamily=assets;s.assetsReady=false;}
     if(s.dirty||family!=s.cacheFamily){s.cacheFamily=family;s.hudCache.clear();}
     if(const auto found=s.hudCache.find(key);found!=s.hudCache.end()){
         if(!UseKillfeedFiles(found->second)){s.status="Cached Killfeed layout unavailable; reload settings.";s.buildFailed=true;s.dirty=false;return false;}
@@ -502,7 +600,7 @@ bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
         files.emplace("vrv_kf_craft.dds",crosshair::PictureDds(CraftPicture()));
     }
     const auto deathTexture=DeathTexture(layout);
-    if(s.deathTextures.insert(deathTexture).second)files.emplace(deathTexture,crosshair::PictureDds(DeathRaster(layout)));
+    if(!s.deathTextures.count(deathTexture))files.emplace(deathTexture,crosshair::PictureDds(DeathRaster(layout)));
     std::set<std::string> sheets;for(const auto&r:s.sprites)sheets.insert(r.sheet);
     size_t textureBytes=0;
     if(newAssets&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon))for(const auto&sheet:sheets){
@@ -517,6 +615,7 @@ bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
     for(const auto&picture:s.drawn)files.insert(picture);
     files.emplace(cfg,HudConfig(s.settings,layout,s.icons,s.reticles,&s.palette,fitWidths));
     if(!MountKillfeedFiles(files,cfg,s.generation)){s.status="HUD stream unavailable; retry with Advanced > Reload icons.";s.dirty=false;s.buildFailed=true;s.cacheFamily.clear();s.hudCache.clear();s.assetsReady=false;return false;}
+    s.deathTextures.insert(deathTexture);
     s.drawn.clear();s.builtIcons=s.icons.entries.size();
     size_t uploaded=0;for(const auto&file:files)uploaded+=file.second.size();
     VrvLog("Killfeed: mounted %zu files, %zu bytes in %llu ms (%s)",files.size(),uploaded,GetTickCount64()-started,newAssets?"assets+cfg":"cfg");
@@ -555,6 +654,12 @@ bool Build(const Layout&frame,Viewport vp,Viewport reserved){return BuildHud(fra
 // The crosshair pack loads after the mission starts: a style that changes
 // while the feed is empty rebuilds here too, not at the first kill.
 void Prepare(){State&s=S();
+    // T-1066: generating one icon cost the customer 15-172 ms and rebuilding the
+    // layout mounted a stream for 187-297 ms, and both must not run while the
+    // game's frames are already late. The first layout is still made, so the
+    // feed appears even on a machine that never recovers; after that the mounted
+    // feed keeps drawing itself and a new kind or style waits for the frames.
+    if(vrv::perf::Slow() && s.ready) return;
     const bool usesReticles=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
     const auto style=usesReticles?crosshair::ReticleStyle():std::string();
     // The first UI tick may precede Crosshairs loading its profile. The
@@ -562,28 +667,21 @@ void Prepare(){State&s=S();
     // instead of exporting and mounting a layout we immediately replace.
     if(usesReticles&&style.empty())return;
     if(style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}
-    if((s.ready&&!s.dirty)||(s.buildFailed&&!s.dirty)||IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu"))return;
+    if((s.buildFailed&&!s.dirty)||IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu"))return;
+    if(s.pendingKinds.empty()&&s.ready&&!s.dirty)return;
     Viewport vp,reserved;Layout frame;if(!Frame(vp,reserved,frame))return;
-    // Cache common building and mine icons before preparing the empty HUD.
-    // Decode at most one model on a UI tick so a cold profile can present
-    // frames between icons. An actual kill can still display immediately.
-    if(!IsNetworkOn()&&s.settings.On(Enabled)){
-        static const char*const stockKinds[]={
-            "ibrecy","ibpgen","ibfact","ibarmo","ibcbun","ibsbay","ibtrain","ibtcen","ibbomb","igprox",
-            "fbrecy","fbkiln","fbforg","fbdowe","fblung","fbover","fbstro","fbantm",
-            "ebrecy","ebpgen","ebfact","ebarmo","ebcbun","ebsbay","ebtrain","ebtcen","ebgt2g","ebgt4g","ebscav","ebscup",
-            "ibrecy_vsr","ibpgen_vsr","ibfact_vsr","ibarmo_vsr","ibcbun_vsr","ibsbay_vsr","ibtrain_vsr","ibtcen_vsr","ibgtow_vsr",
-            "fbrecy_vsr","fbkiln_vsr","fbforg_vsr","fbdowe_vsr","fblung_vsr","fbover_vsr","fbstro_vsr","fbantm_vsr","fbspir_vsr",
-            "ebrecy_vsr","ebrecym_vsr","ebpgen_vsr","ebfact_vsr","ebfact2_vsr","ebarmo_vsr","ebcbun_vsr","ebsbay_vsr","ebtrain_vsr","ebtcen_vsr","ebgt2g_vsr","ebgt4g_vsr","ebscav_vsr","ebscup_vsr",
-            "ivscout_vsr","ivtank_vsr","ivmisl_vsr","ivscav_vsr","fvscout_vsr","fvtank_vsr","fvsent_vsr","fvmisl_vsr","fvwalk_vsr","fvscav_vsr","evscout_vsr","evtank_vsr","evmisl_vsr","evscav_vsr"
-        };
-        while(s.nextStockIcon < sizeof(stockKinds)/sizeof(stockKinds[0])){
-            const char* odf=stockKinds[s.nextStockIcon++];
-            if(!DoesFileExist((std::string(odf)+".odf").c_str()))continue;
-            if(!s.met.insert(odf).second)continue;
-            KindIcon(odf,true);
-            return;
-        }
+    // At most one encountered kind per idle UI tick. The game's full list of
+    // race assets is irrelevant to a match that never creates those objects.
+    if(!s.pendingKinds.empty()) {
+        auto kind=std::move(s.pendingKinds.front());
+        s.pendingKinds.pop_front();
+        const auto count=s.icons.entries.size();
+        Snapshot picture;
+        picture.craft=std::move(kind.odf);
+        picture.craftIcon=CraftIcon(picture.craft,kind.target,kind.person,kind.building);
+        DrawKind(picture);
+        if(s.icons.entries.size()!=count) s.metAt=GetTime();
+        return;
     }
     if(!s.ready||s.dirty)s.palette=ReadPalette();
     Build(frame,vp,reserved);}
@@ -609,7 +707,11 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         int suffix=0;if(s.settings.On(Indicator)){if(entry->result==PlayerHullLost||entry->event.sniped)suffix=7;else if(entry->event.suicide)suffix=7;else if(entry->event.allied)suffix=5;}
         victimChars=(std::max)(victimChars,static_cast<int>(entry->victim.name.size())+suffix);}
     const auto l=Place(s.settings,vp,RuntimeHudScale(),reserved,killerChars,victimChars);if(!l.valid){HideRows();return;}
-    if(s.dirty||!s.ready||!SameFrame(frame,s.layout))if(!Build(frame,vp,reserved))return;
+    // T-1066: a rebuild deferred by the slow-frame guard must not run as a
+    // failure (BuildHud drops its caches then); keep the mounted feed and
+    // rebuild after the frames recover. The first layout still runs.
+    if((s.dirty||!s.ready||!SameFrame(frame,s.layout))&&(!vrv::perf::Slow()||!s.ready))
+        if(!Build(frame,vp,reserved))return;
     const Geometry&g=s.geometry;const Fit fit=FitIn(g,l);const float cs=g.cfgScale;const int widest=g.Widest();
     std::string signature=std::to_string(l.x)+','+std::to_string(l.y)+','+std::to_string(fit.start)+','+std::to_string(fit.width);
     for(const auto*e:visible)signature+=':'+std::to_string(e->event.lifetime)+'/'+std::to_string(Phase(s.settings,now-e->event.time));

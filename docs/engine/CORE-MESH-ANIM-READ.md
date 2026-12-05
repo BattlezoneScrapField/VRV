@@ -48,7 +48,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x2df63a` | `0x6502c` | FUN_00e4502c | — |
+| `0x2df63a` | `0x6502c` | FUN_00e4502c | [T-178-0x6502c-FUN_00e4502c.md](T-178-0x6502c-FUN_00e4502c.md) |
 | `0x2df67e` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2df691` | `0x2e38ca` | FUN_010c38ca | — |
 | `0x2df6d6` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
@@ -89,9 +89,9 @@ Direct call edges:
 |---|---|---|---|
 | `0x2e38d1` | `0x73a29` | __EH_prolog3_GS | — |
 | `0x2e38f5` | `0x7458d` | memset | — |
-| `0x2e3904` | `0x5208f` | FUN_00e3208f | — |
+| `0x2e3904` | `0x5208f` | FUN_00e3208f | [T-336-0x5208f-FUN_00e3208f.md](T-336-0x5208f-FUN_00e3208f.md) |
 | `0x2e396d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x2e39a9` | `0x739d3` | FUN_00e539d3 | — |
+| `0x2e39a9` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 ## Limits
 

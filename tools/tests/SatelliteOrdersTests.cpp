@@ -1,10 +1,12 @@
 #define NOMINMAX
 #include <Windows.h>
 #include "SatelliteRts.h"
+#include "SatelliteRtsHost.h"
 #include "OrderFormation.h"
 #include "HostPolicy.h"
 #include "CommandMarker.h"
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -14,7 +16,7 @@
 using namespace vrv::satrts;
 using Handle=int;
 constexpr int MAX_TEAMS=16,kPLAYER_PRIORITY=0;
-enum {CMD_NONE=0,CMD_STOP=2,CMD_GO=3,CMD_ATTACK=4,CMD_FOLLOW=5,CMD_DEFEND=17,CMD_SCAVENGE=20,CMD_SERVICE=29};
+enum {CMD_NONE=0,CMD_STOP=2,CMD_GO=3,CMD_ATTACK=4,CMD_FOLLOW=5,CMD_UNDEPLOY=9,CMD_DEPLOY=10,CMD_DEFEND=17,CMD_SCAVENGE=20,CMD_SERVICE=29};
 enum ObjectInfoType {Get_GOClass,Get_CFG};
 struct Vector {float x=0,y=0,z=0;Vector()=default;Vector(float a,float b,float c):x(a),y(b),z(c){}};
 struct Unit {int team=1,cmd=CMD_NONE,who=0;Vector pos;bool alive=true,player=false,visible=true;std::string cls="CLASS_WINGMAN";float lastShot=0;int shooter=0;};
@@ -22,12 +24,19 @@ struct Call {int unit,cmd,who;Vector where;};
 std::map<int,Unit> units;
 std::vector<Call> calls;
 int checks=0,world=0,enemyReads=0;bool network=false;
+// The order publisher paces its per-frame visual refresh with Trace::Now();
+// advance a fake monotonic clock so the fixture exercises both the due and
+// the throttled branches of the pacer.
+namespace vrv { namespace motion { class Trace { public:
+    static std::uint64_t Now() { static std::uint64_t t=0; return t+=50000; }
+}; }}
 bool IsNetworkOn(){return network;}int GetCurWorld(){return world;}int GetLocalPlayerTeamNumber(){return 1;}
 bool IsAround(int h){return units.count(h)!=0;}bool IsAlive2(int h){return IsAround(h)&&units.at(h).alive;}
 bool IsPlayer(int h){return IsAround(h)&&units.at(h).player;}
 bool IsCraftButNotPerson(int h){return IsAround(h)&&units.at(h).cls!="CLASS_BUILDING"&&units.at(h).cls!="CLASS_SPAWNBUOY";}
 bool IsCraftOrPerson(int h){return IsCraftButNotPerson(h);}
 bool IsBuilding(int h){return IsAround(h)&&units.at(h).cls=="CLASS_BUILDING";}
+bool IsDeployed(int h){return IsBuilding(h);}
 std::vector<std::string> logLines;
 void VrvLog(const char*format,...){char line[512];va_list a;va_start(a,format);vsnprintf(line,sizeof line,format,a);va_end(a);logLines.push_back(line);}
 bool Logged(const char*text){for(const auto&l:logLines)if(l.find(text)!=std::string::npos)return true;return false;}
@@ -64,6 +73,8 @@ void SetCommand(int h,int cmd,int priority,int who,const Vector&p,int=0){Record(
 void SetCommand(int h,int cmd,int priority=0,int who=0,const char* =nullptr,int=0){Record(h,cmd,who,{},priority);}
 namespace vrv {namespace satrts {
 void PublishOverlayState(const WaypointPlanner&,int){}
+std::vector<PoolOrderCue> publishedPools;
+void PublishPoolOrders(const PoolOrderCue* cues,int count){publishedPools.assign(cues,cues+count);}
 void NoteVrvGoto(int,Vec3){}
 void NoteFormationOrigin(Vec3){}
 bool FormationReachable(Vec3,Vec3,float){return true;}
@@ -79,15 +90,40 @@ class UnitOrders {public:WaypointPlanner m_Waypoints;int m_TurnCounter=0;Jobs m_
  int m_NumFighters=0;Handle m_Fighter[1]={};Handle m_HuntRepairSpot[1]={};
  void ApplyWaypointNetPacket(int,const WaypointPlanner::NetPacket&);void Run(int);
  void ApplyFormationOrder(int,const std::vector<int>&,bool);
- void PublishOrderVisuals(int team){PublishOverlayState(m_Waypoints,team);}
+ static constexpr int MAX_SCAVS=4;
+ int m_NumScavs=0,m_NumPools=0;
+ Handle m_Scav[MAX_SCAVS]{},m_Pool[4]{};
+ int m_ScavPool[MAX_SCAVS]{};
+ void PublishOrderVisuals(int team);
 };
 #include "satellite_orders_impl.inc"
+#ifndef VRV_TEST_POOL_VISUALS
+void UnitOrders::PublishOrderVisuals(int team){PublishOverlayState(m_Waypoints,team);}
+#endif
 void Check(bool ok,const char*why){++checks;if(!ok){std::fprintf(stderr,"FAIL Satellite orders: %s\n",why);std::exit(1);}}
 void Scene(){units.clear();calls.clear();vrv::marker::orderPulses.clear();world=0;network=false;enemyReads=0;units[1]=Unit{};units[2]=Unit{};units[2].team=2;units[2].pos={80,0,0};units[3]=Unit{};units[3].pos={40,0,40};}
 void Order(UnitOrders&o,WaypointKind kind,Vector pos,int target=0,int unit=1,bool append=false){WaypointPlanner::NetPacket p{};p.op=append?NET_WP_APPEND:NET_WP_REPLACE;p.team=1;p.kind=kind;p.pos={pos.x,pos.y,pos.z};p.targetHandle=target;p.unitCount=1;p.units[0]=unit;o.ApplyWaypointNetPacket(1,p);}
 void Tick(UnitOrders&o,int tick){o.m_TurnCounter=tick;o.Run(20);}
 bool Last(int unit,int cmd,int target=-1){for(auto i=calls.rbegin();i!=calls.rend();++i)if(i->unit==unit)return i->cmd==cmd&&(target<0||i->who==target);return false;}
 int main(){
+#ifdef VRV_TEST_POOL_VISUALS
+ {
+  Scene();
+  UnitOrders orders;
+  orders.m_NumScavs=1;orders.m_Scav[0]=1;orders.m_ScavPool[0]=0;
+  orders.m_NumPools=2;orders.m_Pool[0]=9;orders.m_Pool[1]=10;
+  units[9]=Unit{};units[10]=Unit{};
+  units[1].cmd=CMD_DEPLOY;units[1].who=10;
+  orders.PublishOrderVisuals(1);
+  Check(publishedPools.size()==1&&publishedPools[0].pool==10,"the scavenger's new explicit pool takes priority over its old reservation");
+  units[1].who=0;
+  orders.PublishOrderVisuals(1);
+  Check(publishedPools.size()==1&&publishedPools[0].pool==9,"an automatic deployment without an explicit target keeps the reserved pool");
+  units.erase(9);units[10].pos={50,0,50};
+  orders.PublishOrderVisuals(1);
+  Check(publishedPools.empty(),"a removed reservation cannot produce a pool route");
+ }
+#endif
 #ifdef VRV_TEST_FORMATION_ORDERS
  {
   namespace form=vrv::formation;

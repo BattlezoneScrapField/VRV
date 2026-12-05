@@ -44,8 +44,8 @@ Direct call edges:
 |---|---|---|---|
 | `0x24e727` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x24e738` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
-| `0x24e74b` | `0x24b081` | FUN_0102b081 | — |
-| `0x24e756` | `0x24b664` | FUN_0102b664 | — |
+| `0x24e74b` | `0x24b081` | FUN_0102b081 | [T-337-0x24b081-FUN_0102b081.md](T-337-0x24b081-FUN_0102b081.md) |
+| `0x24e756` | `0x24b664` | FUN_0102b664 | [T-315-0x24b664-FUN_0102b664.md](T-315-0x24b664-FUN_0102b664.md) |
 
 Referenced strings (exact):
 

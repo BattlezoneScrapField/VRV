@@ -1358,6 +1358,103 @@ int main()
 		vrv::retreatboost::ClearManagedTrips();
 	}
 
+	// Scion Gun Spire mushroom expansion doctrine:
+	// Enemy Scion prioritizes Gun Spires across the map (own pools with up to 2
+	// spires, neutral pools, forward/flank lanes, and leapfrogging outward from
+	// existing spires), runs up to 2 parallel builders, starts early before
+	// Factory completion, trains a 2nd Builder when idle, and keeps spires as
+	// first priority over constant raids.
+	{
+		Reset(6);
+		AddOdf("fbrecy", "recycler", 0, true, NULL, { "ibpod", "fvcons" });
+		world[recycler[CPU]].cfg = "fbrecy";
+		const Handle rig1 = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 40.0f, 20.0f);
+		const Handle rig2 = Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 40.0f, -20.0f);
+		Add(CPU, "CLASS_EXTRACTOR", "fbscup", 300.0f, 120.0f);
+		Add(0, "CLASS_DEPOSIT", "nepgen", 620.0f, -150.0f); // neutral pool to lock down with a spire
+		scrap[CPU] = 300;
+		CpuTactics st;
+		int sturn = 500; // 50s (< Hard startSeconds 75s, >= 37s early Scion spire start)
+		Prepare(st, CpuTactics::HARD, sturn);
+		Check(st.IsScionSpireTeam(CPU) && st.TowerLimit(CPU) == 24,
+			"Scion CPU is recognized for expanded Gun Spire doctrine (Hard cap 24)");
+		// Early Execute before startSeconds (and with no Factory!) still starts a Scion Gun Spire op!
+		st.Execute(sturn, 10);
+		Check(st.CountOps(CPU, CpuTactics::OP_TOWER) == 1 && st.CountOps(CPU, CpuTactics::OP_RAID) == 0,
+			"Scion starts planting Gun Spires early before Factory and before raids unlock");
+		// On Think() with 2 idle Builders, Scion launches 2 parallel spire ops to distinct sites!
+		st.m_NextTower[CPU] = 0;
+		st.m_NextThink[CPU] = 0;
+		st.m_View[CPU].posture = 1; // even when ahead on Hard, Spires beat Raids!
+		st.Think(CPU, st.m_View[CPU]);
+		Check(st.CountOps(CPU, CpuTactics::OP_TOWER) == 2 && st.CountOps(CPU, CpuTactics::OP_RAID) == 0,
+			"Scion prioritizes 2 parallel Gun Spire builders over raids even when ahead");
+		CpuTactics::Op *opA = NULL, *opB = NULL;
+		for(int i = 0; i < CpuTactics::MAX_OPS; ++i)
+			if(st.m_Ops[i].type == CpuTactics::OP_TOWER)
+				(opA ? opB : opA) = &st.m_Ops[i];
+		Check(opA && opB && opA->rig != opB->rig &&
+			DistanceXZ(Vector(opA->anchor[0], 0.0f, opA->anchor[1]), Vector(opB->anchor[0], 0.0f, opB->anchor[1])) >= 100.0f,
+			"two parallel Scion spire ops use distinct builders and non-overlapping anchors");
+		(void)rig1; (void)rig2;
+
+		// Mushroom leapfrog & map-wide expansion even with zero pools: Scion still plants spires
+		// forward from existing field spires across lanes instead of sitting idle.
+		Reset(6);
+		AddOdf("fbrecy", "recycler", 0, true, NULL, { "ibpod", "fvcons" });
+		world[recycler[CPU]].cfg = "fbrecy";
+		Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 40.0f, 20.0f);
+		const Handle existingSpire = Add(CPU, "CLASS_TURRET", "fbspir", 420.0f, 0.0f);
+		scrap[CPU] = 200;
+		CpuTactics mf;
+		Prepare(mf, CpuTactics::MEDIUM, 3000);
+		Check(mf.TowerLimit(CPU) == 12 && mf.StartTower(CPU, mf.m_View[CPU]),
+			"Medium Scion expands Gun Spires forward across the map even without unguarded pools");
+		CpuTactics::Op *leap = FirstOp(mf, CpuTactics::OP_TOWER);
+		Check(leap && !strcmp(leap->queue[0], "fbspir") &&
+			DistanceXZ(Vector(leap->anchor[0], 0.0f, leap->anchor[1]), world[existingSpire].pos) >= 110.0f &&
+			DistanceXZ(Vector(leap->anchor[0], 0.0f, leap->anchor[1]), world[existingSpire].pos) <= 220.0f,
+			"Scion leapfrogs its next Gun Spire outward inside overlapping cover of its field spire");
+
+		// Idle Scion Matriarch trains a 2nd Builder when only 1 exists on Medium/Hard.
+		Reset(4);
+		AddOdf("fbrecy", "recycler", 0, true, NULL, { "ibpod", "fvcons" });
+		world[recycler[CPU]].cfg = "fbrecy";
+		Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 40.0f, 20.0f);
+		scrap[CPU] = 100;
+		lastBuild.clear();
+		CpuTactics mb;
+		Prepare(mb, CpuTactics::MEDIUM, 1200);
+		mb.HomePods(CPU);
+		Check(lastBuild == "fvcons",
+			"idle Scion Matriarch trains a 2nd Builder to sustain Gun Spire expansion");
+
+		// Determinism check under reversed scan order for Scion spire selection.
+		std::vector<std::string> scionFirst;
+		for(int run = 0; run < 2; ++run)
+		{
+			Reset(6);
+			reversedScan = (run == 1);
+			AddOdf("fbrecy", "recycler", 0, true, NULL, { "ibpod", "fvcons" });
+			world[recycler[CPU]].cfg = "fbrecy";
+			Add(CPU, "CLASS_CONSTRUCTIONRIG", "fvcons", 40.0f, 20.0f);
+			Add(CPU, "CLASS_TURRET", "fbspir", 420.0f, 0.0f);
+			Add(0, "CLASS_DEPOSIT", "nepgen", 500.0f, 180.0f);
+			Add(0, "CLASS_DEPOSIT", "nepgen", 500.0f, -180.0f);
+			scrap[CPU] = 300;
+			orders.clear();
+			CpuTactics det;
+			Prepare(det, CpuTactics::HARD, 3000);
+			det.StartTower(CPU, det.m_View[CPU]);
+			int dt = 3000;
+			Tick(det, dt, 2);
+			if(run == 0) scionFirst = orders;
+			else Check(scionFirst == orders && !orders.empty(),
+				"Scion Gun Spire expansion is bit-deterministic regardless of handle scan order");
+		}
+		reversedScan = false;
+	}
+
 	printf("%s: %d tactics checks, %d failures.\n", failures ? "FAIL" : "PASS", checks, failures);
 	return failures ? 1 : 0;
 }

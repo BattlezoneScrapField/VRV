@@ -883,6 +883,9 @@ inline double drawMs=0,drawMaxMs=0,slowDrawAt=-1;
 #ifdef VRV_TEST_HOOKS
 // Same-build native A/B probe only; Workshop DLLs contain no override.
 inline bool testDrawAllDecals=false;
+// The late-frame draw budget is a real-time safeguard, not a geometry
+// contract: exact-geometry fixtures must see the whole walk on a loaded host.
+inline bool testDrawNoBudget=false;
 inline bool testDirectSkinTriangles=false,testCompareSkinTriangles=false;
 inline unsigned testSkinChecks=0,testSkinMismatch=0,testSkinCalls=0;
 #endif

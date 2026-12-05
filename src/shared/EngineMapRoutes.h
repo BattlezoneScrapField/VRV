@@ -72,8 +72,9 @@ class Adapter {
         radarroutes::Settings set{};
         radarroutes::CopySettings(set);
         if (!set.mapOn || set.showMode == 0) return;
+        if (!radarroutes::HasRoutes()) return;
 
-        radarroutes::Snapshot snap{};
+        static thread_local radarroutes::Snapshot snap;
         radarroutes::Copy(snap);
         if (snap.count <= 0) return;
 

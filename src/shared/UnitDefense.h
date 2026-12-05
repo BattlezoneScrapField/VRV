@@ -128,6 +128,7 @@ public:
 	void MarkSecure(int Team, int Until) { m_SecureTeam = Team; m_SecureUntil = Until; }
 	// Defend units below this health (0..1) go for repair; 0 never.
 	void SetRepairRatio(float Ratio) { m_RepairRatio = Ratio; }
+	float RepairRatio(void) const { return m_RepairRatio; }
 	// Percentage (10..100) of selected/fresh turrets dispatched on Secure Pools (remainder hold post).
 	void SetTurretSecureShare(int Share) { m_TurretSecureShare = (Share < 10) ? 10 : ((Share > 100) ? 100 : Share); }
 	int GetTurretSecureShare(void) const { return m_TurretSecureShare; }
@@ -432,10 +433,11 @@ private:
 		Handle target = 0;
 		int targetSince = 0;
 		TurretThreat threats[8] = {};
-		// Free deployed turret out-of-ammo reload-and-return state (non-serialized).
-		int reloadState = 0;       // 0 idle, 1 going to rearm, 2 returning to post
+		// Free deployed turret out-of-ammo/critical-health resupply-and-return state (non-serialized).
+		int reloadState = 0;       // 0 idle, 1 going to resupply, 2 returning to post
 		Handle reloadSpot = 0;
 		int reloadDepot = 0;
+		int reloadOnly = 1;        // 1 reload-only, 0 health+ammo repair
 		int reloadStarted = 0;
 		int reloadRetry = 0;
 		float reloadHomeX = 0.0f;

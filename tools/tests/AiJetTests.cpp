@@ -23,9 +23,11 @@ static float fixtureForward=30;
 static int fixtureObjectCount=1,collisionReads=0;
 static bool changedObstacle=false;
 enum {Get_GOClass,Get_CFG};
+static const char* fixtureTargetClass=nullptr;
 static bool GetObjInfo(Handle h,int field,char* out) {
+    const char* cls=(h==2 && fixtureTargetClass)?fixtureTargetClass:fixtureClass;
     const char* cfg=h>=3?(changedObstacle && h==3?"new_obstacle":h%2?"obstacle_a.odf:1":"obstacle_b.odf:2"):fixtureCfg;
-    strcpy_s(out,64,field==Get_GOClass?fixtureClass:cfg);return true;
+    strcpy_s(out,64,field==Get_GOClass?cls:cfg);return true;
 }
 static bool GetODFStringInherited(const char*,const char*,const char* key,char* out,size_t size) {
     if(!strcmp(key,"isAssault")) {strcpy_s(out,size,fixtureAssault?"true":"false");return true;}
@@ -229,5 +231,19 @@ int main() {
     Check(!aijet::Control(1,100,state,rules,true,50000) && aijet::auditCounts[aijet::NoUse]==unusedBefore+1 &&
         aijet::auditCounts[aijet::Flight]==refusedBefore+1,"a craft at the target does not screen: no tactic, no hop");
     fixtureObjectCount=1;targetPosition={60,35,0};
+    // Pilot-last priority in AiJetHost: when GetTarget(ship) is an airborne CLASS_PERSON and a ground
+    // non-pilot enemy exists via GetNearestEnemy (handle 4 at nearPosition), AI Jet switches to the
+    // ground non-pilot enemy instead of launching after the airborne pilot.
+    fixtureEngineTarget=2;fixtureNearest=4;
+    targetPosition={60,35,0}; // airborne target
+    nearPosition={-60,3,0};   // ground non-pilot enemy
+    fixturePose={};fixturePose.posit={0,3,0};fixturePose.up={0,1,0};fixtureSpeed={10,0,0};fixtureCommand=CMD_ATTACK;
+    fixtureTargetClass="CLASS_WINGMAN";JetBoost::Reset(state);++fixtureTurn;
+    Check(aijet::Control(1,100,state,rules,true,50000),
+        "AiJetHost launches against an airborne non-pilot craft target");
+    fixtureTargetClass="CLASS_PERSON";JetBoost::Reset(state);++fixtureTurn;
+    Check(!aijet::Control(1,100,state,rules,true,50000),
+        "AiJetHost switches away from an airborne CLASS_PERSON target when a non-pilot enemy is nearby");
+    fixtureTargetClass=nullptr;fixtureNearest=2;nearPosition={60,35,0};
     std::printf("PASS: %d AI Jet trajectory, native host, snapshot and bridge recovery checks.\n",checks);
 }

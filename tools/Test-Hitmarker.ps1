@@ -20,8 +20,8 @@ try {
     $implementation+=$utils.Substring($start,$end-$start)+"`r`n"
     if(-not $text.Contains('void ObserveOrdnance(')) {$implementation+='void ObserveOrdnance(int,int,const char*) {}'+"`r`n"}
 
-    foreach($signature in @('bool SoundPlayback(', 'void WarmSounds()', 'bool PrepareStyle(', 'void Rebuild()', 'void WarmStyles()', 'void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void StopSounds()', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveShieldDamage(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
-        $start=if($signature -eq 'void Rebuild()'){$text.LastIndexOf($signature)}else{$text.IndexOf($signature)}
+    foreach($signature in @('bool SoundPlayback(', 'void WarmSounds()', 'bool PrepareStyle(', 'void Rebuild(', 'void WarmStyles()', 'void CatalogWeapons(', 'State::Weapon WeaponForOrdnance(', 'State::Weapon DamageWeapon(', 'State::Weapon WeaponAtDamage(', 'void StopSounds()', 'void Play(Kind Which)', 'void Show()', 'void FollowReticle()', 'void Resolve()', 'void ObserveDamage(', 'void ObserveOrdnance(', 'void ObserveShieldDamage(', 'void ObserveKill(', 'void ForgetObject(', 'void Begin()')) {
+        $start=if($signature -eq 'void Rebuild('){$text.LastIndexOf($signature)}else{$text.IndexOf($signature)}
         if($start -lt 0) {
             if($signature -eq 'void StopSounds()'){$implementation+='void StopSounds() {}'+"`r`n";continue}
             if($signature -eq 'bool SoundPlayback('){continue}
@@ -36,7 +36,8 @@ try {
         if($signature -eq 'void Play(Kind Which)'){$body=$body.Replace('void Play(Kind Which)','void ProductionPlay(Kind Which)')}
         $implementation+=$body+"`r`n"
     }
-    [IO.File]::WriteAllText((Join-Path $work 'hitmarker_host_impl.inc'),$implementation,[Text.UTF8Encoding]::new($false))
+    $rebuildDeclaration=if($text.Contains('void Rebuild(const std::vector<Style>& warm)')){'void Rebuild(const std::vector<Style>& warm = {});'}else{'void Rebuild();'}
+    [IO.File]::WriteAllText((Join-Path $work 'hitmarker_host_impl.inc'),$rebuildDeclaration+"`r`n"+$implementation,[Text.UTF8Encoding]::new($false))
     $vcvars=$env:VCVARS
     if(-not $vcvars) {
         $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'

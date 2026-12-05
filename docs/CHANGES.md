@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **VRV 0.4.9a — presentation guard for late frames** (2026-12-04). Added
+  `FrameGuard.h`: the UI tick measures the frame it saw, arms the guard above
+  200 ms and releases it under 80 ms. While it holds, `KillfeedHost::Prepare`
+  generates no icon and rebuilds no layout, and `WorkshopBootstrap` writes and
+  mounts no presentation stream (Killfeed, Damage Direction, Hitmarker, Target
+  HUD, Avionics, hit sounds), so a late frame cannot be made later by a rebuild;
+  callers keep their previous resources and retry after recovery. `DllBase.cpp
+  Update()` is timed per turn and the `Frame:` line reports its total, worst turn
+  and call count. Gameplay, orders and simulation state are untouched. The
+  customer's 800 ms frames could not be attributed to a VRV timer, so this bounds
+  VRV's own optional work instead of naming a cause. `Test-FrameGuard.ps1` (16
+  checks) runs in `build.cmd` and the suite.
+- A rebuild deferred by the guard is not a failure: `DamageDirectionHost`,
+  `AvionicsHost` and `KillfeedHost::Render` skip the attempt while held (or
+  keep the first build running) so a blocked mount no longer sets `failed`
+  for the mission or drops the Killfeed layout cache.
 - **VRV 0.4.9 — AutoBuild weapon loadouts, 3D Go To markers, radar routes & 16 gameplay fixes**
   (2026-12-02). Added `AutoBuildLoadout.h` to resolve native BZCC 2.0.185 `<odf>:%X` team
   loadout clones and live `customCost` (`[cls + 0x660]`) for Factory and Recycler AutoBuild,

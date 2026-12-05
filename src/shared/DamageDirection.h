@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace vrv { namespace damagedirection {
 enum Edge {Top,Right,Bottom,Left,EdgeCount};
@@ -326,15 +327,42 @@ inline std::string MaskTexture(Style style,Settings settings,Edge edge,int frame
     }
     return hitmarker::Dds(w,h,pixels);
 }
-inline std::string GuardedMaskTexture(Style style,Settings settings,Edge edge,int frame){
-    const auto raw=MaskTexture(style,settings,edge,frame);if(raw.empty())return {};
-    const bool horizontal=edge==Top||edge==Bottom;const int w=horizontal?128:64,h=horizontal?64:128;
-    std::vector<unsigned char> pixels(static_cast<size_t>(w+2)*(h+2)*4);
-    for(int y=0;y<h+2;++y)for(int x=0;x<w+2;++x){
-        const int sx=std::clamp(x-1,0,w-1),sy=std::clamp(y-1,0,h-1);
-        std::memcpy(pixels.data()+(static_cast<size_t>(y)*(w+2)+x)*4,raw.data()+148+(static_cast<size_t>(sy)*w+sx)*4,4);
+// Border texels reproduce the old image's edge sampling within each atlas tile.
+constexpr int FadeAtlasColumns(int width,int height) {
+    return width>256?3:height>256?8:4;
+}
+struct FadeTile {
+    int x,y,w,h;
+    std::string Crop() const {
+        return ","+std::to_string(x)+","+std::to_string(y)+","+std::to_string(x+w)+","+std::to_string(y+h);
     }
-    return hitmarker::Dds(w+2,h+2,pixels);
+};
+inline FadeTile TileAt(int width,int height,int frame) {
+    const int columns=FadeAtlasColumns(width,height);
+    return {(frame%columns)*(width+2)+1,(frame/columns)*(height+2)+1,width,height};
+}
+template<class Frame> std::string FadeAtlas(int width,int height,bool wrap,Frame makeFrame) {
+    constexpr size_t ddsHeader=148;
+    const int columns=FadeAtlasColumns(width,height);
+    const int atlasWidth=columns*(width+2);
+    const int atlasHeight=((FadeLevels+columns-1)/columns)*(height+2);
+    if(width<=0||height<=0||atlasWidth>2048||atlasHeight>2048) return {};
+    const size_t rowBytes=static_cast<size_t>(width)*4;
+    std::vector<unsigned char> atlas(static_cast<size_t>(atlasWidth)*atlasHeight*4);
+    for(int frame=0;frame<FadeLevels;++frame) {
+        const auto tile=TileAt(width,height,frame);
+        const auto source=makeFrame(frame);
+        if(source.size()!=ddsHeader+rowBytes*height) return {};
+        for(int y=-1;y<=height;++y) {
+            const int srcY=wrap?(y+height)%height:std::clamp(y,0,height-1);
+            const char* row=source.data()+ddsHeader+rowBytes*srcY;
+            auto* target=atlas.data()+(static_cast<size_t>(tile.y+y)*atlasWidth+tile.x)*4;
+            std::memcpy(target,row,rowBytes);
+            std::memcpy(target-4,wrap?row+rowBytes-4:row,4);
+            std::memcpy(target+rowBytes,wrap?row:row+rowBytes-4,4);
+        }
+    }
+    return hitmarker::Dds(atlasWidth,atlasHeight,atlas);
 }
 inline std::map<std::string,std::string> PresentationFiles(Style style,Settings settings,float scale,
     const std::string& root,const std::string& maskRoot,const std::string& aimRoot,const std::string& cfg,
@@ -347,15 +375,18 @@ inline std::map<std::string,std::string> PresentationFiles(Style style,Settings 
     for(bool mask:{true,false})for(int i=0;i<EdgeCount;++i) {
         const auto edge=static_cast<Edge>(i);const auto window=(mask?maskRoot:root)+EdgeId(edge);
         const auto rect=Placement(settings,edge,mask,scale,0,0,viewportWidth,viewportHeight);
+        const bool horizontal=edge==Top||edge==Bottom;
+        const int tw=mask?(horizontal?128:64):static_cast<int>(Width(edge)*scale+.5f);
+        const int th=mask?(horizontal?64:128):static_cast<int>(Height(edge)*scale+.5f);
+        auto atlas=FadeAtlas(tw,th,!mask,[&](int frame){return mask?MaskTexture(style,settings,edge,frame):Texture(style,edge,frame,scale);});
+        if(atlas.empty()) return {};
+        files.emplace(window+".dds",std::move(atlas));
         text+="CreateControl(\""+window+"\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size("+
             std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Style(\"TRANSPARENT\",\"INERT\");\r\n";
         for(int frame=0;frame<FadeLevels;++frame) {
-            const auto texture=window+"_"+std::to_string(frame);
-            files[texture+".dds"]=mask?GuardedMaskTexture(style,settings,edge,frame):Texture(style,edge,frame,scale);
             text+="CreateControl(\"F"+std::to_string(frame)+"\", \"STATIC\") { ColorGroup(\"WHITE\"); Position(0,0); Size("+
-                std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Style(\"INERT\"); Image(\""+texture+".tga\"";
-            if(mask)text+=",1,1,"+std::to_string(edge==Top||edge==Bottom?129:65)+","+std::to_string(edge==Top||edge==Bottom?65:129);
-            text+="); }\r\n";
+                std::to_string((std::max)(1,static_cast<int>(std::lround(rect.w/scale))))+","+std::to_string((std::max)(1,static_cast<int>(std::lround(rect.h/scale))))+"); Style(\"INERT\"); Image(\""+window+".tga\"";
+            text+=TileAt(tw,th,frame).Crop()+"); }\r\n";
         }
         text+="}\r\n";
         for(int frame=0;frame<FadeLevels;++frame) text+="Cmd(\"iface.deactivate |"+window+".F"+std::to_string(frame)+"\");\r\n";
@@ -367,16 +398,17 @@ inline std::map<std::string,std::string> PresentationFiles(Style style,Settings 
         const auto rect=AimFootprint(settings,edge,scale,viewportWidth,viewportHeight);
         if(!rect.w||!rect.h)return {};
         const int w=rect.w,h=rect.h;
+        const int tw=std::clamp(w,4,256),th=std::clamp(h,4,256);
+        auto atlas=FadeAtlas(tw,th,true,[&](int frame){return AimTexture(style,settings.aimAlpha,edge,frame,tw,th);});
+        if(atlas.empty()) return {};
+        files.emplace(window+".dds",std::move(atlas));
         text+="CreateControl(\""+window+"\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(0,0); Size("+
             std::to_string((std::max)(1,static_cast<int>(std::lround(w/scale))))+","+
             std::to_string((std::max)(1,static_cast<int>(std::lround(h/scale))))+"); Style(\"TRANSPARENT\",\"INERT\");\r\n";
         for(int frame=0;frame<FadeLevels;++frame) {
-            const auto texture=window+"_"+std::to_string(frame);
-            files[texture+".dds"]=AimTexture(style,settings.aimAlpha,edge,frame,
-                std::clamp(w,4,256),std::clamp(h,4,256));
             text+="CreateControl(\"F"+std::to_string(frame)+"\", \"STATIC\") { ColorGroup(\"WHITE\"); Position(0,0); Size("+
                 std::to_string((std::max)(1,static_cast<int>(std::lround(w/scale))))+","+
-                std::to_string((std::max)(1,static_cast<int>(std::lround(h/scale))))+"); Style(\"INERT\"); Image(\""+texture+".tga\"); }\r\n";
+                std::to_string((std::max)(1,static_cast<int>(std::lround(h/scale))))+"); Style(\"INERT\"); Image(\""+window+".tga\""+TileAt(tw,th,frame).Crop()+"); }\r\n";
         }
         text+="}\r\n";
         for(int frame=0;frame<FadeLevels;++frame) text+="Cmd(\"iface.deactivate |"+window+".F"+std::to_string(frame)+"\");\r\n";

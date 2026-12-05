@@ -3,7 +3,7 @@
 Generated from exact public185 capture bodies by `_BZ_REA/tools/leaf_contracts.py`.
 No runtime execution. This page is excluded from the authored topic-citation coverage proxy.
 
-**433 functions / 4,964 bytes** match the strict rules below.
+**427 functions / 4,874 bytes** match the strict rules below.
 
 Only complete, non-overlapping inventory spans in `.text` are admitted. An unrecognized instruction,
 a partial decode, or a missing final return rejects the whole body. Functions already described in
@@ -30,10 +30,6 @@ Carrier SHA-256: `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2
 
 | RVA | Inventory name | Bytes | Normal-completion effect | RET cleanup | Flags |
 |---|---|---|---|---|---|
-| `0xabb0` | `guard_check_icall` | 1 | No body operation; non-stack general registers and flags unchanged. No return value is established. | 0 | unchanged |
-| `0xabdd` | `FUN_00deabdd` | 7 | EAX_out = Read32(ECX_in+0x478); other EAX bits are preserved for AL/AX. | 0 | unchanged |
-| `0xac2f` | `FUN_00deac2f` | 6 | EAX_out = 0x1263d58; other EAX bits are preserved for AL/AX. | 0 | unchanged |
-| `0xae43` | `FUN_00deae43` | 13 | In order: EAX := 0; then Write32(ECX) := EAX; then Write32(ECX+0x4) := EAX; then Write32(ECX+0x8) := EAX; then EAX := ECX. | 0 | CF=OF=SF=0, ZF=PF=1, AF undefined (last self-XOR); other flags unchanged |
 | `0xb2f6` | `FUN_00deb2f6` | 7 | Write32(ECX_in) = 0x1185d3c; non-stack general registers unchanged. | 0 | unchanged |
 | `0xb369` | `FUN_00deb369` | 20 | In order: EAX := 0; then Write32(ECX+0x4) := EAX; then Write32(ECX+0x8) := EAX; then Write32(ECX+0xc) := EAX; then EAX := ECX; then Write32(ECX) := 0x1185d44. | 0 | CF=OF=SF=0, ZF=PF=1, AF undefined (last self-XOR); other flags unchanged |
 | `0xba24` | `BeginKDF` | 3 | AL_out = 0; other EAX bits are preserved for AL/AX. | 0 | XOR semantics: CF/OF cleared, SF/ZF/PF updated, AF undefined |
@@ -106,13 +102,11 @@ Carrier SHA-256: `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2
 | `0xd5617` | `StopCheats` | 25 | In order: EAX := Read32(0x12a2ec0); then ECX := 0; then Write8(EAX+0xe) := 0x1; then Write32(EAX+0x4b8) := ECX; then Write16(EAX+0x4bc) := CX. | 0 | CF=OF=SF=0, ZF=PF=1, AF undefined (last self-XOR); other flags unchanged |
 | `0x16dc4e` | `FUN_00f4dc4e` | 28 | In order: Write8(ECX+0x898) := 0x1; then Write32(ECX+0x88c) := 0x41700000; then Write32(ECX+0x890) := 0x3f800000. | 0 | unchanged |
 | `0x192e13` | `FUN_00f72e13` | 11 | Write32(0xb65c0a8) = 0x1; non-stack general registers unchanged. | 0 | unchanged |
-| `0x195b00` | `FUN_00f75b00` | 32 | In order: EAX := 0; then Write32(ECX+0xc) := EAX; then Write32(ECX+0x8) := EAX; then Write32(ECX+0x4) := EAX; then Write32(ECX) := EAX; then Write32(ECX+0x10) := EAX; then Write32(ECX+0x14) := EAX; then Write32(ECX+0x18) := EAX; then Write32(ECX+0x1c) := EAX; then Write32(ECX+0x20) := EAX; then Write8(ECX+0x24) := AL. | 0 | CF=OF=SF=0, ZF=PF=1, AF undefined (last self-XOR); other flags unchanged |
 | `0x1aaec2` | `FUN_00f8aec2` | 1 | No body operation; non-stack general registers and flags unchanged. No return value is established. | 0 | unchanged |
 | `0x1bbc48` | `FUN_00f9bc48` | 28 | In order: EAX := 0x1010101; then Write16(0x129a11c) := AX; then Write8(0x129a11e) := AL; then Write16(0x129a170) := AX; then Write8(0x129a172) := AL. | 0 | unchanged |
 | `0x1bbd88` | `FUN_00f9bd88` | 28 | In order: EAX := 0x1010101; then Write16(0x129a11c) := AX; then Write8(0x129a11e) := AL; then Write16(0x129a170) := AX; then Write8(0x129a172) := AL. | 0 | unchanged |
 | `0x1bc755` | `FUN_00f9c755` | 1 | No body operation; non-stack general registers and flags unchanged. No return value is established. | 0 | unchanged |
 | `0x1c2548` | `FUN_00fa2548` | 45 | In order: EAX := 0; then Write32(ECX) := EAX; then Write32(ECX+0x4) := EAX; then Write32(ECX+0x8) := EAX; then Write32(ECX+0xc) := EAX; then Write32(ECX+0x10) := EAX; then Write32(ECX+0x14) := EAX; then Write32(ECX+0x18) := EAX; then Write32(ECX+0x1c) := EAX; then Write32(ECX+0x24) := EAX; then Write32(ECX+0x20) := EAX; then EAX := ECX; then Write32(ECX+0x28) := 0xda000000; then Write8(ECX+0x2c) := 0x7a. | 0 | CF=OF=SF=0, ZF=PF=1, AF undefined (last self-XOR); other flags unchanged |
-| `0x1e7496` | `FUN_00fc7496` | 31 | In order: EAX := 0; then Write32(ECX+0x18) := EAX; then Write32(ECX+0x1c) := EAX; then Write32(ECX+0x20) := EAX; then Write32(ECX) := EAX; then Write32(ECX+0x4) := EAX; then Write32(ECX+0x8) := EAX; then Write32(ECX+0xc) := EAX; then Write32(ECX+0x10) := EAX; then Write8(ECX+0x14) := AL; then EAX := ECX. | 0 | CF=OF=SF=0, ZF=PF=1, AF undefined (last self-XOR); other flags unchanged |
 | `0x2055fe` | `FUN_00fe55fe` | 43 | In order: Write32(ECX) := 0x11baf8c; then EAX := ECX; then Write16(ECX+0x14) := 0x0; then Write32(ECX+0x4) := 0x123dc60; then Write32(ECX+0x8) := 0x42; then Write32(ECX+0xc) := 0x1244380; then Write32(ECX+0x10) := 0x6. | 0 | unchanged |
 | `0x20b589` | `FUN_00feb589` | 4 | EAX_out = (ECX_in+0x1c) modulo 2^32; no memory dereference; other EAX bits preserved for AX. | 0 | unchanged |
 | `0x21676e` | `FUN_00ff676e` | 7 | Write32(0x12a2e34) = ECX_in; non-stack general registers unchanged. | 0 | unchanged |

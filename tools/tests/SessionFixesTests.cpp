@@ -112,27 +112,40 @@ int main() {
               "full 10-slot constructor rigs are never clobbered");
     }
 
-    // 3. TurretPriority: combat units always outrank pilots and non-combat targets
+    // 3. TurretPriority: Combat (0) > NonCombat (1) > Pilot (2) — pilots ALWAYS lowest priority
     {
         using namespace vrv::turretprio;
+        Check(kClassIdTorpedo == 3u && kClassIdPerson == 5u,
+              "Verified 2.0.185 class IDs: Torpedo=3, Person=5");
         Check(ClassifyTarget(0x57494e47u, 1u, true, false, true) == Tier::Combat, "Piloted Wingman is Combat");
         Check(ClassifyTarget(0x57494e47u, 1u, true, false, false) == Tier::NonCombat, "Empty Wingman is NonCombat");
-        Check(ClassifyTarget(kFourccTurret, 0u, false, true, false) == Tier::Combat, "Gun Tower / Spire is Combat");
-        Check(ClassifyTarget(kFourccWeaponMine, 0u, false, false, false) == Tier::Combat, "Weapon Mine is Combat");
-        Check(ClassifyTarget(0u, kClassIdPerson, false, false, false) == Tier::Pilot, "Person is Pilot");
+        Check(ClassifyTarget(kFourccTurret, 8u, false, true, false) == Tier::Combat, "Gun Tower / Spire is Combat");
+        Check(ClassifyTarget(kFourccWeaponMine, 7u, false, false, false) == Tier::Combat, "Weapon Mine is Combat");
+        Check(ClassifyTarget(0u, kClassIdTorpedo, false, false, false) == Tier::Combat, "Torpedo (classId 3) is Combat");
+        Check(ClassifyTarget(0u, kClassIdPerson, false, false, false) == Tier::Pilot, "Person by classId 5 is Pilot");
+        Check(ClassifyTarget(0u, 0u, false, false, false, true) == Tier::Pilot, "Person by vtable IsPerson is Pilot");
         Check(ClassifyTarget(kFourccScavenger, 1u, true, false, true) == Tier::NonCombat, "Scavenger is NonCombat");
         Check(ClassifyTarget(kFourccConstructor, 1u, true, false, true) == Tier::NonCombat, "Constructor is NonCombat");
         Check(ClassifyTarget(kFourccService, 1u, true, false, true) == Tier::NonCombat, "Service Truck is NonCombat");
         Check(ClassifyTarget(kFourccRecyclerVeh, 1u, true, false, true) == Tier::NonCombat, "Recycler is NonCombat");
-        Check(ClassifyTarget(0x5047454eu, 0u, false, true, false) == Tier::NonCombat, "Building is NonCombat");
-        Check(IsBetterCandidate(Tier::Combat, 10000.0f, Tier::Pilot, 100.0f, true),
-              "Combat outranks closer Pilot");
-        Check(IsBetterCandidate(Tier::Pilot, 10000.0f, Tier::NonCombat, 100.0f, true),
-              "Pilot outranks closer NonCombat");
+        Check(ClassifyTarget(0x5047454eu, 8u, false, true, false) == Tier::NonCombat, "Building is NonCombat");
+        Check(IsBetterCandidate(Tier::Combat, 10000.0f, Tier::NonCombat, 100.0f, true),
+              "Combat outranks closer NonCombat");
+        Check(IsBetterCandidate(Tier::Combat, 10000.0f, Tier::Pilot, 10.0f, true),
+              "Combat outranks much closer Pilot");
+        Check(IsBetterCandidate(Tier::NonCombat, 10000.0f, Tier::Pilot, 10.0f, true),
+              "NonCombat outranks much closer Pilot");
+        Check(!IsBetterCandidate(Tier::Pilot, 10.0f, Tier::NonCombat, 10000.0f, true),
+              "Closer Pilot never outranks NonCombat");
+        Check(!IsBetterCandidate(Tier::Pilot, 10.0f, Tier::Combat, 10000.0f, true),
+              "Closer Pilot never outranks Combat");
         Check(ShouldPreempt(Tier::NonCombat, Tier::Combat), "Combat target preempts NonCombat target");
         Check(ShouldPreempt(Tier::Pilot, Tier::Combat), "Combat target preempts Pilot target");
+        Check(ShouldPreempt(Tier::Pilot, Tier::NonCombat), "NonCombat target preempts Pilot target");
         Check(!ShouldPreempt(Tier::Combat, Tier::Combat), "Combat target is not preempted by another Combat target");
         Check(!ShouldPreempt(Tier::Combat, Tier::NonCombat), "NonCombat never preempts Combat");
+        Check(!ShouldPreempt(Tier::Combat, Tier::Pilot), "Pilot never preempts Combat");
+        Check(!ShouldPreempt(Tier::NonCombat, Tier::Pilot), "Pilot never preempts NonCombat");
     }
 
     // 4. IdleAutoDefend: 5-minute safe idle triggers Defend, resets on enemy/move/combat

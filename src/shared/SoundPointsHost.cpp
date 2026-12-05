@@ -353,7 +353,11 @@ void Scan(Player &p)
 
 void Play(Player &p, bool editing, bool menuOpen)
 {
-	if(++p.scanTicks >= 30) { p.scanTicks = 0; Scan(p); }
+	// Sound points are static map objects (only added/removed in the editor).
+	// After the initial mission scan finds 0 points, skip full-world object
+	// scans during normal gameplay while the editor is closed.
+	const bool needScan = editing || !p.points.empty() || p.logged == static_cast<size_t>(-1);
+	if(needScan && ++p.scanTicks >= 30) { p.scanTicks = 0; Scan(p); }
 	const bool audible = !menuOpen && (!editing || p.hear);
 	if(!audible)
 	{

@@ -18,6 +18,7 @@ Features that cannot function on 2.0.185 without engine binary updates:
 - **Advanced Rain Physics**: `rain.bead*`, `rain.stringgrids`
 - **Dynamic Celestial Rates**: `stars.azimspeed`, `stars.elevspeed`
 - **Runtime Mode Toggles**: `editor.environ.exportmode`, `editor.mode.path`, `editor.mode.sky`, `editor.sun.button`, `editor.sprites.button`, `editor.texture.button`
+- **Terrain file format**: 2.0.206+ editors save `.TER` as `TERR` version 6 (one extra 4-byte field per terrain cluster); the 2.0.185 reader accepts at most version 5. Downgrade with `tools/ter_v6_to_v5.py` (see `BZN_COMPAT_SPEC.md`, "Terrain downgrade"). `.BZN` saves from 2.0.206+ declare version 1203; the 185 map reader parses them once the later-only craft fields are removed by `tools/bzn_compat.py`.
 
 ## 3. Reference Material
 - Complete name-by-name classification: `reference/BZCC-2.0.206.10/editor_names_206_vs_185.csv`
