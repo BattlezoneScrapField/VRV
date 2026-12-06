@@ -1,5 +1,9 @@
 #include "WorkshopBootstrap.h"
 #include "FrameGuard.h"
+#include "FrameAttribution.h"
+#include "PresentationDiskCache.h"
+#include "RuntimeProjectionCache.h"
+#include "BuildProvenance.h"
 #include "ClassicWrecks.h"
 #include "GamePrefs.h"
 #include "ClassicAudioHost.h"
@@ -24,6 +28,7 @@
 #include "EngineWeaponRefresh.h"
 #include "CombatVisualsProfile.h"
 #include "Bz2ClassicHost.h"
+#include "ExtrasHost.h"
 #include "RuntimeSources.h"
 #include "RuntimeSession.h"
 #include "BaseLayout.h"
@@ -57,6 +62,7 @@
 namespace {
 bool runtimeUiPending=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> activeRuntimeSession;
+vrv::projcache::CacheLease activeCacheLease;
 const char moduleAnchor=0;
 // The game window's client area (what the target camera view is placed in):
 // this process's largest visible window, else the screen.
@@ -137,6 +143,7 @@ std::filesystem::path ModulePath(HMODULE module)
     path.resize(length);
     return std::filesystem::path(path);
 }
+thread_local const std::function<void(const std::string&, bool, const std::string&)>* gVfsBytesTracker=nullptr;
 std::string ReadResource(const std::string& name)
 {
     size_t length=0;
@@ -145,18 +152,25 @@ std::string ReadResource(const std::string& name)
     std::string text(length,'\0');
     if(!LoadFile(name.c_str(),&text[0],length)) throw std::runtime_error("cannot load resource: "+name);
     text.resize(length);
+    // P1-04: Derive dependency digest directly from exact immutable LoadFile bytes
+    // BEFORE stripping any SDK trailing terminator (zero duplicate VFS reads).
+    if(gVfsBytesTracker) (*gVfsBytesTracker)(name,true,text);
     // Some SDK versions include the final terminator in the returned size.
     if(!text.empty() && text.back()=='\0') text.pop_back();
     return text;
 }
 std::string ReadBinaryResource(const std::string& name,size_t maximum)
 {
-    if(!DoesFileExist(name.c_str())) return {};
+    if(!DoesFileExist(name.c_str())) {
+        if(gVfsBytesTracker) (*gVfsBytesTracker)(name,false,std::string());
+        return {};
+    }
     size_t length=0; LoadFile(name.c_str(),nullptr,length);
     if(!length || length>maximum) return {};
     std::string bytes(length,'\0');
     if(!LoadFile(name.c_str(),&bytes[0],length)||length>bytes.size()) return {};
     bytes.resize(length);
+    if(gVfsBytesTracker) (*gVfsBytesTracker)(name,true,bytes);
     return bytes;
 }
 std::string ReadRadioResource(const std::string& name)
@@ -247,6 +261,22 @@ int ProjectParallelScrap(const std::map<std::string,std::string>& sourceOdfs,std
     VrvLog("Parallel extractors: %d scrap-making ODF(s), %d section(s) pay their scrap at the same time",files,sections);
     return files;
 }
+bool ApplyLocalLodGate(bool wantLods)
+{
+    if(auto* image=vrv::messages::VerifiedImage(GetModuleHandleW(nullptr))) {
+        const unsigned char targetLimit=wantLods?vrv::lodgate::kOpen:vrv::lodgate::kStock[vrv::lodgate::kLimitAt];
+        return vrv::lodgate::SetLimit(image,targetLimit,[](unsigned char* at,unsigned char value) {
+            DWORD old=0;
+            if(!VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old)) return false;
+            *at=value;
+            FlushInstructionCache(GetCurrentProcess(),at,1);
+            DWORD ignored=0;
+            VirtualProtect(at,1,old,&ignored);
+            return true;
+        });
+    }
+    return false;
+}
 bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<std::string,std::string>& projected)
 {
 #ifdef VRV_TEST_HOOKS
@@ -296,19 +326,7 @@ bool PrepareLods(const std::map<std::string,std::string>& sourceOdfs,std::map<st
                 return bytes;
             },store,[&logged](const std::string& line) {if(logged++<40) VrvLog("LOD models: %s",line.c_str());});
         if(store.changed && !WriteStoreFile(listPath,vrv::meshlod::StoreText(store))) VrvLog("LOD models: the list could not be kept");
-        bool open=false;
-        if(auto* image=vrv::messages::VerifiedImage(GetModuleHandleW(nullptr))) {
-            const unsigned char targetLimit=wantLods?vrv::lodgate::kOpen:vrv::lodgate::kStock[vrv::lodgate::kLimitAt];
-            open=vrv::lodgate::SetLimit(image,targetLimit,[](unsigned char* at,unsigned char value) {
-                DWORD old=0;
-                if(!VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old)) return false;
-                *at=value;
-                FlushInstructionCache(GetCurrentProcess(),at,1);
-                DWORD ignored=0;
-                VirtualProtect(at,1,old,&ignored);
-                return true;
-            });
-        }
+        const bool open=ApplyLocalLodGate(wantLods);
         VrvLog("LOD models: %d classes, %d models (%d made now, %d refused; triangles %u -> %u, %u; %u MB written), %s",
             stats.odfs,stats.models,stats.made,stats.refused,static_cast<unsigned>(stats.triangles),static_cast<unsigned>(stats.lod1),static_cast<unsigned>(stats.lod2),
             static_cast<unsigned>(stats.bytes/(1024*1024)),!wantLods?"uniform MPI ODFs kept, stock local detail gate":(open?"drawn at every detail setting":"the engine's switch not found: drawn below High only"));
@@ -769,8 +787,10 @@ TargetBars targetBars;
 // and later generations over it as the player changes their settings.
 struct HitmarkerStream {
     std::string stream;
+    std::string activeCfg;
     std::vector<std::string> priorStreams;
     std::vector<std::unique_ptr<vrv::runtime::RuntimeSession>> sessions;
+    std::map<std::string, std::pair<std::size_t, std::uint64_t>> writtenDigests;
 };
 HitmarkerStream hitmarkers;
 HitmarkerStream hitmarkerSounds;
@@ -935,68 +955,104 @@ static bool MountPresentationFiles(HitmarkerStream& owner,const char* family,con
 {
     // The family's first stream is always made, so the panel appears even on a
     // machine that never recovers; only the later rebuilds wait.
-    if(!owner.sessions.empty() && PresentationHeld(family)) return false;
+    const bool firstMount = owner.sessions.empty();
+    if(!firstMount && (PresentationHeld(family) || !vrv::prescache::recoveryPacer.TryAcquire(vrv::motion::Trace::Now(), false))) return false;
     if(!activeRuntimeSession) return false;
+    vrv::perf::AttrScope vfsAttr(vrv::perf::AttrBucket::FilesystemVfs);
+    const std::uint64_t tStart = vrv::motion::Trace::Now();
     try {
         const std::string stream=std::string("vrv_")+family+std::to_string(Generation);
         std::vector<std::string> names;
+        names.reserve(Files.size());
         for(const auto& file:Files) names.push_back(file.first);
         owner.sessions.push_back(std::make_unique<vrv::runtime::RuntimeSession>(activeRuntimeSession->Path().parent_path(),names));
         auto& session=*owner.sessions.back();
         session.RetainFiles();
         for(const auto& file:Files) WriteFile(session.Path()/file.first,file.second);
+        const std::uint64_t tWritten = vrv::motion::Trace::Now();
         ExecMount(PresentationMount(stream,session.Path().filename().string(),owner.stream,retainPrevious));
         if(retainPrevious&&!owner.stream.empty())owner.priorStreams.push_back(owner.stream);
         owner.stream=stream;
-        if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new hitmarker file is not found");
+        const std::uint64_t tIndexed = vrv::motion::Trace::Now();
+        if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new presentation file is not found");
         IFace_ExecScaled(Cfg.c_str(),false);
+        owner.activeCfg = Cfg;
+        const std::uint64_t tDone = vrv::motion::Trace::Now();
+        if(tDone >= tStart && (tDone - tStart) >= 20000ull) {
+            VrvLog("Presentation (%s): %zu files, %.1f ms write, %.1f ms VFS index, %.1f ms CFG exec",
+                family, Files.size(),
+                static_cast<double>(tWritten >= tStart ? tWritten - tStart : 0) / 1000.0,
+                static_cast<double>(tIndexed >= tWritten ? tIndexed - tWritten : 0) / 1000.0,
+                static_cast<double>(tDone >= tIndexed ? tDone - tIndexed : 0) / 1000.0);
+        }
         return true;
     } catch(const std::exception& error) {
-        VrvLog("Hitmarker: the files could not be mounted (%s)",error.what());
+        VrvLog("Presentation (%s): the files could not be mounted (%s)",family,error.what());
         return false;
     }
 }
 // Accumulating cosmetic streams (Killfeed, Hitmarkers) retain earlier generated
 // textures/CFGs across generations. Reuse ONE RuntimeSession folder and ONE flat
-// VFS stream (vrv_<family> -> vrv_runtime) instead of stacking 12+ chained streams
-// and Session-* folders per match (T-1028).
+// VFS stream (vrv_<family> -> vrv_runtime), deduplicate unchanged file writes via
+// content digest, and measure write / VFS index / native CFG exec independently.
 static bool MountAccumulatingFiles(HitmarkerStream& owner,const char* family,const std::map<std::string,std::string>& Files,const std::string& Cfg)
 {
-    if(!owner.sessions.empty() && PresentationHeld(family)) return false;
+    const bool firstMount = owner.sessions.empty();
+    if(!firstMount && (PresentationHeld(family) || !vrv::prescache::recoveryPacer.TryAcquire(vrv::motion::Trace::Now(), false))) return false;
     if(!activeRuntimeSession) return false;
-    const auto started = GetTickCount64();
+    vrv::perf::AttrScope vfsAttr(vrv::perf::AttrBucket::FilesystemVfs);
+    const std::uint64_t tStart = vrv::motion::Trace::Now();
     try {
         const std::string stream=std::string("vrv_")+family;
         std::vector<std::string> names;
         names.reserve(Files.size());
         for(const auto& file:Files) names.push_back(file.first);
+        size_t filesWritten = 0, filesSkipped = 0;
         if(owner.sessions.empty()) {
             owner.sessions.push_back(std::make_unique<vrv::runtime::RuntimeSession>(activeRuntimeSession->Path().parent_path(),names));
             owner.sessions.front()->RetainFiles();
             auto& session=*owner.sessions.front();
-            for(const auto& file:Files) WriteFile(session.Path()/file.first,file.second);
+            for(const auto& file:Files) {
+                WriteFile(session.Path()/file.first,file.second);
+                owner.writtenDigests[file.first] = { file.second.size(), vrv::prescache::Fnv1a64(file.second) };
+                ++filesWritten;
+            }
         } else {
             auto& session=*owner.sessions.front();
             std::set<std::string> preexisting;
             for(const auto& file:Files) if(session.OwnsFile(file.first)) preexisting.insert(file.first);
             session.AdoptFiles(names);
             for(const auto& file:Files) {
+                const auto digest = std::make_pair(file.second.size(), vrv::prescache::Fnv1a64(file.second));
+                const auto prevIt = owner.writtenDigests.find(file.first);
                 const auto path=session.Path()/file.first;
+                if(prevIt != owner.writtenDigests.end() && prevIt->second == digest && preexisting.count(file.first)) {
+                    ++filesSkipped;
+                    continue;
+                }
                 if(preexisting.count(file.first) && std::filesystem::exists(path)) RewriteOwnedFile(path,file.second);
                 else WriteFile(path,file.second);
+                owner.writtenDigests[file.first] = digest;
+                ++filesWritten;
             }
         }
         auto& session=*owner.sessions.front();
-        const auto written = GetTickCount64();
-        ExecMount(PresentationMount(stream,session.Path().filename().string(),owner.stream,false));
-        owner.stream=stream;
-        const auto indexed = GetTickCount64();
+        const std::uint64_t tWritten = vrv::motion::Trace::Now();
+        if(filesWritten > 0 || owner.stream != stream) {
+            ExecMount(PresentationMount(stream,session.Path().filename().string(),owner.stream,false));
+            owner.stream=stream;
+        }
+        const std::uint64_t tIndexed = vrv::motion::Trace::Now();
         if(!DoesFileExist(Cfg.c_str())) throw std::runtime_error("the new presentation file is not found");
         IFace_ExecScaled(Cfg.c_str(),false);
-        const auto finished = GetTickCount64();
-        if(finished - started >= 50) {
-            VrvLog("Presentation (%s): %zu files, %llu ms write, %llu ms index, %llu ms UI execution",
-                family, Files.size(), written - started, indexed - written, finished - indexed);
+        owner.activeCfg = Cfg;
+        const std::uint64_t tDone = vrv::motion::Trace::Now();
+        if(tDone >= tStart && (tDone - tStart) >= 20000ull) {
+            VrvLog("Presentation (%s): %zu written (%zu unchanged), %.1f ms write, %.1f ms VFS index, %.1f ms CFG exec",
+                family, filesWritten, filesSkipped,
+                static_cast<double>(tWritten >= tStart ? tWritten - tStart : 0) / 1000.0,
+                static_cast<double>(tIndexed >= tWritten ? tIndexed - tWritten : 0) / 1000.0,
+                static_cast<double>(tDone >= tIndexed ? tDone - tIndexed : 0) / 1000.0);
         }
         return true;
     } catch(const std::exception& error) {
@@ -1032,8 +1088,17 @@ bool UseKillfeedFiles(const std::string& cfg)
     if(!activeRuntimeSession||killfeedFiles.stream.empty())return false;
     try {
         ExecMount("ConfigureFileSystem() { SetActiveStream(\""+killfeedFiles.stream+"\"); }");
-        if(!DoesFileExist(cfg.c_str()))return false;
-        IFace_ExecScaled(cfg.c_str(),false);return true;
+        if(!DoesFileExist(cfg.c_str())){killfeedFiles.activeCfg.clear();return false;}
+        // P1-07: If this exact Killfeed CFG is already the live native control
+        // tree in memory, reuse persistent controls without re-running IFace_ExecScaled.
+        if(killfeedFiles.activeCfg==cfg) return true;
+        const std::uint64_t t0=vrv::motion::Trace::Now();
+        IFace_ExecScaled(cfg.c_str(),false);
+        killfeedFiles.activeCfg=cfg;
+        const std::uint64_t t1=vrv::motion::Trace::Now();
+        if(t1>=t0 && (t1-t0)>=20000ull)
+            VrvLog("Presentation (killfeed cached): %s, %.1f ms CFG exec",cfg.c_str(),static_cast<double>(t1-t0)/1000.0);
+        return true;
     }catch(const std::exception& error){VrvLog("Killfeed cached layout unavailable (%s)",error.what());return false;}
 }
 bool MountKillfeedFiles(const std::map<std::string,std::string>& files,const std::string& cfg,int){return MountAccumulatingFiles(killfeedFiles,"killfeed",files,cfg);}
@@ -1086,13 +1151,332 @@ bool PrepareWorkshopRuntimeData()
         if(!DoesFileExist("vrv_runtime_source.cfg")) throw std::runtime_error("source stream config missing");
         DropTargetBars();
         IFace_Exec("vrv_runtime_source.cfg");
-        // Release only after the engine has stopped resolving this projection.
+        // Release session files and cache lease only after the engine has stopped resolving this projection.
         if(activeRuntimeSession) activeRuntimeSession->RemoveFilesOnRelease();
         activeRuntimeSession.reset();
+        activeCacheLease.Release();
         const bool hasAiPolicy=DoesFileExist("vrv_ai_policy.ini");
-        const auto discovered=DiscoverSources(CurrentSourceRoots(),PlanSources|(hasAiPolicy?ObjectSources:0u));
+        const auto sourceRoots=CurrentSourceRoots();
+        const auto profileRoot=vrv::profile::Folder();
+        if(profileRoot.empty()) throw std::runtime_error("profile path unavailable");
+        const auto runtimeRoot=std::filesystem::path(profileRoot)/L"Runtime";
+        PlainDirectory(runtimeRoot);
+        size_t staleLeasesCleaned=0;
+        const auto sweptCache=vrv::projcache::SweepAndPrune(runtimeRoot/vrv::projcache::kCacheFolderName,{},&staleLeasesCleaned);
+        if(sweptCache || staleLeasesCleaned)
+            VrvLog("Native runtime cache: %zu incomplete/stale cache entry(s) and %zu stale lease(s) cleaned",sweptCache,staleLeasesCleaned);
+
+        // P0-03 / P1-06: Compute strict content-verified dependency key for ProjectionCache-v2.
+        const bool networkMode=IsNetworkOn();
+        const bool parallelWanted=ParallelScrapWanted();
+        const bool wantLods=VrvPreferences::LodModels();
+        const bool lodProjected=(wantLods || networkMode);
+        const bool classicFxOn=(vrv::extras::Chosen("classicfx") == 1);
+        const bool classicFxActive=(classicFxOn && !(networkMode && CountPlayers() > 1));
+        bool lodOffEnv=false, weaponFxOffEnv=false;
+#ifdef VRV_TEST_HOOKS
+        {
+            char off[8]=""; size_t offSize=0;
+            if(getenv_s(&offSize,off,sizeof(off),"VRV_LOD_OFF")==0 && offSize>1) lodOffEnv=true;
+            offSize=0;
+            if(getenv_s(&offSize,off,sizeof(off),"VRV_WEAPON_FX_OFF")==0 && offSize>1) weaponFxOffEnv=true;
+        }
+#endif
+        vrv::combatvisuals::ReadProfile();
+        const auto visualProfile=vrv::combatvisuals::Current();
+        const auto chipsConf=vrv::runtime::weaponfx::MissionChips(networkMode,
+            {visualProfile.chips,visualProfile.chipLife,visualProfile.chipSize,visualProfile.chipDensity,visualProfile.chipLimit});
+        int clientW=0, clientH=0;
+        GameClientSize(clientW,clientH);
+        const auto tvSettings=CurrentTargetView();
+        const float hudScaleNow=RuntimeHudScale();
+        const std::string ownFontNow=vrv::fonttool::OwnFont();
+        auto readProfileFile=[&](const wchar_t* leaf) {
+            std::ifstream in(std::filesystem::path(profileRoot)/leaf,std::ios::binary);
+            return in ? std::string(std::istreambuf_iterator<char>(in),{}) : std::string();
+        };
+        const std::string extrasBytesNow=readProfileFile(L"VRV-extras.txt");
+        const std::string bz2TxtBytesNow=readProfileFile(L"VRV-bz2.txt");
+        // P1-04: Audit of VRV-prefs.txt & VRV-extras.txt shows only chips.* (already
+        // in depKey) from VRV-prefs.txt and blackout + classicfx (already in depKey)
+        // from VRV-extras.txt affect runtime projection outputs; unrelated visual/
+        // camera/audio settings must not invalidate the entire 96.7 MB projection cache.
+        const bool blackoutActive=vrv::uistyle::Blackout(extrasBytesNow);
+
+        const auto rootFp=vrv::projcache::FingerprintSourceRootsVerified(
+            sourceRoots,vrv::projcache::SourceScanMode::RuntimeDiscoveryAndArchives);
+        bool cacheEnabled=rootFp.ok;
+        if(!rootFp.ok) {
+            VrvLog("Native runtime cache: source dependency identity unavailable (%s); failing closed to fresh projection",
+                rootFp.error.c_str());
+        }
+
+        // P1-03: Single authoritative BZ2 Classic source resolution (zero duplicated
+        // directory selection). Runs once and feeds both depKey and cold projection.
+        vrv::bz2classic::Source bz2Source;
+        vrv::bz2classic::SourceDependencyEvidence bz2Evidence;
+        bool bz2Resolved=false;
+        if(classicFxActive) {
+            vrv::bz2classic::ResolveActiveSource(bz2Source,bz2Evidence);
+            bz2Resolved=true;
+            if(!bz2Evidence.coverageComplete) {
+                cacheEnabled=false;
+                VrvLog("Native runtime cache: BZ2 source dependency coverage incomplete (%s); bypassing projection cache",
+                    bz2Evidence.incompleteReason.c_str());
+            }
+        }
+
+        const auto vfsVerifier=[](const std::string& name) -> vrv::projcache::VfsProbeResult {
+            vrv::projcache::VfsProbeResult r{};
+            if(!DoesFileExist(name.c_str())) {
+                r.readable=true;
+                r.exists=false;
+                return r;
+            }
+            size_t len=0;
+            LoadFile(name.c_str(),nullptr,len);
+            if(!len || len>vrv::runtime::MaxFileBytes) {
+                r.readable=false;
+                return r;
+            }
+            std::string bytes(len,'\0');
+            if(!LoadFile(name.c_str(),&bytes[0],len) || len>bytes.size()) {
+                r.readable=false;
+                return r;
+            }
+            bytes.resize(len);
+            r.readable=true;
+            r.exists=true;
+            r.size=static_cast<std::uint64_t>(bytes.size());
+            r.sha256=vrv::projcache::detail::Sha256Bytes(bytes);
+            return r;
+        };
+
+        std::uint64_t criticalVfsProbeUs=0;
+        std::string depKey;
+        if(cacheEnabled) {
+            std::ostringstream dk;
+            dk << "schema=" << vrv::projcache::kSchemaHeader
+               << "|ver=" << VRV_VERSION_STR << "|build=" << VRV_BUILD_ID_STR
+               << "|net=" << (networkMode?1:0) << "|ai=" << (hasAiPolicy?1:0)
+               << "|par=" << (parallelWanted?1:0) << "|lodProj=" << (lodProjected?1:0)
+               << "|lodOff=" << (lodOffEnv?1:0) << "|wfxOff=" << (weaponFxOffEnv?1:0)
+               << "|cfx=" << (classicFxActive?1:0) << "|blackout=" << (blackoutActive?1:0)
+               << "|chips=" << (chipsConf.on?1:0) << "," << chipsConf.life << "," << chipsConf.size << "," << chipsConf.density << "," << chipsConf.limit
+               << "|win=" << clientW << "x" << clientH << "|scale=" << hudScaleNow
+               << "|tv=" << tvSettings.widthMult << "," << tvSettings.heightMult << "," << tvSettings.xMult << "," << tvSettings.xDiff << "," << tvSettings.yMult << "," << tvSettings.yDiff
+               << "|font=" << ownFontNow
+               << "|bz2txt=" << vrv::projcache::detail::Sha256Bytes(bz2TxtBytesNow)
+               << "|bz2sel=" << (bz2Resolved ? bz2Evidence.selectionKey : std::string("off"))
+               << "|roots=" << rootFp.digest;
+            const std::uint64_t tCrit0=vrv::projcache::detail::SteadyNowUs();
+            for(const char* keyFile : {"vrv_ai_roots.list","vrv_ai_policy.ini","vrv_runtime.list","vrv_ui_files.list",
+                "bzgame_keys.cfg","vrv_runtime_keys.cfg","bzgame_command.cfg","vrv_runtime_command.cfg",
+                "bzgame_base.cfg","bzescape.cfg","bznopause.cfg","bzescape_play.cfg","bznopause_game.cfg",
+                "bzescape_load.cfg","bzgame_weapon.cfg","vrv_quiet.wav"}) {
+                const auto probe=vfsVerifier(keyFile);
+                if(!probe.readable) {
+                    cacheEnabled=false;
+                    VrvLog("Native runtime cache: critical VFS input unreadable (%s); failing closed",keyFile);
+                    break;
+                }
+                if(probe.exists) dk << "|" << keyFile << "=" << probe.size << ":" << probe.sha256;
+                else dk << "|" << keyFile << "=0";
+            }
+            criticalVfsProbeUs=vrv::projcache::detail::SteadyNowUs()-tCrit0;
+            if(cacheEnabled) depKey = dk.str();
+        }
+
+        // Attempt cryptographically verified warm cache hit before running any projection!
+        auto cacheHit=cacheEnabled ? vrv::projcache::TryLoad(runtimeRoot,depKey,vfsVerifier) : vrv::projcache::LookupStats{};
+        if(!cacheEnabled) cacheHit.missReason="source_fingerprint_unavailable";
+        if(cacheHit.hit) {
+            lap("cache verify");
+            vrv::parallelscrap::SetEnabled(parallelWanted ? 1 : 0);
+            if(cacheHit.manifest.lodStore) ApplyLocalLodGate(wantLods);
+            targetBars.built=targetBars.seen=tvSettings;
+            {
+                std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);
+                vrv::combatvisuals::state.impactNames = cacheHit.manifest.impactNames;
+                auto& blasts = vrv::combatvisuals::state.blasts;
+                blasts.clear();
+                for(const auto& b : cacheHit.manifest.blasts)
+                    blasts[b.name] = {b.damage, b.radius, b.mortar, b.source};
+            }
+            // Stage 9: Prepare tiny per-session mutable overlay (3 rewriteable files + any
+            // per-map preloaded weapon-refresh shadow ODFs).
+            const std::uint64_t tOverlay0=vrv::projcache::detail::SteadyNowUs();
+            std::map<std::string,std::string> overlay;
+            overlay.emplace("vrv_nativejet_keys.cfg","// Native Jet bindings are selected by the local player's controls.\r\n");
+            overlay.emplace(kTARGET_MOUNT,MountText("// VRV: written again to mount the target bars' later files (WorkshopBootstrap FollowTargetView)."));
+            overlay.emplace(kPREFS_MOUNT,MountText("// VRV: written again with the settings pages' preview groups (GamePrefsHost.cpp).",kPREFS_MOUNT_BYTES));
+
+            std::map<std::string,std::string> preloadedSubset;
+            for(const auto& item : cacheHit.manifest.files) {
+                if(item.name.size() <= 4) continue;
+                const auto low = Lower(item.name);
+                if(low.compare(low.size()-4, 4, ".odf") != 0) continue;
+                const auto stem = low.substr(0, low.size()-4);
+                if(stem.compare(0,7,"vrvrfx_")==0 || stem.compare(0,5,"vrvd_")==0) continue;
+                if(!vrv::weaponrefresh::IsEntityClassPreloaded(stem)) continue;
+                std::string body;
+                if(vrv::projcache::detail::ReadAllFile(cacheHit.cacheDir/std::filesystem::u8path(item.name), body)) {
+                    preloadedSubset.emplace(item.name, std::move(body));
+                }
+            }
+            const auto refreshPlan=vrv::weaponrefresh::PrepareLive(preloadedSubset);
+            for(const auto& kv : preloadedSubset) {
+                if(kv.first.compare(0,7,"vrvrfx_")==0) overlay[kv.first] = kv.second;
+            }
+            if(!refreshPlan.extraBlasts.empty()) {
+                std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);
+                auto& names=vrv::combatvisuals::state.impactNames;
+                auto& blasts=vrv::combatvisuals::state.blasts;
+                for(const auto& item:refreshPlan.extraBlasts) {
+                    names.push_back(item.first);
+                    const auto src=blasts.find(item.second);
+                    if(src!=blasts.end()) blasts[item.first]=src->second;
+                }
+                std::sort(names.begin(),names.end());
+                names.erase(std::unique(names.begin(),names.end()),names.end());
+            }
+
+            const auto collected=RuntimeSession::Collect(runtimeRoot);
+            if(collected) VrvLog("Native runtime cache: %d abandoned sessions removed",static_cast<int>(collected));
+            std::vector<std::string> overlayOutputs;
+            size_t overlayBytes=0;
+            for(const auto& kv : overlay) { overlayOutputs.push_back(kv.first); overlayBytes+=kv.second.size(); }
+            pendingSession=std::make_unique<RuntimeSession>(runtimeRoot,overlayOutputs);
+            StageRuntimeFiles(*pendingSession,overlay,[](const auto& path,const auto& data) {WriteFile(path,data);});
+            const std::uint64_t overlayPrepUs=vrv::projcache::detail::SteadyNowUs()-tOverlay0;
+            lap("overlay write");
+
+            // Stage 10: Native mount
+            const std::uint64_t tMount0=vrv::projcache::detail::SteadyNowUs();
+            const auto leafAscii=pendingSession->Path().filename().string();
+            const auto configName=leafAscii+".cfg";
+            if(!vrv::fonts::ReserveNames(runtimeRoot/vrv::gameprefs::kCOLOUR_FOLDER/vrv::fonts::kFOLDER))
+                VrvLog("Fonts: not every font name could be reserved");
+            WriteFile(runtimeRoot/configName,
+                "ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { "
+                "AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); "
+                "AddDirRecurse(\"@mydocsdir\\Runtime\\"+std::string(vrv::projcache::kCacheFolderAscii)+"\\"+cacheHit.folderAscii+"\"); "
+                "AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\\Fonts\"); "+
+                std::string(cacheHit.manifest.lodStore?"AddDirRecurse(\"@mydocsdir\\LodCache\"); ":"")+
+                "AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\"); }");
+            IFace_Exec("vrv_runtime_loader.cfg");
+            if(!DoesFileExist(configName.c_str())) throw std::runtime_error("runtime config not indexed");
+            IFace_Exec(configName.c_str());
+            bool valid=false;
+            if(OpenODF("vrv_runtime_probe.odf")) {
+                int value=0;
+                valid=GetODFInt("vrv_runtime_probe.odf","VRV","value",&value,0) && value==719;
+                CloseODF("vrv_runtime_probe.odf");
+            }
+            if(!valid) { IFace_Exec("vrv_runtime_source.cfg"); throw std::runtime_error("cached runtime mount could not be verified"); }
+            const std::uint64_t nativeMountUs=vrv::projcache::detail::SteadyNowUs()-tMount0;
+
+            // Stage 11: Native weapon refresh
+            const std::uint64_t tWpnRef0=vrv::projcache::detail::SteadyNowUs();
+            const auto refreshed=vrv::weaponrefresh::ApplyLive(refreshPlan);
+            if(refreshed.ordnances || refreshed.explosions || refreshed.weapons)
+                VrvLog("Native weapon refresh: %d ordnance, %d explosion, %d weapon preloaded class(es)",
+                    refreshed.ordnances,refreshed.explosions,refreshed.weapons);
+            const std::uint64_t weaponRefreshUs=vrv::projcache::detail::SteadyNowUs()-tWpnRef0;
+
+            // Stage 12: Audio purge and preload
+            const std::uint64_t tAudio0=vrv::projcache::detail::SteadyNowUs();
+            for(const auto& rName : cacheHit.manifest.radioPurgeNames) {
+                PurgeAudioMessage(rName.c_str());
+                PreloadAudioMessage(rName.c_str());
+            }
+            const std::uint64_t audioPurgePreloadUs=vrv::projcache::detail::SteadyNowUs()-tAudio0;
+            lap("mount");
+
+            // Stage 13: Remaining native preload
+            const std::uint64_t tPreload0=vrv::projcache::detail::SteadyNowUs();
+            PreloadAssets();
+            const std::uint64_t remainingPreloadUs=vrv::projcache::detail::SteadyNowUs()-tPreload0;
+            lap("preload");
+
+            VrvLog("Native runtime cache: HIT (%zu files reused, %.1f MB cached, %.2f MB overlay written, %zu VFS + %zu ext deps verified, hwSha=%d, scratch=%zu KB); stages(ms): rootEnum=%.1f srcHash=%.1f arcHash=%.1f critVfs=%.1f outEnum=%.1f outHash=%.1f vfsDep=%.1f extDep=%.1f overlay=%.1f mount=%.1f wpnRef=%.1f audio=%.1f preload=%.1f; total %llu",
+                cacheHit.reusedFiles, cacheHit.reusedBytes/1048576.0, overlayBytes/1048576.0,
+                cacheHit.manifest.vfsDeps.size(), cacheHit.manifest.extDeps.size(),
+                rootFp.hardwareSha256 ? 1 : 0, (std::max)(rootFp.peakScratchBytes, cacheHit.peakScratchBytes) / 1024,
+                rootFp.rootEnumUs / 1000.0, rootFp.sourceContentHashUs / 1000.0, rootFp.archiveHashUs / 1000.0,
+                criticalVfsProbeUs / 1000.0, cacheHit.outputSetEnumUs / 1000.0, cacheHit.cachedOutputHashUs / 1000.0,
+                cacheHit.effectiveVfsVerifyUs / 1000.0, cacheHit.externalDepVerifyUs / 1000.0,
+                overlayPrepUs / 1000.0, nativeMountUs / 1000.0, weaponRefreshUs / 1000.0,
+                audioPurgePreloadUs / 1000.0, remainingPreloadUs / 1000.0,
+                GetTickCount64()-started);
+            pendingSession->RetainFiles();
+            activeRuntimeSession=std::move(pendingSession);
+            activeCacheLease=std::move(cacheHit.lease);
+            runtimeUiPending=true;
+            return true;
+        }
+
+        // P1-04: Track every effective VFS and external disk input directly from the
+        // exact immutable bytes already consumed by each generator (zero duplicate VFS reads).
+        std::map<std::string,vrv::projcache::VfsDep> trackedVfs;
+        std::map<std::string,vrv::projcache::ExtDep> trackedExt;
+        bool depTrackingComplete=cacheEnabled;
+        auto trackVfsBytes=[&](const std::string& rawName, bool exists, const std::string& rawBytes) {
+            if(!depTrackingComplete || rawName.empty()) return;
+            const std::string key=Lower(rawName);
+            if(trackedVfs.count(key)) return;
+            if(!exists) {
+                trackedVfs.emplace(key,vrv::projcache::VfsDep{rawName,false,0,""});
+            } else {
+                trackedVfs.emplace(key,vrv::projcache::VfsDep{
+                    rawName,true,static_cast<std::uint64_t>(rawBytes.size()),
+                    vrv::projcache::detail::Sha256Bytes(rawBytes)
+                });
+            }
+        };
+        auto trackVfs=[&](const std::string& rawName) {
+            if(!depTrackingComplete || rawName.empty()) return;
+            const std::string key=Lower(rawName);
+            if(trackedVfs.count(key)) return;
+            const auto probe=vfsVerifier(rawName);
+            if(!probe.readable) { depTrackingComplete=false; return; }
+            trackedVfs.emplace(key,vrv::projcache::VfsDep{rawName,probe.exists,probe.size,probe.sha256});
+        };
+        auto trackExtBytes=[&](const std::filesystem::path& extPath, const std::string& bytes) {
+            if(!depTrackingComplete || extPath.empty()) return;
+            const std::string key=extPath.u8string();
+            if(trackedExt.count(key)) return;
+            trackedExt.emplace(key,vrv::projcache::ExtDep{
+                key,true,static_cast<std::uint64_t>(bytes.size()),
+                vrv::projcache::detail::Sha256Bytes(bytes)
+            });
+        };
+        auto trackExt=[&](const std::filesystem::path& extPath) {
+            if(!depTrackingComplete || extPath.empty()) return;
+            const std::string key=extPath.u8string();
+            if(trackedExt.count(key)) return;
+            std::uint64_t sz=0;
+            std::string sha;
+            const auto st=vrv::projcache::detail::StreamHashFile(extPath,sz,sha);
+            if(st==vrv::projcache::detail::FileHashStatus::NotFound) {
+                trackedExt.emplace(key,vrv::projcache::ExtDep{key,false,0,""});
+            } else if(st==vrv::projcache::detail::FileHashStatus::Ok) {
+                trackedExt.emplace(key,vrv::projcache::ExtDep{key,true,sz,sha});
+            } else {
+                depTrackingComplete=false;
+            }
+        };
+
+        const std::function<void(const std::string&, bool, const std::string&)> vfsBytesTrackerFn=trackVfsBytes;
+        struct VfsTrackerScope {
+            const std::function<void(const std::string&, bool, const std::string&)>* prev;
+            explicit VfsTrackerScope(const std::function<void(const std::string&, bool, const std::string&)>* fn) : prev(gVfsBytesTracker) { gVfsBytesTracker=fn; }
+            ~VfsTrackerScope() { gVfsBytesTracker=prev; }
+        } vfsTrackerScope(&vfsBytesTrackerFn);
+
+        const auto discovered=DiscoverSources(sourceRoots,PlanSources|(hasAiPolicy?ObjectSources:0u));
         std::map<std::string,std::string> aips;
-        for(const auto& name:discovered.plans) aips.emplace(name,ReadResource(name));
+        for(const auto& name:discovered.plans) { aips.emplace(name,ReadResource(name)); }
         // VFS reads stay on this thread. The worker only transforms the
         // immutable plan texts while ODFs, models, audio and UI are prepared.
         const auto projectPlans=[&aips] {return vrv::layout::ProjectAips(aips);};
@@ -1108,14 +1492,8 @@ bool PrepareWorkshopRuntimeData()
             sourceOdfs=CurrentAiOriginals(discovered.objects);
             const auto& originals=sourceOdfs;
             projected=ProjectAi(originals,ReadResource("vrv_ai_policy.ini"));
-            const auto readGame=[](const std::string& name) {
-                if(!DoesFileExist(name.c_str())) return std::string();
-                size_t length=0; LoadFile(name.c_str(),nullptr,length);
-                if(!length || length>vrv::runtime::MaxFileBytes) return std::string();
-                std::string bytes(length,'\0');
-                if(!LoadFile(name.c_str(),&bytes[0],length)) return std::string();
-                bytes.resize(length);
-                return bytes;
+            const auto readGame=[&](const std::string& name) {
+                return ReadBinaryResource(name,vrv::runtime::MaxFileBytes);
             };
             const auto readAudio=[&](const std::string& name) {
                 const auto lower=Lower(name);
@@ -1129,7 +1507,7 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native classic wrecks: %d hover craft",ProjectWrecks(originals,projected,
                 [&](const std::string& name) {
                     if(projected.count(name)) return true;
-                    if(!DoesFileExist(name.c_str())) return false;
+                    if(!DoesFileExist(name.c_str())) { trackVfsBytes(name,false,{}); return false; }
                     const auto lower=Lower(name);
                     if(lower.size()>=4 && lower.compare(lower.size()-4,4,".msh")==0) {
                         size_t length=0;LoadFile(name.c_str(),nullptr,length);
@@ -1155,7 +1533,11 @@ bool PrepareWorkshopRuntimeData()
             // Each wreck burns on a hard point its own mesh has.
             VrvLog("Native pilot response: %d person definition(s)",ProjectPilotMotion(originals,projected,readGame));
             if(!IsNetworkOn()) VrvLog("Death ragdoll: %d pilot and walker models",ProjectDeathBodies(originals,projected,
-                [](const std::string& name){return DoesFileExist(name.c_str());},readGame));
+                [&](const std::string& name){
+                    const bool ex=DoesFileExist(name.c_str())!=0;
+                    if(!ex) trackVfsBytes(name,false,{});
+                    return ex;
+                },readGame));
             VrvLog("Native mine lifetime: %d trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers",ProjectMineLifetime(originals,projected,readGame));
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
             VrvLog("Native Constructor empty scouts: %d definition(s)",ProjectConstructorScouts(originals,projected));
@@ -1173,10 +1555,10 @@ bool PrepareWorkshopRuntimeData()
             lap("dark");
             // A wreck's end by its weight (hover craft, tracked craft), and a
             // walker's death the heaviest.
-            const auto crash=DoesFileExist("xvchxpl.odf")?ReadResource("xvchxpl.odf"):std::string();
+            const auto crash=DoesFileExist("xvchxpl.odf")?ReadResource("xvchxpl.odf"):(trackVfsBytes("xvchxpl.odf",false,{}),std::string());
             for(int tier=1;tier<=2;++tier) projected.emplace(WreckExplosionName(tier)+".odf",ProjectWreckExplosion(crash,tier));
             projected.emplace(std::string(kWalkerExplosion)+".odf",ProjectWreckExplosion(
-                DoesFileExist("xvehxpl.odf")?ReadResource("xvehxpl.odf"):crash,3,kWalkerExplosion));
+                DoesFileExist("xvehxpl.odf")?ReadResource("xvehxpl.odf"):(trackVfsBytes("xvehxpl.odf",false,{}),crash),3,kWalkerExplosion));
             // Normalize oversized mod craft wireframe icons (e.g. Hadean/Cerberi
             // full-bleed wire_*.dds) to match stock ISDF/Scion bottom-right bounds
             // so they stay cleanly below Tactical Radar without shrinking stock races.
@@ -1205,7 +1587,7 @@ bool PrepareWorkshopRuntimeData()
                 int wireFixed = 0;
                 for(const auto& stem : wireStems) {
                     const std::string file = "wire_" + stem + ".dds";
-                    if(projected.count(file) || !SafeName(file, ".dds") || !DoesFileExist(file.c_str())) continue;
+                    if(projected.count(file) || !SafeName(file, ".dds")) continue;
                     const std::string raw = readGame(file);
                     if(raw.empty()) continue;
                     std::string packed = vrv::wireicon::NormalizeDds(raw);
@@ -1232,11 +1614,13 @@ bool PrepareWorkshopRuntimeData()
         if(ProjectServicePods(sourceOdfs,projected)) {
             // The requested stock recording, independently of the player's
             // optional sound pack. Only Service Pods refer to this alias.
-            std::ifstream podWave(ModulePath(nullptr).parent_path()/L"bz2r_res"/L"datapak"/L"audio"/L"weapon.wav",std::ios::binary);
-            const std::string bytes((std::istreambuf_iterator<char>(podWave)),{});
-            if(bytes.size()<12 || bytes.size()>MaxFileBytes || bytes.substr(0,4)!="RIFF" || bytes.substr(8,4)!="WAVE")
+            const auto podWavePath=ModulePath(nullptr).parent_path()/L"bz2r_res"/L"datapak"/L"audio"/L"weapon.wav";
+            std::string bytes;
+            if(!vrv::projcache::detail::ReadAllFile(podWavePath,bytes) ||
+               bytes.size()<12 || bytes.size()>MaxFileBytes || bytes.substr(0,4)!="RIFF" || bytes.substr(8,4)!="WAVE")
                 throw std::runtime_error("stock Service Pod pickup recording unavailable");
-            projected["vrv_servicepod_pickup.wav"]=bytes;
+            trackExtBytes(podWavePath,bytes);
+            projected["vrv_servicepod_pickup.wav"]=std::move(bytes);
         }
         const auto radio=ProjectRadio(projected,ReadRadioResource("vrv_quiet.wav"),ReadRadioResource);
         for(const auto& file:radio) if(!projected.emplace(file).second) throw std::runtime_error("radio resource collision");
@@ -1245,15 +1629,19 @@ bool PrepareWorkshopRuntimeData()
         ProjectClassicPassage(projected,ReadRadioResource);
         lap("radio");
         // Craft deaths: ship bits that bounce like confetti, a harder kick (RuntimeFx.h).
-        const auto deaths=ProjectDeathFx([](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); });
+        const auto deaths=ProjectDeathFx([&](const std::string& name) {
+            if(!DoesFileExist(name.c_str())) { trackVfsBytes(name,false,{}); return std::string(); }
+            return ReadResource(name);
+        });
         for(const auto& file:deaths) if(!projected.emplace(file).second) throw std::runtime_error("death effect collision");
         VrvLog("Native death effects: %d explosion(s) with bouncing ship bits",static_cast<int>(deaths.size()));
         // BZ2 Effects (VRV Extras): Battlezone II's own sections and textures, from the
-        // player's own BZ2 (Bz2ClassicHost.h, T-663). The weapon effects below leave those files alone.
+        // player's own BZ2 (Bz2ClassicHost.h, T-663, P1-03). The weapon effects below leave those files alone.
         if(!sourceOdfs.empty()) {
             try {
-                vrv::bz2classic::Project(sourceOdfs,projected);
+                vrv::bz2classic::Project(sourceOdfs,projected,bz2Resolved?&bz2Source:nullptr,bz2Resolved?&bz2Evidence:nullptr);
             } catch(const std::exception& error) {
+                depTrackingComplete=false;
                 VrvLog("BZ2 Effects: the game's own (%s)",error.what());
             }
             lap("bz2");
@@ -1272,11 +1660,15 @@ bool PrepareWorkshopRuntimeData()
                 const auto visual=vrv::combatvisuals::Current();
                 const auto chips=vrv::runtime::weaponfx::MissionChips(IsNetworkOn(),{visual.chips,visual.chipLife,visual.chipSize,visual.chipDensity,visual.chipLimit});
                 std::vector<std::string> impacts;std::map<std::string,vrv::runtime::weaponfx::BlastInfo> blastInfo;
+                const auto readFxOdf=[&](const std::string& name) {
+                    if(!DoesFileExist(name.c_str())) { trackVfsBytes(name,false,{}); return std::string(); }
+                    return ReadResource(name);
+                };
                 const int weapons=weaponFx ? vrv::runtime::weaponfx::ProjectWeaponFx(sourceOdfs,projected,
-                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },&impacts,chips,&blastInfo) : 0;
+                    readFxOdf,&impacts,chips,&blastInfo) : 0;
                 // T-842: each blast's weapon category for its decals; installed ODFs only, so on every peer the same.
                 const int sources=vrv::runtime::weaponfx::ProjectDecalSources(sourceOdfs,projected,
-                    [](const std::string& name) { return DoesFileExist(name.c_str()) ? ReadResource(name) : std::string(); },impacts,blastInfo);
+                    readFxOdf,impacts,blastInfo);
                 VrvLog("Native decal sources: %d explosion copie(s) and ordnance file(s) so a blast's decals follow its weapon category",sources);
                 {
                     std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);
@@ -1378,13 +1770,21 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native HUD: jet and shield bands %s, target view at %d %d, %d x %d, in a %d x %d window; UI scale %.2f (launch.ini %.2f, gameuiscale %d)",
                 ownBars?"by the HUD's own bars":"by the game's ring",view.x,view.y,view.w,view.h,width,height,scale,launch,step);
         }
-        std::ifstream extrasSettings(std::filesystem::path(vrv::profile::Folder())/L"VRV-extras.txt",std::ios::binary);
         vrv::uistyle::ProjectFiles(projected,DoesFileExist("vrv_ui_files.list")?ReadResource("vrv_ui_files.list"):std::string(),
-            [](const std::string& name){return vrv::uistyle::ReadOptional(name,[](const char* file,char* bytes,size_t& count){return LoadFile(file,bytes,count);});},
-            std::string(std::istreambuf_iterator<char>(extrasSettings),{}));
+            [&](const std::string& name){
+                auto raw=ReadBinaryResource(name,vrv::runtime::MaxFileBytes);
+                if(!raw.empty() && raw.back()=='\0') raw.pop_back();
+                return raw;
+            },
+            extrasBytesNow);
         const auto unitIconAliases=vrv::uistyle::ProjectUnitIconAliases(projected,
-            [](const std::string& name){return DoesFileExist(name.c_str());},
-            [](const std::string& name){return ReadBinaryResource(name,1024U*1024U);});
+            [&](const std::string& name){
+                const bool ex=DoesFileExist(name.c_str())!=0;
+                if(!ex) trackVfsBytes(name,false,{});
+                else trackVfs(name);
+                return ex;
+            },
+            [&](const std::string& name){return ReadBinaryResource(name,1024U*1024U);});
         if(unitIconAliases) VrvLog("Native HUD: %zu missing unit icons aliased from installed textures",unitIconAliases);
         projected.emplace("vrv_runtime_probe.odf","[VRV]\r\nvalue = 719\r\n");
         lap("ui");
@@ -1397,6 +1797,8 @@ bool PrepareWorkshopRuntimeData()
             const auto sourceLua=source.substr(0,source.size()-4)+".lua";
             if(DoesFileExist(sourceLua.c_str()))
                 projected.emplace(file.first.substr(0,file.first.size()-4)+".lua",ReadResource(sourceLua));
+            else
+                trackVfsBytes(sourceLua,false,{});
         }
         lap("AIP wait/aliases");
         VrvLog("Native base layout: %d projected AIP variants",static_cast<int>(layouts.size()));
@@ -1422,18 +1824,99 @@ bool PrepareWorkshopRuntimeData()
         // Installed AIP projections add about 49 MB to the existing bounded
         // AI/audio/UI bundle. Keep an explicit aggregate cap for both parts.
         for(const auto& file:projected) { total+=file.second.size(); if(total>128*1024*1024) throw std::runtime_error("runtime bundle too large"); }
-        const auto profile=vrv::profile::Folder();
-        if(profile.empty()) throw std::runtime_error("profile path unavailable");
-        const auto runtime=std::filesystem::path(profile)/L"Runtime";
-        PlainDirectory(runtime);
-        const auto collected=RuntimeSession::Collect(runtime);
+        const size_t projectedCount=projected.size();
+        // P1-04: Partition by std::move (eliminating ~96.7 MB duplicate heap copy on x86!).
+        std::map<std::string,std::string> cacheableFiles;
+        std::map<std::string,std::string> overlayFiles;
+        for(auto& file : projected) {
+            if(file.first == "vrv_nativejet_keys.cfg" || file.first == kTARGET_MOUNT ||
+               file.first == kPREFS_MOUNT || file.first.compare(0,7,"vrvrfx_") == 0) {
+                overlayFiles.emplace(file.first, std::move(file.second));
+            } else {
+                cacheableFiles.emplace(file.first, std::move(file.second));
+            }
+        }
+        projected.clear();
+        std::vector<std::string> radioPurgeNames;
+        for(const auto& file : radio) {
+            if(file.first.compare(0,10,"vrv_voice_") != 0) radioPurgeNames.push_back(file.first);
+        }
+        std::vector<std::string> cachedImpacts;
+        std::vector<vrv::projcache::CachedBlast> cachedBlasts;
+        {
+            std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);
+            // P1-06: Strip mission-specific vrvrfx_* shadow names from BOTH
+            // cachedImpacts and cachedBlasts so warm hits never inherit stale
+            // preloaded shadow names from another map.
+            for(const auto& imp : vrv::combatvisuals::state.impactNames) {
+                if(imp.compare(0,7,"vrvrfx_") == 0) continue;
+                cachedImpacts.push_back(imp);
+            }
+            for(const auto& kv : vrv::combatvisuals::state.blasts) {
+                if(kv.first.compare(0,7,"vrvrfx_") == 0) continue;
+                cachedBlasts.push_back({kv.first, kv.second.damage, kv.second.radius, kv.second.mortar, kv.second.source});
+            }
+        }
+        // Track external dependencies for LodCache and active BZ2 Classic PAKs (P0-03 / P1-06).
+        if(lodStore && depTrackingComplete) {
+            const auto lodDir=std::filesystem::path(profileRoot)/L"LodCache";
+            trackExt(lodDir/L"lods.list");
+            std::error_code lodEc;
+            for(std::filesystem::directory_iterator lit(lodDir,lodEc), lend; !lodEc && lit!=lend; lit.increment(lodEc)) {
+                if(lit->is_regular_file(lodEc) && Lower(lit->path().extension().u8string())==".msh") {
+                    trackExt(lit->path());
+                }
+            }
+            if(lodEc) depTrackingComplete=false;
+        }
+        if(classicFxActive && depTrackingComplete) {
+            if(!bz2Resolved || !bz2Evidence.coverageComplete) {
+                depTrackingComplete=false;
+                VrvLog("Native runtime cache: BZ2 effective dependency coverage incomplete (%s); bypassing cache publish",
+                    bz2Evidence.incompleteReason.empty()?"unresolved":bz2Evidence.incompleteReason.c_str());
+            } else {
+                for(const auto& pakPath : bz2Evidence.trackedCandidatePaks) trackExt(pakPath);
+                for(const auto& loosePath : bz2Evidence.consumedLooseFiles) trackExt(loosePath);
+            }
+        }
+        std::vector<vrv::projcache::VfsDep> vfsDepList;
+        std::vector<vrv::projcache::ExtDep> extDepList;
+        if(depTrackingComplete) {
+            vfsDepList.reserve(trackedVfs.size());
+            for(auto& kv : trackedVfs) vfsDepList.push_back(std::move(kv.second));
+            extDepList.reserve(trackedExt.size());
+            for(auto& kv : trackedExt) extDepList.push_back(std::move(kv.second));
+        }
+
+        const auto collected=RuntimeSession::Collect(runtimeRoot);
         if(collected) VrvLog("Native runtime cache: %d abandoned sessions removed",static_cast<int>(collected));
-        std::vector<std::string> outputs;
-        for(const auto& file:projected) outputs.push_back(file.first);
-        pendingSession=std::make_unique<RuntimeSession>(runtime,outputs);
+
+        auto published=(cacheEnabled && depTrackingComplete)
+            ? vrv::projcache::Publish(runtimeRoot,depKey,cacheableFiles,radioPurgeNames,cachedImpacts,cachedBlasts,lodStore,vfsDepList,extDepList)
+            : vrv::projcache::PublishStats{};
+        std::string extraCacheMount;
+        if(published.ok) {
+            std::vector<std::string> overlayOutputs;
+            for(const auto& file : overlayFiles) overlayOutputs.push_back(file.first);
+            pendingSession=std::make_unique<RuntimeSession>(runtimeRoot,overlayOutputs);
+            StageRuntimeFiles(*pendingSession,overlayFiles,[](const auto& path,const auto& data) {WriteFile(path,data);});
+            extraCacheMount = "AddDirRecurse(\"@mydocsdir\\Runtime\\" + std::string(vrv::projcache::kCacheFolderAscii) + "\\" + published.folderAscii + "\"); ";
+            VrvLog("Native runtime cache: MISS (%s) -> published %zu files (%.1f MB, %zu VFS + %zu ext deps)",
+                cacheHit.missReason, published.writtenFiles, published.writtenBytes/1048576.0,
+                vfsDepList.size(), extDepList.size());
+        } else {
+            // Merge overlayFiles back into cacheableFiles by move (zero duplicate heap copy).
+            for(auto& kv : overlayFiles) cacheableFiles.emplace(kv.first, std::move(kv.second));
+            overlayFiles.clear();
+            std::vector<std::string> outputs;
+            outputs.reserve(cacheableFiles.size());
+            for(const auto& file:cacheableFiles) outputs.push_back(file.first);
+            pendingSession=std::make_unique<RuntimeSession>(runtimeRoot,outputs);
+            StageRuntimeFiles(*pendingSession,cacheableFiles,[](const auto& path,const auto& data) {WriteFile(path,data);});
+        }
         const auto& session=pendingSession->Path();
-        StageRuntimeFiles(*pendingSession,projected,[](const auto& path,const auto& data) {WriteFile(path,data);});
         lap("write");
+        const std::uint64_t tColdMount0=vrv::projcache::detail::SteadyNowUs();
         const auto leafAscii=session.filename().string();
         const auto configName=leafAscii+".cfg";
         // The engine opens every font's file again when the display changes, which it
@@ -1443,8 +1926,9 @@ bool PrepareWorkshopRuntimeData()
         // Runtime\Colours\Fonts has them, so the mission's stream lists that folder.
         // Every name is there before this mount: a font the player picks in this
         // mission loads at once (T-694, FontTool.h ReserveNames).
-        if(!vrv::fonts::ReserveNames(runtime/vrv::gameprefs::kCOLOUR_FOLDER/vrv::fonts::kFOLDER)) VrvLog("Fonts: not every font name could be reserved");
-        WriteFile(runtime/configName,"ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); "
+        if(!vrv::fonts::ReserveNames(runtimeRoot/vrv::gameprefs::kCOLOUR_FOLDER/vrv::fonts::kFOLDER)) VrvLog("Fonts: not every font name could be reserved");
+        WriteFile(runtimeRoot/configName,"ConfigureFileSystem() { ConfigureStream(\"vrv_runtime\") { AddDirRecurse(\"@mydocsdir\\Runtime\\"+leafAscii+"\"); "+
+            extraCacheMount+
             "AddDirRecurse(\"@mydocsdir\\Runtime\\Colours\\Fonts\"); "+
             std::string(lodStore?"AddDirRecurse(\"@mydocsdir\\LodCache\"); ":"")+"AddStream(\"base\"); } SetActiveStream(\"vrv_runtime\"); }");
         // IFace_Exec accepts resource names, not arbitrary absolute paths.
@@ -1459,22 +1943,35 @@ bool PrepareWorkshopRuntimeData()
             CloseODF("vrv_runtime_probe.odf");
         }
         if(!valid) { IFace_Exec("vrv_runtime_source.cfg"); throw std::runtime_error("runtime mount could not be verified"); }
+        const std::uint64_t coldMountUs=vrv::projcache::detail::SteadyNowUs()-tColdMount0;
+        const std::uint64_t tColdWpnRef0=vrv::projcache::detail::SteadyNowUs();
         const auto refreshed=vrv::weaponrefresh::ApplyLive(refreshPlan);
         if(refreshed.ordnances || refreshed.explosions || refreshed.weapons)
             VrvLog("Native weapon refresh: %d ordnance, %d explosion, %d weapon preloaded class(es)",
                 refreshed.ordnances,refreshed.explosions,refreshed.weapons);
+        const std::uint64_t coldWpnRefUs=vrv::projcache::detail::SteadyNowUs()-tColdWpnRef0;
+        const std::uint64_t tColdAudio0=vrv::projcache::detail::SteadyNowUs();
         for(const auto& file:radio) if(file.first.compare(0,10,"vrv_voice_")!=0) {
             PurgeAudioMessage(file.first.c_str());
             PreloadAudioMessage(file.first.c_str());
         }
+        const std::uint64_t coldAudioUs=vrv::projcache::detail::SteadyNowUs()-tColdAudio0;
         VrvLog("Native runtime radio: %d quiet resources and preserved player voices",static_cast<int>(radio.size()/2));
         lap("mount");
-        VrvLog("Native runtime data: %d originals projected and mounted",static_cast<int>(projected.size()));
+        VrvLog("Native runtime data: %d originals projected and mounted",static_cast<int>(projectedCount));
+        const std::uint64_t tColdPreload0=vrv::projcache::detail::SteadyNowUs();
         PreloadAssets();
+        const std::uint64_t coldPreloadUs=vrv::projcache::detail::SteadyNowUs()-tColdPreload0;
         lap("preload");
-        VrvLog("Native runtime timing (ms): %s; total %llu (%.1f MB written)",timing.c_str(),GetTickCount64()-started,total/1048576.0);
+        VrvLog("Native runtime timing (ms): %s; coldStages(ms): rootEnum=%.1f srcHash=%.1f arcHash=%.1f critVfs=%.1f mount=%.1f wpnRef=%.1f audio=%.1f preload=%.1f; total %llu (%.1f MB written)",
+            timing.c_str(),
+            rootFp.rootEnumUs / 1000.0, rootFp.sourceContentHashUs / 1000.0, rootFp.archiveHashUs / 1000.0,
+            criticalVfsProbeUs / 1000.0, coldMountUs / 1000.0, coldWpnRefUs / 1000.0,
+            coldAudioUs / 1000.0, coldPreloadUs / 1000.0,
+            GetTickCount64()-started,total/1048576.0);
         pendingSession->RetainFiles();
         activeRuntimeSession=std::move(pendingSession);
+        if(published.ok) activeCacheLease=std::move(published.lease);
         runtimeUiPending=true;
         return true;
     } catch(const std::exception& error) {
@@ -1549,6 +2046,7 @@ void ReleaseWorkshopRuntimeData()
     if(DoesFileExist("vrv_runtime_source.cfg")) {
         IFace_Exec("vrv_runtime_source.cfg");
         activeRuntimeSession->RemoveFilesOnRelease();
+        activeCacheLease.Release();
         MountColours();
     } else {
         // The VFS may still index these files. Leave a recoverable generation

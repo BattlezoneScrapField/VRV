@@ -13,6 +13,7 @@
 #include "EditorBrushHost.h"
 #include "EditorTerrain.h"
 #include "EditorTerrainHost.h"
+#include "SatelliteRtsHost.h"
 #include "MapCreatorHost.h"
 #include "ProfilePath.h"
 #include "VrvLog.h"
@@ -357,6 +358,7 @@ bool StepGround()
 	if(stored)
 	{
 		vrv::editorbrush::RefreshGround();
+		vrv::satrts::InvalidateRouteCache();
 		IFace_SetString(kSTATUS_VARS[0], task.undo ? "Undone now, no reload." : "Applied now, no reload.");
 		IFace_SetString(kSTATUS_VARS[1], "Undo puts it back.");
 	}

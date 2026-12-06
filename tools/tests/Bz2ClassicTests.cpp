@@ -3,7 +3,10 @@
 // the projection of a game ODF onto BZ2's sections. Nothing of BZ2's: the
 // ODF texts below are written for the test in BZ2's shape.
 #include "Bz2Classic.h"
+#include "Bz2ClassicSource.h"
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -256,6 +259,231 @@ int main()
 		Check(effectFiles == std::set<std::string>({ "minigun_a", "xbulcar", "xbulgnd" }), "the effect files, with the files their sections name");
 		Check(Textures(effectFiles, bz2) == made, "the textures they draw with");
 		Check(DdsName(OwnTexture("blast.tga")) == "vrvbz2_blast.dds", "the texture's file");
+
+		// ---------------------------------------------------------------------
+		// P1-03 (Audit VI): Unified BZ2 Classic effective source dependency
+		// resolver & projection-cache invalidation tests (all 7+ cases).
+		// ---------------------------------------------------------------------
+		namespace fs = std::filesystem;
+		const fs::path tmpRoot = fs::temp_directory_path() / ("VRV-bz2src-p103-" + std::to_string(vrv::projcache::detail::CurrentPid()));
+		std::error_code ec;
+		fs::remove_all(tmpRoot, ec);
+		const fs::path profileDir = tmpRoot / L"Profile";
+		const fs::path runtimeDir = tmpRoot / L"Runtime";
+		const fs::path cand0 = tmpRoot / L"Cand0";
+		const fs::path cand1 = tmpRoot / L"Cand1";
+		const fs::path cfgDirA = tmpRoot / L"CfgA";
+		const fs::path cfgDirB = tmpRoot / L"CfgB";
+		const fs::path looseDir = tmpRoot / L"LooseInstall";
+		fs::create_directories(profileDir, ec);
+		fs::create_directories(runtimeDir, ec);
+
+		auto writeBytes = [](const fs::path &p, const std::string &data) -> bool {
+			std::error_code wec;
+			fs::create_directories(p.parent_path(), wec);
+			std::ofstream o(p, std::ios::binary | std::ios::trunc);
+			return static_cast<bool>(o.write(data.data(), static_cast<std::streamsize>(data.size())));
+		};
+		auto makePakBytes = [](const std::vector<std::pair<std::string, std::string>> &items) -> std::string {
+			std::string blob = "DOCP";
+			Put32(blob, 2); Put32(blob, 1); Put32(blob, 0); Put32(blob, static_cast<uint32_t>(items.size())); Put32(blob, 0);
+			std::vector<uint32_t> offsets;
+			for(const auto &it : items) {
+				offsets.push_back(static_cast<uint32_t>(blob.size()));
+				blob += it.second;
+			}
+			const uint32_t tableOff = static_cast<uint32_t>(blob.size());
+			for(size_t i = 0; i < items.size(); ++i) {
+				Put32(blob, 0);
+				blob += static_cast<char>(items[i].first.size());
+				blob += items[i].first;
+				Put32(blob, offsets[i]);
+				Put32(blob, static_cast<uint32_t>(items[i].second.size()));
+				Put32(blob, static_cast<uint32_t>(items[i].second.size()));
+			}
+			blob.replace(20, 4, std::string(reinterpret_cast<const char *>(&tableOff), 4));
+			return blob;
+		};
+		auto buildExtDeps = [](const SourceDependencyEvidence &ev) -> std::vector<vrv::projcache::ExtDep> {
+			std::vector<vrv::projcache::ExtDep> outDeps;
+			std::set<std::string> seen;
+			auto addPath = [&](const fs::path &p) {
+				const std::string key = p.u8string();
+				if(!seen.insert(key).second) return;
+				std::uint64_t sz = 0;
+				std::string sha;
+				const auto st = vrv::projcache::detail::StreamHashFile(p, sz, sha);
+				if(st == vrv::projcache::detail::FileHashStatus::NotFound) outDeps.push_back({ key, false, 0, "" });
+				else if(st == vrv::projcache::detail::FileHashStatus::Ok) outDeps.push_back({ key, true, sz, sha });
+			};
+			for(const auto &p : ev.trackedCandidatePaks) addPath(p);
+			for(const auto &p : ev.consumedLooseFiles) addPath(p);
+			return outDeps;
+		};
+
+		const std::string pakDataV1 = makePakBytes({ { "minigun_a.odf", kBZ2_MINIGUN } });
+		const std::string pakDataV2 = makePakBytes({ { "minigun_a.odf", std::string(kBZ2_MINIGUN).replace(std::string(kBZ2_MINIGUN).find("300.0"), 5, "301.0") } });
+		Check(pakDataV1.size() == pakDataV2.size(), "P1-03: V1 and V2 PAKs have identical byte size");
+		const std::string pakPatch = makePakBytes({ { "xbulcar.odf", kBZ2_XBULCAR } });
+		const std::map<std::string, std::string> dummyOut{ { "minigun_a.odf", "projected\n" } };
+
+		// Case 1: No BZ2 installation initially, then one appears
+		{
+			Source src; SourceDependencyEvidence ev;
+			Check(!ResolveSource(profileDir, { cand0, cand1 }, src, ev), "P1-03: initially no BZ2 installation");
+			Check(ev.coverageComplete && !ev.found && ev.candidatesChecked.size() == 2, "P1-03: missing state has complete coverage");
+			const std::string keyMissing = "p103|" + ev.selectionKey;
+			auto pub = vrv::projcache::Publish(runtimeDir, keyMissing, dummyOut, {}, {}, {}, false, {}, buildExtDeps(ev));
+			Check(pub.ok, "P1-03: publish cache for missing-BZ2 state");
+			pub.lease.Release();
+			Check(vrv::projcache::TryLoad(runtimeDir, keyMissing).hit, "P1-03: warm hit while BZ2 still absent");
+
+			// Now cand1 appears as a valid installation!
+			Check(writeBytes(cand1 / L"data.pak", pakDataV1), "P1-03: create valid cand1/data.pak");
+			Source src2; SourceDependencyEvidence ev2;
+			Check(ResolveSource(profileDir, { cand0, cand1 }, src2, ev2), "P1-03: newly appearing cand1 detected");
+			Check(ev2.found && ev2.selectedPriority == 1 && ev2.selectedFolder == cand1, "P1-03: selected cand1 at priority 1");
+			Check(ev2.selectionKey != ev.selectionKey, "P1-03: selectionKey changes when installation appears");
+			Check(!vrv::projcache::TryLoad(runtimeDir, "p103|" + ev2.selectionKey).hit, "P1-03: cache invalidated when BZ2 appears");
+		}
+
+		// Case 2: First existing folder is invalid (empty), second is valid; then first becomes valid!
+		{
+			fs::create_directories(cand0, ec); // exists, but empty/invalid!
+			SourceDependencyEvidence ev;
+			{
+				Source src;
+				Check(ResolveSource(profileDir, { cand0, cand1 }, src, ev), "P1-03: skips invalid existing cand0, selects valid cand1");
+			}
+			Check(ev.coverageComplete && ev.selectedPriority == 1 && ev.selectedFolder == cand1, "P1-03: cand1 selected over invalid cand0");
+			Check(ev.consumedPaks.size() == 1 && ev.consumedPaks[0] == (cand1 / L"data.pak"), "P1-03: records consumed data.pak");
+			Check(ev.negativePaks.size() >= 2, "P1-03: records negative PAK dependencies (smtex/patch13)");
+			const std::string keyCand1 = "p103_c2|" + ev.selectionKey;
+			auto pub = vrv::projcache::Publish(runtimeDir, keyCand1, dummyOut, {}, {}, {}, false, {}, buildExtDeps(ev));
+			Check(pub.ok, "P1-03: publish cache for cand1");
+			pub.lease.Release();
+			Check(vrv::projcache::TryLoad(runtimeDir, keyCand1).hit, "P1-03: warm hit on cand1");
+
+			// Case 2b: Missing PAK (patch13.pak) becomes available in cand1 -> invalidates!
+			Check(writeBytes(cand1 / L"patch13.pak", pakPatch), "P1-03: add missing patch13.pak to cand1");
+			Check(!vrv::projcache::TryLoad(runtimeDir, keyCand1).hit, "P1-03: negative PAK turning positive invalidates via ExtDep");
+			{
+				Source srcPatch; SourceDependencyEvidence evPatch;
+				Check(ResolveSource(profileDir, { cand0, cand1 }, srcPatch, evPatch), "P1-03: resolve with patch13.pak");
+				Check(evPatch.consumedPaks.size() == 2 && evPatch.selectionKey != ev.selectionKey, "P1-03: selectionKey reflects newly present patch13.pak");
+			}
+			Check(fs::remove(cand1 / L"patch13.pak", ec), "P1-03: remove patch13.pak after closing Source");
+
+			// Case 2c: PAK replacement (exact same byte size + restored mtime on data.pak) -> invalidates!
+			const auto origTime = fs::last_write_time(cand1 / L"data.pak", ec);
+			Check(writeBytes(cand1 / L"data.pak", pakDataV2), "P1-03: replace data.pak same size");
+			fs::last_write_time(cand1 / L"data.pak", origTime, ec);
+			Check(!vrv::projcache::TryLoad(runtimeDir, keyCand1).hit, "P1-03: same-size PAK replacement with restored mtime invalidates cache");
+			Check(writeBytes(cand1 / L"data.pak", pakDataV1), "P1-03: restore data.pak");
+			Check(vrv::projcache::TryLoad(runtimeDir, keyCand1).hit, "P1-03: restored data.pak hits again");
+
+			// Case 2d: Newly appearing higher-priority installation in cand0 -> invalidates!
+			Check(writeBytes(cand0 / L"data.pak", pakDataV1), "P1-03: populate higher-priority cand0");
+			{
+				Source src0; SourceDependencyEvidence ev0;
+				Check(ResolveSource(profileDir, { cand0, cand1 }, src0, ev0), "P1-03: higher-priority cand0 wins");
+				Check(ev0.selectedPriority == 0 && ev0.selectedFolder == cand0, "P1-03: cand0 selected at priority 0");
+				Check(ev0.selectionKey != ev.selectionKey, "P1-03: higher-priority cand0 changes selectionKey");
+			}
+			Check(!vrv::projcache::TryLoad(runtimeDir, keyCand1).hit, "P1-03: higher-priority cand0/data.pak also invalidates old ExtDep");
+		}
+
+		// Case 3: Corrupt PAK in cand0 falls back to valid cand1; fixing corrupt PAK invalidates!
+		{
+			Check(writeBytes(cand0 / L"data.pak", "NOT_A_VALID_BZ2_PAK_HEADER_1234567890"), "P1-03: write corrupt data.pak in cand0");
+			Source src; SourceDependencyEvidence ev;
+			Check(ResolveSource(profileDir, { cand0, cand1 }, src, ev), "P1-03: corrupt cand0/data.pak falls back to valid cand1");
+			Check(ev.coverageComplete && ev.selectedPriority == 1 && ev.selectedFolder == cand1, "P1-03: selected cand1 when cand0 pak corrupt");
+			Check(ev.candidatesChecked.size() == 2 && ev.candidatesChecked[0].paks[1].corrupt, "P1-03: corrupt PAK recorded in candidate evidence");
+			const std::string keyCorrupt = "p103_corrupt|" + ev.selectionKey;
+			auto pub = vrv::projcache::Publish(runtimeDir, keyCorrupt, dummyOut, {}, {}, {}, false, {}, buildExtDeps(ev));
+			Check(pub.ok, "P1-03: publish with corrupt cand0 fallback");
+			pub.lease.Release();
+			Check(vrv::projcache::TryLoad(runtimeDir, keyCorrupt).hit, "P1-03: warm hit while cand0 remains corrupt");
+
+			// Replace corrupt cand0/data.pak with valid PAK -> both selectionKey and ExtDep invalidate!
+			Check(writeBytes(cand0 / L"data.pak", pakDataV1), "P1-03: repair cand0/data.pak");
+			Check(!vrv::projcache::TryLoad(runtimeDir, keyCorrupt).hit, "P1-03: repairing corrupt PAK invalidates warm cache");
+		}
+
+		// Case 4: Configured installation via VRV-bz2.txt (and changing configured installation)
+		{
+			Check(writeBytes(cfgDirA / L"data.pak", pakDataV1), "P1-03: seed cfgDirA");
+			Check(writeBytes(cfgDirB / L"data.pak", pakDataV2), "P1-03: seed cfgDirB");
+			Check(writeBytes(profileDir / L"VRV-bz2.txt", cfgDirA.u8string() + "\n"), "P1-03: point VRV-bz2.txt to cfgDirA");
+			Source srcA; SourceDependencyEvidence evA;
+			Check(ResolveSource(profileDir, { cand0, cand1 }, srcA, evA), "P1-03: resolve configured cfgDirA");
+			Check(evA.explicitConfigured && evA.selectedFolder == cfgDirA && evA.selectedPriority == -1, "P1-03: explicit configured path honored");
+
+			Check(writeBytes(profileDir / L"VRV-bz2.txt", cfgDirB.u8string() + "\n"), "P1-03: switch VRV-bz2.txt to cfgDirB");
+			Source srcB; SourceDependencyEvidence evB;
+			Check(ResolveSource(profileDir, { cand0, cand1 }, srcB, evB), "P1-03: resolve configured cfgDirB");
+			Check(evB.explicitConfigured && evB.selectedFolder == cfgDirB && evB.selectionKey != evA.selectionKey,
+			      "P1-03: changing configured installation changes selectionKey");
+
+			// Invalid configured folder MUST NOT fall back to default candidates (preserve exact contract!)
+			Check(writeBytes(profileDir / L"VRV-bz2.txt", (tmpRoot / L"NonExistentCfg").u8string() + "\n"), "P1-03: invalid VRV-bz2.txt");
+			Source srcBad; SourceDependencyEvidence evBad;
+			Check(!ResolveSource(profileDir, { cand0, cand1 }, srcBad, evBad), "P1-03: invalid VRV-bz2.txt does NOT fall back to defaults");
+			Check(evBad.explicitConfigured && !evBad.found && evBad.candidatesChecked.size() == 1, "P1-03: invalid explicit config recorded cleanly");
+		}
+
+		// Case 5: Loose unpacked installation (consumed loose file edits & new loose files invalidate; symlink/incomplete bypasses!)
+		{
+			Check(writeBytes(looseDir / L"odf" / L"minigun_a.odf", kBZ2_MINIGUN), "P1-03: seed loose minigun_a.odf");
+			Check(writeBytes(profileDir / L"VRV-bz2.txt", looseDir.u8string() + "\n"), "P1-03: point VRV-bz2.txt to looseDir");
+			Source srcL; SourceDependencyEvidence evL;
+			Check(ResolveSource(profileDir, { cand0, cand1 }, srcL, evL), "P1-03: resolve loose unpacked installation");
+			Check(evL.coverageComplete && evL.found && evL.usedLooseFiles && !evL.looseInventoryDigest.empty(),
+			      "P1-03: loose unpacked installation establishes full dependency coverage");
+			Check(!srcL.Read("minigun_a.odf").empty(), "P1-03: read loose minigun_a.odf");
+			Check(srcL.Read("missing_optional.odf").empty(), "P1-03: negative loose lookup");
+			FinalizeEvidence(srcL, evL);
+			Check(evL.consumedLooseFiles.size() == 1 && evL.negativeLooseLookups.size() == 1,
+			      "P1-03: consumed loose files and negative lookups recorded");
+
+			const std::string keyLoose = "p103_loose|" + evL.selectionKey;
+			auto pub = vrv::projcache::Publish(runtimeDir, keyLoose, dummyOut, {}, {}, {}, false, {}, buildExtDeps(evL));
+			Check(pub.ok, "P1-03: publish cache for loose installation");
+			pub.lease.Release();
+			Check(vrv::projcache::TryLoad(runtimeDir, keyLoose).hit, "P1-03: warm hit on loose installation");
+
+			// Same-size edit with restored mtime on consumed loose file -> invalidates via ExtDep!
+			const fs::path looseMinigun = looseDir / L"odf" / L"minigun_a.odf";
+			const auto tLoose = fs::last_write_time(looseMinigun, ec);
+			std::string edited = kBZ2_MINIGUN;
+			edited.replace(edited.find("300.0"), 5, "301.0");
+			Check(writeBytes(looseMinigun, edited), "P1-03: same-size edit loose minigun_a.odf");
+			fs::last_write_time(looseMinigun, tLoose, ec);
+			Check(!vrv::projcache::TryLoad(runtimeDir, keyLoose).hit, "P1-03: same-size loose edit invalidates cache");
+			Check(writeBytes(looseMinigun, kBZ2_MINIGUN), "P1-03: restore loose minigun_a.odf");
+
+			// Adding a new loose file changes looseInventoryDigest -> selectionKey invalidates!
+			Check(writeBytes(looseDir / L"odf" / L"missing_optional.odf", "[OrdnanceClass]\r\n"), "P1-03: add new loose ODF");
+			Source srcL2; SourceDependencyEvidence evL2;
+			Check(ResolveSource(profileDir, { cand0, cand1 }, srcL2, evL2), "P1-03: re-resolve loose after new file");
+			Check(evL2.selectionKey != evL.selectionKey, "P1-03: new loose file invalidates looseInventoryDigest");
+		}
+
+		// Case 6: Unreadable PAK fails closed (coverageComplete == false -> bypass projection cache!)
+		{
+#if defined(_WIN32)
+			Check(writeBytes(profileDir / L"VRV-bz2.txt", cfgDirA.u8string() + "\n"), "P1-03: point to cfgDirA");
+			HANDLE excl = CreateFileW((cfgDirA / L"data.pak").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+			Check(excl != INVALID_HANDLE_VALUE, "P1-03: lock cfgDirA/data.pak exclusively");
+			Source srcUnr; SourceDependencyEvidence evUnr;
+			ResolveSource(profileDir, { cand0, cand1 }, srcUnr, evUnr);
+			CloseHandle(excl);
+			Check(!evUnr.coverageComplete, "P1-03: unreadable PAK marks coverageComplete=false to bypass cache");
+#endif
+		}
+
+		fs::remove_all(tmpRoot, ec);
 		std::cout << "Bz2ClassicTests: " << checks << " checks passed\n";
 		return 0;
 	}

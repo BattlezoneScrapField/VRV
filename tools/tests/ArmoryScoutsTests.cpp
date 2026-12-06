@@ -1,4 +1,5 @@
 #include "ArmoryScouts.h"
+#include "WorldObjectIndex.h"
 #include <map>
 #include <string>
 #include <cstring>

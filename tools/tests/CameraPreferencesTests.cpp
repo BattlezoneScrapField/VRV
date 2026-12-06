@@ -6,6 +6,7 @@
 #include "GamePrefsHost.h"
 #include "ExperimentalPrefs.h"
 #include "IFaceText.h"
+#include "PresentationDiskCache.h"
 #include <atomic>
 #include <mutex>
 #include <cmath>

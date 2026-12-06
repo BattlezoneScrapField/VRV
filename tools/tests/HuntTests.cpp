@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "MotionTrace.h"
+#include "WorldObjectIndex.h"
 #include "HostPolicy.h"
 #include <string>
 #define private public

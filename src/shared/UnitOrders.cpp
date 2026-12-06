@@ -19,6 +19,7 @@
 #include "Untouchable.h"
 #include "MotionTrace.h"
 #include "FrameGuard.h"
+#include "FrameAttribution.h"
 #include "EngineCommandInput.h"
 #include "EngineCommandCaption.h"
 #include "ConstructorScout.h"
@@ -1101,6 +1102,7 @@ void UnitOrders::RefreshEscape(void)
 	// because the tests cut this function out of the file (orders_impl.inc).
 	struct Watch
 	{
+		vrv::perf::AttrScope uiAttrScope{vrv::perf::AttrBucket::RenderPrep};
 		std::uint64_t start = vrv::motion::Trace::Now();
 		std::uint64_t updates = 0;
 		std::uint64_t tHudTune = 0, tHit = 0, tDmg = 0, tAv = 0, tXh = 0, tKf = 0, tEx = 0, tEd = 0, tSnd = 0;
@@ -1128,29 +1130,46 @@ void UnitOrders::RefreshEscape(void)
 			lastTurn = turn;
 			// The interval between two ticks is the frame the player saw: it arms
 			// the presentation guard for the next tick's rebuilds (T-1066).
-			vrv::perf::Frame(static_cast<unsigned>((std::min)(frame, static_cast<std::uint64_t>(600000)) / 1000));
+			vrv::perf::Frame(static_cast<unsigned>((std::min)(frame, static_cast<std::uint64_t>(600000)) / 1000), now);
 			// Taken every frame, logged only on a slow one: the DLL's own
 			// per-turn work inside this frame, which no Phase scope covers.
 			std::uint64_t turnTotal = 0, turnMaximum = 0;
 			std::uint32_t turnCalls = 0;
 			vrv::motion::turnCost.Take(turnTotal, turnMaximum, turnCalls);
+			const auto attrSnap = vrv::perf::attribution.TakeFrame(frame);
 			if(frame < 250 * 1000) return;
 			// Bounded output: the first three frames of a stall, then one per
 			// two seconds, and nothing after two hundred lines in one process.
 			if((logged >= 3 && now - lastLog < 2000000ULL) || logged >= 200) return;
 			++logged;
 			lastLog = now;
+			const auto idxStats = vrv::worldindex::TakeStats();
 			size_t objects = 0;
 			GetAllGameObjectHandles(objects, nullptr);
-			VrvLog("Frame: %llu ms, %d turn(s), the DLL's own %llu ms in %u call(s) (max %llu ms), the UI tick %llu ms, world %d, %zu object(s)",
+			const auto &b = attrSnap.buckets;
+			VrvLog("Frame: %llu ms, %d turn(s), the DLL's own %llu ms in %u call(s) (max %llu ms), the UI tick %llu ms, world %d, %zu object(s), objIdx hit=%llu build=%llu inv=%llu | excl(ms): dll=%.1f msn=%.1f nav=%.1f rig=%.1f prep=%.1f hook=%.1f vfs=%.1f presWait=%.1f unattr=%.1f ovlp=%.1f",
 				static_cast<unsigned long long>(frame / 1000), turns,
 				static_cast<unsigned long long>(turnTotal / 1000), static_cast<unsigned>(turnCalls),
 				static_cast<unsigned long long>(turnMaximum / 1000),
-				static_cast<unsigned long long>(tick / 1000), GetCurWorld(), objects);
+				static_cast<unsigned long long>(tick / 1000), GetCurWorld(), objects,
+				static_cast<unsigned long long>(idxStats.hits),
+				static_cast<unsigned long long>(idxStats.builds),
+				static_cast<unsigned long long>(idxStats.invalidations),
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::DllUpdate)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::MissionExecute)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::NativeNavigation)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::NativeBuilderPlanPath)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::RenderPrep)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::HookOutsideUpdate)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::FilesystemVfs)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::DxgiPresentWait)].exclusiveUs) / 1000.0,
+				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::Unattributed)].exclusiveUs) / 1000.0,
+				static_cast<double>(attrSnap.overlapExcessUs) / 1000.0);
 		}
 		~Watch()
 		{
 			const std::uint64_t us = vrv::motion::Trace::Now() - start;
+			uiAttrScope.End();
 			Frame(us);
 			if(us < 50 * 1000) return;
 			VrvLog("UI tick: %llu ms, the per-frame updates %llu ms (escape %d, editor %d; hudtune %llu hit %llu dmg %llu av %llu xh %llu kf %llu ex %llu ed %llu snd %llu)",
@@ -1197,19 +1216,21 @@ void UnitOrders::RefreshEscape(void)
 	// theirs (seen in play). This timer runs while the game is paused too:
 	// hidden with the menu or with the game's own gauge, shown again by the
 	// next turn's JetHud.
-	if((m_JetHud == 1) && (open || !IFace_IsActive("StatusPanel"))) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
-	if((m_ShieldHud == 1) && (open || !IFace_IsActive("StatusPanel")))
+	const bool statusActive = (m_JetHud == 1 || m_ShieldHud == 1 || m_UntouchableHud == 1 || m_TargetHud == 1 || m_PocketHud == 1)
+		? IFace_IsActive("StatusPanel") : true;
+	if((m_JetHud == 1) && (open || !statusActive)) { IFace_Deactivate("|VrvJetHud"); m_JetHud = -1; }
+	if((m_ShieldHud == 1) && (open || !statusActive))
 	{
 		IFace_Deactivate("|VrvShieldHud");
 		m_ShieldHud = -1;
 	}
-	if((m_UntouchableHud == 1) && (open || !IFace_IsActive("StatusPanel")))
+	if((m_UntouchableHud == 1) && (open || !statusActive))
 	{
 		IFace_Deactivate("|VrvUntouchableHud");
 		m_UntouchableHud = -1;
 		m_UntouchableLit = -1;
 	}
-	if((m_TargetHud == 1) && (open || !IFace_IsActive("StatusPanel")))
+	if((m_TargetHud == 1) && (open || !statusActive))
 	{
 		IFace_Deactivate((std::string("|") + TargetHudRoot()).c_str());
 		m_TargetHud = -1;
@@ -1218,8 +1239,7 @@ void UnitOrders::RefreshEscape(void)
 	// simulation turn, which stops while the local game is paused, so a paused
 	// menu would keep the discs drawn over it (T-918). The next turn's
 	// PocketHud shows them again.
-	if((m_PocketHud == 1) && (open || IFace_IsActive("EscapePlay") || IFace_IsActive("NoPauseGame") ||
-		!IFace_IsActive("StatusPanel")))
+	if((m_PocketHud == 1) && (open || !statusActive || IFace_IsActive("EscapePlay") || IFace_IsActive("NoPauseGame")))
 	{
 		IFace_Deactivate("|VrvPocketHud");
 		m_PocketHud = -1;
@@ -1270,14 +1290,19 @@ void UnitOrders::RefreshEscape(void)
 	{
 		const auto t0 = vrv::motion::Trace::Now();
 		vrv::editorwheel::Update(editing);
-		EditorEnvironment(editing);
-		vrv::editorpreview::Update(editing); // The brush overlay at a high camera (EditorPreviewHost.h).
-		vrv::editorbrush::RememberLastFolder(editing); // Load starts at the last saved map (T-723).
-		vrv::editorbrush::BoostPressure(editing); // Blend 10x at every pressure (T-837).
-		// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
-		vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
+		if(editing || m_EditorUiWasOpen || !m_EditorUiSynced)
+		{
+			EditorEnvironment(editing);
+			vrv::editorpreview::Update(editing); // The brush overlay at a high camera (EditorPreviewHost.h).
+			vrv::editorbrush::RememberLastFolder(editing); // Load starts at the last saved map (T-723).
+			vrv::editorbrush::BoostPressure(editing); // Blend 10x at every pressure (T-837).
+			// The Mirror and Shape tabs change the saved map (EditorTerrainHost.h).
+			vrv::editorterrain::Update(editing, editing && IFace_IsActive(vrv::editorenv::kTABS + 1));
+			vrv::editorpath::Update(editing);
+			m_EditorUiSynced = true;
+		}
 		vrv::editorsave::Update(editing);
-		vrv::editorpath::Update(editing);
+		m_EditorUiWasOpen = editing;
 		watch.tEd = vrv::motion::Trace::Now() - t0;
 	}
 	// Sound points: the editor's Sounds tab and the points' sounds (T-838).
@@ -2699,10 +2724,8 @@ void UnitOrders::AdoptHunts(int TPS)
 {
 	if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::TacticalOrders)) return;
 	static std::vector<Handle> handles;
-	size_t count = 0; GetAllGameObjectHandles(count, NULL);
-	if(!count) return;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, handles.data())) return;
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return;
+	const size_t count = handles.size();
 	bool human[MAX_TEAMS]{};
 	bool anyHuman = false;
 	for(int team = 1; team < MAX_TEAMS; ++team)
@@ -4797,13 +4820,9 @@ void UnitOrders::UpdatePickMeUp(int Team, int TPS)
 	if(player == 0)
 		return;
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	if(count == 0)
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, &handles[0]))
-		return;
+	const size_t count = handles.size();
 	Handle rescue[64];
 	int numRescue = 0;
 	for(size_t i = 0; (i < count) && (numRescue < 64); ++i)
@@ -6280,11 +6299,9 @@ void UnitOrders::FreeServicePods(int TPS)
 {
 	if(GetCurWorld()!=0 || TPS<=0 || m_TurnCounter<0 || m_TurnCounter%TPS ||
 		!DoesODFExist("vrv_free_servicepod"))return;
-	size_t count=0;GetAllGameObjectHandles(count,nullptr);
-	if(!count)return;
-	std::vector<Handle> all(count),pods;
-	if(!GetAllGameObjectHandles(count,all.data()))return;
-	all.resize(count);
+	static std::vector<Handle> all;
+	if(!vrv::worldindex::CopyHandles(all, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return;
+	std::vector<Handle> pods;
 	for(const Handle h:all) {
 		char config[64]={};if(!h || !IsAround(h))continue;
 		GetObjInfo(h,Get_CFG,config);CleanODFName(config);
@@ -6332,8 +6349,9 @@ void UnitOrders::FreeServicePods(int TPS)
 void UnitOrders::FreeArmoryScouts(int TPS)
 {
 	if(GetCurWorld()!=0 || TPS<=0 || m_TurnCounter<0 || m_TurnCounter%TPS)return;
-	size_t count=0;GetAllGameObjectHandles(count,nullptr);if(count>65536)return;
-	std::vector<Handle> all(count);if(count && !GetAllGameObjectHandles(count,all.data()))return;
+	static std::vector<Handle> all;
+	if(!vrv::worldindex::CopyHandles(all, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }) || all.size()>65536)return;
+	const size_t count=all.size();
 	std::vector<vrv::armoryscouts::Site> sites;
 	std::vector<Handle> stock;
 	for(size_t i=0;i<count && i<all.size();++i) {
@@ -6549,13 +6567,9 @@ bool UnitOrders::HasLiveScavenger(int Team) const
 			return true;
 	}
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	if(count == 0)
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return false;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, &handles[0]))
-		return false;
+	const size_t count = handles.size();
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
@@ -6573,13 +6587,9 @@ bool UnitOrders::HasLiveScavenger(int Team) const
 int UnitOrders::CountScavengers(int Team) const
 {
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	if(count == 0)
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, &handles[0]))
-		return 0;
+	const size_t count = handles.size();
 	int found = 0;
 	for(size_t i = 0; i < count; ++i)
 	{
@@ -6597,13 +6607,9 @@ int UnitOrders::CountScavengers(int Team) const
 bool UnitOrders::HasSquadSpace(int Team) const
 {
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	if(count == 0)
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return true;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, &handles[0]))
-		return false;
+	const size_t count = handles.size();
 	int squads = 0;
 	for(size_t i = 0; i < count; ++i)
 		if((GetTeamNum(handles[i]) == Team) && IsAlive2(handles[i]) && IsSquadCraft(handles[i]))
@@ -6618,11 +6624,9 @@ int UnitOrders::SelectedOnDone(int Team, Handle Producer, int &Selected) const
 	Selected = 0;
 	int done = 0;
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count + 1);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
+	const size_t count = handles.size();
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
@@ -11402,25 +11406,15 @@ void UnitOrders::ProcessSatelliteWaypoints(int TPS)
 
 		if(GetCurWorld() == 0)
 		{
-			// Visual overlay publishing is presentation-only. Pace periodic refreshes
-			// by monotonic wall-clock interval so a 10-turn simulation catch-up burst
-			// runs PublishOrderVisuals at most once per frame instead of 5-10x.
-			static std::uint64_t lastPublishUs = 0;
-			static int lastPublishTurn = -1;
-			if(m_TurnCounter < lastPublishTurn) lastPublishUs = 0;
-			lastPublishTurn = m_TurnCounter;
-			const int divisor = vrv::satrts::PathRefreshDivisor(TPS);
-			const bool periodicDue = (m_TurnCounter % divisor) == 0;
-			if(nDisp > 0 || periodicDue)
+			// Visual overlay publishing is presentation-only. One scheduler
+			// serves the periodic rebuild and command-triggered requests; its
+			// exact wall-clock interval coalesces a catch-up burst into one
+			// publication and never exceeds the configured Paths rate.
+			const std::uint64_t nowUs = vrv::motion::Trace::Now();
+			if(vrv::satrts::PathRefreshDue(TPS, m_TurnCounter, nowUs))
 			{
-				const std::uint64_t nowUs = vrv::motion::Trace::Now();
-				const std::uint64_t minGapUs = static_cast<std::uint64_t>((std::max)(1, divisor)) *
-					static_cast<std::uint64_t>(1000000 / (TPS > 0 ? TPS : 20));
-				if(nDisp > 0 || lastPublishUs == 0 || nowUs < lastPublishUs || (nowUs - lastPublishUs) >= minGapUs)
-				{
-					lastPublishUs = nowUs;
-					PublishOrderVisuals(localTeam);
-				}
+				vrv::motion::Scope overlay(vrv::motion::Phase::OverlayPublish, 0, m_TurnCounter);
+				PublishOrderVisuals(localTeam);
 			}
 		}
 	}
@@ -11448,17 +11442,12 @@ void UnitOrders::EnforceArcNoMorph(int TPS)
 	(void)TPS;
 	if(GetCurWorld() != 0)
 		return;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, nullptr);
-	if(count == 0)
+	static std::vector<Handle> all;
+	if(!vrv::worldindex::CopyHandles(all, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 	{
 		m_ArcNoMorph.Reset();
 		return;
 	}
-	std::vector<Handle> all(count);
-	if(!GetAllGameObjectHandles(count, all.data()))
-		return;
-	all.resize(count);
 	std::sort(all.begin(), all.end(), [](Handle a, Handle b) {
 		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
 		return (sa != sb) ? (sa < sb) : (a < b);
@@ -11520,12 +11509,8 @@ void UnitOrders::UpdateIdleAutoDefend(int TPS)
 	if(GetCurWorld() != 0 || !m_ReactiveGoto || TPS <= 0 ||
 		!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::TacticalOrders))
 		return;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, nullptr);
-	if(count == 0) return;
-	std::vector<Handle> all(count);
-	if(!GetAllGameObjectHandles(count, all.data())) return;
-	all.resize(count);
+	static std::vector<Handle> all;
+	if(!vrv::worldindex::CopyHandles(all, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return;
 	std::sort(all.begin(), all.end(), [](Handle a, Handle b) {
 		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
 		return (sa != sb) ? (sa < sb) : (a < b);

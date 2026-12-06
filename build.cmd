@@ -92,8 +92,23 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-VideoE
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-VideoFrameExport.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MortarBallistics.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MapPackNames.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-BuildProvenance.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-RuntimeProjectionCache.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CompareLiveSessions.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
+
+rem P0-01: generate unique compile-time build identity header before compiling.
+set "VRV_BUILD_ID="
+set "VRV_BUILD_TS="
+for /f "usebackq tokens=1,* delims==" %%A in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\New-BuildIdentity.ps1" -Mode Header -Config "%CONFIG%"`) do (
+  if "%%A"=="BUILD_ID" set "VRV_BUILD_ID=%%B"
+  if "%%A"=="TIMESTAMP" set "VRV_BUILD_TS=%%B"
+)
+if not defined VRV_BUILD_ID (
+  echo ERROR: Failed to generate build identity header.
+  exit /b 1
+)
 
 set "CFLAGS=/nologo /c /EHsc /W3 /Zi /GS /Gy /std:c++17 /permissive /Zc:wchar_t /Zc:forScope /Zc:inline /utf-8"
 set "CFLAGS=%CFLAGS% /D WIN32 /D _WINDOWS /D _CRT_SECURE_NO_WARNINGS /D _CRT_NONSTDC_NO_DEPRECATE"
@@ -144,6 +159,7 @@ if defined FAILED (
   echo FAILED:%FAILED%
   exit /b 1
 )
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\New-BuildIdentity.ps1" -Mode Manifest -Config "%CONFIG%" -OutDir "%OUT%" -BuildId "%VRV_BUILD_ID%" -Timestamp "%VRV_BUILD_TS%" || exit /b 1
 echo Built into %OUT%:%TARGETS%
 exit /b 0
 

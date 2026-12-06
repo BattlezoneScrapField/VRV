@@ -13,8 +13,10 @@ from it, the base at its own 128 x 128 and each scaled copy resized to the
 size the game asks for there, so VRV's HUD colour is the same at every
 interface scale (T-800).
 
-BC3_UNORM_SRGB, the stock format, and the stock mip counts follow from the
-sizes. Output: mod\Data\HUD (packaged by Get-PackageData.ps1 as Data/HUD).
+BC3_UNORM_SRGB, the stock format, resized with nearest-neighbor (-if POINT) and
+a single mip level (-m 1) so pixel-art radar blips (circlenum, cross.5, diamond)
+and HUD borders stay pixel-perfect without FANT blur or mipmap softening.
+Output: mod\Data\HUD (packaged by Get-PackageData.ps1 as Data/HUD).
 #>
 [CmdletBinding()]
 Param([string]$OutDir, [string]$Source)
@@ -47,7 +49,7 @@ try {
         # under the name the game asks for.
         $staged = Join-Path $work ($item.Name + '.tga')
         Copy-Item -LiteralPath $Source -Destination $staged
-        & $texconv -nologo -y -f BC3_UNORM_SRGB -srgbi -w $item.Size -h $item.Size -o $OutDir $staged | Out-Null
+        & $texconv -nologo -y -f BC3_UNORM_SRGB -srgbi -if POINT -m 1 -w $item.Size -h $item.Size -o $OutDir $staged | Out-Null
         if ($LASTEXITCODE) { throw "texconv failed for $($item.Name)" }
         $dds = Join-Path $OutDir ($item.Name + '.dds')
         if (-not (Test-Path -LiteralPath $dds -PathType Leaf)) { throw "texconv wrote no $($item.Name).dds" }

@@ -13,6 +13,7 @@
 #include "FontToolHost.h"
 #include "FontTool.h"
 #include "FontBundle.h"
+#include "EngineCrosshairSharp.h"
 #include "EngineFontSwap.h"
 #include "GamePrefs.h"
 #include "GamePrefsHost.h"
@@ -416,6 +417,7 @@ std::string LoadChanged()
 	if(image && !LoadBgmm16(image, s.applied.made.roles[kSMALL])) later += std::string(later.empty() ? "" : ", ") + "target names";
 	if(tiny) TinyMetricsNow();
 	if(image && s.applied.roles.safe && !LoadSafe(image)) later += std::string(later.empty() ? "" : ", ") + "VRV panels";
+	vrv::crosshairsharp::adapter.InvalidateCache();
 	return later;
 }
 
@@ -734,7 +736,7 @@ void Begin()
 	s.inEngine = s.applied.made;
 	// The five roles come from the ini lines at mission INIT; bgmm_16 has no
 	// line, so it starts stock in every mission and is pointed here.
-	if(unsigned char *image = fontswap::Image()) LoadBgmm16(image, s.applied.made.roles[kSMALL]);
+	if(unsigned char *image = fontswap::Image()) { LoadBgmm16(image, s.applied.made.roles[kSMALL]); vrv::crosshairsharp::adapter.InvalidateCache(); }
 	s.status = "Pick a font family: all text changes at once. The tabs below tune one role.";
 	TinyMetrics();
 }

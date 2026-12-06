@@ -31,4 +31,32 @@ inline int FindReticle(const std::vector<Reticle>&sprites,const std::string&name
         if(sprites[i].name==key&&!sprites[i].texture.empty())return static_cast<int>(i);
     return -1;
 }
+// Animated reticle sequences in sprite.stb store "<base>.0", "<base>.1", ...
+// FindReticle only ever selects exact "<wpnReticle>" or "<wpnReticle>.0", so
+// any "<base>.<n>" (n != "0") accompanied by "<base>.0" is unreachable.
+inline bool IsAnimatedSubframe(const std::vector<Reticle>&sprites,size_t index){
+    if(index>=sprites.size())return false;
+    const auto&name=sprites[index].name;
+    const size_t dot=name.rfind('.');
+    if(dot==std::string::npos||dot==0||dot+1>=name.size())return false;
+    if(name.compare(dot+1,name.size()-dot-1,"0")==0)return false;
+    const std::string baseZero=name.substr(0,dot)+".0";
+    for(size_t j=0;j<sprites.size();++j)
+        if(j!=index&&sprites[j].name==baseZero)return true;
+    return false;
+}
+// Canonical Ret* control index for sprite[index]: omits unreachable animated
+// subframes and merges entries sharing identical (texture, u, v, w, h) rects.
+inline int CanonicalReticleControl(const std::vector<Reticle>&sprites,size_t index){
+    if(index>=sprites.size()||sprites[index].texture.empty())return -1;
+    if(IsAnimatedSubframe(sprites,index))return -1;
+    const auto&cur=sprites[index];
+    for(size_t j=0;j<index;++j){
+        if(sprites[j].texture.empty()||IsAnimatedSubframe(sprites,j))continue;
+        const auto&prev=sprites[j];
+        if(prev.texture==cur.texture&&prev.u==cur.u&&prev.v==cur.v&&prev.w==cur.w&&prev.h==cur.h)
+            return static_cast<int>(j);
+    }
+    return static_cast<int>(index);
+}
 } }

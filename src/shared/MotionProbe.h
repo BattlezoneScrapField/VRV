@@ -81,6 +81,7 @@ inline const char* PhaseName(Phase phase) {
         case Phase::RecyInvulnerability:return "recy_invulnerability";case Phase::Gameover:return "gameover";
         case Phase::PlayerRestore:return "player_restore";case Phase::ScavengerManagement:return "scavenger_management";
         case Phase::FreePods:return "free_pods";case Phase::HunterUpdate:return "hunter_update";
+        case Phase::OverlayPublish:return "overlay_publish";
         default:return "unknown";}
 }
 inline const char* RequestName(int stage) {

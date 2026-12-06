@@ -193,6 +193,10 @@ if ($hasPreview) {
 }
 
 foreach ($d in $dlls) { Copy-Item -LiteralPath (Join-Path $build "$d.dll") -Destination (Join-Path $data "Missions") }
+$manifestFile = Join-Path $build 'vrv-build-manifest.json'
+if (Test-Path -LiteralPath $manifestFile -PathType Leaf) {
+	Copy-Item -LiteralPath $manifestFile -Destination (Join-Path $data "Missions")
+}
 foreach ($entry in $packageData) {
 	$destination = Join-Path $data $entry.Relative.Substring('Data/'.Length)
 	New-Item -ItemType Directory -Force -Path (Split-Path $destination -Parent) | Out-Null

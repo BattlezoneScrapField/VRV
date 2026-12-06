@@ -74,64 +74,104 @@ class Adapter {
         if (!set.mapOn || set.showMode == 0) return;
         if (!radarroutes::HasRoutes()) return;
 
-        static thread_local radarroutes::Snapshot snap;
-        radarroutes::Copy(snap);
-        if (snap.count <= 0) return;
-
         void *clip = *reinterpret_cast<void *const *>(self->image_ + kClipStructRva);
         if (!clip || reinterpret_cast<std::uintptr_t>(clip) < 0x10000u) return;
+
+        static thread_local radarroutes::Snapshot snap;
 
         static thread_local std::vector<gotomarker::Line2D> rawSegs;
         static thread_local std::vector<gotomarker::Line2D> thickSegs;
         static thread_local std::vector<gotomarker::Line2D> marks;
 
-        const float dashPx = static_cast<float>((std::clamp)(set.mapDash, 2, 24));
-        const float gapPx  = static_cast<float>((std::clamp)(set.mapGap, 1, 20));
-        const float markPx = static_cast<float>((std::clamp)(set.mapMarkPx, 2, 14));
-        const int lineW    = (std::clamp)(set.mapWidth, 1, 5);
-        const int markW    = (std::clamp)(set.mapMarkWidth, 1, 4);
+        // P1-08: O(1) versioned radar projection cache. Checks atomic snapshot
+        // & settings versions + 2 WorldToMap projection probes instead of
+        // FNV-1a hashing every route point on every render frame!
+        struct CachedLine { std::uint32_t col; float x1, y1, x2, y2; };
+        static thread_local std::vector<CachedLine> cachedLines;
+        static thread_local std::uint64_t cachedSnapVer = 0;
+        static thread_local std::uint64_t cachedSetVer  = 0;
+        static thread_local float cachedProbe0[2]{};
+        static thread_local float cachedProbe1[2]{};
+        static thread_local bool hasCache = false;
 
-        float px[radarroutes::kMaxPoints]{};
-        float py[radarroutes::kMaxPoints]{};
-        for (int r = 0; r < snap.count; ++r) {
-            const auto &rt = snap.routes[r];
-            if (!rt.selected && set.unpickedPct <= 0) continue;
-            const float selMult = rt.selected ? 1.0f : static_cast<float>((std::clamp)(set.unpickedPct, 0, 100)) * 0.01f;
-            const int n = rt.count > radarroutes::kMaxPoints ? radarroutes::kMaxPoints : rt.count;
-            for (int i = 0; i < n; ++i) {
-                float xy[2]{};
-                WorldToMap(self->image_, rt.x[i], rt.z[i], xy);
-                px[i] = xy[0];
-                py[i] = xy[1];
+        float probe0[2]{}, probe1[2]{};
+        WorldToMap(self->image_, 0.0f, 0.0f, probe0);
+        WorldToMap(self->image_, 256.0f, 256.0f, probe1);
+        const std::uint64_t snapVer = radarroutes::SnapshotVersion();
+        const std::uint64_t setVer  = radarroutes::SettingsVersion();
+        const bool sameKey = hasCache &&
+            snapVer == cachedSnapVer && setVer == cachedSetVer &&
+            std::memcmp(probe0, cachedProbe0, sizeof(probe0)) == 0 &&
+            std::memcmp(probe1, cachedProbe1, sizeof(probe1)) == 0;
+
+        if (!sameKey) {
+            radarroutes::Copy(snap);
+            if (snap.count <= 0) {
+                cachedLines.clear();
+                cachedSnapVer = snapVer;
+                cachedSetVer  = setVer;
+                std::memcpy(cachedProbe0, probe0, sizeof(probe0));
+                std::memcpy(cachedProbe1, probe1, sizeof(probe1));
+                hasCache = true;
+                return;
             }
-            if (n >= 2) {
-                rawSegs.clear();
-                thickSegs.clear();
-                gotomarker::BuildStyledPolyline2D(px, py, n, set.lineStyle, dashPx, gapPx, rawSegs);
-                float lineRgba[4]{};
-                radarroutes::ResolveRgba(set.lineColor, rt.kind, false, set.lineAlpha, lineRgba);
-                lineRgba[3] *= selMult;
-                const std::uint32_t col = radarroutes::PackArgb(lineRgba);
-                for (const auto &seg : rawSegs) {
-                    gotomarker::PushThickLine2D(seg.x1, seg.y1, seg.x2, seg.y2, lineW, thickSegs);
+            cachedLines.clear();
+            const float dashPx = static_cast<float>((std::clamp)(set.mapDash, 2, 24));
+            const float gapPx  = static_cast<float>((std::clamp)(set.mapGap, 1, 20));
+            const float markPx = static_cast<float>((std::clamp)(set.mapMarkPx, 2, 14));
+            const int lineW    = (std::clamp)(set.mapWidth, 1, 5);
+            const int markW    = (std::clamp)(set.mapMarkWidth, 1, 4);
+
+            float px[radarroutes::kMaxPoints]{};
+            float py[radarroutes::kMaxPoints]{};
+            for (int r = 0; r < snap.count; ++r) {
+                const auto &rt = snap.routes[r];
+                if (!rt.selected && set.unpickedPct <= 0) continue;
+                const float selMult = rt.selected ? 1.0f : static_cast<float>((std::clamp)(set.unpickedPct, 0, 100)) * 0.01f;
+                const int n = rt.count > radarroutes::kMaxPoints ? radarroutes::kMaxPoints : rt.count;
+                for (int i = 0; i < n; ++i) {
+                    float xy[2]{};
+                    WorldToMap(self->image_, rt.x[i], rt.z[i], xy);
+                    px[i] = xy[0];
+                    py[i] = xy[1];
                 }
-                for (const auto &seg : thickSegs) {
-                    DrawClippedLine2D(self->image_, clip, col, seg.x1, seg.y1, seg.x2, seg.y2);
+                if (n >= 2) {
+                    rawSegs.clear();
+                    thickSegs.clear();
+                    gotomarker::BuildStyledPolyline2D(px, py, n, set.lineStyle, dashPx, gapPx, rawSegs);
+                    float lineRgba[4]{};
+                    radarroutes::ResolveRgba(set.lineColor, rt.kind, false, set.lineAlpha, lineRgba);
+                    lineRgba[3] *= selMult;
+                    const std::uint32_t col = radarroutes::PackArgb(lineRgba);
+                    for (const auto &seg : rawSegs) {
+                        gotomarker::PushThickLine2D(seg.x1, seg.y1, seg.x2, seg.y2, lineW, thickSegs);
+                    }
+                    for (const auto &seg : thickSegs) {
+                        cachedLines.push_back({ col, seg.x1, seg.y1, seg.x2, seg.y2 });
+                    }
+                }
+                if (set.destMark && rt.hasDest) {
+                    float dxy[2]{};
+                    WorldToMap(self->image_, rt.destX, rt.destZ, dxy);
+                    marks.clear();
+                    gotomarker::BuildMarker2D(dxy[0], dxy[1], markPx, set.markShape, markW, marks);
+                    float markRgba[4]{};
+                    radarroutes::ResolveRgba(set.markColor, rt.kind, true, set.markAlpha, markRgba);
+                    markRgba[3] *= selMult;
+                    const std::uint32_t col = radarroutes::PackArgb(markRgba);
+                    for (const auto &bar : marks) {
+                        cachedLines.push_back({ col, bar.x1, bar.y1, bar.x2, bar.y2 });
+                    }
                 }
             }
-            if (set.destMark && rt.hasDest) {
-                float dxy[2]{};
-                WorldToMap(self->image_, rt.destX, rt.destZ, dxy);
-                marks.clear();
-                gotomarker::BuildMarker2D(dxy[0], dxy[1], markPx, set.markShape, markW, marks);
-                float markRgba[4]{};
-                radarroutes::ResolveRgba(set.markColor, rt.kind, true, set.markAlpha, markRgba);
-                markRgba[3] *= selMult;
-                const std::uint32_t col = radarroutes::PackArgb(markRgba);
-                for (const auto &bar : marks) {
-                    DrawClippedLine2D(self->image_, clip, col, bar.x1, bar.y1, bar.x2, bar.y2);
-                }
-            }
+            cachedSnapVer = snapVer;
+            cachedSetVer  = setVer;
+            std::memcpy(cachedProbe0, probe0, sizeof(probe0));
+            std::memcpy(cachedProbe1, probe1, sizeof(probe1));
+            hasCache = true;
+        }
+        for (const auto &ln : cachedLines) {
+            DrawClippedLine2D(self->image_, clip, ln.col, ln.x1, ln.y1, ln.x2, ln.y2);
         }
     }
 

@@ -5,6 +5,7 @@
 #include "CombatEvents.h"
 #include "EngineDamageFlash.h"
 #include "FrameGuard.h"
+#include "PresentationDiskCache.h"
 #include "WorkshopBootstrap.h"
 #include "SatelliteRtsHost.h"
 #include "VrvLog.h"
@@ -98,7 +99,31 @@ bool Rebuild(Style style,float scale,int width,int height) {
     auto& s=S();
     const auto id=std::to_string(s.generation+1),root="VrvDamageDirection"+id,maskRoot="VrvDamageShade"+id,
         aimRoot="VrvDamageAim"+id,cfg="vrv_damage_direction"+id+".cfg";
-    const auto files=PresentationFiles(style,s.settings,scale,root,maskRoot,aimRoot,cfg,width,height);
+    // P1-06: Persistent dependency-aware disk cache for the 12 rendered DDS atlases + CFG.
+    std::map<std::string,std::string> files;
+    bool cacheHit = false;
+    const std::wstring profile = vrv::profile::Folder();
+    std::string depKey;
+    vrv::prescache::DiskBundleCache diskCache;
+    if(!profile.empty()) {
+        diskCache.rootDir = std::filesystem::path(profile) / L"PresentationCache";
+        diskCache.maxSlots = 16;
+        char kbuf[160];
+        std::snprintf(kbuf, sizeof(kbuf),
+            "dd-v1|%s|%d,%d,%d,%d|%.4f|%dx%d",
+            id.c_str(), style.opacity, style.red, style.green, style.blue,
+            static_cast<double>(scale), width, height);
+        depKey = kbuf;
+        for(const auto& f : Fields) {
+            depKey.push_back(',');
+            depKey += std::to_string(s.settings.*(f.member));
+        }
+        cacheHit = diskCache.Load("damagedir-v1", depKey, files);
+    }
+    if(!cacheHit) {
+        files=PresentationFiles(style,s.settings,scale,root,maskRoot,aimRoot,cfg,width,height);
+        if(!files.empty() && !depKey.empty()) diskCache.Store("damagedir-v1", depKey, files);
+    }
     if(files.empty()||!MountDamageDirectionFiles(files,cfg,s.generation+1)) return false;
     // Indexed CFG bytes do not prove that every native control was created.
     // Refuse replacement before suppressing the stock flash if any is absent.

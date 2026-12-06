@@ -836,9 +836,8 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	const float enemyDistance = DistanceXZ(home, enemy);
 	const Vector direction = enemyDistance > 1.0f ?
 		Vector((enemy.x-home.x)/enemyDistance, 0, (enemy.z-home.z)/enemyDistance) : Vector(0,0,1);
-	size_t count = 0; GetAllGameObjectHandles(count, NULL);
-	std::vector<Handle> objects(count);
-	if(count && !GetAllGameObjectHandles(count, objects.data())) return false;
+	std::vector<Handle> objects;
+	vrv::worldindex::CopyHandles(objects, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); });
 	std::vector<Vector> obstacles;
 	std::vector<Vector> fixedGuns;
 	float extent = 50.0f;
@@ -1402,13 +1401,9 @@ void UnitDefense::Scan(void)
 	m_NumScrapZones = 0;
 	m_NumDeposits = 0;
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	if(count == 0)
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, &handles[0]))
-		return;
+	size_t count = handles.size();
 	// The scan feeds every peer's simulation and its arrays are consumed in
 	// order (posts, pods, deposits). Enumeration order is peer-local, so sort
 	// by each object's synchronized class and place first: two clients that
@@ -3120,10 +3115,7 @@ Handle UnitDefense::ClearMoveTarget(Handle h, Handle Preferred) const
 	if(!best && scanStale) {
 		if(m_FallbackScanTurn != m_Turn) {
 			m_FallbackScanTurn = m_Turn;
-			size_t count = 0; GetAllGameObjectHandles(count, NULL);
-			m_FallbackScanAll.resize(count);
-			if(!count || !GetAllGameObjectHandles(count, m_FallbackScanAll.data())) m_FallbackScanAll.clear();
-			else m_FallbackScanAll.resize(count);
+			vrv::worldindex::CopyHandles(m_FallbackScanAll, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); });
 		}
 		for(Handle candidate : m_FallbackScanAll) {
 			if(!candidate || (!IsCraftButNotPerson(candidate) && !IsBuilding(candidate))) continue;
@@ -4685,13 +4677,9 @@ Handle UnitDefense::BaseAnchor(int Team, const Vector &Near) const
 			return h;
 	}
 	std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	if(count == 0)
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
-	handles.resize(count);
-	if(!GetAllGameObjectHandles(count, &handles[0]))
-		return 0;
+	const size_t count = handles.size();
 	Handle recycler = 0, factory = 0;
 	float recyclerDist = 1.0e30f, factoryDist = 1.0e30f;
 	for(size_t i = 0; i < count; ++i)
@@ -5124,9 +5112,9 @@ bool UnitDefense::BetterSecureNav(int Team, Handle Nav) const
 	const int current=SecureNavTier(Team,Nav);
 	if(current>=2) return true;
 	if(current==0) return false;
-	size_t count=0; GetAllGameObjectHandles(count,NULL);
-	std::vector<Handle> handles(count+1);
-	if(!count || !GetAllGameObjectHandles(count,handles.data())) return false;
+	std::vector<Handle> handles;
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return false;
+	const size_t count = handles.size();
 	for(size_t i=0;i<count;++i) if(SecureNavTier(Team,handles[i])<current) return true;
 	return false;
 }
@@ -5183,9 +5171,9 @@ int UnitDefense::StartSecureNav(int Team, const int *Idx, int Count, char *Done,
 	const int option=Turrets?0:2;
 	if(!vrv::orders::TeamValue(Team,74+option,m_SecureNav[Team][option])) return 0;
 	const bool nearFirst=vrv::orders::TeamValue(Team,75+option,m_SecureNav[Team][option+1])==1;
-	size_t count=0; GetAllGameObjectHandles(count,NULL);
-	std::vector<Handle> all(count+1),navs;
-	if(!count || !GetAllGameObjectHandles(count,all.data())) return 0;
+	std::vector<Handle> all,navs;
+	if(!vrv::worldindex::CopyHandles(all, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return 0;
+	const size_t count = all.size();
 	int tier=2;
 	for(size_t i=0;i<count;++i)
 	{
@@ -6596,11 +6584,9 @@ bool UnitDefense::HasIncomingServiceTruck(int Team, Handle Target)
 {
 	if(!Target || !IsAround(Target) || Team <= 0) return false;
 	const Vector tp = PositionOf(Target);
-	size_t count = 0;
-	GetAllGameObjectHandles(count, nullptr);
-	if(count == 0) return false;
-	std::vector<Handle> all(count);
-	if(!GetAllGameObjectHandles(count, all.data())) return false;
+	std::vector<Handle> all;
+	if(!vrv::worldindex::CopyHandles(all, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return false;
+	const size_t count = all.size();
 	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = all[i];

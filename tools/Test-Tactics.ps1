@@ -21,7 +21,7 @@ try {
     [IO.File]::Copy((Join-Path $repo 'src/shared/TacticsGoto.h'),(Join-Path $work 'TacticsGoto.h'))
     [IO.File]::Copy((Join-Path $repo 'src/shared/ServiceTrip.h'),(Join-Path $work 'ServiceTrip.h'))
     # The pocket service charges (T-911), damage witness, and retreat boost registry.
-    foreach($header in @('PocketService.h','CombatEvents.h','CombatSource.h','Hitmarker.h','HitmarkerStyle.h','HitmarkerSound.h','RetreatBoost.h')) {
+    foreach($header in @('PocketService.h','CombatEvents.h','CombatSource.h','Hitmarker.h','HitmarkerStyle.h','HitmarkerSound.h','RetreatBoost.h','WorldObjectIndex.h')) {
         [IO.File]::Copy((Join-Path $repo "src/shared/$header"),(Join-Path $work $header))
     }
     $shim=@'

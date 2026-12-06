@@ -32,6 +32,8 @@
 #include "ProfilePath.h"
 #include "SatelliteRtsHost.h"
 #include "VrvLog.h"
+#include "FrameGuard.h"
+#include "PresentationDiskCache.h"
 #include "WorkshopBootstrap.h"
 
 namespace vrv { namespace hitmarker {
@@ -436,13 +438,37 @@ void Rebuild(const std::vector<Style>& warm)
 	std::map<std::string, std::string> files;
 	size_t bytes = 0;
 	bool limit = false;
+	const std::wstring profile = vrv::profile::Folder();
+	vrv::prescache::DiskBundleCache diskCache;
+	if(!profile.empty()) {
+		diskCache.rootDir = fs::path(profile) / L"PresentationCache";
+		diskCache.maxSlots = 32;
+	}
 	const auto add = [&](const Style& style, int size) {
 		const auto same = [&](const State::CachedStyle& entry) { return matches(entry, style, size); };
 		if(std::any_of(s.styleCache.begin(), s.styleCache.end(), same) ||
 		   std::any_of(pending.begin(), pending.end(), same)) return;
 		if(s.styleCache.size() + pending.size() >= 256) { limit = true; return; }
 		const std::string root = "VrvHitmark" + std::to_string(s.generation + 1 + pending.size());
-		auto styleFiles = Files(WithStyle(s.settings, style), s.scale, s.reticleHalf, root, cfg, size);
+		const Settings eff = WithStyle(s.settings, style);
+		std::map<std::string, std::string> styleFiles;
+		std::string depKey;
+		bool cacheHit = false;
+		if(!diskCache.rootDir.empty()) {
+			char kbuf[256];
+			std::snprintf(kbuf, sizeof(kbuf),
+				"hm-v1|%s|%s|%d,%d,%d,%d,%d,%d,%d|%.4f|%d|%d",
+				root.c_str(), cfg.c_str(),
+				eff.size, eff.gap, eff.stroke, eff.colour[0], eff.colour[1], eff.colour[2], eff.animate?1:0,
+				static_cast<double>(s.scale), s.reticleHalf, size);
+			depKey = kbuf;
+			cacheHit = diskCache.Load("hitmarker-v1", depKey, styleFiles);
+		}
+		if(!cacheHit) {
+			styleFiles = Files(eff, s.scale, s.reticleHalf, root, cfg, size);
+			if(!styleFiles.empty() && !depKey.empty()) diskCache.Store("hitmarker-v1", depKey, styleFiles);
+		}
+		if(styleFiles.find(cfg) == styleFiles.end()) return;
 		size_t addedBytes = 0;
 		for(const auto& file : styleFiles) addedBytes += file.second.size();
 		if(addedBytes > 256U*1024U*1024U - s.styleBytes - bytes) { limit = true; return; }

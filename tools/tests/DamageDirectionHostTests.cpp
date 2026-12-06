@@ -1,6 +1,7 @@
 #include "DamageDirection.h"
 #include "HostPolicy.h"
 #include "GamePrefs.h"
+#include "PresentationDiskCache.h"
 #include <filesystem>
 #include <fstream>
 #include <iterator>

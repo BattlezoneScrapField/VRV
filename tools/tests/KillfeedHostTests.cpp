@@ -7,6 +7,7 @@
 #include "SettingsLayoutChecks.h"
 #include "GamePrefsHost.h"
 #include "WorkshopBootstrap.h"
+#include "PresentationDiskCache.h"
 #include "MeshFixture.h"
 #include <cstdio>
 #include <cstdlib>
@@ -556,6 +557,70 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Check(!BuildHud(retryLayout,{})&&mountedFiles.count(retryTexture),"the failed mount attempted the new death texture");
     S().dirty=true;mountFails=false;
     Check(BuildHud(retryLayout,{})&&mountedFiles.count(retryTexture),"the next successful mount resends the unavailable death texture");
+    // P1-07: Re-invoking BuildHud on an already-live identical layout reuses persistent
+    // native controls directly with 0 mounts and 0 UseKillfeedFiles/IFace_ExecScaled calls!
+    {
+        const int beforeMounts = mounts, beforeCached = cachedExecutions;
+        S().dirty = true;
+        Check(BuildHud(retryLayout, {}), "P1-07: BuildHud succeeds on live identical layout");
+        Check(mounts == beforeMounts && cachedExecutions == beforeCached,
+              "P1-07: already-live layout reuses persistent controls with 0 mounts and 0 cached CFG executions");
+    }
+    // P1-05: Network-only mode prunes unreachable killer/weapon/reticle/own-highlight controls
+    // and skips reticle sheet decoding, while Preview in network mode seamlessly mounts full HUD.
+    {
+        Release();
+        mockNetwork = true;
+        Begin();
+        S().settings = Settings();
+        S().settings.Set(Enabled, 1);
+        S().settings.Set(FadeIn, 0);
+        SyncHooks();
+        const int readsBeforeNet = sheetReads;
+        mockTime = 2000;
+        Update();
+        Check(S().ready && S().builtNetworkOnly, "P1-05: network mode mounts pruned network-only HUD");
+        Check(sheetReads == readsBeforeNet, "P1-05: network mode decodes zero reticle sheets");
+        Check(mounted.find("CreateControl(\"OwnLeft\"") == std::string::npos &&
+              mounted.find("CreateControl(\"Ret0\"") == std::string::npos &&
+              mounted.find("CreateControl(\"W") == std::string::npos &&
+              mounted.find("CreateControl(\"K0\"") != std::string::npos &&
+              mounted.find("CreateControl(\"K1\"") == std::string::npos,
+              "P1-05: network-only mounted CFG omits Own/Ret/W/K1+ controls");
+        // Hostile human kills local player in network mode: renders K0 + V* + Death cleanly.
+        units[1] = Unit{}; units[1].odf = "ivscout"; units[1].human = true; units[1].person = true; units[1].name = "Owner"; units[1].team = 1;
+        units[2] = Unit{}; units[2].odf = "ivtank"; units[2].human = true; units[2].name = "EnemyPlayer"; units[2].team = 6;
+        auto netDeath = Event(11001);
+        netDeath.time = mockTime;
+        netDeath.victim = {1, true, true, true, 1};
+        netDeath.killer = {2, true, false, false, 6};
+        netDeath.humanDeath = true;
+        combat::Publish(netDeath, 1, 2);
+        mockTime += 0.1;
+        Update();
+        Check(active.count("VrvKillfeed.R0P3.K0") && active.count("VrvKillfeed.R0P3.Death") &&
+              active.count("VrvKillfeed.R0P3.V" + std::to_string(CanonicalIconControl(S().icons, 2, static_cast<size_t>(S().queue.rows[0].victim.craftIcon)))),
+              "P1-05: network hostile death renders K0, canonical victim icon, and Death skull cleanly");
+        // Preview inside network mode upgrades to full HUD with reticles & OwnLeft, then returns when cleared.
+        S().section = 6;
+        auto pRows = PanelRows();
+        int previewIdx = -1, clearIdx = -1;
+        for (size_t i = 0; i < pRows.size(); ++i) {
+            if (pRows[i].action == "preview") previewIdx = static_cast<int>(i);
+            if (pRows[i].action == "clear") clearIdx = static_cast<int>(i);
+        }
+        Action(previewIdx, 1);
+        mockTime += 0.1;
+        Update();
+        Check(!S().builtNetworkOnly && active.count("VrvKillfeed.R0P3.OwnLeft") && active.count("VrvKillfeed.R0P3.Ret0"),
+              "P1-05: Preview in network mode mounts full HUD with OwnLeft and Reticle");
+        Action(clearIdx, 1);
+        mockTime += 0.1;
+        Update();
+        Check(S().builtNetworkOnly, "P1-05: clearing Preview in network mode returns to pruned network HUD");
+        mockNetwork = false;
+        Release();
+    }
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();
     Check(fs::equivalent(resolvedProfile.parent_path(),fs::temp_directory_path())&&!fs::is_symlink(resolvedProfile)&&resolvedProfile.filename().wstring().find(L"VRV-killfeed-host-")==0,"cleanup remains in allocated test root");fs::remove_all(resolvedProfile);
     std::printf("PASS: %d production Killfeed host checks\n",checks);

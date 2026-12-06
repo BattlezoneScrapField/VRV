@@ -1,0 +1,62 @@
+DIAG|                 vid:314  |04:00:10|1563   |Display changed to 1920x1080 (Windowed)
+DIAG|                 vid:436  |04:00:11|1610   |Display changed to 1920x1080 (Windowed)
+DIAG|                dxut:1426 |04:00:11|1611   |Restricting Window to resolution of \\.\DISPLAY2 (0-0): 1920x1080
+DIAG|                 vid:436  |04:00:11|1655   |Display changed to 1914x1055 (Windowed)
+DIAG|                 vid:436  |04:00:11|1658   |Display changed to 1914x1055 (Windowed)
+DIAG|                 vid:436  |04:00:11|1661   |Display changed to 1914x1055 (Windowed)
+DIAG|                 vid:436  |04:00:11|1664   |Display changed to 1914x1055 (Windowed)
+DIAG|            maininit:398  |04:00:11|1665   |Active Resolution NVIDIA GeForce RTX 3060 \\.\DISPLAY2 1914 * 1055    (1.814) - 0/0   MSAA 1
+DIAG|            runcodes:171  |04:00:12|3109   |[Main] Entering run code [SHELL]
+DIAG|            runcodes:171  |04:00:15|6108   |[Main] Entering run code [INIT]
+DIAG|             vidrend:718  |04:00:17|7813   |Program took 1149ms for 1.0f render cycle
+DIAG|                 vid:436  |04:00:24|14925  |Display changed to 1914x1055 (Windowed)
+DIAG|             vidrend:718  |04:00:24|15047  |Program took 6979ms for 1.0f render cycle
+DIAG|        loadsavegame:421  |04:00:24|15291  |Loaded from file vrv_prepare.bzn
+DIAG|            runcodes:171  |04:00:24|15300  |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:00:24|15305  |[Main] Entering run code [MISSION]
+DIAG|            runcodes:171  |04:00:24|15367  |[Mission] Entering run code [RUN]
+DIAG|            runcodes:171  |04:00:24|15541  |[Mission] Entering run code [ABORT]
+DIAG|            runcodes:171  |04:00:25|15761  |[Main] Entering run code [CLEANUP]
+DIAG|            runcodes:171  |04:00:25|15975  |[Main] Entering run code [SHELL]
+DIAG|             vidrend:718  |04:00:25|16405  |Program took 1356ms for 1.0f render cycle
+DIAG|                 vid:436  |04:00:45|36020  |Display changed to 1914x1055 (Windowed)
+DIAG|             vidrend:718  |04:00:45|36062  |Program took 2327ms for 1.0f render cycle
+DIAG|             vidrend:718  |04:00:47|38025  |Program took 1128ms for 1.0f render cycle
+DIAG|            runcodes:171  |04:00:57|47670  |[Main] Entering run code [INIT]
+DIAG|             vidrend:718  |04:00:58|49291  |Program took 1228ms for 1.0f render cycle
+DIAG|             vidrend:718  |04:00:59|50512  |Program took 894ms for 1.0f render cycle
+DIAG|                 vid:436  |04:01:11|62173  |Display changed to 1914x1055 (Windowed)
+DIAG|             vidrend:718  |04:01:11|62236  |Program took 10743ms for 1.0f render cycle
+DIAG|                 vid:436  |04:01:27|77755  |Display changed to 1914x1055 (Windowed)
+DIAG|             vidrend:718  |04:01:27|77909  |Program took 15672ms for 1.0f render cycle
+DIAG|        loadsavegame:421  |04:01:27|78176  |Loaded from file Wireless.bzn
+DIAG|            runcodes:171  |04:01:27|78186  |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:01:27|78191  |[Main] Entering run code [MISSION]
+DIAG|            runcodes:171  |04:01:27|78228  |[Mission] Entering run code [RUN]
+DIAG|             vidrend:718  |04:01:31|81798  |Program took 3889ms for 1.0f render cycle
+DIAG|             vidrend:718  |04:01:33|83966  |Program took 1054ms for 1.0f render cycle
+DIAG|             vidrend:718  |04:01:33|84238  |Program took 1385ms for 1.0f render cycle
+DIAG|             vidrend:718  |04:01:37|87668  |Program took 1129ms for 1.0f render cycle
+DIAG|            runcodes:171  |04:01:57|107936 |[Mission] Entering run code [ESCAPE]
+DIAG|            runcodes:171  |04:01:57|107980 |[View] Entering run code [PauseScreen]
+DIAG|            runcodes:171  |04:02:19|129930 |[Mission] Entering run code [RUN]
+DIAG|            runcodes:171  |04:02:19|129996 |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:02:28|138785 |[Mission] Entering run code [ESCAPE]
+DIAG|            runcodes:171  |04:02:28|138793 |[View] Entering run code [PauseScreen]
+DIAG|            runcodes:171  |04:02:32|142829 |[Mission] Entering run code [RUN]
+DIAG|            runcodes:171  |04:02:32|142885 |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:02:34|144908 |[Mission] Entering run code [ESCAPE]
+DIAG|            runcodes:171  |04:02:34|144918 |[View] Entering run code [PauseScreen]
+DIAG|            runcodes:171  |04:03:24|195248 |[Mission] Entering run code [RUN]
+DIAG|            runcodes:171  |04:03:24|195339 |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:03:46|217041 |[Mission] Entering run code [ESCAPE]
+DIAG|            runcodes:171  |04:03:46|217049 |[View] Entering run code [PauseScreen]
+DIAG|            runcodes:171  |04:03:52|223085 |[Mission] Entering run code [RUN]
+DIAG|            runcodes:171  |04:03:52|223172 |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:03:57|228425 |[Mission] Entering run code [ESCAPE]
+DIAG|            runcodes:171  |04:03:57|228435 |[View] Entering run code [PauseScreen]
+DIAG|            runcodes:171  |04:04:16|246842 |[Mission] Entering run code [RUN]
+DIAG|            runcodes:171  |04:04:16|246928 |[View] Entering run code [COCKPIT]
+DIAG|            runcodes:171  |04:05:01|292005 |[Mission] Entering run code [ESCAPE]
+DIAG|            runcodes:171  |04:05:01|292011 |[View] Entering run code [PauseScreen]
+DIAG|            runcodes:171  |04:08:26|496859 |[Main] Entering run code [QUIT]

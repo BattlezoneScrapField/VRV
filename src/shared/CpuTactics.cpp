@@ -7,6 +7,7 @@
 #include "PocketService.h"
 #include "CombatEvents.h"
 #include "RetreatBoost.h"
+#include "WorldObjectIndex.h"
 
 #include <AiCmds.h>
 
@@ -267,12 +268,11 @@ void CpuTactics::Scan(void)
 	m_MinZ = minZ + 50.0f;
 	m_MaxZ = maxZ - 50.0f;
 
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	std::vector<Handle> handles(count + 1);
+	static std::vector<Handle> handles;
 	m_NumThings = 0;
-	if((count == 0) || !GetAllGameObjectHandles(count, handles.data()))
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return;
+	const size_t count = handles.size();
 	if((int)count > m_MaxThings)
 	{
 		delete[] m_Things;

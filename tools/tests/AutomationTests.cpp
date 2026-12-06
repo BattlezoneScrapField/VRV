@@ -1,3 +1,4 @@
+#include "WorldObjectIndex.h"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>

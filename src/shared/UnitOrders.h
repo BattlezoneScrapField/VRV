@@ -603,6 +603,8 @@ private:
 	// script (the game's -startedit behaviour, T-765 follow-up).
 	int m_EditorAutoOpen = 0;
 	bool m_EditorAutoRetried = false;
+	bool m_EditorUiSynced = false;
+	bool m_EditorUiWasOpen = false;
 	void EditorKey(void);
 	int m_AutoTarget;
 	int m_AutoTargetSeen;

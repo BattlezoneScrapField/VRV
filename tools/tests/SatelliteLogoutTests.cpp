@@ -44,7 +44,9 @@ struct RuntimeHostState {
     int lastFpsView[4]={1,1,1,1},overlayCount=0;InputOwner owner=OWNER_UNFOCUSED;
     std::vector<vrv::formation::Slot> formationPlaces;
     std::vector<std::pair<int,int>> orderCues,poolOrders;
-    unsigned routeGeneration=0;
+    unsigned routeGeneration=1;
+    int routeWorld=-1;
+    struct { void Reset(){} } routeClock;
 };
 static RuntimeHostState& Host(){static RuntimeHostState host;return host;}
 #define GetModuleHandleW FixtureModule

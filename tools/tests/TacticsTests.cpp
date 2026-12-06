@@ -1,4 +1,5 @@
 // World fixture for src/shared/CpuTactics.cpp (tools/Test-Tactics.ps1).
+#include "WorldObjectIndex.h"
 #include <vector>
 #include <string>
 #include <map>

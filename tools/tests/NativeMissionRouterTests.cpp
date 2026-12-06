@@ -1,4 +1,5 @@
 #include "NativeMissionRouter.h"
+#include "../../src/shared/FrameAttribution.h"
 #include "dll_base_impl.inc"
 #include "../../src/shared/CombatEvents.h"
 #include <iostream>
@@ -98,13 +99,16 @@ inline void NoteBoarding(Handle) {}
 // ChecksumTraceTests executes the opt-in observer; keep routing isolated
 // from its process-memory hooks while extracting the actual exported Load.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
-namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void RemoveHooks() {} inline void NotifyUnitRemoved(unsigned long) {} } }
+namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void RemoveHooks() {} inline void NotifyUnitRemoved(unsigned long) {} inline void InvalidateRouteCache() {} inline void InvalidateRouteRegion(float, float, float, bool=false) {} } }
+namespace vrv { namespace worldindex { inline void Arm(bool) {} inline void SetActiveWorld(int) {} inline void BeginTurn(int) {} inline void OnObjectAdded(int) {} inline void OnObjectDeleted(int) {} inline void InvalidateAll() {} } }
 // T-645: the Satellite minimap hooks follow the Satellite RTS hooks.
 namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
 namespace vrv { namespace defaults { inline bool Apply() { return false; } } }
 // DoubleStatsTests executes the multiplier and authoritative-world guard.
 namespace vrv { namespace doublestats { inline void Reset() {} } }
 static void VrvLog(const char*, ...) {}
+static void VrvLogSetAsync(bool) {}
+static void LogModuleProvenance() {}
 // The mission start timing only writes VRV.log; Load must still bracket the
 // whole load with it.
 typedef unsigned long long ULONGLONG;

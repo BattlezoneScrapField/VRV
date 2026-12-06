@@ -1,4 +1,5 @@
 #include "HuntTactics.h"
+#include "WorldObjectIndex.h"
 #include "HostPolicy.h"
 #include "UnitDefense.h"
 #include "HealAll.h"
@@ -261,9 +262,10 @@ static bool TargetKeyLess(const Vector &a,int aTeam,int aBase,const char *aClass
 }
 void HuntTactics::Collect(std::vector<Target> &Targets,bool Buildings) const
 {
-	Targets.clear(); size_t count=0; GetAllGameObjectHandles(count,NULL);
-	std::vector<Handle> objects(count);
-	if(!count || !GetAllGameObjectHandles(count,objects.data())) return;
+	Targets.clear();
+	std::vector<Handle> objects;
+	if(!vrv::worldindex::CopyHandles(objects, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return;
+	const size_t count = objects.size();
 	for(size_t i=0;i<count;++i)
 	{
 		const Handle h=objects[i]; if(!h || !IsAround(h) || !IsAlive2(h) || GetTeamNum(h)<=0) continue;

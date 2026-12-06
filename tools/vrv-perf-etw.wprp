@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P0-09: Windows Performance Recorder (WPR) profile for VRV / BZCC 2.0.185 live attribution.
+     Captures CPU sampling with call stacks, context switches / thread readiness,
+     File I/O (VFS & disk stalls), and DXGI / DxgKrnl GPU engine scheduling queues
+     so WPA can separate Native AI, Native Simulation, Native Physics, Native Rendering,
+     DXGI Present CPU wait, true GPU execution, and VFS/FileIO without patching engine code.
+     Usage (elevated PowerShell):
+       wpr -start vrv\tools\vrv-perf-etw.wprp!VrvPerfAttribution -filemode
+       ... run isolated mission (White as Snow / Chilli) ...
+       wpr -stop build\performance\vrv-attribution.etl
+     Analyze in Windows Performance Analyzer (wpa.exe) with symbols for VRV DLLs and
+     battlezone2.exe RVA map (vrv/docs/engine/SYMBOL-INDEX.md). -->
+<WindowsPerformanceRecorder Version="1.0" Author="VRV Performance Audit III" Copyright="VRV" Company="VRV">
+  <Profiles>
+    <SystemCollector Id="SystemCollector_VrvPerf" Name="NT Kernel Logger">
+      <BufferSize Value="1024" />
+      <Buffers Value="64" PercentageOfTotalMemory="true" MaximumBufferSpace="256" />
+    </SystemCollector>
+
+    <EventCollector Id="EventCollector_VrvDxgi" Name="VRV DXGI and DxgKrnl Collector">
+      <BufferSize Value="1024" />
+      <Buffers Value="64" />
+    </EventCollector>
+
+    <SystemProvider Id="SystemProvider_VrvPerf">
+      <Keywords>
+        <Keyword Value="CpuConfig" />
+        <Keyword Value="Loader" />
+        <Keyword Value="ProcessThread" />
+        <Keyword Value="SampledProfile" />
+        <Keyword Value="CSwitch" />
+        <Keyword Value="ReadyThread" />
+        <Keyword Value="FileIO" />
+        <Keyword Value="FileIOInit" />
+        <Keyword Value="DiskIO" />
+      </Keywords>
+      <Stacks>
+        <Stack Value="SampledProfile" />
+        <Stack Value="CSwitch" />
+        <Stack Value="ReadyThread" />
+        <Stack Value="FileCreate" />
+        <Stack Value="FileRead" />
+        <Stack Value="FileWrite" />
+      </Stacks>
+    </SystemProvider>
+
+    <EventProvider Id="EventProvider_DXGI" Name="CA11C036-0102-4A2D-A6AD-F03CFED5D3C9" Level="5">
+      <CaptureStateOnSave>
+        <Keyword Value="0xFFFFFFFF" />
+      </CaptureStateOnSave>
+    </EventProvider>
+
+    <EventProvider Id="EventProvider_D3D11" Name="DB6F6DDB-AC77-4E88-8253-819DF9BBF140" Level="5" />
+
+    <EventProvider Id="EventProvider_DxgKrnl" Name="802EC45A-1E99-4B83-9920-87C98277BA9D" Level="5">
+      <Keywords>
+        <Keyword Value="0x000000000000003F" />
+      </Keywords>
+    </EventProvider>
+
+    <Profile Id="VrvPerfAttribution.Verbose.File" Name="VrvPerfAttribution"
+             Description="VRV + BZCC 2.0.185 CPU sampling, FileIO, DXGI Present and DxgKrnl GPU attribution"
+             LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <SystemCollectorId Value="SystemCollector_VrvPerf">
+          <SystemProviderId Value="SystemProvider_VrvPerf" />
+        </SystemCollectorId>
+        <EventCollectorId Value="EventCollector_VrvDxgi">
+          <EventProviders>
+            <EventProviderId Value="EventProvider_DXGI" />
+            <EventProviderId Value="EventProvider_D3D11" />
+            <EventProviderId Value="EventProvider_DxgKrnl" />
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+  </Profiles>
+</WindowsPerformanceRecorder>

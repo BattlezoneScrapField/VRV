@@ -327,6 +327,12 @@ int main(int argc, char** argv) {
         };
         Check(matches(0x2c2c09, nativeSampler, sizeof(nativeSampler)),
               "native FlushStates root-cause bytes confirmed in public185 capture");
+        // Confirm MapRadar_Draw (0x1a7f4d) pushes [0x128a0d4] and MapRadar_Init (0x1aa7fa) stores [0x128a0d4].
+        const unsigned char mapRadarDrawPush[] = { 0xff, 0x35, 0xd4, 0xa0, 0x28, 0x01, 0x8b, 0xce };
+        const unsigned char mapRadarInitStore[] = { 0xa3, 0xd4, 0xa0, 0x28, 0x01, 0x85, 0xc0 };
+        Check(matches(0x1a7f4d, mapRadarDrawPush, sizeof(mapRadarDrawPush)) &&
+              matches(0x1aa7fa, mapRadarInitStore, sizeof(mapRadarInitStore)),
+              "MapRadar global Bitmap* slot (0x4aa0d4) confirmed in public185 capture");
     }
 
     // Pure name classifier checks.
@@ -336,6 +342,15 @@ int main(int argc, char** argv) {
     Check(!IsReticleName("ir_cannon.TGA"), "rejects longer prefix collision");
     Check(!IsReticleName("square.1"), "rejects non-reticle sprite");
     Check(!IsReticleName(""), "rejects empty sprite name");
+    Check(IsSharpSpriteName("colorize.tga"), "matches radar colorize sheet");
+    Check(IsSharpSpriteName("COLORIZE_X2_0.DDS"), "matches scaled colorize sheet");
+    Check(IsSharpSpriteName("bzone.tga"), "matches bzone bitmap text sprite sheet");
+    Check(IsSharpSpriteName("blnkspot.tga"), "matches blnkspot HUD sprite sheet");
+    Check(IsSharpSpriteName("sight.tga"), "matches sight HUD sprite sheet");
+    Check(!IsSharpSpriteName("colorized.tga"), "rejects colorize prefix collision");
+    Check(!IsSharpSpriteName("smoke.tga"), "rejects 3D world particle smoke sprite");
+    Check(!IsSharpSpriteName("flame.tga"), "rejects 3D world particle flame sprite");
+    Check(!IsSharpSpriteName("square.1"), "rejects non-sharp sprite");
 
     auto* image = static_cast<unsigned char*>(
         VirtualAlloc(nullptr, vrv::messages::EngineImageSize, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
@@ -377,15 +392,30 @@ int main(int argc, char** argv) {
     *reinterpret_cast<ID3D11DeviceContext**>(image + ContextRva) = &context;
     *reinterpret_cast<ID3D11SamplerState**>(image + SamplerCacheRva) = &linearSampler;
 
-    // Populate sprite_tab (0xa8b5ed0) and sprite_names (0xa8c9ed0) with all 10 reticles + 2 non-reticles.
+    // Populate sprite_tab (0xa8b5ed0) and sprite_names (0xa8c9ed0) with all 10 reticles,
+    // 2 non-sharp sprites, plus radar colorize.tga and bzone.tga.
     unsigned char fakeReticleBmps[vrv::crosshair::kRETICLE_COUNT][16] = {};
     unsigned char fakeOtherBmp[16] = {};
     unsigned char fakeCursorBmp[16] = {};
     unsigned char fakeCursorObj[0x40] = {};
+    unsigned char fakeColorizeBmp[16] = {};
+    unsigned char fakeColorizeX2Bmp[16] = {};
+    unsigned char fakeColorizeX3Bmp[16] = {};
+    unsigned char fakeBzoneBmp[16] = {};
+    unsigned char fakeFont0Bmp[16] = {};
+    unsigned char fakeFont0ReloadedBmp[16] = {};
+    unsigned char fakeFont1Bmp[16] = {};
+    unsigned char fakeFont1SwappedBmp[16] = {};
+    unsigned char fakeLoadbarFontBmp[16] = {};
+    unsigned char fakeMapRadarBmp[16] = {};
+    unsigned char fakeMapRadarReloadedBmp[16] = {};
     *reinterpret_cast<void**>(fakeCursorObj + kCursorBitmapOffset) = fakeCursorBmp;
     *reinterpret_cast<void**>(image + CurCursorRva) = fakeCursorObj;
+    *reinterpret_cast<void**>(image + MapRadarBmpRva) = fakeMapRadarBmp;
 
-    const int spriteCount = vrv::crosshair::kRETICLE_COUNT + 2;
+    const int colorizeSpriteIdx = vrv::crosshair::kRETICLE_COUNT + 2;
+    const int bzoneSpriteIdx = vrv::crosshair::kRETICLE_COUNT + 3;
+    const int spriteCount = vrv::crosshair::kRETICLE_COUNT + 4;
     *reinterpret_cast<int*>(image + SpriteCountRva) = spriteCount;
     for(int r = 0; r < vrv::crosshair::kRETICLE_COUNT; ++r) {
         *reinterpret_cast<void**>(image + SpriteTabRva + r * kSpriteStride) = fakeReticleBmps[r];
@@ -397,6 +427,31 @@ int main(int argc, char** argv) {
     memcpy(image + SpriteNamesRva + vrv::crosshair::kRETICLE_COUNT * kSpriteNameStride, "square.1", 9);
     *reinterpret_cast<void**>(image + SpriteTabRva + (vrv::crosshair::kRETICLE_COUNT + 1) * kSpriteStride) = fakeOtherBmp;
     memcpy(image + SpriteNamesRva + (vrv::crosshair::kRETICLE_COUNT + 1) * kSpriteNameStride, "hud_icon.TGA", 13);
+    *reinterpret_cast<void**>(image + SpriteTabRva + colorizeSpriteIdx * kSpriteStride) = fakeColorizeBmp;
+    memcpy(image + SpriteNamesRva + colorizeSpriteIdx * kSpriteNameStride, "colorize.tga", 13);
+    *reinterpret_cast<void**>(image + SpriteTabRva + bzoneSpriteIdx * kSpriteStride) = fakeBzoneBmp;
+    memcpy(image + SpriteNamesRva + bzoneSpriteIdx * kSpriteNameStride, "bzone.tga", 10);
+
+    // Populate synthetic engine font trees (0xa861870, 0xa861868), loadbar font (0x4aa0b8),
+    // and global Bitmap BST (0x4786b8 / 0x4786bc) with IFace colorize_x2_0.
+    struct FakeNode { unsigned hash; void* value; FakeNode* left; FakeNode* right; unsigned pad; };
+    std::vector<unsigned char> fakeFontWrap0(kFontObjectOffset + kFontBitmapOffset + 4, 0);
+    std::vector<unsigned char> fakeFontWrap1(kFontObjectOffset + kFontBitmapOffset + 4, 0);
+    std::vector<unsigned char> fakeLoadbarFont(kFontBitmapOffset + 4, 0);
+    *reinterpret_cast<void**>(&fakeFontWrap0[kFontObjectOffset + kFontBitmapOffset]) = fakeFont0Bmp;
+    *reinterpret_cast<void**>(&fakeFontWrap1[kFontObjectOffset + kFontBitmapOffset]) = fakeFont1Bmp;
+    *reinterpret_cast<void**>(&fakeLoadbarFont[kFontBitmapOffset]) = fakeLoadbarFontBmp;
+    FakeNode fontNode0 = { 0x06c5a76fu, fakeFontWrap0.data(), nullptr, nullptr, 0 };
+    FakeNode fontNode1 = { 0xfccb00d0u, fakeFontWrap1.data(), nullptr, nullptr, 0 };
+    *reinterpret_cast<void**>(image + FontTree0Rva) = &fontNode0;
+    *reinterpret_cast<void**>(image + FontTree1Rva) = &fontNode1;
+    *reinterpret_cast<void**>(image + LoadbarFontRva) = fakeLoadbarFont.data();
+
+    // Global Bitmap BST: root = colorize_x2_0 (0x21E23ED5), later insert colorize_x3_0 (0x203A9252 < root -> left).
+    FakeNode bmpNodeX3 = { 0x203A9252u, fakeColorizeX3Bmp, nullptr, nullptr, 0 };
+    FakeNode bmpNodeX2 = { 0x21E23ED5u, fakeColorizeX2Bmp, nullptr, nullptr, 0 };
+    *reinterpret_cast<void**>(image + BitmapTreeRootRva) = &bmpNodeX2;
+    *reinterpret_cast<int*>(image + BitmapTreeCountRva) = 1;
 
     auto makeItem = [](void* bmp, unsigned char texCount = 1, int srvSlot = -1) {
         std::vector<unsigned char> item(0x140, 0);
@@ -561,7 +616,91 @@ int main(int argc, char** argv) {
               "clipped subpixel reticle span stays >= 1px");
     }
 
-    // 9. Sprite table reload swaps Bitmap* -> cache refreshes automatically.
+    // 9. Radar/HUD sprites (colorize, bzone), IFace colorize_x*, and engine UI fonts bind POINT + snap quads.
+    {
+        auto colorizeItem = makeItem(fakeColorizeBmp);
+        auto bzoneItem = makeItem(fakeBzoneBmp);
+        auto colorizeX2Item = makeItem(fakeColorizeX2Bmp);
+        auto font0Item = makeItem(fakeFont0Bmp);
+        auto font1Item = makeItem(fakeFont1Bmp);
+        auto loadbarFontItem = makeItem(fakeLoadbarFontBmp);
+
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world material stays linear before radar/font checks");
+        runDraw(colorizeItem);
+        checkBoundPoint("radar colorize sprite binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world material restores linear after colorize");
+        runDraw(bzoneItem);
+        checkBoundPoint("bzone bitmap text sprite binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(colorizeX2Item);
+        checkBoundPoint("IFace scaled colorize_x2_0 sheet binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(font0Item);
+        checkBoundPoint("engine Font tree 0 atlas binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(font1Item);
+        checkBoundPoint("engine Font tree 1 atlas binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(loadbarFontItem);
+        checkBoundPoint("loadbar Font atlas binds POINT/CLAMP/MaxLOD=0 sampler");
+
+        // Radar circlenum.4 (7x7 at 2x = 14x14) and bzone char quads snap to exact integer pixels.
+        float x0, y0, x1, y1;
+        runSnap(colorizeSpriteIdx, 142.37f, 219.63f, 156.37f, 233.63f, x0, y0, x1, y1);
+        Check(x0 == 142.0f && y0 == 220.0f && x1 == 156.0f && y1 == 234.0f,
+              "radar colorize blip quad snaps to exact integer pixels");
+        runSnap(bzoneSpriteIdx, 80.42f, 44.58f, 88.42f, 52.58f, x0, y0, x1, y1);
+        Check(x0 == 80.0f && y0 == 45.0f && x1 == 88.0f && y1 == 53.0f,
+              "bzone sprite text quad snaps to exact integer pixels");
+
+        // Late IFace load of colorize_x3_0 updates BitmapTreeCount -> refreshed automatically.
+        bmpNodeX2.left = &bmpNodeX3;
+        *reinterpret_cast<int*>(image + BitmapTreeCountRva) = 2;
+        auto colorizeX3Item = makeItem(fakeColorizeX3Bmp);
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "linear restored after BitmapTreeCount update");
+        runDraw(colorizeX3Item);
+        checkBoundPoint("late-loaded IFace colorize_x3_0 recognized automatically");
+
+        // In-place Alt+Enter / resize font reload swaps Font tree 0 Bitmap* -> refreshed automatically.
+        *reinterpret_cast<void**>(&fakeFontWrap0[kFontObjectOffset + kFontBitmapOffset]) = fakeFont0ReloadedBmp;
+        auto font0ReloadedItem = makeItem(fakeFont0ReloadedBmp);
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "linear restored before font reload check");
+        runDraw(font0ReloadedItem);
+        checkBoundPoint("reloaded Font tree 0 atlas recognized automatically");
+
+        // Single-role live FontTool swap on Tree 1 + InvalidateCache() -> refreshed on next draw.
+        *reinterpret_cast<void**>(&fakeFontWrap1[kFontObjectOffset + kFontBitmapOffset]) = fakeFont1SwappedBmp;
+        adapter.InvalidateCache();
+        auto font1SwappedItem = makeItem(fakeFont1SwappedBmp);
+        runDraw(font1SwappedItem);
+        checkBoundPoint("FontTool live-swapped Font tree 1 atlas recognized after InvalidateCache");
+
+        // MapRadar terrain bitmap (*(image + 0x4aa0d4)) binds POINT/CLAMP/MaxLOD=0 on fast path,
+        // restores linear for world materials, tracks mid-mission MapRadar_Init recreation immediately
+        // with zero VirtualQuery calls, and stays safe when cleared to null.
+        auto mapRadarItem = makeItem(fakeMapRadarBmp);
+        auto mapRadarReloadedItem = makeItem(fakeMapRadarReloadedBmp);
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world material stays linear before MapRadar check");
+        const unsigned mapRadarQueriesBefore = materialMemoryQueries;
+        runDraw(mapRadarItem);
+        checkBoundPoint("MapRadar terrain bitmap binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world material restores linear after MapRadar");
+        *reinterpret_cast<void**>(image + MapRadarBmpRva) = fakeMapRadarReloadedBmp;
+        runDraw(mapRadarItem);
+        Check(context.boundSlot0 == &linearSampler, "replaced MapRadar bitmap no longer matches after recreation");
+        runDraw(mapRadarReloadedItem);
+        checkBoundPoint("recreated MapRadar terrain bitmap binds POINT/CLAMP/MaxLOD=0 immediately");
+        Check(materialMemoryQueries == mapRadarQueriesBefore,
+              "MapRadar fast-path matching issues zero VirtualQuery calls");
+        *reinterpret_cast<void**>(image + MapRadarBmpRva) = nullptr;
+        runDraw(mapRadarReloadedItem);
+        Check(context.boundSlot0 == &linearSampler, "cleared MapRadar global restores linear safely");
+        *reinterpret_cast<void**>(image + MapRadarBmpRva) = fakeMapRadarBmp;
+    }
+
+    // 10. Sprite table reload swaps Bitmap* -> cache refreshes automatically.
     unsigned char reloadedBmp[16] = {};
     *reinterpret_cast<void**>(image + SpriteTabRva + 0 * kSpriteStride) = reloadedBmp;
     auto reloadedItem = makeItem(reloadedBmp);
@@ -570,7 +709,7 @@ int main(int argc, char** argv) {
     runDraw(reloadedItem);
     checkBoundPoint("reloaded reticle bitmap recognized automatically");
 
-    // 10. Clean Remove restores slot 0 sampler, releases COM sampler, and restores original bytes.
+    // 11. Clean Remove restores slot 0 sampler, releases COM sampler, and restores original bytes.
     Check(adapter.Remove(), "remove crosshair sharp adapter");
     Check(context.boundSlot0 == &linearSampler, "Remove restores slot-0 linear sampler");
     Check(device2.created[0].refs == 0, "Remove releases cached POINT sampler");

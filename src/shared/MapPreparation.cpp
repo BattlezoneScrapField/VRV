@@ -19,6 +19,7 @@
 #include "RuntimeSession.h"
 #include "SceneSaveAssets.h"
 #include "VrvLog.h"
+#include "BuildProvenance.h"
 #include "AutoStart.h"
 #include "GuideLinks.h"
 #include "PlayRoll.h"
@@ -705,6 +706,12 @@ void DLLAPI Setup() {
         HMODULE module=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             reinterpret_cast<LPCWSTR>(&moduleAnchor),&module)) throw std::runtime_error("map preparation module identity unavailable");
+        {
+            const auto rep = vrv::provenance::VerifyLoadedModule(module);
+            const auto banner = vrv::provenance::FormatProvenanceBanner(
+                rep, VRV_VERSION_STR, VRV_BUILD_ID_STR, VRV_GIT_REV_STR, VRV_BUILD_CONFIG_STR, VRV_BUILD_ARCH_STR);
+            VrvLog("%s", banner.c_str());
+        }
         const auto executable=ModulePath(nullptr);
         const auto profile=std::filesystem::path(vrv::profile::Folder());
         if(profile.empty()) throw std::runtime_error("map preparation profile unavailable");

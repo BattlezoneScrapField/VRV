@@ -15,9 +15,10 @@ try {
     # The call: after the death effects, before the weapon effects (which then leave BZ2's files alone).
     $boot=[IO.File]::ReadAllText((Join-Path $shared 'WorkshopBootstrap.cpp'))
     Assert ($boot -match '#include "Bz2ClassicHost\.h"') 'WorkshopBootstrap includes Bz2ClassicHost.h'
-    $call=$boot.IndexOf('vrv::bz2classic::Project(sourceOdfs,projected)')
+    $call=$boot.IndexOf('vrv::bz2classic::Project(sourceOdfs,projected')
     Assert ($call -gt 0) 'a mission start projects BZ2 Effects over the game''s ODFs'
     Assert ($call -gt $boot.IndexOf('ProjectDeathFx(') -and $call -lt $boot.IndexOf('vrv::runtime::weaponfx::ProjectWeaponFx(')) 'BZ2 Effects come before the weapon effects'
+    Assert ($boot -match 'ResolveActiveSource\(' -and $boot -notmatch 'C:\\\\Program Files \(x86\)\\\\Battlezone II') 'WorkshopBootstrap uses unified BZ2 resolver with no duplicated install discovery'
     $around=$boot.Substring([Math]::Max(0,$call-600),900)
     Assert ($around -match 'catch\(const std::exception& error\)') 'a BZ2 that cannot be read leaves the rest of the projection'
     # T-673: the weapon effects find BZ2's files by this mark and put the sparks over them.

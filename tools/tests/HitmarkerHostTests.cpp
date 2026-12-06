@@ -6,6 +6,7 @@
 #include "Untouchable.h"
 #include "LocalSoundPool.h"
 #include "ShieldCore.h"
+#include "PresentationDiskCache.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>

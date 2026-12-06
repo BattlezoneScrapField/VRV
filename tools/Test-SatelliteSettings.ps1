@@ -17,14 +17,14 @@ try {
     # T-937: the stock Satellite Nav Name box is a focused native ICEdit.
     # Older subjects have no such probe and their CaptureContext never calls it.
     if($source.Contains('bool FocusedEdit(')){$signatures=@('bool FocusedEdit(')+$signatures}
-    if($InputHost){$signatures=@('struct OverlayUnitPath {','struct RuntimeHostState {','RuntimeHostState &Host(')+$signatures+@(
+    if($InputHost){$signatures=@('struct OverlayUnitPath {','struct RuntimeHostState {','RuntimeHostState &Host(','bool IsSatelliteActive(')+$signatures+@(
         'std::uint32_t SamplePhysicalKeys(', 'void PushOrderRequest(', 'std::vector<Handle> AllObjects(',
         'int ReadSelectedUnits(', 'bool CursorOver3DWorld(', 'struct CursorHitCache {', 'CursorHitCache &LastCursorHit(',
         'void NoteCursorHit(', 'bool CachedCursorHit(', 'bool ReadCursorGroundOrTarget(',
         'void __cdecl OnBeforePlayerWasd(', 'void HandleSatelliteHotkeys(',
         'void __fastcall HookedSatelliteUpdate(', 'void __cdecl HookedCommandProcess(',
         'void AppendTerrainQuad(', 'void WaypointColor(', 'void __cdecl RenderWaypointOverlays(',
-        'bool EngineAiRoute(', 'void PublishOverlayState(', 'bool PopOrderRequest(', 'bool CommandPanelOpen(')}
+        'bool EngineAiRoute(', 'bool PathRefreshDue(', 'void PublishOverlayState(', 'bool PopOrderRequest(', 'bool CommandPanelOpen(')}
     # Older subjects lack the independent camera/UI gate. Keeping this optional
     # lets the identical input oracle execute their actual broken adapter.
     if($InputHost -and $source.Contains('bool CameraCursorOverUi(')){
@@ -49,20 +49,37 @@ try {
     $formationInput=$InputHost -and $source.Contains('struct OrderCue {')
     if($formationInput){
         $signatures=@('struct OrderCue {','struct NativeAiRoutes {','const NativeAiRoutes& NativeRoutes(')+$signatures
+        $at=[array]::IndexOf($signatures,'RuntimeHostState &Host(')
+        if($at -ge 0){$signatures=@($signatures[0..$at])+@('struct VisualRoutes {','VisualRoutes &VisualRouteWork(')+@($signatures[($at+1)..($signatures.Count-1)])}
         $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
         $signatures=@($signatures[0..($at-1)])+@('bool GroundLegPassable(')+@($signatures[$at..($signatures.Count-1)])
         # The Paths page's look and marker helpers are used by both the
         # renderer and the producer; extract them before the renderer.
         $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
-        $signatures=@($signatures[0..($at-1)])+@('struct PathLook {','PathLook ReadPathLook(','void ApplyColourPalette(','void PathColour(','void AppendTerrainMark(')+@($signatures[$at..($signatures.Count-1)])
+        $signatures=@($signatures[0..($at-1)])+@('struct PathLook {','PathLook ReadPathLook(')+@($signatures[$at..($signatures.Count-1)])
+        if($source.Contains('vrv::radarroutes::Settings ReadRadarSettings(')){
+            $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
+            $signatures=@($signatures[0..($at-1)])+@('vrv::radarroutes::Settings ReadRadarSettings(')+@($signatures[$at..($signatures.Count-1)])
+        }
+        if($source.Contains('struct RouteDemand {')){
+            $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
+            $signatures=@($signatures[0..($at-1)])+@('struct RouteDemand {')+@($signatures[$at..($signatures.Count-1)])
+        }
+        $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
+        $signatures=@($signatures[0..($at-1)])+@('void ApplyColourPalette(','void PathColour(','void AppendTerrainMark(')+@($signatures[$at..($signatures.Count-1)])
         if($source.Contains('float PathTerrainHeight(')){
             $at=[array]::IndexOf($signatures,'void AppendTerrainQuad(')
-            $signatures=@($signatures[0..($at-1)])+@('__declspec(noinline) float PathTerrainCell(','float PathTerrainHeight(')+@($signatures[$at..($signatures.Count-1)])
+            $extra=@('__declspec(noinline) float PathTerrainCell(')
+            if($source.Contains('TerrainCellCache &OverlayTerrainCells(')){$extra+=@('TerrainCellCache &OverlayTerrainCells(','RibbonGeometryCache &OverlayRibbonCache(','OverlayRenderStats &OverlayStats(')}
+            $extra+=@('float PathTerrainHeight(')
+            $signatures=@($signatures[0..($at-1)])+$extra+@($signatures[$at..($signatures.Count-1)])
         }
         if($source.Contains('bool UnitSelectedNow(')){
             $at=[array]::IndexOf($signatures,'void __cdecl RenderWaypointOverlays(')
             $signatures=@($signatures[0..($at-1)])+@('bool UnitSelectedNow(')+@($signatures[$at..($signatures.Count-1)])
         }
+        if($source.Contains('void InvalidateRouteCache(')){$signatures+=@('void InvalidateRouteCache(')}
+        if($source.Contains('void InvalidateRouteRegion(')){$signatures+=@('void InvalidateRouteRegion(')}
         $signatures+=@('void PublishPoolOrders(')
     }
     if($InputHost -and $source.Contains('struct NativeCameraScope {')){

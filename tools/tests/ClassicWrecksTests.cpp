@@ -99,7 +99,8 @@ namespace vrv { namespace objects { inline void Initialize() {} } }
 // The opt-in checksum hooks have their own executed ChecksumTraceTests.
 namespace vrv { namespace checksum { inline void Initialize(bool=false) {} } }
 // Satellite RTS hooks are tested in SatelliteRtsTests.
-namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } } }
+namespace vrv { namespace satrts { inline bool InstallHooks() { return true; } inline void InvalidateRouteCache() {} inline void InvalidateRouteRegion(float, float, float, bool=false) {} } }
+namespace vrv { namespace worldindex { inline void Arm(bool) {} inline void SetActiveWorld(int) {} inline void BeginTurn(int) {} inline void OnObjectAdded(int) {} inline void OnObjectDeleted(int) {} inline void InvalidateAll() {} } }
 namespace vrv { namespace satmap { inline void Install() {} inline void Remove() {} } }
 namespace vrv { namespace defaults { inline bool Apply() { return false; } } }
 // DoubleStatsTests executes the multiplier and load lifecycle separately.
@@ -257,6 +258,8 @@ static struct {
     ULONGLONG Enter(const char*) {return 1;}
     void Leave(const char*,ULONGLONG) {}
 } missionStart;
+void VrvLogSetAsync(bool) {}
+static void LogModuleProvenance() {}
 #include "wreck_impl.inc"
 #include "wreck_load.inc"
 #include "wreck_prediction.inc"

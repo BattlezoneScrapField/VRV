@@ -24,6 +24,7 @@
 #include "FontToolHost.h"
 #include "IFaceText.h"
 #include "ProfilePath.h"
+#include "PresentationDiskCache.h"
 #include "VrvLog.h"
 #include "VrvPreferences.h"
 #include "PlayNowMenu.h"
@@ -341,9 +342,41 @@ void WriteMenu(const State &s)
 		value[i] = Kept(s, i);
 		game[i] = GameOf(s, i);
 	}
-	const std::string text = vrv::uistyle::Project(MenuCfg(value, game, PresetOf(LookOf(s.mine))));
 	const fs::path path = fs::path(folder) / kMENU_FILE;
-	if(ReadAll(path) != text && !WriteAll(path, text)) VrvLog("Settings: could not write %ls", path.c_str());
+	// P0-05: Stamp-cached MenuCfg generation. If preferences, preset, extras and
+	// existing file size match our stamp, reuse the already-projected file bytes
+	// directly instead of rebuilding and re-projecting the 437-line CFG on Tick 1.
+	const int preset = PresetOf(LookOf(s.mine));
+	const std::string extrasTxt = ReadAll(ProfileFile(L"VRV-extras.txt"));
+	std::uint64_t sigHash = vrv::prescache::Fnv1a64(value, sizeof(value));
+	sigHash ^= vrv::prescache::Fnv1a64(game, sizeof(game)) * 0x9e3779b97f4a7c15ULL;
+	sigHash ^= vrv::prescache::Fnv1a64(extrasTxt.data(), extrasTxt.size()) * 0xbf58476d1ce4e5b9ULL;
+	const std::string stampKey = "VRV_MENU_STAMP_V1|" + std::to_string(preset) + "|" + std::to_string(sigHash) + "|";
+	const fs::path rtMenu = ProfileFile(L"Runtime");
+	const fs::path stampPath = rtMenu.empty() ? fs::path() : (rtMenu / L"vrv_menu_stamp.txt");
+	std::error_code szErr;
+	if(!stampPath.empty() && fs::is_regular_file(path, szErr))
+	{
+		const std::string expectedStamp = stampKey + std::to_string(fs::file_size(path, szErr));
+		if(ReadAll(stampPath) == expectedStamp)
+		{
+			const std::string existing = ReadAll(path);
+			if(!existing.empty())
+			{
+				vrv::playnow::RefreshSessions({ { kMENU_FILE, existing } });
+				return;
+			}
+		}
+	}
+	const std::string text = vrv::uistyle::Project(MenuCfg(value, game, preset));
+	const bool wroteOk = (ReadAll(path) == text) || WriteAll(path, text);
+	if(!wroteOk) VrvLog("Settings: could not write %ls", path.c_str());
+	else if(!stampPath.empty())
+	{
+		std::error_code dirErr;
+		fs::create_directories(stampPath.parent_path(), dirErr);
+		WriteAll(stampPath, stampKey + std::to_string(text.size()));
+	}
 	// The startup preparation mounted this name before addon could index the
 	// player's file. Keep those process-owned copies current too.
 	vrv::playnow::RefreshSessions({ { kMENU_FILE, text } });
@@ -633,16 +666,34 @@ void ApplyRadarColours(State &s, bool saveSprite)
 		if(error) s.radarError = "Radar sprite reset failed: could not remove VRV's override.";
 		return;
 	}
+	const std::string rawSource = RadarSpriteSource(s, radarRace);
+	const std::string radarStampKey = "VRV_RADAR_STAMP_V1|" +
+		std::to_string(RadarStyle(s.mine, true, radarRace)) + "|" +
+		std::to_string(tint.mode) + "," + std::to_string(tint.hue) + "," +
+		std::to_string(tint.saturation) + "," + std::to_string(tint.light) + "|" +
+		std::to_string(rawSource.size()) + ":" +
+		std::to_string(vrv::prescache::Fnv1a64(rawSource.data(), rawSource.size())) + "|";
+	const fs::path rtRadar = ProfileFile(L"Runtime");
+	const fs::path radarStampPath = rtRadar.empty() ? fs::path() : (rtRadar / L"vrv_radar_stamp.txt");
+	if(!radarStampPath.empty() && fs::is_regular_file(path, error)) {
+		const std::string expected = radarStampKey + std::to_string(fs::file_size(path, error));
+		if(ReadAll(radarStampPath) == expected) return;
+	}
 	crosshair::Picture picture;
-	if(!crosshair::DecodeDds(RadarSpriteSource(s, radarRace), picture)) {
+	if(!crosshair::DecodeDds(rawSource, picture)) {
 		s.radarError = "Radar sprite not saved: could not decode the original texture.";
 		VrvLog("Radar colours: could not decode the original radar sprite"); return;
 	}
 	crosshair::Colour(picture, tint);
 	const std::string bytes = crosshair::PictureDds(picture);
-	if(ReadAll(path) == bytes) return;
-	fs::create_directories(folder, error);
-	if(error || !WriteAll(path, bytes)) { s.radarError = "Radar sprite not saved: could not write the profile override."; VrvLog("Radar colours: could not write %ls", path.c_str()); }
+	if(ReadAll(path) != bytes) {
+		fs::create_directories(folder, error);
+		if(error || !WriteAll(path, bytes)) { s.radarError = "Radar sprite not saved: could not write the profile override."; VrvLog("Radar colours: could not write %ls", path.c_str()); return; }
+	}
+	if(!radarStampPath.empty()) {
+		fs::create_directories(radarStampPath.parent_path(), error);
+		WriteAll(radarStampPath, radarStampKey + std::to_string(bytes.size()));
+	}
 }
 void AdoptLegacyRadar(State &s)
 {

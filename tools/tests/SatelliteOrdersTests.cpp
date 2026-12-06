@@ -29,7 +29,7 @@ int checks=0,world=0,enemyReads=0;bool network=false;
 // the throttled branches of the pacer.
 namespace vrv { namespace motion { class Trace { public:
     static std::uint64_t Now() { static std::uint64_t t=0; return t+=50000; }
-}; }}
+}; enum class Phase { OverlayPublish }; class Scope { public: Scope(Phase,int,int){} }; }}
 bool IsNetworkOn(){return network;}int GetCurWorld(){return world;}int GetLocalPlayerTeamNumber(){return 1;}
 bool IsAround(int h){return units.count(h)!=0;}bool IsAlive2(int h){return IsAround(h)&&units.at(h).alive;}
 bool IsPlayer(int h){return IsAround(h)&&units.at(h).player;}
@@ -79,6 +79,12 @@ void NoteVrvGoto(int,Vec3){}
 void NoteFormationOrigin(Vec3){}
 bool FormationReachable(Vec3,Vec3,float){return true;}
 int PathRefreshDivisor(int TPS){return (std::max)(1,TPS/8);}
+bool PathRefreshDue(int,int,std::uint64_t nowUs){
+    // Mirrors the production default (Paths 8/s) with the fixture's clock.
+    static std::uint64_t last=0;
+    if(last!=0&&nowUs>=last&&nowUs-last<125000)return false;
+    last=nowUs;return true;
+}
 }}
 namespace vrv::marker {
 std::vector<Point> orderPulses;

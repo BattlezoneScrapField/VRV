@@ -1,0 +1,404 @@
+Public 2.0.185 event adapters: active
+Pilot flick input: active (64x turn headroom, native mouse gain)
+New-user defaults: ready
+Betty text filter: active (Betty HUD/chat text)
+Betty trigger filter: active (IA/MPI Off blocks Betty WAV events)
+Native wreck crash ownership: active
+Native chunk bounce: active, 55% of the hit speed, until it falls under the minimum
+Native world motion: active (Aces and wrecks in prediction worlds)
+Native group capacity: active (first visible group with room)
+Native production queue guard: active (unresolved queue cancelled instead of faulting)
+Control teardown guard: active (246 own items deleted, 0 kept, 0 of them NODELETE)
+Native command input: keyboard tactical routing installed
+Native command marker: active (pixel F-slot number)
+Capture host: native frame, source, item and presentation hooks installed
+Video capture: 1
+Video editing: camera=1 raw mouse=1 solo clock=1 HUD controls=1 reticle=1 map=1 cockpit=1 target=1 labels=1
+Third person views: active
+Engine exhaust: short plume active
+Tracked armament stabilization: active (SP + deterministic MPI)
+Combat visuals: animated skin surfaces active; direct terrain active
+Combat visuals: native drawing and impact observer active
+Native player group disconnect guard: active
+Native MPI order stream: active (engine history, world zero)
+SatelliteRTS: hooks installed (camera, command, WASD, native Logout); native view request ring ready
+Satellite minimap: hooks installed (WorldToMap, backdrop, terrain quad, map click)
+Map radar routes overlay: active
+Pilot falling physics: active (WASD descent slowdown decoupled)
+Laser rocket adapter: active
+Crosshair sharp sampler: active (POINT/CLAMP/MaxLOD=0 + integer reticle snap)
+Runtime boost: timer1ms=1 ecoQosOff=1(mask=0x5) procBoost=0 mmcss=1 threadBoost=1 execState=1
+Native combat/turret pilot-last targeting: active
+Native builder near-side approach: active
+Instant Action: these settings are remembered for the screen (vrv_instant_values.cfg): map Wireless.bzn (launch), difficulty 2, forces 0/0
+PLAY NOW next game (slot 1, 188 of 188 maps): seed 03XB-K6NC: vsrascent.bzn, Scion vs Cerberi, hard, standard bases, plans vsr_, aces flying, FFA 1 of 2 computers, teams
+Wreck: kinds made before VRV's files were mounted: ivscout wepool01 morock01 mobush01 npscrx pspwn_1
+Native runtime discovery: 3034 current ODF names including archived ancestors
+Deploy zones: 108 deployable/constructor ODF(s) no longer run extra build-zone rejection
+GBD 2.0.200 ODF fixes: 9 stock definition(s) patched deterministically
+Weapon audio: 402 file(s) projected from the engine's current VFS
+Native classic wrecks: 475 hover craft
+Native pilot response: 31 person definition(s)
+Death ragdoll: 80 pilot and walker models
+Native mine lifetime: 16 trigger-only definition(s), 600 seconds; shooting mines/flares keep source timers
+Native Armory empty scouts: 4 race definition(s)
+Native Constructor empty scouts: 8 definition(s)
+Native Constructor build lists: 24 rig(s) wired with Empty Scout
+Editor Camera Pods: 3 visible, boardable race definition(s)
+Native wreck fire points from meshes: 219
+Native jet hardpoints: 13 craft
+Native dark wrecks: 392
+Native HUD: normalized 41 oversized wire_*.dds icon(s) to ISDF/Scion bounds
+Native effect carriers: 7
+Native classic passage: ordin_a.wav 147024 bytes -> vrv_classic_pass.wav 73534 bytes at 22050 Hz
+Native death effects: 2 explosion(s) with bouncing ship bits
+BZ2 Effects: 266 of the game's 988 weapon, ordnance and explosion file(s) drawn as BZ2 draws them, 26 texture(s), from C:\Games\Battlezone II (its paks)
+Native decal sources: 80 explosion copie(s) and ordnance file(s) so a blast's decals follow its weapon category
+Native impact chips: off, 2.0s, 70% size, 50% density, 8192 per class
+Native weapon effects: 301 weapon, ordnance and explosion file(s)
+Parallel extractors: 73 scrap-making ODF(s), 73 section(s) pay their scrap at the same time
+LOD models: 857 classes, 245 models (0 made now, 0 refused; triangles 0 -> 0, 0; 0 MB written), drawn at every detail setting
+Hadean factory build items kept native (AutoBuild uses slot 11 F)
+Native HUD: the Portable Service Pod row on the weapon panel (128 x 16 at -5, -5)
+Native HUD: jet and shield bands by the game's ring, target view at 1516 740, 211 x 116, in a 1914 x 1055 window; UI scale 2.00 (launch.ini 2.00, gameuiscale 0)
+Native HUD: 12 missing unit icons aliased from installed textures
+Native base layout: 2163 projected AIP variants
+Native weapon refresh: 5 ordnance, 16 explosion, 5 weapon preloaded class(es)
+Native runtime radio: 305 quiet resources and preserved player voices
+Native runtime data: 5755 originals projected and mounted
+Native runtime timing (ms): source scan/AIP read 422, ai 2188, fire 1609, jet 78, dark 141, radio 1031, bz2 203, weaponfx 563, scrap 203, lod 531, ui 625, AIP wait/aliases 109, write 1032, mount 78, preload 922; total 9735 (96.7 MB written)
+Mission route: native router (new IA 1)
+VRV 0.4.9a: mission DLL active
+Combat visuals: 346 impact classes with a strength from the ODFs, 24 of mortars; scorch on, blood on
+Combat visuals: holes on, 1600s life / 1600s fade, 262144 stored / 4196 drawn; 365 impact classes; numbers off
+Hitmarker: on; a 32-unit reticle, HUD scale 2.00; size 50%, gap 0 px, stroke 1, sounds on at 40%; the files are made at the first UI tick
+Announcer settings: master=1 mute=0 aiTargets=1 service=1 local=1 trace=0
+Killfeed settings: master=1 service=1 humanAI=1 aiAI=1 network=0 trace=0
+Fonts: bgmm_16 -> vrvfont_small_16.bmf
+Fonts: VRV's text fitted to the Tiny font vrvfont_tiny
+Orders: graphics defaults: FOV 90, anisotropic filtering 16
+Tactical commands: registered in this process
+Mission callbacks: pre-damage on, post-bullet on, pickup on, chat on
+Pilot flick input: active (64x turn headroom, native mouse gain)
+New-user defaults: ready
+Betty text filter: active (Betty HUD/chat text)
+Betty trigger filter: active (IA/MPI Off blocks Betty WAV events)
+Native wreck crash ownership: active
+Native chunk bounce: active, 55% of the hit speed, until it falls under the minimum
+Native world motion: active (Aces and wrecks in prediction worlds)
+Native group capacity: active (first visible group with room)
+Native production queue guard: active (unresolved queue cancelled instead of faulting)
+Control teardown guard: active (246 own items deleted, 0 kept, 0 of them NODELETE)
+Native command input: keyboard tactical routing installed
+Native command marker: active (pixel F-slot number)
+Third person views: active
+Engine exhaust: short plume active
+Tracked armament stabilization: active (SP + deterministic MPI)
+Combat visuals: native drawing and impact observer active
+Native player group disconnect guard: active
+Native MPI order stream: active (engine history, world zero)
+Map radar routes overlay: active
+Laser rocket adapter: active
+Crosshair sharp sampler: active (POINT/CLAMP/MaxLOD=0 + integer reticle snap)
+Runtime boost: timer1ms=1 ecoQosOff=1(mask=0x5) procBoost=0 mmcss=1 threadBoost=1 execState=1
+Native combat/turret pilot-last targeting: active
+Native builder near-side approach: active
+Mission callbacks: pre-damage on, post-bullet on, pickup on, chat on
+Combat visuals: capture budget: 0 accepted, 0 dense repeats and 0 excess burst events skipped before tracing
+Combat visuals: impact skin cache: 0 surfaces built, 0 reused; 0 entries, 0 bytes
+Combat visuals: 0 surface impacts captured, 0 mark and 0 number submissions, 0 rejected batches; 0 frames drawn (0 with the hole atlas), 0.00 ms per frame, slowest 0.0 ms; 0 holes of 0 repaired objects cleared
+Combat visuals: metal holes: 0 on craft and buildings, 0 mark draws, 0 frames with the metal atlases, blend 0
+Combat visuals: animated skins (T-852): 0 holes following bones, 0 draws without a bone pose; skin poses read
+Combat visuals: ground decals: 0 scorch marks, 0 mortar cracks, 0 pilots' blood; 0 decal draws, 0 frames with the decal atlas
+Combat visuals: 0 offscreen ground decals skipped before geometry submission
+Combat visuals: terrain geometry cache: 0 built, 0 reused, 0 uncached; 0 slots, 0 geometry bytes
+Combat visuals: drawn surfaces of 0 models read, 0 without one, 0.0 ms; 0 holes on craft hulls, 0 on drawn walls, 0 blasts with no drawn wall behind the collision, 0 before the model was read
+Combat visuals: 0 holes on building pads; refused 0 over an edge or a moving part, 0 on objects without a still drawn surface; 0 holes not drawn at the eye or on the cockpit's own hull
+Combat visuals: 346 impact classes with a strength from the ODFs, 24 of mortars; scorch on, blood on
+Combat visuals: holes on, 1600s life / 1600s fade, 262144 stored / 4196 drawn; 365 impact classes; numbers off
+Hitmarker: on; a 32-unit reticle, HUD scale 2.00; size 50%, gap 0 px, stroke 1, sounds on at 40%; the files are made at the first UI tick
+Announcer settings: master=1 mute=0 aiTargets=1 service=1 local=1 trace=0
+Killfeed settings: master=1 service=1 humanAI=1 aiAI=1 network=0 trace=0
+Fonts: VRV's text fitted to the Tiny font vrvfont_tiny
+Pilot falling physics: active (WASD descent slowdown decoupled)
+Mission start timing (ms): engine 15, setup 10422, engine 141, load 15453, engine 219, postload 0, engine 422, objects 78; 93 objects added; total 26750
+Native runtime UI: controls and bindings loaded (1515 ms)
+Death ragdoll: public185 render hooks active
+Combat visuals: hole atlas vrv_holes.dds loaded
+Combat visuals: metal hole atlases vrv_mhole1/2.dds loaded
+Combat visuals: decal atlas vrv_decals.dds loaded
+Mortar ladder: no mortar in the selected weapon slot
+Hitmarker weapon: gminigun_c ord=minigun_c category=GUN
+Hitmarker weapon: gfafmsl_c ord=fafmsl_c category=ROCK
+Stats: health 100%, ammo 100%
+Shell: AIP set 'VSR_', recyclers 'ivrecy_vsr'/'fvrecy_vsr', list 'stratstartingvsr.odf', capacity 1, FFA 0, sniper 0, VSR mode 0, AI commander 1; map page force 0/0, difficulty 2
+Human ship ivscout_vsr (recycler variant '_vsr')
+Hover aces (enemy): page values not set (bool6 = 1), defaults
+Hover aces (ally): page values not set (bool14 = 1), defaults
+Enhance AI weapons: off (the player's switch before the game; an AIP can still ask for it)
+Hover aces (enemy): 30% of hover craft, 12 m +-2, 11 s up / 4 s down, enemy within 220 m, lift 6 m/s
+Hover aces (ally): 30% of hover craft, 12 m +-2, 11 s up / 4 s down, enemy within 220 m, lift 6 m/s
+Tactics: computer brain Hard, computer scrap 0/min
+Skirmish (MPI rules): 1 computer(s) requested, 1 placed; human group 1; force 1, skill 3/3, human skill 3/3, first AIP switch 180 s, variant '_vsr'
+Computer #1: team 6, race f, group 2, base (425, 617)
+Team 6 is Broxidur (AI Commander on, 1 human(s))
+Team 6 plan VSR_f6_0.aip: difficulty 2, units service on, enhance AI weapons off, max patrol 3, max hunt 3
+Computer #1: recycler fvrecy_vsr
+Hover ace (enemy): team 6 fvsent_vsr (114296581)
+Hover ace (enemy): team 6 fvtank_vsr (123733774)
+Computer #1: 11 starting unit(s)
+Computer #1 (team 6): commander fvcmdr_vsr
+Hover aces: the menu shows enemy on 30%, ally on 30%
+Human starting force: 2 unit(s) from stratstartingvsr.odf (mask 3)
+MPI: blue human side, red primary enemy (1 CPU teams, 2 palette entries repaired)
+Computer #1 (team 6): AIP VSR_f6_0.aip
+Team 6 plan VSR_f6_0.aip: difficulty 2, units service on, enhance AI weapons off, max patrol 3, max hunt 3
+Screen: this game started with the colour limit 0.05
+Screen: the game's colour limit from its next start: 70 %
+Pilot retreat input: active
+Mortar bike chase adapter: active
+AI veteran retreat boost: active (diagonal strafe-jump nose-down turbo)
+Native jet input hook: active (independent native Jet bit; Jump/Special preserved)
+Target HUD: bars along the target camera view
+Computer #1 (team 6): deploy check at (425, 618), 0.0 m/s, command 0, order 0, standing 0/8
+Computer #1 (team 6): deploy order 1 at (425, 618)
+Hitmarker weapon: gfafmslvsr_c ord=fafmsl_c category=ROCK
+Orders: Heal All Base; base calls: recycler below 65 %, factory below 50 %, other buildings below 35 %, 50 % of the trucks; medics repair below 90 %
+Orders: scavenger autonomy on, repair below 25 %, auto pods every 10 s, new units Defend, new turrets Defend, stacked groups on, auto target on, turret secure 100 %, talkative off
+Orders: AutoBuild at Cap: factory, item 3
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=0 row2=0 row3=0
+Panel roles: bits=0 orderable mode=0 selected=0
+HUD layout: 31 of the player's values set (VRV-hud.txt)
+Settings: HUD colours your own for the next mission and menu (2 resource files; the player's own palette)
+Settings: 166 of the player's values (VRV-prefs.txt), team colours -1, 20 colour groups of the game
+Map radar: the stick reaches ivscout_vsr's radar, 450 m
+HUD boxes: objective box on, scoreboard on (VRV-boxes.txt)
+Presentation (hitmarkers): 49 files, 16 ms write, 0 ms index, 78 ms UI execution
+Hitmarker: the files made again, vrv_hitmark1.cfg (2 styles, reticle 32 units, HUD scale 2.00)
+Incoming damage: edge indicators, edge masks and reticle arrows, native damage flash replaced
+Crosshair: vac34_crosshair_pack_0.6, colour colorized 49, saturation 45%, light 100%, cursor theme at 150%, radar as drawn (VRV-crosshair.txt)
+Extras: bzui Off, lesssound Off, blackout Off, cursor Off, icons Old Grey, gauge Off, classicfx On (VRV-extras.txt)
+Sound points: 0 on this map
+UI tick: 1113 ms, the per-frame updates 495 ms (escape 0, editor 0; hudtune 618 hit 109 dmg 78 av 1 xh 104 kf 1 ex 196 ed 3 snd 0)
+Screen: the game's colour limit from its next start: 5 %
+Combat visuals: fbspir_vsr unfolds; its holes follow the deployed pose (5 nodes moved, 3794 triangles)
+Combat visuals: ivrecy_vsr unfolds; its holes follow the deployed pose (10 nodes moved, 4922 triangles)
+Combat visuals: ivturr_vsr unfolds; its holes follow the deployed pose (10 nodes moved, 940 triangles)
+Team 6: Cmd. Broxidur takes the field (fvcmdr_vsr)
+Frame: 271 ms, 62 turn(s), the DLL's own 237 ms in 62 call(s) (max 72 ms), the UI tick 1113 ms, world 0, 110 object(s)
+Frame: 263 ms, 8 turn(s), the DLL's own 3 ms in 8 call(s) (max 1 ms), the UI tick 0 ms, world 0, 110 object(s)
+Frame: 266 ms, 8 turn(s), the DLL's own 3 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 110 object(s)
+Defend base: team 1 turret 144705314 uses friendly base 143656737 (own team slots empty)
+Defend base: turret 144705314, depth 100% -> (-426, -230), enemy base 0 (32, -17), covered front 1/5
+Defend base: turret 144705314 stands on a local approach (4 candidate(s) refused the whole-map route gate)
+New unit: ivturr_vsr 144705314 (command 0) starts Defend
+Defend base: team 1 turret 147851045 uses friendly base 143656737 (own team slots empty)
+Defend base: turret 147851045, depth 100% -> (-384, -295), enemy base 0 (32, -17), covered front 1/5
+Defend base: turret 147851045 stands on a local approach (4 candidate(s) refused the whole-map route gate)
+New unit: ivturr_vsr 147851045 (command 0) starts Defend
+Killfeed: prepared 10 reticle sheets, 10487240 bytes in 187 ms (style 1:2:49:45:100)
+Presentation (killfeed): 17 files, 15 ms write, 0 ms index, 844 ms UI execution
+Killfeed: mounted 17 files, 11385024 bytes in 891 ms (assets+cfg)
+Frame: 1373 ms, 8 turn(s), the DLL's own 13 ms in 8 call(s) (max 11 ms), the UI tick 0 ms, world 0, 110 object(s)
+UI tick: 1104 ms, the per-frame updates 1104 ms (escape 0, editor 0; hudtune 0 hit 0 dmg 0 av 0 xh 0 kf 1104 ex 0 ed 0 snd 0)
+Satellite route: native FindAiPath available
+Satellite route: native path with 7 of 7 points
+Computer #1 (team 6): deploy check at (420, 612), 2.8 m/s, command 10, order 1, standing 0/8
+Frame: 260 ms, 8 turn(s), the DLL's own 2 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 110 object(s)
+Defend base: team 6 turret 104859388 uses friendly base 103810811 (own team slots empty)
+Defend base: turret 104859388, depth 100% -> (238, 583), enemy base 0 (32, -17), covered front 1/5
+Defend base: turret 104859388 stands on a local approach (1 candidate(s) refused the whole-map route gate)
+CPU turret 104859388: Defend post of its base, depth 100 % (opening)
+Defend base: team 6 turret 108005119 uses friendly base 103810811 (own team slots empty)
+Defend base: turret 108005119, depth 100% -> (336, 448), enemy base 0 (32, -17), covered front 2/5
+Defend base: turret 108005119 stands on a local approach (3 candidate(s) refused the whole-map route gate)
+CPU turret 108005119: Defend post of its base, depth 100 % (opening)
+Frame: 267 ms, 7 turn(s), the DLL's own 12 ms in 7 call(s) (max 10 ms), the UI tick 0 ms, world 0, 110 object(s)
+Computer #1 (team 6): deploy check at (416, 609), 0.0 m/s, command 10, order 1, standing 1/8
+Frame: 270 ms, 8 turn(s), the DLL's own 2 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 110 object(s)
+Frame: 253 ms, 7 turn(s), the DLL's own 2 ms in 7 call(s) (max 0 ms), the UI tick 0 ms, world 0, 110 object(s)
+Computer #1 (team 6): deploy check at (416, 609), 0.0 m/s, command 10, order 1, standing 2/8
+Frame: 269 ms, 8 turn(s), the DLL's own 2 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 110 object(s)
+Frame: 251 ms, 8 turn(s), the DLL's own 2 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 110 object(s)
+Computer #1 (team 6): recycler deployed after 1 order(s)
+Defend base: turret 147851045 deployed 8 m from its place
+Frame: 251 ms, 7 turn(s), the DLL's own 2 ms in 7 call(s) (max 0 ms), the UI tick 0 ms, world 0, 111 object(s)
+Combat visuals: fbrecy_vsr carries no holes on its walls: fbrecy00.msh unfolds (deploy animation) and its deployed pose is not known (a bone or no key on the last frame): holes only while folded
+Frame: 253 ms, 8 turn(s), the DLL's own 1 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 111 object(s)
+Escape: enter (landing 1, tab 0, custom -1, entered 1)
+Escape UI: open 1, tab 0, previous custom -1
+Escape: page 1 opens (tab 0, network 0, entered 1)
+Frame: 268 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 111 object(s)
+Frame: 253 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 111 object(s)
+Frame: 261 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 111 object(s)
+Frame: 263 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 111 object(s)
+Escape: leave (entered 0, page 0, custom 1)
+Escape UI: open 0, tab 0, previous custom 1
+Defend base: turret 144705314 deployed 8 m from its place
+Wreck box: ivscout_vsr from ivscout00.msh, half-extents 2.23 0.96 3.35
+Jet: team 1 unit 1783 burns (own rules, keys 18/0), thrust 60 m/s2 for 0.6 s along up (0.01, 1.00, -0.03), cooldown 10.0 s
+Defend base: turret 108005119 deployed 8 m from its place
+Defend base: turret 104859388 deployed 8 m from its place
+Frame: 254 ms, 7 turn(s), the DLL's own 13 ms in 7 call(s) (max 5 ms), the UI tick 0 ms, world 0, 112 object(s)
+Escape: enter (landing 1, tab 0, custom -1, entered 1)
+Escape UI: open 1, tab 0, previous custom -1
+Escape: page 1 opens (tab 0, network 0, entered 1)
+Frame: 310 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 271 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Escape: leave (entered 0, page 0, custom 1)
+Escape UI: open 0, tab 0, previous custom 1
+Frame: 255 ms, 8 turn(s), the DLL's own 1 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Escape: enter (landing 1, tab 0, custom -1, entered 1)
+Escape UI: open 1, tab 0, previous custom -1
+Escape: page 1 opens (tab 0, network 0, entered 1)
+Frame: 320 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 308 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 299 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 282 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 307 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 330 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 360 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 350 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 320 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 369 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 364 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 374 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 358 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 371 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 439 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 348 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 373 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 363 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 342 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 373 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 365 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 357 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Frame: 354 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Escape: leave (entered 0, page 0, custom 1)
+Escape UI: open 0, tab 0, previous custom 1
+Wreck: npscrx makes no explosion wave: CLASS_ID_SCRAP
+Tactics: team 6 builds no tower yet: no idle constructor
+Frame: 364 ms, 10 turn(s), the DLL's own 3 ms in 10 call(s) (max 0 ms), the UI tick 0 ms, world 0, 112 object(s)
+Frame: 326 ms, 10 turn(s), the DLL's own 3 ms in 10 call(s) (max 0 ms), the UI tick 0 ms, world 0, 112 object(s)
+Frame: 277 ms, 8 turn(s), the DLL's own 3 ms in 8 call(s) (max 0 ms), the UI tick 0 ms, world 0, 113 object(s)
+Panel ivrecy_vsr: 1 Follow Me | 2 Go To Nav | 3 Deploy
+Panel rows: 4=1 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=128 offered=128 kind=0 world=0 team=1 selected=1 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=16 orderable mode=128 selected=1
+Frame: 256 ms, 8 turn(s), the DLL's own 3 ms in 8 call(s) (max 0 ms), the UI tick 2 ms, world 0, 112 object(s)
+Auto Target: unit 150996776, combat unit, activity 0 (hit player 0, hits 0, aims 0, under fire 0), 447 m
+Target HUD: shown for fvcmdr_vsr
+Tactical input: applied key 4, team 1, 1 selected, 1 accepted, world 0, role 0
+AutoDeploy: team 1, 1 of 1 recycler(s) ordered to deploy
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=0 row2=0 row3=0
+Panel roles: bits=0 orderable mode=0 selected=0
+Killfeed: fbrecy cache hit for fbrecy00.msh in 78 ms
+UI tick: 77 ms, the per-frame updates 77 ms (escape 0, editor 0; hudtune 0 hit 0 dmg 0 av 0 xh 0 kf 77 ex 0 ed 0 snd 0)
+Killfeed: mounted 2 files, 883652 bytes in 78 ms (cfg)
+UI tick: 94 ms, the per-frame updates 93 ms (escape 0, editor 0; hudtune 0 hit 0 dmg 0 av 0 xh 0 kf 93 ex 0 ed 0 snd 0)
+Auto Target: unit 150996776, fighting combat unit, activity 1 (hit player 0, hits 0, aims 1, under fire 0), 336 m
+Target HUD: shown for fvcmdr_vsr
+Escape: enter (landing 1, tab 0, custom -1, entered 1)
+Escape UI: open 1, tab 0, previous custom -1
+Escape: page 1 opens (tab 0, network 0, entered 1)
+Escape: leave (entered 0, page 0, custom 1)
+Target HUD: shown for fvcmdr_vsr
+Escape UI: open 0, tab 0, previous custom 1
+Combat visuals: fbscav_vsr unfolds; its holes follow the deployed pose (9 nodes moved, 3864 triangles)
+Escape: enter (landing 1, tab 0, custom -1, entered 1)
+Escape UI: open 1, tab 0, previous custom -1
+Escape: page 1 opens (tab 0, network 0, entered 1)
+Escape: leave (entered 0, page 0, custom 1)
+Escape UI: open 0, tab 0, previous custom 1
+Computer #1 (team 6): no 'VSR_' AIP of type 3, keeping the current plan
+Auto pods: on by default, team 1 builds apserv_vsr every 10 s
+Killfeed: ibrecy cache hit for ibrecy00.msh in 78 ms
+UI tick: 77 ms, the per-frame updates 77 ms (escape 0, editor 0; hudtune 0 hit 0 dmg 0 av 0 xh 0 kf 77 ex 0 ed 0 snd 0)
+AutoBaseNav: team 1 Base at (-544, -352)
+AutoBuild: team 1 has 0 scavenger(s), recycler queues ivscav_vsr:1 (scrap 40/20)
+Killfeed: mounted 2 files, 888692 bytes in 62 ms (cfg)
+UI tick: 76 ms, the per-frame updates 76 ms (escape 0, editor 0; hudtune 0 hit 0 dmg 0 av 0 xh 0 kf 76 ex 0 ed 0 snd 0)
+AutoBaseNav: team 1 Base moves to initial base at (-544, -352)
+AutoBuild: recycler builds ivscav_vsr
+Hitmarker audio: hit_mark -> vrv_hit_mark_6d58bc9cdf1c9a05bbf78921_pcm16m_v1.wav at 11025.0 Hz (started)
+Hitmarker: shown: hit, 2 victim(s), reticle 32 units, scale 2.00
+Auto Target: unit 142608160, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 51 m
+Hitmarker audio: hit_mark -> vrv_hit_mark_6d58bc9cdf1c9a05bbf78921_pcm16m_v1.wav at 11025.0 Hz (failed)
+Hitmarker: shown: hit, 2 victim(s), reticle 32 units, scale 2.00
+Hitmarker audio: hit_mark -> vrv_hit_mark_6d58bc9cdf1c9a05bbf78921_pcm16m_v1.wav at 11025.0 Hz (started)
+Hitmarker: shown: hit, 2 victim(s), reticle 32 units, scale 2.00
+StackGroups: new unit 315623365 joined group 2
+Wreck box: fvscav_vsr from fvscav00.msh, half-extents 4.33 3.53 4.80
+AutoBuild: recycler finished ivscav_vsr
+AI Jet audit: 3000 checks: launched 0; off 0, order without fight 3000, no visible enemy 0, target over 220 m 0, not a fight 0, airborne 0, terrain wall 0, no tactic 0, flight refused 0; by team checks/launched/blind: 6 3000/0/0; morphed 0/0; not eligible 0
+AutoBuild: team 1 has 1 scavenger(s), recycler queues ivscav_vsr:1 (scrap 20/20)
+AutoBuild: recycler builds ivscav_vsr
+New unit: ivscav_vsr:1 315623365 (command 0) starts Scavenge (first scavenger)
+Auto Target: unit 122685197, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 74 m
+Auto Target: unit 142608160, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 77 m
+Auto Target: unit 122685197, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 60 m
+Auto Target: unit 142608160, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 63 m
+StackGroups: new unit 729811280 joined group 2
+Auto Target: unit 122685197, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 50 m
+AutoBuild: recycler finished ivscav_vsr
+Auto Target: unit 142608160, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 32 m
+New unit: ivscav_vsr:1 729811280 (command 0) starts Find Pool
+Find Pool: team 1 scavenger 729811280 -> pool at (-528, -528), 187 m
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=1 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=32 offered=32 kind=0 world=0 team=1 selected=2 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=8 orderable mode=32 selected=2
+Panel ?: 1 Follow Me | 2 Go To Nav | 3 Scavenge | 4 Hold | 5 Pick Me Up | 6 Hunt | 9 Bailout | 0 Recycle
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=0 row2=0 row3=0
+Panel roles: bits=0 orderable mode=0 selected=0
+Panel rows: 4=0 6=0 turret=1 medic=0 scav=0 apc=0 7=1 8=1 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=11 offered=11 kind=0 world=0 team=1 selected=2 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=2 orderable mode=11 selected=2
+Panel ivturr_vsr: 1 Follow Me | 2 Go To Nav | 3 Attack | 4 Hold | 5 Pick Me Up | 6 Hunt | 9 Bailout | 0 Recycle
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=11 kind=0 world=0 team=1 selected=2 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=2 orderable mode=0 selected=2
+Panel ivturr_vsr: 1 Harvester | 2 Harvester | 3 Harvester | 4 Gun Spire | 5 Cmd. Broxidur | 6 Scout | 9 Bailout | 0 Recycle
+Auto pods: team 1 recycler builds apserv_vsr (2 scrap; 0 pod(s) near)
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=0 row2=0 row3=0
+Panel roles: bits=0 orderable mode=0 selected=0
+Panel ?: 1 Follow Me | 2 Go To Nav | 3 Attack | 4 Hold | 5 Pick Me Up | 6 Hunt | 9 Bailout | 0 Recycle
+Panel rows: 4=0 6=0 turret=1 medic=0 scav=0 apc=0 7=1 8=1 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=11 offered=11 kind=0 world=0 team=1 selected=2 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=2 orderable mode=11 selected=2
+Panel ?: 1 Turret | 2 Turret | 3 Attack | 4 Hold | 5 Pick Me Up | 6 Hunt | 9 Bailout | 0 Recycle
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=0
+Panel roles: bits=0 orderable mode=0 selected=0
+Panel empty: native menu 26, selected 0, group mask 000, keeper 0, team 1, group sizes 0/2/2/0/0/0/0/0/0/0, group vars 0000000000, pod team 1 done turn 0 check 0
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=11 kind=0 world=0 team=1 selected=1 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=0
+Panel roles: bits=2 orderable mode=0 selected=1
+Panel rows: 4=0 6=0 turret=1 medic=0 scav=0 apc=0 7=1 8=1 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=11 offered=11 kind=0 world=0 team=1 selected=1 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=2 orderable mode=11 selected=1
+Panel ivturr_vsr: 1 Follow Me | 2 Go To Nav | 3 Attack | 4 Hold | 5 Pick Me Up | 6 Hunt | 9 Bailout | 0 Recycle
+Radio: unit 144705314 (ivturr_vsr) took order 3 from the player: ivturr05.wav
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=1 row2=1 row3=1
+Panel roles: bits=0 orderable mode=0 selected=0
+Panel empty: native menu 1, selected 0, group mask 000, keeper 0, team 1, group sizes 0/2/2/0/0/0/0/0/0/0, group vars 0000000000, pod team 1 done turn 0 check 0
+Panel rows: 4=0 6=0 turret=0 medic=0 scav=0 apc=0 7=0 8=0 9=0 9on=0 0off=0 0on=0 foff=0 fon=0 mode=0 offered=0 kind=0 world=0 team=1 selected=0 reactive=1 menu=1 transport=1 panel=0 row2=0 row3=0
+Panel roles: bits=0 orderable mode=0 selected=0
+Auto Target: unit 122685197, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 70 m
+Auto Target: unit 142608160, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 59 m
+Hunt: team 6 unit 262145938 attacks 1783 on its way (245 m)
+Hover ace (enemy): team 6 fvscout_vsr (1109396154)
+Auto Target: unit 122685197, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 54 m
+Auto Target: unit 142608160, support craft, activity 1 (hit player 0, hits 0, aims 0, under fire 1), 49 m
+Auto pods: team 1 recycler builds apserv_vsr (2 scrap; 1 pod(s) near)
+AI Jet: unit 262145938 fvscout_vsr team 6 tactic 2, thrust 60 burn 0.6 s; (13,54,55) -> (56,64,95), checked landing 5.5 s
+Native Jet ability: world 0 player 262145938, own-up physics; no weapon slot
+Find Pool: scavenger 729811280 19 m from its pool, deploying
+Escape: enter (landing 1, tab 0, custom -1, entered 1)
+Escape UI: open 1, tab 0, previous custom -1
+Escape: page 1 opens (tab 0, network 0, entered 1)
+Escape: leave (entered 0, page 0, custom 1)
+Combat visuals: capture budget: 525 accepted, 12 dense repeats and 0 excess burst events skipped before tracing
+Combat visuals: impact skin cache: 0 surfaces built, 0 reused; 0 entries, 0 bytes
+Combat visuals: 317 surface impacts captured, 4050573 mark and 0 number submissions, 0 rejected batches; 55810 frames drawn (55810 with the hole atlas), 0.05 ms per frame, slowest 0.7 ms; 0 holes of 0 repaired objects cleared
+Combat visuals: metal holes: 283 on craft and buildings, 3346280 mark draws, 55810 frames with the metal atlases, blend 0
+Combat visuals: animated skins (T-852): 0 holes following bones, 0 draws without a bone pose; skin poses read
+Combat visuals: ground decals: 0 scorch marks, 0 mortar cracks, 185 pilots' blood; 703848 decal draws, 55810 frames with the decal atlas
+Combat visuals: 4606981 offscreen ground decals skipped before geometry submission
+Combat visuals: terrain geometry cache: 219 built, 704074 reused, 0 uncached; 219 slots, 3689680 geometry bytes
+Combat visuals: drawn surfaces of 22 models read, 0 without one, 141.9 ms; 283 holes on craft hulls, 0 on drawn walls, 0 blasts with no drawn wall behind the collision, 0 before the model was read
+Combat visuals: 0 holes on building pads; refused 38 over an edge or a moving part, 0 on objects without a still drawn surface; 14482 holes not drawn at the eye or on the cockpit's own hull
+Map Creator: My maps lists 15 saved maps
+HUD colours: the next mission reads the player's (Runtime\Colours)
+Fonts: the next mission's font lines made again (5 of the applied roles indexed)

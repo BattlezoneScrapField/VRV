@@ -5,6 +5,7 @@
 #include "EngineMessages.h"
 #include "EngineThirdPerson.h"
 #include "FrameGuard.h"
+#include "WorldObjectIndex.h"
 #include "GamePrefsHost.h"
 #include "HudCursor.h"
 #include "IFaceText.h"
@@ -419,10 +420,9 @@ std::string CachedUnitName(Handle h) {
 }
 Scan ReadContacts(Handle ship,int team,bool readMissiles,bool readTrackers) {
     Scan out;
-    size_t count=0;GetAllGameObjectHandles(count,nullptr);
-    if(!count||count>65536)return out;
-    std::vector<Handle> all(count);
-    if(!GetAllGameObjectHandles(count,all.data()))return out;
+    static std::vector<Handle> all;
+    if(!vrv::worldindex::CopyHandles(all,[](size_t &c,Handle *p){return GetAllGameObjectHandles(c,p);})||all.size()>65536)return out;
+    const size_t count=all.size();
     const Vector origin=GetPosition(ship);
     const Vector playerVelocity=readMissiles?GetVelocity(ship):Vector(0,0,0);
     const auto offsetFromShip=[&](Handle h) {

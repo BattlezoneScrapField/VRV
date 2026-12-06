@@ -124,3 +124,599 @@ and `build.cmd` stops at `Windows.h`. The counter itself was compiled and run in
 an x64 harness: 10 turns of 2 ms read 20 ms total, 2 ms maximum and 10 calls; a
 frame with no turn reads zero. The native x86 build and any customer measurement
 remain UNVERIFIED until the build host and the customer log exist.
+
+## T-1067 Wave 1 — satellite visual routes (5 December 2026)
+
+The new handoff's static observations were confirmed in the current tree and
+changed in `SatelliteRtsHost.cpp` / `UnitOrders.cpp`:
+
+- **Demand.** `PublishOverlayState` generated native routes even when no overlay
+  could draw them. `VisualRoutes::Needed()` now requires Satellite view or at
+  least one selected local craft (the FPS overlay's only route consumer), and
+  the builder near-side approach query is skipped while hidden. Radar,
+  cockpit, ground markers and the Satellite renderer still receive the same
+  overlay structures; only the A* work is gated.
+- **Bounded, fair queue.** The old `routeBudget = 8` was a per-publication call
+  count consumed in iteration order, so the first units could take every query
+  and the tail starved. A 256-request rotating queue is now examined from a
+  persistent cursor: at most 8 native calls and 2.0 ms of issuing time per
+  publication, and the cursor advances over examined requests so every unit
+  reaches the front. A native call already inside the engine is not
+  preemptible; the reported maximum includes that overshoot.
+- **Efficient cache.** The 256-entry linear scan became a 512-slot, four-probe
+  hash keyed by the 8 m start/goal grid and the navigation generation. Good
+  routes are fresh for 2.5 s and drawable-but-stale for up to 15 s while their
+  refresh waits; negative (BAD_PATH/unreachable) results last 4 s. A route
+  sampled more than 10 m behind the craft is rejected. The stale copy is the
+  immediate visual feedback; a miss draws the existing straight line until the
+  queued refresh lands.
+- **Exact publication rate.** `UnitOrders` used `TPS / pathsPerSecond` integer
+  division, which can exceed the requested rate (10 TPS at 8/s published every
+  turn, i.e. 10/s), and a command-triggered publication bypassed the
+  elapsed-time gate. `PathRefreshDue` uses one exact wall-clock interval,
+  `1e6 / path.rate`, for periodic and command-triggered requests alike. A
+  ten-turn catch-up therefore coalesces to the configured rate; a turn rewind
+  or a new mission resets the scheduler.
+- **Navigation generation.** Hook install and every world change bump
+  `routeGeneration`; `InvalidateRouteCache()` is available for an explicit
+  rebuild. Keys from an older generation can never hit.
+
+Native A* work is reported separately instead of being folded into a UI total:
+`Satellite routes: A* N calls, X ms total, Y ms max; cache hit ... stale ...
+neg ... miss ...; pending ...` appears at most once per 10 s and only when
+there is new work. `Phase::OverlayPublish` also times the publisher in the
+opt-in motion trace.
+
+Offline verification: `tools/Test-SatelliteRts.ps1` PASS after the change
+(243 RTS, 26 fog, 120 minimap, 37 host/signature/wiring, 31 logout bytes, 264
+priority-stack bytes, 54 logout, 676 settings, 800 input host, 58 camera, 81
+orders). The input-host fixture gained 19 checks: demand gating in FPS and
+Satellite, exact 8/s intervals at 20 and 10 TPS, turn-rewind reset, and
+fresh/stale/expired/moved-start route-cache lookups plus generation keys.
+`build.cmd native` EXIT=0 built all six DLLs, and the declared suite passed
+137 of 137 scripts. No game was launched on the owner desktop.
+
+Build outputs (SHA-256): Strategy02 `24e69abb05ebf7c914f9e70ac56c3c8aa57ecb97c81bd2e5ea24c8429b9ebcfa`,
+Instant `25db23a8dc319d5ba94bc1f430750aabdd415780eeffc1a666e45166d0872084`,
+deathmatch01 `b8621fe04c679fc9671bb16ae1b53320156bae70d08012046860cc3f878fc85f`,
+mpinstant `f40e9a3164764ae1affd86f7aa48626193472704c2fb8cf5cd1b9096bc8f6377`,
+StratCTF `16ad9b9902e1bbcf2ac2ebcd984a6395ea6716ece74adae00a1ab33d1680a3b8`,
+VrvPrepare `4f40a7de701609f1555cb526d913678187849b7b463a923d0168302bdff22ab5`.
+
+Limits: no customer-hardware FPS, native A* duration or construction cost is
+claimed. The customer logs do not contain the new route line. A live dense
+overlay is still needed to show the queue's real budget and overshoot.
+Mid-mission navigation changes that are neither a world nor a hook change are
+covered by the 2.5 s good / 4 s negative TTL, not by an engine notification.
+
+## T-1068 — recursive audit II, Wave 2 world object index & remaining waves (6 December 2026)
+
+All eight Wave 1 recursive-audit findings (`P0-01` through `P0-08`), Wave 2
+(Deterministic World Object Index), and the remaining offline performance waves
+were implemented and verified offline (`LIVE_UNVERIFIED`):
+
+- **P0-01 — Shared per-route consumer-demand policy** (`src/shared/SatelliteRtsHost.cpp`).
+  Extracted `ReadRadarSettings()` shared by `RenderWaypointOverlays()` and
+  `PublishOverlayState()`. Replaced coarse `VisualRoutes::Needed()` with
+  per-route `RouteDemand::Draws(...)`, snapshotting native selection once and
+  honoring ground, Satellite, Map Radar, and Cockpit Radar consumers
+  independently—including unselected direct-order routes, `ForceAlways` role
+  exceptions, builder build-site routes, scavenger pool routes, and
+  `unpickedPct == 0` radar gating—while skipping native A* and visual builder
+  approach queries for any route with no active consumer. Verified in
+  `SatelliteInputHostTests.cpp` (807 checks Debug+Release, including an
+  exhaustive 9,216-tuple differential visibility matrix).
+- **P0-02 — Real persistent fair queue** (`src/shared/VisualRouteScheduler.h`,
+  `SatelliteRtsHost.cpp`). Replaced the per-publication 256-slot array with a
+  persistent `RouteScheduler`: stable `RequestId{ unit, leg, kind, anonHash }`,
+  bounded `512`-slot storage with O(1) open-addressing lookup (`1024` buckets),
+  O(log 512) dual-indexed Min/Max priority queue ordered by
+  `(isStale, lastServedSeq, enqueuedSeq)`, and a 4-way associative `8192`-slot
+  `servedHistory` table guaranteeing starvation-free round-robin fairness even
+  under 4× overflow (`2048` requested legs) and adversarial order permutations.
+  Supports in-place coalescing for moving units / rapid command replacement,
+  automatic consumer cancellation (`PruneUnseenConsumers()` and `CancelUnit()`
+  on unit removal), generation-safe invalidation, and backpressure. Verified in
+  `Test-VisualRouteScheduler.ps1` (877 checks Debug+Release across scales
+  `1, 8, 32, 256, 257, 512, 2048`, stable/permuted orders, moving units, rapid
+  re-orders, overflow, disappearance, world reset, and 5 ms native overshoot).
+- **P0-03 — Visual constructor approach scheduling & authoritative instrumentation**
+  (`VisualRouteScheduler.h`, `SatelliteRtsHost.cpp`, `EngineRigApproach.h`).
+  Removed unbudgeted synchronous `PickNearBuildApproachFast` from
+  `PublishOverlayState()`. Visual builder approach jobs now run inside
+  `RouteScheduler::Flush()` sharing the same issuing budget as visual A*, backed
+  by a 64-slot 4-way `ApproachCache` keyed by `(unit, from, target, buildRadius,
+  generation)` with fresh (2.5 s) / stale (15 s) / negative (4 s) TTLs,
+  handle-reuse purge, and local spatial invalidation. Authoritative
+  `EngineRigApproach.h` behavior is unchanged and now exposes relaxed-atomic
+  `vrv::rigapproach::TakeStats()` measuring `ResolveRigPlanDest` (calls,
+  substitutions, backoffs, failures, total/max µs) and `PlanRigPath` native
+  `PlanPath` calls independently with zero overhead on non-builder `GotoTask`
+  calls (logged at most once per 10 s when active). Verified in
+  `Test-EngineEvents.ps1` (1,682 checks Debug+Release) and
+  `Test-VisualRouteScheduler.ps1`.
+- **P1-04 — Overflow-safe monotonic clock** (`VisualRouteScheduler.h`,
+  `SatelliteRtsHost.cpp`, `EngineRigApproach.h`). Replaced signed
+  `counter.QuadPart * 1000000 / freq.QuadPart` with `vrv::motion::Trace::Now()`
+  and overflow-safe `QpcToMicros()` / `NowMicrosSafe()`. Verified up to 10 years
+  of simulated uptime at 10 MHz, 3.579545 MHz, and synthetic `1e14 Hz`.
+- **P1-05 — Lifecycle & local spatial navigation invalidation** (`DllBase.cpp`,
+  `SatelliteRtsHost.h/.cpp`). Connected `InvalidateRouteCache()` to
+  `InitialSetup()`, `Load()`, `PostLoad()`, `InstallHooks()`, `RemoveHooks()`,
+  and world transitions; added local spatial `InvalidateRouteRegion(x, z, 96m,
+  terrainChanged)` on building `AddObject()` (`terrainChanged=true`) and
+  `DeleteObject()` (`terrainChanged=false`), plus `CancelUnit(h)` on unit
+  removal for handle reuse. Local invalidation checks per-route 2D AABBs
+  (including interior waypoints) to avoid global invalidation storms during
+  construction while retaining bounded TTL fallback.
+- **P1-06 — Complete route cost accounting** (`VisualRouteScheduler.h`,
+  `SatelliteRtsHost.cpp`). Separated `findAiPath`, `releasePath`, `thinRoute`,
+  `routePostProcess`, `terrainQueries`, `cacheStore`, `queueAdmission`,
+  `rigApproach`, `flushTotal`, `publishTotal`, budget overshoot count/total/max,
+  route & approach cache hit/stale/neg/miss counters, queue admitted/coalesced/
+  rejected/evicted/cancelled/served counters, `pendingNow`, `oldestPendingAgeUs`,
+  `maxPendingAgeUs`, and `PercentileRing<64>` P50/P95/P99 summaries (sorted only
+  on the 10 s log).
+- **P1-07 — Publication clock accuracy** (`VisualRouteScheduler.h`,
+  `SatelliteRtsHost.cpp`). Documented and implemented `PublishClock` targeting
+  exact average `path.rate` via bounded phase accumulation + anti-burst floor
+  (`min(intervalUs/5, 20ms)`), achieving exact 80 publishes / 10 s (8.00 Hz) at
+  both steady 20 TPS and steady 10 TPS, coalescing 10-turn catch-up bursts to a
+  single publish, preventing near-boundary double bursts, adapting immediately
+  to mid-run `path.rate` changes, falling back to turn-divisor pacing on clock
+  failure (`nowUs == 0`), and recovering from backward clock jumps and turn
+  rewinds.
+- **P0-08 — Terrain-draped route geometry cache, draw batching & radar cache**
+  (`src/shared/DrapedRouteCache.h`, `SatelliteRtsHost.cpp`,
+  `src/shared/EngineMapRoutes.h`). Added `TerrainCellCache` (4,096-slot 2 m
+  terrain height cache with local spatial invalidation) inside
+  `PathTerrainHeight()`, `RibbonGeometryCache` (512-slot 4-way station-strip
+  cache reusing `(lx,ly,lz,rx,ry,rz)` stations across dash-phase scroll, color,
+  opacity, and selection while streaming moving first spans without cache
+  pollution), `AppendMeshBatched` batching compatible white-sprite overlay
+  passes within `MeshStorage<280, 420>`, `OverlayRenderStats` profiling (logged
+  every 10 s when active), and a 2D projected-segment cache in
+  `EngineMapRoutes.h`. Verified in `Test-DrapedRouteCache.ps1` (41 checks
+  Debug+Release proving bit-for-bit vertex/index parity across all 4 line
+  styles, scrolling dash phase, cliff >8 m rejection, zero height queries on
+  warm frames, local terrain invalidation, and draw-call batching).
+- **Wave 2 — Deterministic World Object Index** (`src/shared/WorldObjectIndex.h`,
+  `DllBase.cpp`, `ObjectScan.h`, `SatelliteRtsHost.cpp`, `HealAll.cpp`,
+  `UnitDefense.cpp`, `CpuTactics.cpp`, `AiDispatch.cpp`, `CpuDirector.cpp`,
+  `UnitOrders.cpp`, `AvionicsHost.cpp`, `CombatVisualsHost.h`). Added per-world
+  (`0..3`) synchronously invalidated handle caching (`BeginTurn`,
+  `OnObjectAdded`, `OnObjectDeleted`, `InvalidateAll`) preserving exact native
+  enumeration order, world isolation, immediate visibility, and MPI lockstep
+  determinism; unified `PublishOverlayState` into a single object pass and
+  added `objIdx hit/build/inv` counters to the slow `Frame:` log line. Verified
+  in `Test-WorldObjectIndex.ps1` (123 checks Debug+Release), `Test-ObjectScan`,
+  `Test-Defense` (1,508), `Test-HealAll` (123), `Test-Tactics` (194), and
+  `Test-Automation`.
+- **Remaining waves — Adaptive scheduler, hidden UI & persistent logging**:
+  - `FrameGuard.h` / `SatelliteRtsHost.cpp`: 4-tier adaptive visual-route
+    budgets (`8/2000µs`, `4/1200µs`, `2/600µs`, `1/250µs` under slow guard);
+    verified in `Test-FrameGuard.ps1` (22 checks).
+  - `UnitOrders.h/.cpp`: cached `IFace_IsActive("StatusPanel")` once per UI tick
+    and gated 6 pure-editor helpers behind `editing || m_EditorUiWasOpen ||
+    !m_EditorUiSynced` (keeping `editorsave::Update` active for post-editor
+    previews).
+  - `VrvLog.cpp`: persistent shared Win32 `CreateFileW` (`FILE_APPEND_DATA`,
+    shared read/write/delete) with stack-formatted single `WriteFile` and
+    in-memory 4 MB rollover tracking; verified in `Test-LocalSettings.ps1`
+    (all 13 sessions including 4 MB rollover).
+- **Archive & defaults hygiene**: Audited all 8 changed
+  `mod/Data/vrv_defaults_*.bin` files; restored 7 runtime-contaminated personal
+  state blobs (`0002`, `0003`, `0052`, `0059`, `0062`, `0063`, `0211`) to
+  `HEAD`, retaining only intentional `mod/Data/vrv_defaults_0060.bin`
+  (`vrv_shell_prefs.cfg`).
+
+Offline verification:
+- `tools/Test-TacticalOrders.ps1 -Jobs 6 -NoFailFast`: **PASS 140 of 140 scripts**
+  (including new `Test-VisualRouteScheduler.ps1`, `Test-DrapedRouteCache.ps1`,
+  `Test-WorldObjectIndex.ps1`, plus `Test-PackageData.ps1 -Builder native` and
+  `-Builder release`, `Test-Publishable.ps1`, `Test-SatelliteRts.ps1`,
+  `Test-EngineEvents.ps1`, `Test-Preferences.ps1`, `Test-LocalSettings.ps1`).
+- `build.cmd native`: **EXIT=0**, all 38 pre-build gates PASS, built all 6 native
+  DLLs cleanly into `build/native`:
+  - `Strategy02.dll` (`6,784,000` bytes): `d842ba542ed612d4be68025126a3db55828f7a06b1bbcc80d1e14f752da97f3d`
+  - `Instant.dll` (`6,738,944` bytes): `64ffab688c63ed032546a97f89cfb3f038abc3d3004099d0238a19a7fc33290f`
+  - `deathmatch01.dll` (`2,483,200` bytes): `cad122930d2cda93740944c446ab72512fd03fefb6c7cb96f0affda63e31fb1f`
+  - `mpinstant.dll` (`2,488,832` bytes): `86f7678118f6c2a6b5c29d3810cd9dd6a3c1ebcc772d121726ab20a1807bcaa8`
+  - `StratCTF.dll` (`2,475,520` bytes): `ac2dec74590144bdd475c38ca0716e8f5a3496e53afcab83c5ce1d7e6a068b61`
+  - `VrvPrepare.dll` (`1,467,392` bytes): `a10ba20f1e2ffe3ccb87eb07a72606d56b26ae62b23367e6552e70a7a325068b`
+
+**Live status: `LIVE_UNVERIFIED`.** No `battlezone2.exe` process was launched on
+the owner desktop. Live FPS, construction lag, visual screenshot parity, and the
+customer 1–2 FPS issue on White as Snow / Chilli remain unverified and are not
+claimed resolved until controlled live measurements and customer attribution are
+gathered.
+
+## Recursive Audit III — repair, Phase II indexing/rendering, attribution & benchmarks (6 December 2026)
+
+All nine findings from `SAIHANDOFF-VRV-PERFORMANCE-RECURSIVE-AUDIT-III-2.md`
+were addressed and verified offline (`OFFLINE_VERIFIED`, `LIVE_UNVERIFIED`,
+customer 1–2 FPS incident remains OPEN pending live attribution):
+
+- **P0-01 — Heap-mutation cancellation defect repaired** (`src/shared/VisualRouteScheduler.h`).
+  Independently reproduced `FAIL trial 4: disappeared unit 2 remains; 8 pending`.
+  `PruneUnseenConsumers()` and `CancelUnit()` now collect matching stable slot
+  indices into a bounded stack buffer in a read-only pass before invoking
+  `RemoveSlot()`, eliminating sift-up/sift-down migration skips. Added
+  `CheckInvariants()` verifying both heaps, `minPos`/`maxPos`, open-addressing
+  hash table, tombstone count, free list, and `activeCount`. Permanent
+  regression coverage in `VisualRouteSchedulerTests.cpp` includes the exact
+  10,000-trial reproducer, randomized priorities, multi-leg `CancelUnit`, handle
+  reuse, full-capacity (512) cancellation, and a 300-step differential
+  comparison against a reference set verifying zero cancelled native work.
+- **P1-02 — Cross-tier scheduler fairness** (`src/shared/VisualRouteScheduler.h`).
+  Replaced strict `isStale` boolean dominance in `BetterPriority` /
+  `BetterPriorityTuple` with bounded `EffectivePrioritySeq = lastServedSeq +
+  (isStale ? 8 : 0)` plus `PickNextSlot()` streak caps (`kMaxConsecutiveFreshServed = 3`
+  >= 25% share vs moving misses, `kMaxConsecutiveFreshNew = 7` >= 12.5% share vs
+  brand-new miss floods, `kMaxConsecutiveStale = 3` >= 25% share for fresh misses).
+  Added per-class pending age metrics (`oldestFreshRouteAgeUs`,
+  `oldestStaleRouteAgeUs`, `oldestFreshApproachAgeUs`, `oldestStaleApproachAgeUs`)
+  and `servedFresh`/`servedStale`/`servedApproach`.
+  - **Achievable fairness guarantees & workload bounds**: Under `<= 512` active
+    consumers, neither fresh misses nor stale refreshes can starve (at least
+    1-in-4 serves against moving misses and 1-in-8 against brand-new floods,
+    even under critical `maxCallsPerFlush == 1`). Under `> 512` concurrent
+    overflow (up to `8,192` distinct IDs without 4-way `servedHistory` collision),
+    distinct IDs rotate round-robin via `lastServedSeq`. Under permanent overload
+    where distinct arrival rate exceeds sustainable native A* throughput, wait
+    latency necessarily grows with `N / throughput` (no impossible throughput is
+    claimed).
+- **P1-05 — Critical performance budget & circuit breaker** (`VisualRouteScheduler.h`,
+  `FrameGuard.h`, `PerformanceCapture.h`, `CaptureHost.h`, `SatelliteRtsHost.cpp`).
+  Explicitly distinguishes issuing budget (`lastIssuingBudgetUs`), actual
+  non-preemptible native call execution (`actualNativeExec`), overshoot
+  (`budgetOvershootCount`/`MaxUs`), deferred flushes/jobs (`circuitDeferredFlushes`/
+  `circuitDeferredJobs`), and controlled recovery latency (`circuitRecoveryLastUs`/
+  `MaxUs`). No hard execution budget is claimed for non-preemptible engine calls.
+  When actual native calls repeatedly overshoot (or once severely >= 1 ms under
+  `frameGuardSlow`), the visual route circuit breaker trips `OPEN` (0.5 s base
+  exponential backoff up to 8 s), executes zero cosmetic native calls while
+  preserving cached/stale route snapshots and pending queue items, probes with 1
+  call in `HALF_OPEN`, and closes cleanly on recovery. Authoritative
+  `EngineRigApproach.h` pathfinding is untouched. `FrameGuard` now prefers
+  measured DXGI Present intervals (`PresentSample`) when fresh (<= 1 s) over
+  coarse UI tick deltas.
+- **P0-09 — Native engine performance attribution** (`src/shared/FrameAttribution.h`,
+  `DllBase.cpp`, `UnitOrders.cpp`, `SatelliteRtsHost.cpp`, `EngineRigApproach.h`,
+  `CaptureHost.h`, `WorkshopBootstrap.cpp`, `tools/vrv-perf-etw.wprp`).
+  Implemented a 14-bucket nesting-aware exclusive/inclusive attribution model
+  (`DllUpdate`, `MissionExecute`, `NativeAi`, `NativeSimulation`,
+  `NativePhysics`, `NativeNavigation`, `NativeBuilderPlanPath`, `RenderPrep`,
+  `HookOutsideUpdate`, `NativeRendering`, `DxgiPresentWait`, `GpuExecution`,
+  `FilesystemVfs`, `Unattributed`). Thread-local scope stacking guarantees zero
+  double-counting of inclusive timings; `DxgiPresentWait` never populates
+  `GpuExecution`; unhooked engine buckets stay honestly unmeasured in-process
+  and are paired with `tools/vrv-perf-etw.wprp` (Windows Performance Recorder
+  CPU sampling + CSwitch + FileIO + DXGI/D3D11/DxgKrnl GPU queues) to resolve
+  the customer 805–849 ms unattributed frame residual in live WPA traces without
+  blindly patching undocumented engine code. Verified in `Test-FrameAttribution.ps1`
+  (42 checks Debug+Release).
+- **P1-03 — World Object Index Phase II** (`src/shared/WorldObjectIndex.h`,
+  `src/shared/ObjectScan.h`, `DllBase.cpp`, `Portals.cpp`, `HuntTactics.cpp`,
+  `UnitDefense.cpp`, `CpuDirector.cpp`).
+  - Removed all `reinterpret_cast` between `std::vector` specializations (exact
+    32-bit `int` `Handle` enforced by `static_assert(std::is_same<HandleT, int>)`).
+  - Established BZCC `DeleteObject` pre-removal ordering (objects remain live in
+    `GetAllGameObjectHandles` during `DeleteObject` callbacks) and added
+    `BeginDeleteObject` / `EndDeleteObject` passthrough + post-exit invalidation
+    so queries inside `Mission->DeleteObject` can never poison the cache with a
+    ghost handle.
+  - Added explicit `std::recursive_mutex` threading contract and eliminated
+    `static std::vector<Candidate> found` in `ObjectScan.h` for nested-query safety.
+  - Implemented per-world `128 m` uniform spatial hash grid (`SpatialCandidateIndex`)
+    indexing all `IsCraftOrPerson` handles (including neutral `team == 0` craft)
+    with live re-check of `IsAlive2`/`GetTeamNum`/`GetPosition`/`Get_GOClass` on
+    only the nearby cell subset, plus `InvalidateSpatial` on mid-turn `SetPosition`
+    teleports (`Portals.cpp`, `DllBase.cpp`).
+  - Remaining direct `GetAllGameObjectHandles` caller classification:
+    - Migrated to `CopyHandles` / Phase II spatial index: `ObjectScan.h`,
+      `SatelliteRtsHost.cpp`, `AvionicsHost.cpp`, `CombatVisualsHost.h`,
+      `HealAll.cpp`, `UnitDefense.cpp`, `CpuTactics.cpp`, `AiDispatch.cpp`,
+      `CpuDirector.cpp`, `HuntTactics.cpp`, `UnitOrders.cpp` (hot loops).
+    - Kept fresh authoritative enumeration: `EditorSaveHost.cpp`,
+      `EditorTerrainHost.cpp`, `EditorTerrainTest.cpp`, `SoundPointsHost.cpp`,
+      `ChillzoneHost.h`, `ComBunkerToggle.h` (one-shot/editor mutations).
+    - Diagnostic / test-only: `SyncTrace.h`, `UnitOrders.cpp` (slow-frame count
+      diagnostic), `ArmoryMineProbe.h`, `VrvTestHooks.h`.
+  - Verified in `Test-WorldObjectIndex.ps1` (635 checks Debug+Release across
+    `100, 500, 1000, 2500, 5000` objects, sparse/dense, cell boundaries,
+    morphing, team changes, equal-distance ties, RNG parity, pre-removal delete,
+    nested queries, and multi-world isolation).
+- **P1-04 & P1-08 — Terrain cache invalidation & geometry rendering Phase II**
+  (`src/shared/DrapedRouteCache.h`, `src/shared/GotoMarker.h`,
+  `src/shared/EngineMapRoutes.h`, `SatelliteRtsHost.cpp`, `DllBase.cpp`,
+  `EditorTerrainHost.cpp`).
+  - Fixed `DllBase::DeleteObject` building removal to pass `terrainChanged = true`,
+    connected `EditorTerrainHost::StepGround` live edits to `InvalidateRouteCache()`,
+    snapped `RibbonGeometryCache` dependency AABBs to exact enclosing 2 m bilinear
+    terrain grid vertices, and added bounded staggered 15 s per-entry TTL fallback
+    in both `TerrainCellCache` and `RibbonGeometryCache` (self-healing unnotified
+    terrain mutations without global flushes).
+  - Fixed a T-1068 victim-selection bug in `RibbonGeometryCache` where an occupied
+    first probe slot prevented empty probe slots from being used. Upgraded to
+    `1,024`-slot 8-probe `RibbonGeometryCache` + `8,192`-slot 2-way `TerrainCellCache`
+    with Murmur3 finalizers, persistent pre-baked static solid meshes (`style == 0`),
+    pre-validated patterned cliff flags, optional `ViewBounds2D` frustum culling
+    preserving exact dash phase, and O(1) versioned radar snapshot caching in
+    `GotoMarker.h` / `EngineMapRoutes.h` (eliminating per-frame FNV-1a route hashing).
+  - Verified in `Test-DrapedRouteCache.ps1` (50 checks Debug+Release).
+- **P1-06 — Complete presentation resource pipeline** (`src/shared/PresentationDiskCache.h`,
+  `WorkshopBootstrap.cpp`, `DamageDirectionHost.cpp`, `HitmarkerHost.cpp`,
+  `KillfeedHost.cpp`).
+  - Added atomic, checksum-verified, dependency-keyed persistent disk bundle cache
+    (`DiskBundleCache` with fast 32-bit-word-stride 64-bit digest and bounded slot
+    caps) for Damage Direction 12-atlas bundles, Hitmarker style bundles, and
+    Killfeed tinted reticle sheets (keyed on exact tinted source pixels so missing
+    or modified pack sheets never serve stale assets).
+  - Added content-digest write deduplication and skip of redundant VFS re-indexing
+    in `WorkshopBootstrap.cpp`, independent `write / VFS index / CFG exec` timing
+    logs attributed to `AttrBucket::FilesystemVfs`, and `RecoveryPacer` (250 ms
+    cooldown spacing secondary recovery mounts after `FrameGuard` release).
+  - Verified in `Test-PresentationPipeline.ps1` (116 checks Debug+Release),
+    `Test-Hitmarker.ps1`, `Test-DamageDirection.ps1`, and `Test-Killfeed.ps1`.
+- **P1-07 — Bounded asynchronous logging pipeline** (`src/shared/VrvLog.h`,
+  `src/shared/VrvLog.cpp`, `DllBase.cpp`).
+  - Moved `vsnprintf` formatting and `vrv::profile::Folder()` resolution outside
+    the log mutex. Implemented bounded asynchronous logging (`1,024` entries /
+    `2 MiB` cap) enabled during active missions (`DllBase::InitialSetup`/`Load`
+    -> `PostRun`), coalescing batches up to 64 KB per `WriteFile` and running 4 MB
+    rollover + `Archive` + `Prune` off the simulation/render threads, with explicit
+    `[VRV log] dropped ...` backpressure accounting and crash-safe synchronous
+    `VrvLogCritical` + `VrvLogFlush`.
+  - Verified in `Test-LoggingPipeline.ps1` (510 Debug / 511 Release checks) and
+    `Test-LocalSettings.ps1` (all 13 sessions including 4 MB rollover).
+
+### Offline Release Benchmark Campaign (`tools/Bench-VrvPerformance.ps1`, MSVC x86 `/O2`)
+
+All measurements below are real wall-clock subsystem timings in Release builds
+(not live FPS claims):
+
+| Subsystem / Workload | Median | P95 | P99 | Allocs/iter | Measured Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Scheduler: 512 admit + 256 P0-01 prune | 133.7 µs | 158.7 µs | 192.0 µs | 0 | Zero heap allocs, P0-01 safe |
+| Scheduler: 2,048-req 4× overflow | 183.7 µs | 231.8 µs | 244.3 µs | 0 | Bounded 512 slots |
+| RouteCache: 256 warm hits | 36.6 µs | 123.3 µs | 213.0 µs | 0 | 0.14 µs / hit |
+| RouteCache: 256 cold misses + enqueue | 81.0 µs | 112.6 µs | 205.2 µs | 0 | Admitted to fair dual-heap |
+| Geometry: 200 solid spans BEFORE uncached | 208.9 µs | 263.4 µs | 553.8 µs | 1 | Per-frame terrain + cliff |
+| Geometry: 200 solid spans AFTER Phase II | 41.5 µs | 68.4 µs | 81.0 µs | 0 | **5.03× speedup** (0 allocs) |
+| Spatial `N=500` (50 queries) BEFORE → AFTER | 60.4 → 9.9 µs | 70.1 → 10.7 µs | 149.1 → 14.0 µs | 1 → 5 | **6.10× speedup** (1.6/500 cands) |
+| Spatial `N=1000` (50 queries) BEFORE → AFTER | 145.2 → 16.8 µs | 376.7 → 104.3 µs | 877.4 → 461.7 µs | 1 → 7 | **8.64× speedup** (3.9/1000 cands) |
+| Spatial `N=2500` (50 queries) BEFORE → AFTER | 238.1 → 20.4 µs | 384.1 → 33.1 µs | 392.4 → 40.3 µs | 1 → 8 | **11.67× speedup** (8.9/2500 cands) |
+| Spatial `N=5000` (50 queries) BEFORE → AFTER | 540.4 → 56.3 µs | 1070.9 → 91.1 µs | 1073.3 → 163.7 µs | 1 → 9 | **9.60× speedup** (16.5/5000 cands) |
+| Logging: 200 lines BEFORE sync → AFTER async | 1075.2 → 404.0 µs | 1453.5 → 507.7 µs | 1567.6 → 550.4 µs | 400 → 845 | **2.66× caller speedup** (418 vs 3400 `WriteFile`s) |
+| Resources: DamageDir 12 atlases COLD → WARM disk | 31.32 → 11.56 ms | 32.93 → 17.55 ms | 32.93 → 19.10 ms | 2818 → 44 | **2.71× speedup**, 64× fewer allocs (6.4 MB) |
+
+### Reproducible Live Acceptance & ETW Attribution Protocol (`LIVE_UNVERIFIED`)
+
+Do **not** launch `battlezone2.exe` on the owner desktop without explicit
+authorization. Once authorized, execute controlled A/B runs comparing baseline
+installed DLLs vs candidate `build/native` DLLs on identical maps, settings,
+resolution, MSAA, LOD, Killfeed, and chip toggles:
+
+1. **Record binary & map identity**: SHA-256 of all loaded mission DLLs from
+   `(Get-Process battlezone2).Modules`, map `.bzn` SHA-256, graphics line, and
+   `VRV-preferences.txt` / `Killfeed/settings.txt`.
+2. **Capture native + in-process + ETW attribution**:
+   - Start WPR (elevated): `wpr -start vrv\tools\vrv-perf-etw.wprp!VrvPerfAttribution -filemode`
+   - Run `tools/Measure-VrvMission.ps1 <map> -DllOverrideDir build/native -Dxgi` with
+     `VRV_PERF_CAPTURE=120` (for `VRV-performance-*.csv` Present intervals + `Frame:`
+     14-bucket `excl(ms)` lines + `Satellite routes:` + `Presentation:` write/VFS/CFG splits).
+   - Stop WPR: `wpr -stop build\performance\<scenario>.etl` and open in WPA with
+     VRV PDBs and `vrv/docs/engine/SYMBOL-INDEX.md` to split `Unattributed` into
+     `NativeAi`, `NativeSimulation`, `NativePhysics`, `NativeRendering`, and
+     DxgKrnl `GpuExecution`.
+3. **Scenario matrix** (cold profile and warm profile separately):
+   - Maps: `whiteassnow.bzn`, `chilli.bzn`
+   - Workloads: idle, single constructor, multiple constructors, heavy combat,
+     dense route overlays (50+ active units, Satellite + Map Radar + FPS), SP/IA,
+     paired MPI, save/load round-trip, and >= 20 min soak.
+4. **Keep local Ryzen 7 5800X / RTX 3060 measurements strictly separate from
+   customer Ryzen 5 4500 / RTX 4060 reproduction.** Do not close the customer
+   1–2 FPS incident until live attribution resolves the 805–849 ms episode.
+
+### Audit III Native Build Artifacts (`build.cmd native`, EXIT=0, all 38 pre-build gates PASS)
+
+- `Strategy02.dll` (`7,029,760` bytes): `cb541f5d5a59204fdf89f550c1f390bb374c9cbc1334c50c8a812b6f33d595ee`
+- `Instant.dll` (`6,984,192` bytes): `f885f5e2c278f9c98b49a2e3c826d0e94731143d36b48086016384ce637de6cf`
+- `deathmatch01.dll` (`2,716,160` bytes): `2c5d115d16eff4aa55123c6bb813c877caef962dd4862b2caad197622b2c8f61`
+- `mpinstant.dll` (`2,721,792` bytes): `36d4f9eaa4b50558a747698e2ac6dd942a3a6df65f3813ae3cdf9b090d090cd8`
+- `StratCTF.dll` (`2,708,480` bytes): `5af1a75458cc96ed2addd772defcae249991b4dd3f546bcca25819003e58b23c`
+- `VrvPrepare.dll` (`1,478,656` bytes): `12658743a646ae100180d0f6a6cb7fc146606b4ee87547192529ebde5e02103b`
+
+---
+
+## Recursive Audit V — Hardening, Integrity & Parity (`0.4.9b`)
+
+**Verdict:** `OFFLINE_VERIFIED` | **`LIVE_UNVERIFIED`** | **`CUSTOMER_INCIDENT_OPEN`**
+
+### Build Identity & Final Verified Native Artifacts (`build.cmd native` + `Build-Latest.ps1`)
+
+- **Version:** `0.4.9b`
+- **Build ID:** `0.4.9b+native.dc5cd69741ed-dirty.20261206T050402Z`
+- **Pre-build gates:** All 40 gates PASS (`build.cmd native` EXIT=0)
+- **Manifest:** `vrv/build/native/vrv-build-manifest.json` (strict 6-module manifest, packaged into `dist/workshop/VRV/VRV/Missions/vrv-build-manifest.json`)
+- **Workshop package:** `dist/workshop/VRV` (`7,455` files), `dist/VRV.zip` SHA-256 `1a46854ca673102f52912fc2b716fe56a268a028b5e7b70330e8c8026f9abd08`
+- **Deploy verification (`Verify-VrvDeploy.ps1`):**
+  - `BUILD_PASS` (`build/native` 6/6 match)
+  - `DEPLOY_PASS [dist-package]` (`dist/workshop/VRV/VRV/Missions` 6/6 match)
+  - `DEPLOY_STALE [steam-workshop]` (`3820486276` intentionally untouched / pending owner upload; strict mode returns `EXIT=4`, `-OptionalWorkshop` returns `EXIT=0`)
+  - `RUNTIME_UNVERIFIED` (game not launched without explicit authorization)
+
+| Module | Size (bytes) | SHA-256 |
+|---|---:|---|
+| `Strategy02.dll` | 7,204,864 | `0112bbd16a0328ec567a42207a8f6b8d5c1b6b508841a36db356bf7904d1fc61` |
+| `Instant.dll` | 7,159,296 | `e641aeb5499a53d01558fbfcba733e5b6db6874a53265d7b130592232d3edf87` |
+| `deathmatch01.dll` | 2,742,784 | `114735dbd4578c8aa48af989b5e27553c5f0a62ea18017746db75f66c9bfd3ea` |
+| `mpinstant.dll` | 2,748,928 | `46e00aba38a41a9010247caed6f21da0877bbde3f0f91f6f3042809dc6d03eed` |
+| `StratCTF.dll` | 2,735,104 | `c336f52ae7ea94d2145f81e168139aaed24f9fc9c1b6dfe9222492a78a4346e9` |
+| `VrvPrepare.dll` | 1,500,160 | `20c6a4753e7b481e2f07c46264e4c830a5c50deff5f6b621ebecd028f23e4ade` |
+
+### Completed Audit V Repairs & Evidence
+
+1. **P0-01 + P0-02 + P0-03 + P0-04 (`src/shared/RuntimeProjectionCache.h`, `src/shared/WorkshopBootstrap.cpp`):**
+   - Migrated schema to `VRV_PROJCACHE_V2` (`ProjectionCache-v2`), explicitly rejecting legacy `VRV_PROJCACHE_V1`.
+   - Implemented portable streaming FIPS 180-4 SHA-256 (bounded 64 KB buffer per worker, up to 4 workers = ≤ 256 KB verification memory) verifying every cached file, manifest body, external dependency (`LodCache/lods.list`, `LodCache/*.msh`, `bz2r_res/datapak/audio/weapon.wav`, `VRV-bz2.txt`, BZ2 `*.pak`), and effective VFS resource dependency (`VfsDep` positive and negative probes).
+   - Enforced exact output-set directory validation (`FindFirstFileExW(FindExInfoBasic | FIND_FIRST_EX_LARGE_FETCH)` on Windows) whitelisting only `manifest.bin` and `COMPLETE`, rejecting unmanifested files, nested directories, symlinks/junctions, unsafe names, and duplicate or case-insensitive filename collisions.
+   - Replaced delete-then-rename with immutable generation folders (`cache-<keyHex>-g<genHex>`), single non-replacing rename under `.publish.lock`, and active OS-enforced consumer/producer leases stored outside cache directories (`ProjectionCache-v2/leases/`) so live mounted generations and active staging dirs are never deleted by `SweepAndPrune` or concurrent producers.
+   - `Test-RuntimeProjectionCache.ps1`: **125/125 PASS** (Debug + Release, `/W4 /WX`).
+2. **P1-05 (`src/shared/BuildProvenance.h`, `src/shared/DllBase.cpp`, `src/shared/MapPreparation.cpp`, `tools/New-BuildIdentity.ps1`, `tools/Verify-VrvDeploy.ps1`):**
+   - Separated independent `LoadedModuleStatus`, `ManifestStatus`, and `DeploymentStatus`; missing siblings now report `LOADED_MODULE_MATCH_MISSING_SIBLINGS` instead of `LOADED_BUILD_MATCH` and log both `mismatched=` and `missing=` in `VRV.log`.
+   - Hardened C++ and PowerShell JSON manifest parsers against malformed JSON, duplicate top-level keys, duplicate module names, invalid SHA-256 strings, and incomplete (<6) module sets.
+   - Refactored `Verify-VrvDeploy.ps1` to return pure structured target objects internally and enforce nonzero exit codes (`1` build fail, `2` missing/unreadable log, `3` runtime provenance mismatch, `4` deploy fail).
+   - `Test-BuildProvenance.ps1`: **43/43 C++ checks (Debug + Release) + 14/14 PowerShell regression checks across all 12 handoff scenarios PASS**.
+3. **P1-06 (`src/shared/WorkshopBootstrap.cpp`, `tools/tests/RuntimeProjectionCacheTests.cpp`):**
+   - Stripped mission-specific `vrvrfx_*` shadow names from BOTH `cachedImpacts` and `cachedBlasts` before caching; added `classicFxActive` (`classicfx==1 && !(networkMode && CountPlayers()>1)`) and `lodProjected` (`wantLods || networkMode`) to `depKey` so solo/local visual settings cannot leak into multi-player MPI caches; tracked `LodCache`, BZ2 PAKs, and effective VFS reads for warm/cold parity.
+4. **P1-07 (`src/shared/KillfeedUi.h`, `src/shared/KillfeedHost.cpp`, `src/shared/WorkshopBootstrap.cpp`):**
+   - Eliminated redundant `IFace_ExecScaled` on already-live cached layouts in both `KillfeedHost::BuildHud` and `UseKillfeedFiles` (0 CFG execs when reusing live persistent controls).
+   - Pruned unreachable controls from `HudConfig` and `LeafChildren` (active `TeamPalette` groups + fallback, optional `Death`/`Cause`/`Outcome*`, background/own-highlight/fade switches) with full visual and feature parity.
+   - `Test-Killfeed.ps1`: **31 + 8,094 + 30,027 PASS** (Debug + Release) + 47 DDS icons verified.
+5. **P1-08 (`src/shared/FrameAttribution.h`, `src/shared/PerformanceCapture.h`, `src/shared/CaptureHost.h`):**
+   - Separated owner/render-thread frame-wall exclusive accounting from off-thread concurrent synchronous scopes (`workerExclusiveUs` / `offThreadExclusiveUs` / `cpuThreadTotalUs`).
+   - Fixed nested/interleaved `FrameAttribution` instance stack lookup (`FindTopOwnedIndex`).
+   - Added `IDXGISwapChain*` identity tracking for automatic cadence reset on swap-chain/device recreation and hardened occlusion/focus recovery (`DXGI_STATUS_OCCLUDED`) across both live telemetry and CSV capture.
+   - `Test-FrameAttribution.ps1`: **160/160 PASS** (Debug + Release); `Test-FrameGuard.ps1`: **32/32 PASS**; `Test-VideoFrameExport.ps1`: **10,311/10,311 PASS** (Debug + Release).
+6. **P0-09 Tooling (`tools/Compare-VrvLiveSessions.ps1`):**
+   - Added read-only offline comparison helper for owner-run live captures (`VRV.log` + Present CSV) without launching `battlezone2.exe`.
+
+### Audit V Offline Benchmarks (`/O2`, Release x86)
+
+- **100.00 MiB Projection Cache Integrity Benchmark (5,755 files, full streaming SHA-256 + exact directory validation + lease):**
+  - Cold publish (5,755 files, 100.00 MiB): **2,909.8 ms** (`34.4 MiB/s`)
+  - Warm `TryLoad` full SHA-256 verify — before NTFS/parallel optimization (single-threaded + 17,265 `GetFileAttributesW`): **7,396.0 ms** (`13.5 MiB/s`)
+  - Warm `TryLoad` full SHA-256 verify — after `FindFirstFileExW(FindExInfoBasic | FIND_FIRST_EX_LARGE_FETCH)` + 4-worker bounded 64 KB SHA-256: **399.2 ms median** (`399.2 / 440.7 / 376.1 ms`, **`250.5 MiB/s`**, **18.5x speedup**, vs ~9.7 s cold mission projection)
+- **Killfeed `HudConfig` Control Count (52 real icons + 91 real `sprite.stb` reticles):**
+  - Full 16-team fallback: **6,401** `CreateControl` (`823.6 KB`)
+  - Active 3-team `TeamPalette` + fallback: **5,681** `CreateControl` (`690.8 KB`, **-720 controls / -132.8 KB**)
+  - Active 3-team without fade: **1,421** `CreateControl` (`175.7 KB`)
+  - Minimal (no fade, no bg, no highlight): **1,016** `CreateControl` (`135.8 KB`)
+  - Live identical layout reuse: **0** `IFace_ExecScaled` calls
+- **`Bench-VrvPerformance.ps1` (`/O2`):**
+  - `PresentTelemetry (1000 frames, CSV off)`: **0.137 us/present** (0 allocs, lock-free)
+  - `Spatial N=5000 (50q)`: **832.3 us -> 63.8 us** (**13.05x**)
+  - `Geometry (200 solid spans)`: **208.6 us -> 40.7 us** (**5.13x**, 0 allocs)
+  - `Logging (200 lines)`: **1,371.2 us -> 503.6 us** (**2.72x**)
+  - `DamageDir 12 atlases warm disk`: **22.7 ms -> 9.0 ms** (**2.52x**)
+  - `RuntimeCache (500 files, 5 MiB) warm SHA-256 verify vs cold publish`: **670.7 ms -> 185.4 ms** (**3.62x**)
+
+### Remaining Live Validation Requirements (Owner-Run Only)
+
+Live performance incidents (`whiteassnow.bzn` / `chilli.bzn` sustained 1–2 FPS, `Wireless.bzn` 264.5 ms gameplay / 348 ms Escape slow-frame median) remain **OPEN (`LIVE_UNVERIFIED`, `CUSTOMER_INCIDENT_OPEN`)** until verified with owner-authorized live sessions:
+1. Deploy/test build `0.4.9b+native.dc5cd69741ed-dirty.20261206T050402Z` (`dist/workshop/VRV` or `-DllOverrideDir build/native`) and verify `Verify-VrvDeploy.ps1 -RuntimeLog <VRV.log>` returns `LOADED_BUILD_MATCH`.
+2. Capture cold and warm runs with `Measure-VrvMission.ps1 <map> -DllOverrideDir build/native -Trace -Dxgi` and WPR (`vrv-perf-etw.wprp!VrvPerfAttribution`).
+3. Compare baseline vs candidate captures with `Compare-VrvLiveSessions.ps1`.
+
+---
+
+## Recursive Audit VI — Concurrency, Forensic Tooling, Effective Dependencies & End-to-End Warm Speed (`0.4.9b`)
+
+**Verdict:** `OFFLINE_VERIFIED` | **`LIVE_UNVERIFIED`** | **`CUSTOMER_INCIDENT_OPEN`**
+
+### Build Identity & Final Verified Native Artifacts (`Build-Latest.ps1 -SkipArt -ForceDll`)
+
+- **Version:** `0.4.9b`
+- **Build ID:** `0.4.9b+native.dc5cd69741ed-dirty.20261206T162450Z`
+- **Pre-build gates:** All 41 gates PASS (`build.cmd native` EXIT=0)
+- **Manifest:** `vrv/build/native/vrv-build-manifest.json` (strict 6-module manifest, packaged into `dist/workshop/VRV/VRV/Missions/vrv-build-manifest.json`)
+- **Workshop package:** `dist/workshop/VRV` (`7,455` files, `515,323 KB`, `Test-Publishable.ps1 -Path` PASS), `dist/VRV.zip` SHA-256 `56cf86b7ca167c6f9c30d9af273296b69329823e19e61f4ebb9c0d96837d8a8b`
+- **Deploy verification (`Verify-VrvDeploy.ps1`):**
+  - `BUILD_PASS` (`build/native` 6/6 match)
+  - `DEPLOY_PASS [dist-package]` (`dist/workshop/VRV/VRV/Missions` 6/6 match)
+  - `DEPLOY_STALE [steam-workshop]` (`3820486276` intentionally untouched pending explicit owner upload; strict mode `EXIT=4`, `-OptionalWorkshop` `EXIT=0`)
+  - `RUNTIME_UNVERIFIED` (game not launched without explicit owner authorization)
+- **Full suite (`Test-TacticalOrders.ps1 -NoFailFast`):** `144/145` scripts PASS after repairing 6 stale C++ test-harness fixtures and a fail-closed `UseKillfeedFiles` stream/existence check bug caught by `Test-RuntimeUi.ps1` (`Test-WorkshopSetup.ps1` alone fails because Steam release texts remain `0.4.9a` pending owner release notes).
+
+| Module | Size (bytes) | SHA-256 |
+|---|---:|---|
+| `Strategy02.dll` | 7,244,288 | `62b1710b85eb5721c7b10bafead2f7d6a231030613821275008a2aba6fcda72f` |
+| `Instant.dll` | 7,199,232 | `b96216edcdb82bcbcfff21949cc95ab1a0bfaae18654e7f894b20fa7c6953e43` |
+| `deathmatch01.dll` | 2,742,784 | `f1d0bfddffddec2272b7432eee38402e03c4da0da6ec219a3d32ed2fadd4975b` |
+| `mpinstant.dll` | 2,748,928 | `6cf3ec2f2c8d3eb12af47639a604f79c24978f41f19a9abc835dfa8b25e472d0` |
+| `StratCTF.dll` | 2,735,104 | `f22b3d6ebf169fee5c5ecbf7d637ca88a5a23a157d5204e4b61eab519a1c8bd2` |
+| `VrvPrepare.dll` | 1,500,160 | `d208fcab9751f79d1235d884917fc8fa51e153c4a430906841ade29eda24b946` |
+
+### Completed Audit VI Repairs & Evidence
+
+1. **P0-01 — Cache Lease / Eviction TOCTOU Race (`src/shared/RuntimeProjectionCache.h`, `tools/tests/RuntimeProjectionCacheTests.cpp`):**
+   - Unified cross-process metadata coordination under non-recursive `detail::CoordLockGuard` (`.publish.lock`, reparse-point rejection, configurable timeout, `thread_local` recursion guard).
+   - Replaced uncoordinated sweep-and-delete with **two-phase eviction** (`SweepAndPruneDetailed` / `SweepAndPrune`): Phase 1 under `CoordLockGuard` performs fail-closed lease enumeration (`ScanActiveLeasesAndCleanStaleChecked`), fail-closed top-level enumeration (`EnumerateTopLevelChecked`), and atomic quarantine rename (`victim -> evict-*` protected by an active sweeper lease, aborting safely if rename fails). Phase 2 outside `CoordLockGuard` performs recursive removal so slow deletions never block readers/publishers.
+   - Serialized `TryLoad` candidate selection + `CacheLease::AcquireLocked` under `CoordLockGuard` (releasing the lock before SHA-256 verification, retrying cleanly on corrupt fallback or disappearance), and serialized `Publish` Phase 1 (staging lease + `stageDir`) and Phase 3 (generation scan + `manifest.bin`/`COMPLETE` + final lease + non-replacing rename + LRU touch) under `CoordLockGuard` while keeping Phase 2 file writes/hashing and post-publish sweep outside the lock.
+   - Hardened `CacheLease::AcquireLocked` against recycled-PID `EEXIST`/`ERROR_FILE_EXISTS` collisions and `TouchLruMarker` with shared access on Windows.
+   - Verified in `Test-RuntimeProjectionCache.ps1`: **236 checks PASS** (Debug + Release, `/W4 /WX`), including all 13 deterministic interleaving scenarios (exact Audit VI reproducer) and native Windows separate-process (`CreateProcessW`/`TerminateProcess`) crash, timeout, and 4-process concurrency stress tests.
+2. **P0-02 — Live Session Performance Comparison Analyzer (`tools/Compare-VrvLiveSessions.ps1`, `tools/Test-CompareLiveSessions.ps1`, `tools/tests/fixtures/historical-*.log`):**
+   - Fixed false-zero parsing across legacy `Frame:`, current `Frame:` (`objIdx` + 14-bucket `excl(ms)`), and native `Program took Nms for 1.0f render cycle` + `Updated N turns at once` logs.
+   - Separated explicit `Gameplay` / `Escape` / `Unknown` states using `Escape: enter/leave`, `Escape UI: open 1/0`, and native `[Mission] Entering run code [RUN]/[ESCAPE]/[ABORT]` transitions (never conflating `turns=0` with Escape), reporting per-state/per-origin counts, min/median/max, zero-turn counts, and bucket stats explicitly labeled as threshold-filtered only.
+   - Implemented strict Present CSV validation (`elapsed_us,frame_us,present_us`, rejecting missing/duplicate columns, empty files, NaN/non-numeric, non-positive `frame_us`, non-monotonic `elapsed_us` with exit code `2`) and separated `DIAGNOSTIC_ONLY` vs `ACCEPTANCE_VERIFIED` / `ACCEPTANCE_BLOCKED` (exit code `3` when provenance, CSVs, build IDs, map, duration, graphics settings, or scenarios do not match).
+   - Verified on sanitized historical Wireless fixtures (`47` VRV Frame records, `29` zero-turn, Gameplay median `264.5 ms`, Escape median `348 ms`) and in `Test-CompareLiveSessions.ps1`: **49 checks PASS** (wired into `Test-TacticalOrders.ps1` and `build.cmd`).
+3. **P1-03 — Unified BZ2 Classic Effective Source Dependencies (`src/shared/Bz2ClassicSource.h`, `src/shared/Bz2ClassicHost.h`, `src/shared/Bz2ClassicHost.cpp`, `src/shared/WorkshopBootstrap.cpp`, `tools/tests/Bz2ClassicTests.cpp`):**
+   - Eliminated duplicated BZ2 directory/PAK resolution between `Bz2ClassicHost.cpp` and `WorkshopBootstrap.cpp`. Single `ResolveSource` + `FinalizeEvidence` returns exact `SourceDependencyEvidence` (explicit path, selected folder, candidate priority, consumed/negative/corrupt PAKs, consumed loose files, negative loose probes, `looseInventoryDigest`, canonical `selectionKey`, fail-closed `coverageComplete`).
+   - Resolves once before `TryLoad`, injects `bz2sel` into `depKey`, records `trackedCandidatePaks` + `consumedLooseFiles` as verified `ExtDep`s, and bypasses cache whenever `!coverageComplete`.
+   - Verified in `Test-Bz2Classic.ps1`: **117 checks PASS** (Debug + Release, `/W4 /WX`), covering all 7 precedence/invalidation scenarios plus unreadable-PAK fail-closed cache bypass.
+4. **P1-04 — End-to-End Warm Projection Optimization & 13-Stage Instrumentation (`src/shared/RuntimeProjectionCache.h`, `src/shared/WorkshopBootstrap.cpp`, `tools/tests/PerformanceBenchmarks.cpp`):**
+   - Added dynamically loaded Windows CNG `bcrypt.dll` hardware-accelerated SHA-256 (`FastSha256`) with bit-for-bit verified portable C++ fallback (**7.60× single-thread speedup**: `191.3 ms -> 25.2 ms` on 32 MiB, `1,272 MiB/s`).
+   - Parallelized source root verification (splitting loose source vs archive passes within `<= 256 KB` scratch across `<= 4` workers) and parallelized `manifest.extDeps` verification in `TryLoad`.
+   - Eliminated repeated VFS reads during cold generation via `gVfsBytesTracker` on raw `LoadFile` bytes, eliminated ~96.7 MB duplicate heap copy during `projected` partitioning (`std::move`), and replaced raw `VRV-prefs.txt` / `VRV-extras.txt` hashes with exact projection-affecting keys (`blackout`, `chips.*`, `classicfx`, `bz2sel`) so 161+ unrelated visual/camera/audio settings never invalidate the cache.
+   - **Cache-group architecture decision:** Because eliminating unrelated preference-file churn prevents spurious invalidations across normal settings changes, retaining one atomic `ProjectionCache-v2` generation directory avoids extra native VFS `AddDirRecurse` mounts and cross-group consistency risk while keeping full end-to-end warm verification well under 250 ms offline.
+   - Instrumented all 13 warm/cold stages in `WorkshopBootstrap.cpp` (`rootEnum`, `srcHash`, `arcHash`, `critVfs`, `outEnum`, `outHash`, `vfsDep`, `extDep`, `overlay`, `mount`, `wpnRef`, `audio`, `preload`).
+5. **P1-05 — Killfeed Control-Pool Audit & Parity-Preserving Reductions (`src/shared/KillfeedReticle.h`, `src/shared/KillfeedUi.h`, `src/shared/KillfeedHost.cpp`, `tools/tests/KillfeedTests.cpp`, `tools/tests/KillfeedHostTests.cpp`):**
+   - **Verified native 2.0.185 IFace API audit:** Verified APIs are `IFace_ExecScaled`, `IFace_Activate`/`Deactivate`, `IFace_SetString`, and `Vrv185IFaceSetPosition`. No public `IFace_SetTexture`, `IFace_SetColor`, or `IFace_SetSize` exists; `DefineColorGroup` applies only at `CreateControl` time; internal `IControl` texture/color/size struct offsets are unverified in live 2.0.185; overlapping semi-transparent `Bg`/`Own*` strips breaks alpha blending (`Opacity < 100%` or fade phases `P0..P2`). Therefore unverified memory hacks and alpha-breaking strip overlaps were rejected.
+   - **Safe parity-preserving reductions:**
+     - Pruned 29 unreachable animated reticle subframes (`.1`..`.6` siblings of `.0`) and deduplicated identical reticle rectangles (`gforce.0 -> gghost.0`), reducing stock `sprite.stb` reticles from `91 -> 61` unique controls/leaf (`-600` controls in solo).
+     - Deduplicated identical-texture icon controls per slot via `CanonicalIconControl` (`craft.pilot -> craft.ispilo`, `-40` controls, and prevents unbounded alias bloat).
+     - Added network-only pruning (`IsNetworkOn() && preview.empty()`) omitting unreachable `Own*`, `Ret*`, `W*`, `Cause`, and `K1+` controls and skipping reticle sheet decode/upload while seamlessly mounting full HUD on Preview.
+   - Verified in `Test-Killfeed.ps1`: **31 + 8,102 + 30,033 checks PASS** (Debug + Release, `/W4 /WX`) + 47 DDS icons verified.
+
+### Audit VI Offline Benchmarks (`/O2`, Release x86)
+
+- **32 MiB Single-Thread SHA-256 (`Bench-VrvPerformance.ps1`):**
+  - Portable C++ `Sha256`: `191.3 ms` (`167 MiB/s`)
+  - CNG `FastSha256` (`bcrypt.dll`): **`25.2 ms`** (`1,272 MiB/s`, **7.60× speedup**, bit-for-bit identical)
+- **Full-Scale P1-04 13-Stage Warm Projection Benchmark (`100.00 MiB` / `5,755` cached files + `16 MiB` src archives + `32 MiB` ext PAKs, `hwSha=1`, `peakScratch=256 KB`):**
+  - Cold publish: `1,504.9 ms`
+  - Warm offline total median: **`233.3 ms`** (`rootEnum=30.6 ms`, `srcHash=7.6 ms`, `arcHash=9.8 ms`, `critVfs=0.1 ms`, `outEnum=5.9 ms`, `outHash=130.8 ms` [vs `399.2 ms` Audit V and `7,396.0 ms` initial baseline], `extDep=32.2 ms`, `vfsDep=0.2 ms`)
+- **500-file (5 MiB) Warm SHA-256 Verify vs Cold Publish:** `187.3 ms -> 15.4 ms` (**12.16× speedup**, vs `185.4 ms` in Audit V)
+- **Killfeed `HudConfig` Control Count (real `vrv_killfeed_icons.txt` + stock `sprite.stb`):**
+
+| Configuration | Audit V Controls (Bytes) | Audit VI Controls (Bytes) | Delta |
+|---|---:|---:|---:|
+| Full 16-team fallback | 6,401 (`823.6 KB`) | **5,761** (`754.3 KB`) | `-640` (`-10.0%`) |
+| Active 3-team solo (`solo3`) | 5,681 (`690.8 KB`) | **5,041** (`618.3 KB`) | `-640` (`-11.3%`) |
+| Active 3-team solo, no fade (`solo3_nofade`) | 1,421 (`175.7 KB`) | **1,261** (`157.3 KB`) | `-160` (`-11.3%`) |
+| Active 3-team network/MPI (`net3`) | 5,681 (`690.8 KB`) | **1,921** (`234.4 KB`) | **`-3,760` (`-66.2%`, 0 reticle sheets)** |
+| Live identical layout reuse | `0` `IFace_ExecScaled` | **`0`** `IFace_ExecScaled` | Preserved |
+
+### Single Owner-Run Live Capture & Acceptance Workflow (`LIVE_UNVERIFIED`)
+
+Do **not** launch `battlezone2.exe` or upload Workshop item `3820486276` without explicit owner authorization. Prioritize **`Wireless.bzn`**, **`whiteassnow.bzn`**, and **`chilli.bzn`** using build `0.4.9b+native.dc5cd69741ed-dirty.20261206T162450Z`:
+
+1. **Optional WPR/ETW trace (elevated PowerShell):**
+   ```powershell
+   wpr -start vrv\tools\vrv-perf-etw.wprp!VrvPerfAttribution -filemode
+   ```
+2. **Cold baseline vs candidate runs (repeat per map: `Wireless.bzn`, `whiteassnow.bzn`, `chilli.bzn`):**
+   ```powershell
+   # Baseline (currently installed Workshop DLLs)
+   powershell -NoProfile -ExecutionPolicy Bypass -File vrv\tools\Measure-VrvMission.ps1 Wireless.bzn -Trace -Dxgi
+   # Candidate (fresh Audit VI DLLs without modifying Workshop 3820486276)
+   powershell -NoProfile -ExecutionPolicy Bypass -File vrv\tools\Measure-VrvMission.ps1 Wireless.bzn -DllOverrideDir vrv\build\native -Trace -Dxgi
+   # Warm-cache second launch (reuse VRVPerf-<id> profile name printed by cold run)
+   powershell -NoProfile -ExecutionPolicy Bypass -File vrv\tools\Measure-VrvMission.ps1 Wireless.bzn -DllOverrideDir vrv\build\native -WarmProfile VRVPerf-<id> -Trace -Dxgi
+   ```
+   Also record interactive Escape-menu toggle and construction/base-building workloads under `-Trace` + WPR to isolate the 348 ms Escape / 264.5 ms Wireless / 805–849 ms customer episode.
+3. **Stop WPR (if started):**
+   ```powershell
+   wpr -stop vrv\build\performance\vrv-attribution.etl
+   ```
+4. **Verify loaded runtime provenance & compare A/B acceptance:**
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File vrv\tools\Verify-VrvDeploy.ps1 -OptionalWorkshop -RuntimeLog <candidate-runDir>\VRV.log
+   powershell -NoProfile -ExecutionPolicy Bypass -File vrv\tools\Compare-VrvLiveSessions.ps1 -Mode Acceptance `
+     -BaselineLog <base-runDir>\VRV.log -BaselineNativeLog <base-runDir>\Battlezone.log -BaselineCsv <base-runDir>\VRV-performance-*.csv `
+     -CandidateLog <cand-runDir>\VRV.log -CandidateNativeLog <cand-runDir>\Battlezone.log -CandidateCsv <cand-runDir>\VRV-performance-*.csv `
+     -ExpectedCandidateBuildId 0.4.9b+native.dc5cd69741ed-dirty.20261206T162450Z
+   ```
+5. **Status discipline:** Until live owner-run A/B captures confirm `LOADED_BUILD_MATCH` + `ACCEPTANCE_VERIFIED` and resolve the customer 1–2 FPS episode, status stays strictly **`OFFLINE_VERIFIED`**, **`LIVE_UNVERIFIED`**, **`CUSTOMER_INCIDENT_OPEN`**.

@@ -21,6 +21,8 @@
 #include "VrvLog.h"
 #include "MotionProbe.h"
 #include "FrameGuard.h"
+#include "FrameAttribution.h"
+#include "BuildProvenance.h"
 #include "SyncTrace.h"
 #include "EngineChecksumTrace.h"
 #include "BettyPreferences.h"
@@ -51,6 +53,7 @@
 #include "VideoEditingHost.h"
 #include "MdmDetonator.h"
 #include "DoubleStats.h"
+#include "WorldObjectIndex.h"
 #include <cmath>
 #include <memory>
 #include <string>
@@ -250,8 +253,8 @@ void PrepareLaserRocket()
 }
 void PrepareCrosshairSharp()
 {
-	VrvLog("Crosshair sharp sampler: %s",vrv::crosshairsharp::adapter.Install(GetModuleHandleW(nullptr))?
-		"active (POINT/CLAMP/MaxLOD=0 + integer reticle snap)":"unavailable (engine version/signature or patch conflict)");
+	VrvLog("Crosshair/HUD sharp sampler: %s",vrv::crosshairsharp::adapter.Install(GetModuleHandleW(nullptr))?
+		"active (POINT/CLAMP/MaxLOD=0 + integer snap for reticles, cursor, MapRadar, radar/HUD sprites and fonts)":"unavailable (engine version/signature or patch conflict)");
 }
 void PrepareRuntimeBoost()
 {
@@ -259,6 +262,23 @@ void PrepareRuntimeBoost()
 	VrvLog("Runtime boost: timer1ms=%d ecoQosOff=%d(mask=0x%lx) procBoost=%d mmcss=%d threadBoost=%d execState=%d",
 		status.timer1ms?1:0,status.ecoQosDisabled?1:0,status.throttlingMask,
 		status.priorityClassBoosted?1:0,status.mmcssGames?1:0,status.threadBoosted?1:0,status.executionStateActive?1:0);
+}
+void LogModuleProvenance()
+{
+	static bool logged = false;
+	if(logged) return;
+	logged = true;
+	HMODULE self = nullptr;
+	if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCWSTR>(&LogModuleProvenance), &self) || !self) {
+		VrvLog("VRV provenance: version=%s build=%s rev=%s cfg=%s arch=%s status=SELF_HANDLE_UNAVAILABLE",
+			VRV_VERSION_STR, VRV_BUILD_ID_STR, VRV_GIT_REV_STR, VRV_BUILD_CONFIG_STR, VRV_BUILD_ARCH_STR);
+		return;
+	}
+	const auto rep = vrv::provenance::VerifyLoadedModule(self);
+	const auto banner = vrv::provenance::FormatProvenanceBanner(
+		rep, VRV_VERSION_STR, VRV_BUILD_ID_STR, VRV_GIT_REV_STR, VRV_BUILD_CONFIG_STR, VRV_BUILD_ARCH_STR);
+	VrvLog("%s", banner.c_str());
 }
 void PrepareMapRoutes()
 {
@@ -583,6 +603,7 @@ void DLLBase::ChatMessageSent(int senderTeam, long sentTurn, const char* message
 
 void DLLAPI DLLBasePreDamageCallback(const int curWorld, Handle h, const char* pContext, DAMAGE &dmg)
 {
+	vrv::perf::AttrScope attrScope(vrv::perf::AttrBucket::HookOutsideUpdate);
 	if(Mission)
 		Mission->PreDamage(curWorld, h, pContext, dmg);
 }
@@ -730,6 +751,11 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
+	vrv::satrts::InvalidateRouteCache();
+	vrv::worldindex::Arm(true);
+	VrvLogSetAsync(true);
+	LogModuleProvenance();
+	vrv::worldindex::SetActiveWorld(GetCurWorld());
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
 	PrepareMapRoutes();
 	PreparePilotFallingPhysics();
@@ -800,6 +826,11 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeCommandMarker();
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
+	vrv::satrts::InvalidateRouteCache();
+	vrv::worldindex::Arm(true);
+	VrvLogSetAsync(true);
+	LogModuleProvenance();
+	vrv::worldindex::SetActiveWorld(GetCurWorld());
 	vrv::satmap::Install(); // The minimap turned with the Satellite camera (T-645).
 	PrepareMapRoutes();
 	PrepareLaserRocket();
@@ -832,14 +863,24 @@ bool DLLAPI PostLoad(bool misnSave)
 		return true;
 	const ULONGLONG entered=missionStart.Enter("engine");
 	const bool loaded=Mission->PostLoad(misnSave);
+	if(loaded) {
+		vrv::satrts::InvalidateRouteCache();
+		vrv::worldindex::InvalidateAll();
+	}
 	missionStart.Leave("postload",entered);
 	return loaded;
 }
 
 void DLLAPI AddObject(Handle h)
 {
+	vrv::perf::AttrScope attrScope(vrv::perf::AttrBucket::HookOutsideUpdate);
 	const ULONGLONG entered=GetTickCount64();
+	vrv::worldindex::OnObjectAdded(GetCurWorld());
 	vrv::objects::Lifecycle("add",h);
+	if(GetCurWorld()==0 && IsAround(h) && IsBuilding(h)) {
+		const Vector pos=GetPosition(h);
+		vrv::satrts::InvalidateRouteRegion(pos.x, pos.z, 96.0f, true);
+	}
 	vrv::editorpods::Add(h);
 	vrv::doublestats::Apply(h);
 	NoteClassicWreckAdded(h);
@@ -853,6 +894,9 @@ static Handle s_LastPlayerPilot = 0;
 
 void DLLAPI DeleteObject(Handle h)
 {
+	vrv::perf::AttrScope attrScope(vrv::perf::AttrBucket::HookOutsideUpdate);
+	const int curWorld = GetCurWorld();
+	vrv::worldindex::BeginDeleteObject(curWorld);
 	if(vrv::ragdoll::Enabled() && GetCurHealth(h) <= 0)
 	{
 		Handle curPlayer = GetPlayerHandle();
@@ -866,11 +910,18 @@ void DLLAPI DeleteObject(Handle h)
 	}
 	vrv::objects::Lifecycle("delete",h);
 	vrv::doublestats::Remove(h);
-	if(GetCurWorld()==0) vrv::satrts::NotifyUnitRemoved(h);
+	if(curWorld==0) {
+		if(IsAround(h) && IsBuilding(h)) {
+			const Vector pos=GetPosition(h);
+			vrv::satrts::InvalidateRouteRegion(pos.x, pos.z, 96.0f, true);
+		}
+		vrv::satrts::NotifyUnitRemoved(h);
+	}
 	NoteClassicWreckGone(h);
 	vrv::mdm::Remove(h);
 	if (Mission)
 		Mission->DeleteObject(h);
+	vrv::worldindex::EndDeleteObject(curWorld);
 }
 
 namespace {
@@ -920,6 +971,7 @@ static void UpdateHopAim(void)
 				m.up = Vector(0.0f, 1.0f, 0.0f);
 				m.right = Vector(fz, 0.0f, -fx);
 				SetPosition(me, m);
+				vrv::worldindex::InvalidateSpatial(0);
 			}
 			const Vector pCamPos(pilotEye.x, pilotEye.y, pilotEye.z);
 			const Vector pCamDir(compensatedDir.x, compensatedDir.y, compensatedDir.z);
@@ -941,9 +993,12 @@ static void UpdateHopAim(void)
 
 void DLLAPI Update(void)
 {
-	// T-1066: this call is the DLL's whole per-turn work, and the engine may
-	// run ten of them inside one slow frame. The UI tick reads the sum.
+	// T-1066 / P0-09: this call is the DLL's whole per-turn work, and the engine
+	// may run ten of them inside one slow frame. Nesting-aware AttrScope splits
+	// DllUpdate from MissionExecute and inner nav/rig/render-prep scopes cleanly.
+	vrv::perf::AttrScope dllAttrScope(vrv::perf::AttrBucket::DllUpdate);
 	const std::uint64_t entered = vrv::motion::Trace::Now();
+	vrv::worldindex::BeginTurn(GetCurWorld());
 	missionStart.FirstTurn();
 	if(GetCurWorld() == 0)
 	{
@@ -954,6 +1009,7 @@ void DLLAPI Update(void)
 	}
 	RefreshBettyText();
 	{
+		vrv::perf::AttrScope msnAttrScope(vrv::perf::AttrBucket::MissionExecute);
 		vrv::motion::Scope timing(vrv::motion::Phase::Mission,vrv::motion::trace.Enabled()?GetCurWorld():-1,
 			vrv::motion::trace.Enabled()?vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))):-1);
 		if (Mission)
@@ -975,6 +1031,10 @@ void DLLAPI PostRun(void)
 	// A new mission starts outside any previous mission's late frames, so its
 	// first optional presentation work is not held by the lasts one's frame.
 	vrv::perf::Reset();
+	vrv::perf::attribution.Reset();
+	vrv::worldindex::Arm(false);
+	VrvLogFlush();
+	VrvLogSetAsync(false);
 	missionStart.End();
 	vrv::hostpolicy::ResetSession();
 	vrv::doublestats::Reset();
@@ -1096,6 +1156,7 @@ void DLLAPI SetWorld(int nextWorld)
 		Missions[CurrentWorld] = Mission;
 	Mission = Missions[nextWorld];
 	CurrentWorld = nextWorld;
+	vrv::worldindex::SetActiveWorld(nextWorld);
 
 	// The engine may enter a visual world before its mission instance exists.
 	// Construct that world's instance before forwarding SetWorld.

@@ -1,4 +1,5 @@
 // Execute the production UI methods against a deterministic interface shim.
+#include "WorldObjectIndex.h"
 #include <vector>
 #include <map>
 #include <string>

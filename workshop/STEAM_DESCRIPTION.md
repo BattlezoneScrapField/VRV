@@ -23,12 +23,12 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.4.9a
+VRV - Vacuum Recycler Variant 0.4.9b
 ```
 ## Short description
 
 ```
-VRV 0.4.9a holds every presentation rebuild while the game's frames stay below 5 FPS, so a late frame is never made later by VRV. On top of 0.4.9: AutoBuild weapon loadouts (unified key F), 3D Go To markers, radar routes, RTS/FPS input split, turret, AI retreat and FX fixes. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
+VRV 0.4.9b delivers pixel-sharp HUD, MapRadar and UI fonts (POINT/CLAMP/MaxLOD=0), fair visual-route scheduling, terrain-draped route & object-index caches, atomic projection cache v2, live Killfeed reuse and async logging. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
 ## Description
 
@@ -50,18 +50,17 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.4.9a[/h2]
+[h2]What is new in 0.4.9b[/h2]
 [list]
-[*]Presentation guard: while frames stay later than 200 ms (under 5 FPS), no presentation stream is written or mounted (Killfeed, Damage Direction, Hitmarker, Target HUD, Avionics, hit sounds) and no Killfeed icon is generated; rebuilds resume under 80 ms and gameplay is never deferred.
-[*]AutoBuild preserves customized Factory/Recycler weapon loadouts and uses unified key F across every race/producer (preserving native slots 9/0).
-[*]Deep 3D Go To marker, radar route & ground mark customization: new Ctrl+. > 3DMark (38 settings) and Routes (26 settings, 8 shapes) pages, expanded Paths/Form (target ring styles, enemy Attack col / Target end mark, formation marks, click-pulse, synced toggles), 2-row 21-tab bar and persistent builder paths/rings.
-[*]RTS Shift+Click waypoint queue separated from FPS Shift+Space ground Go/Attack (ignoring hovered units); stabilized moving third-person reticle.
-[*]Combat-first turret targeting, empty-turret dry-fire fix with pocket/reload return, 5-min safe-idle Auto-Defend, restored Recycler free pods, full-hull low-ammo bay reload and Scions with Arc Cannon never morphing.
-[*]Veteran diagonal strafe-jump nose-down AI retreat boost (W+A/D+E, up to ~150% speed), reliable critical-HP enemy AI retreat, completed enemy ISDF gun towers, refreshed minigun FX, Recycler-matched Constructor Empty Scout buildTime and no boarding ragdoll corpse.
+[*]Pixel-sharp HUD, MapRadar & fonts: single-mip POINT-filtered colorize*.dds sheets plus D3D11 nearest-neighbor (POINT/CLAMP/MaxLOD=0) and integer quad snapping for MapRadar terrain, reticles, cursor, radar/HUD sprites and engine UI fonts (leaving 3D world textures smoothly filtered).
+[*]Performance campaign: shared per-route visual-route demand and fair 512-slot persistent scheduler, terrain-draped route geometry & radar projection caches, deterministic per-world object index with spatial grid, presentation disk cache & async logger, and live Killfeed control reuse.
+[*]Runtime projection cache (v2): parallel streaming SHA-256 verification, atomic generation directories and strict dependency tracking.
+[*]Frame attribution, continuous Present telemetry and 6-module build provenance checks.
 [/list]
 
-[h2]From 0.4.8 / 0.4.7 / 0.4.6 / 0.4.5[/h2]
+[h2]From 0.4.9a / 0.4.9 / 0.4.8 / 0.4.7 / 0.4.6 / 0.4.5[/h2]
 [list]
+[*][b]0.4.9a / 0.4.9:[/b] Presentation guard (<5 FPS rebuild defer), AutoBuild weapon loadouts on unified key F, Ctrl+. > 3DMark/Routes/Paths/Form customization, 2-row 21-tab bar, RTS Shift+Click vs FPS Shift+Space split, combat-first turrets, AI veteran retreat boost & critical-HP disengage, completed ISDF gun towers and Constructor Empty Scout buildTime.
 [*][b]0.4.8:[/b] 3-way Go To mode (Forced/React/Attack), attack-move Go To Nav, reliable formations, Picked path role exceptions, Constructor Empty Scout (20 scrap), AutoBuild/scavenger fixes, stock magnet mine timers, 6 ms bullet-hole cap and pre-warmed killfeed.
 [*][b]0.4.7 / 0.4.6:[/b] Air Roll (Q/E in air, gradual height curve, online Game > Hotkeys > Air Roll), CapsLock Portable Service Pod, Mortar Bike firing, parallel loading and preloaded starting recycler.
 [*][b]0.4.5:[/b] Untouchable +25% speed/agility buff & #3932FF bar, weapon-panel Service Pod row, upgraded Extractor aura, Experimental (IA Only) Ragdoll & Tactical Radar, mortar ladder, green build zones, Min scavengers and Random Map.
@@ -141,6 +140,14 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.4.9b - pixel-sharp HUD, MapRadar, fonts & performance pipeline[/h2]
+[list]
+[*]Pixel-sharp HUD, MapRadar & fonts: single-mip POINT-filtered colorize*.dds sheets and D3D11 nearest-neighbor (POINT/CLAMP/MaxLOD=0) plus integer quad snapping for MapRadar terrain, reticles, cursor, radar/HUD sprites and engine UI fonts (leaving 3D world textures smoothly filtered).
+[*]Performance campaign: shared per-route demand and fair 512-slot persistent visual-route scheduler, terrain-draped route geometry & radar projection caches, deterministic per-world object index with 128 m spatial grid, presentation disk cache & async logger, and live Killfeed control reuse with unreachable-control pruning.
+[*]Runtime projection cache (v2): parallel streaming SHA-256 verification, immutable atomic generation directories and strict source/VFS dependency tracking.
+[*]Diagnostics & provenance: 14-bucket frame attribution, continuous DXGI Present telemetry and 6-module build provenance verification.
+[/list]
+
 [h2]VRV 0.4.9a - presentation guard for late frames[/h2]
 [list]
 [*]Presentation guard: while the game's frames stay later than 200 ms (under 5 FPS), VRV writes and mounts no presentation stream (Killfeed, Damage Direction, Hitmarker, Target HUD, Avionics, hit sounds) and generates no Killfeed icon; the rebuilds resume under 80 ms, and gameplay, orders, AI and simulation state are never deferred.
@@ -193,14 +200,7 @@ release is published.
 
 [h2]VRV 0.4.5 - Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes[/h2]
 [list]
-[*][b]Untouchable mobility buff & HUD bar:[/b] every mobile combat and service unit builds up to +25% movement/agility over 5 min of movement without taking damage (plus up to 25% lighter gravity for airborne hovercraft; tracked service trucks & walkers stay grounded). Any hit (including shield hits) resets to 0 with a 30 s lockout. Displayed as a 10-segment #3932FF band on the inner edge of the ammo bar.
-[*][b]Portable Service Pod weapon-panel row:[/b] moved into the bottom strip of the weapon panel (craft wireframe rises above it; old pocket discs, SCRAP shard and JET word/counter removed). Two charges heal 1500 hull + 1500 ammo each (left cell spends first, right-to-left fill, 60 s cooldown / 15 s hit block) before switching to "use scrap" (30 s / 30 s).
-[*][b]Experimental (IA Only) Play settings (default Off):[/b] new Ragdoll and VRV Tactical Radar toggles in both Esc > Play and Main Menu > Options > Play. Articulated pilot/walker death ragdolls can be tested live in IA; VRV Tactical Radar enables APD, RWR, MWS, IFF, TAD, CMS, Ctrl+Alt+R RLD modes (DEM/TSM/THR grid override) and live 3D target reticle brackets.
-[*][b]Mortar elevation ladder fix:[/b] reads the player's live selected weapon slot (WeaponHolder+0x9c) and projects rungs at mission start so the ladder draws reliably on any mortar slot.
-[*][b]Green build-zone placement fix:[/b] removes false CAN'T DEPLOY rejections on green build-zone tiles bordering differently flattened buildings while keeping all red-zone, slope and occupancy checks.
-[*][b]AutoBuild & Hadean fixes:[/b] tech-locked unit fallback to the highest-cost available combat unit below it, dual-producer scrap fairness & Drop Off idle fix, Min scavengers slider in VRV Orders (counting mobile scavengers only, saved with Concurrent Scrap), Hadean slot 11 (F) AutoBuild keeping key 0 native, plus Hadean bulletholes and weapon audio fixes.
-[*][b]Instant Action Random Map & Menu/Editor fixes:[/b] Random Map button under the minimap preview (click or Enter), end-of-game Main Menu / debrief overlap fix, Map Creator My maps index fix and Edit (no script) / Play switch without enemy base respawns.
-[*][b]Upgraded Extractor aura & polish:[/b] upgraded extractors self-heal 2%/30 s unconditionally and trickle 2%/30 s hull & ammo to allies within 500 m (full to 100 m); stabilized third-person cockpit camera, pilot landing walk preservation, live Races previews and map-pool fix.
+[*]Untouchable +25% speed/agility buff & #3932FF bar, weapon-panel Service Pod row (2 charges + scrap fallback), Experimental (IA Only) Ragdoll & Tactical Radar toggles, mortar ladder fix, green build-zone placement fix, AutoBuild/Hadean fixes, Instant Action Random Map picker and upgraded Extractor aura.
 [/list]
 Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv
 ```

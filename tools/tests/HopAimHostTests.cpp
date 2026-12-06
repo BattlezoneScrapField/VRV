@@ -28,6 +28,7 @@ void GetPosition(Handle h, Matrix& m) {
 }
 void SetPosition(Handle, const Matrix&) { ++fixturewrites; }
 void SetCameraPosition(const Vector&, const Vector& d) { fixtureapplied=d; ++fixturewrites; }
+namespace vrv { namespace worldindex { inline void InvalidateSpatial(int) {} } }
 #include "hopaim_host.inc"
 
 static int checks=0;

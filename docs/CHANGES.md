@@ -1,7 +1,59 @@
 # Changes against the BZ2 1.3 public DLL source
 
-## Unreleased
+## 0.4.9b
 
+- **Pixel-sharp NO-AA HUD, MapRadar & UI fonts** (2026-12-06).
+  Rebuilt `mod/Data/HUD/colorize*.dds` with `-if POINT -m 1` (`New-HudColorize.ps1`)
+  and extended `EngineCrosshairSharp.h` (`D3D11_FILTER_MIN_MAG_MIP_POINT`, `CLAMP`,
+  `MaxLOD=0` + `Sprite::Draw2D` integer quad snapping) to cover the MapRadar
+  terrain bitmap (`*(image + 0x4aa0d4)`, checked directly on the zero-syscall
+  fast path in `SetMaterialThunk` and `IsSharpBitmap` so mid-mission `MapRadar_Init`
+  recreation takes effect immediately), `colorize*`/`bzone`/`blnkspot`/`sight`
+  sprites, IFace scaled `colorize*.dds` sheets, and engine UI font atlases,
+  leaving 3D world materials smoothly filtered (`Test-EngineCrosshairSharp.ps1`
+  499 checks in Debug+Release).
+
+- **T-1068 — recursive audit II, Wave 2 world object index & remaining waves** (2026-12-06).
+  Resolved all eight Wave 1 audit findings (`P0-01`..`P0-08`), implemented Wave 2
+  (`WorldObjectIndex.h`), and completed the remaining offline performance waves:
+  shared per-route `RouteDemand` visibility policy (`SatelliteRtsHost.cpp`,
+  9,216-tuple differential matrix in `SatelliteInputHostTests.cpp`); persistent
+  starvation-free 512-slot `RouteScheduler` with O(1) lookup, O(log N) priority
+  queue, 4-way 8,192-slot served history, coalescing, cancellation, adaptive
+  4-tier `FrameGuard` budgets, and full per-stage + percentile accounting
+  (`VisualRouteScheduler.h`); budgeted visual builder approach caching
+  (`ApproachCache`) plus zero-overhead independent `EngineRigApproach::TakeStats()`
+  telemetry (`EngineRigApproach.h`); overflow-safe monotonic clocks
+  (`QpcToMicros`/`Trace::Now`); mission/save/world and local 96 m spatial
+  building navigation invalidation (`DllBase.cpp`); exact target-average
+  `PublishClock` (8.00 Hz at 20 and 10 TPS without burst); terrain-draped route
+  geometry cache (`DrapedRouteCache.h`: 4,096-slot `TerrainCellCache`, 512-slot
+  `RibbonGeometryCache`, `AppendMeshBatched`, `OverlayRenderStats`) and radar 2D
+  segment cache (`EngineMapRoutes.h`); synchronously invalidated per-world
+  `WorldObjectIndex.h` wired across 10 production subsystems; hidden-UI editor
+  gating & `StatusPanel` caching (`UnitOrders.h/.cpp`); persistent shared Win32
+  `VrvLog.cpp` append handle with in-memory 4 MB rollover; and restoration of 7
+  runtime-contaminated `mod/Data/vrv_defaults_*.bin` blobs (retaining only
+  intentional `vrv_defaults_0060.bin`). Added `Test-VisualRouteScheduler.ps1`
+  (877), `Test-DrapedRouteCache.ps1` (41), and `Test-WorldObjectIndex.ps1` (123);
+  `Test-TacticalOrders.ps1` passed **140/140** and `build.cmd native` built all
+  6 DLLs (`LIVE_UNVERIFIED`; see `docs/PERFORMANCE.md`).
+- **T-1067 Wave 1 — satellite visual-route scheduling** (2026-12-05).
+  `SatelliteRtsHost.cpp` keeps a bounded, rotating visual-route work queue and
+  a 512-slot hashed route cache. Native A* is issued only while Satellite view
+  or a selected local craft can draw the overlay, at most eight calls and
+  2.0 ms per publication; the cursor advances so later units cannot starve.
+  Good routes are fresh for 2.5 s, drawable-but-stale for 15 s while their
+  refresh waits, and negative results last 4 s; keys carry the navigation
+  generation, and the builder near-side approach query is skipped while the
+  overlay is hidden. `UnitOrders` now paces publication with `PathRefreshDue`'s
+  exact wall-clock interval (`1e6 / path.rate`) instead of `TPS / rate` integer
+  division, so command-triggered and periodic requests share one coalesced
+  rate. Native A* calls, total and maximum duration, cache hits/stale/negative/
+  misses and pending requests are logged separately at most once per 10 s.
+  `Test-SatelliteRts.ps1` covers demand gating, exact 8/s intervals at 20 and
+  10 TPS, turn-rewind reset and the fresh/stale/expired/moved-start cache
+  lookups; the declared suite passed 137/137 and all six DLLs built.
 - **VRV 0.4.9a — presentation guard for late frames** (2026-12-04). Added
   `FrameGuard.h`: the UI tick measures the frame it saw, arms the guard above
   200 ms and releases it under 80 ms. While it holds, `KillfeedHost::Prepare`

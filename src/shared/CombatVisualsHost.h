@@ -10,6 +10,7 @@
 #include "EngineThirdPerson.h"
 #include "VrvLog.h"
 #include "MeshSurface.h"
+#include "WorldObjectIndex.h"
 #include "MeshSkinSurface.h"
 #include "EngineMeshPose.h"
 #include "DeathRagdollHost.h"
@@ -376,8 +377,8 @@ inline bool IsMedic(Handle h) {
 inline float Apart(Handle a,Handle b){const auto p=GetPosition(a),q=GetPosition(b);return std::hypot(p.x-q.x,p.z-q.z);}
 inline void ListMedics() {
     medics.clear();mendable.clear();
-    size_t count=0;GetAllGameObjectHandles(count,nullptr);if(!count)return;
-    std::vector<Handle> all(count);if(!GetAllGameObjectHandles(count,all.data()))return;all.resize(count);
+    static std::vector<Handle> all;
+    if(!vrv::worldindex::CopyHandles(all,[](size_t &c,Handle *p){return GetAllGameObjectHandles(c,p);}))return;
     for(Handle h:all)if(h && IsAround(h) && GetTeamNum(h)>0 && IsMedic(h))medics.push_back(h);
     if(medics.empty())return;
     for(Handle h:all) {
@@ -639,10 +640,9 @@ inline void RebuildPadGroundsLocked() {
 // Every craft's ODF, so its surface is read before the first round meets it.
 inline void ListBodies() {
     if(bodiesTurn++%10)return;
-    size_t count=0;GetAllGameObjectHandles(count,nullptr);
     static std::vector<Handle> all;
-    all.resize(count);
-    if(!count || count>4096 || !GetAllGameObjectHandles(count,all.data()))count=0;
+    vrv::worldindex::CopyHandles(all,[](size_t &c,Handle *p){return GetAllGameObjectHandles(c,p);});
+    size_t count = all.size() <= 4096 ? all.size() : 0;
     std::vector<std::pair<Handle,std::string>> found,standing;
     std::vector<Handle> people;
     for(size_t i=0;i<count && i<all.size();++i) {

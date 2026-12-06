@@ -1,9 +1,9 @@
 // VRV writes this file: Instant Action as the player last launched it (T-836).
-Cmd("shell.instant.name 'Illuminate.bzn'");
+Cmd("shell.instant.name 'Wireless.bzn'");
 cmd("shell.instant.loadDataSelChanged");
 Cmd("shell.instant.difficulty 2");
 Cmd("shell.instant.computerforce 0");
-Cmd("shell.instant.playerforce 0");
+Cmd("shell.instant.playerforce 2");
 Cmd("options.instant.bool0 0");
 Cmd("options.instant.bool1 1");
 Cmd("options.instant.bool2 0");
@@ -83,7 +83,7 @@ CreateControl("VrvIaRaceSet", "WINDOW")
 		AddTextItem("1", "1");
 		AddTextItem("2", "2");
 		AddTextItem("3", "3");
-		SetSelected(2);
+		SetSelected(3);
 	}
 	CreateControl("Theirs", "LISTBOX")
 	{

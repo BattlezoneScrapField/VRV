@@ -1,4 +1,5 @@
 #include "TerrainEscape.h"
+#include "WorldObjectIndex.h"
 #include <cmath>
 #include <cstring>
 #include <cstdio>

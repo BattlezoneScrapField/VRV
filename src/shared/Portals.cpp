@@ -1,4 +1,5 @@
 #include "Portals.h"
+#include "WorldObjectIndex.h"
 #include "VrvLog.h"
 
 #include <math.h>
@@ -290,6 +291,7 @@ void Portals::Teleport(int From, int To, Handle Traveller)
 
 	mat.posit = exitPos;
 	SetPosition(Traveller, mat);
+	vrv::worldindex::InvalidateSpatial(GetCurWorld());
 	SetLastCurrentPosition(Traveller, mat, mat); // no streak across the map
 	SetVelocity(Traveller, velocity);
 

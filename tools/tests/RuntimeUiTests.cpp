@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+namespace vrv { namespace motion { struct Trace { static std::uint64_t Now() { return 0; } }; } }
 static bool runtimeUiPending=false, network=false;
 static int fixtureWorld=0;
 static int GetCurWorld() {return fixtureWorld;}
@@ -34,7 +35,8 @@ static void IFace_Deactivate(const char* name) { deactivated.emplace_back(name);
 static void IFace_SetInteger(const char*,int) {}
 static void IFace_ConsoleCmd(const char* name) {if(std::string(name)!="iface.activate VrvEscapeRouter") throw std::runtime_error("unexpected UI command");}
 static void VrvLog(const char*,...) {}
-struct HitmarkerStream {std::string stream;std::vector<std::string> priorStreams;std::vector<std::unique_ptr<SessionBoundary>> sessions;};
+struct HitmarkerStream {std::string stream,activeCfg;std::vector<std::string> priorStreams;std::vector<std::unique_ptr<SessionBoundary>> sessions;};
+static struct { void Release() {} } activeCacheLease;
 static HitmarkerStream killfeedFiles;
 static bool mountFailure=false;static std::vector<std::string> mountCommands;
 static void ExecMount(const std::string& text){if(mountFailure)throw std::runtime_error("fixture unmount failure");if(text.find("SetActiveStream(\"feed3\")")!=std::string::npos)activeResourceStream="feed3";mountCommands.push_back(text);executed.emplace_back("unmount-cosmetic");}

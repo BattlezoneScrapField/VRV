@@ -21,8 +21,9 @@ foreach($item in $family) {
     $fourCC=[Text.Encoding]::ASCII.GetString($bytes,84,4)
     if($width -ne $item.Size -or $height -ne $item.Size){throw "$($item.Name).dds is $($width)x$($height), the game asks $($item.Size)"}
     if($fourCC -ne 'DX10'){throw "$($item.Name).dds has no DX10 header"}
-    # DXGI_FORMAT_BC3_UNORM_SRGB, the stock format of the family.
+    # DXGI_FORMAT_BC3_UNORM_SRGB, the stock format of the family, single mip (no blurry mip chain).
     if([BitConverter]::ToUInt32($bytes,128) -ne 78){throw "$($item.Name).dds is not BC3_UNORM_SRGB"}
+    if([BitConverter]::ToUInt32($bytes,28) -ne 1){throw "$($item.Name).dds has $([BitConverter]::ToUInt32($bytes,28)) mip levels, expected 1 (pixel-sharp)"}
 }
 # Regenerating the family from the source gives the packaged bytes again: the
 # files are the source's, not an older ramp or a stale scale.
@@ -34,9 +35,28 @@ try {
         $b=(Get-FileHash -LiteralPath (Join-Path $fixture ($item.Name+'.dds'))).Hash
         if($a -ne $b){throw "$($item.Name).dds differs from the source's build"}
     }
+    # Verify pixel-perfect nearest-neighbor upscale (no FANT blur on circlenum.4 and cross.5 in x2_0).
+    $texconv=Join-Path $PSScriptRoot 'DirectXTex/texconv.exe'
+    & $texconv -nologo -y -ft png -o $fixture (Join-Path $fixture 'colorize_x2_0.dds') | Out-Null
+    if($LASTEXITCODE){throw 'texconv decode failed for colorize_x2_0.dds'}
+    Add-Type -AssemblyName System.Drawing
+    $bmp=[System.Drawing.Bitmap]::new((Join-Path $fixture 'colorize_x2_0.png'))
+    try {
+        foreach($box in @(@(64,34,77,47,'circlenum.4'), @(244,146,253,155,'cross.5'))) {
+            for($y=$box[1];$y -le $box[3];$y++) {
+                for($x=$box[0];$x -le $box[2];$x++) {
+                    $c=$bmp.GetPixel($x,$y)
+                    if($c.A -ne 0 -and $c.A -ne 255){throw "colorize_x2_0.dds $($box[4]) has blurred alpha $($c.A) at ($x,$y)"}
+                    if($c.A -gt 0 -and (($c.R -ne 0 -and $c.R -ne 255) -or ($c.G -ne 0 -and $c.G -ne 255) -or ($c.B -ne 0 -and $c.B -ne 255))){
+                        throw "colorize_x2_0.dds $($box[4]) has blurred RGB ($($c.R),$($c.G),$($c.B)) at ($x,$y)"
+                    }
+                }
+            }
+        }
+    } finally { $bmp.Dispose() }
 } finally {
     $safe=[IO.Path]::GetFullPath($fixture)
     if((Split-Path $safe -Leaf) -notlike 'VRV-colorize-test-*'){throw 'Unexpected colorize fixture path'}
     if(Test-Path -LiteralPath $safe){Remove-Item -LiteralPath $safe -Recurse -Force}
 }
-Write-Output 'PASS: nine HUD colorize files, stock names, sizes, DX10 BC3_UNORM_SRGB headers, rebuilt from media/colorize.tga byte for byte.'
+Write-Output 'PASS: nine HUD colorize files, stock names, sizes, single-mip pixel-sharp DX10 BC3_UNORM_SRGB, rebuilt from media/colorize.tga byte for byte.'

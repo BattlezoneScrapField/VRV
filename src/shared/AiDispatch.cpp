@@ -6,6 +6,7 @@
 #include "NativeHover.h"
 #include "TerrainEscape.h"
 #include "ArcNoMorph.h"
+#include "WorldObjectIndex.h"
 
 #include <AiCmds.h>
 
@@ -1550,11 +1551,10 @@ void AiDispatch::FlankApc(int u, const Vector &Pos)
 // The enemy buildings a raid of this team could go for.
 int AiDispatch::RaidTargetCount(int Team) const
 {
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	std::vector<Handle> objects(count);
-	if(!count || !GetAllGameObjectHandles(count, objects.data()))
+	static std::vector<Handle> objects;
+	if(!vrv::worldindex::CopyHandles(objects, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
+	const size_t count = objects.size();
 	int n = 0;
 	for(size_t i = 0; i < count; ++i)
 	{
@@ -1640,11 +1640,10 @@ Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
 	// What a team sees is not the same on every machine of a network game:
 	// there the raid goes by what is there, so every machine picks alike.
 	const bool everything = IsNetworkOn();
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	std::vector<Handle> objects(count);
-	if(!count || !GetAllGameObjectHandles(count, objects.data()))
+	static std::vector<Handle> objects;
+	if(!vrv::worldindex::CopyHandles(objects, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
+	const size_t count = objects.size();
 	const RaidBounds raidBounds;
 	Handle best = 0;
 	float bestScore = 0.0f;

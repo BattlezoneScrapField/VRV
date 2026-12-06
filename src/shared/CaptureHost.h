@@ -7,6 +7,9 @@
 #include "EngineFrameCapture.h"
 #include "EngineFrameLayers.h"
 #include "EngineFrameTargets.h"
+#include "FrameGuard.h"
+#include "FrameAttribution.h"
+#include "MotionTrace.h"
 #include "PerformanceCapture.h"
 #include "VideoCaptureTake.h"
 #include "VideoFrameSession.h"
@@ -59,7 +62,7 @@ private:
         std::string peak;
         if(session_) {peak=" (GPU peak "+MiB(session_->GpuPeak())+" of "+MiB(session_->GpuLimit())+")";try{session_->Abort(text);}catch(...){}session_.reset();}
         sources_.Enable(false);items_.Enable(false);
-        if(!performance_.Active()) presentation_.Enable(false);
+        // P1-04: Keep presentation hook active for always-on lightweight Present telemetry.
         begun_=snapshotted_=sealed_=stopping_=false;start_.store(false);stop_.store(false);
         Set(CaptureState::Failed,text+peak);
         if(report_)report_(("Capture host: "+text+peak).c_str());
@@ -98,7 +101,7 @@ private:
         const auto status=session_->Status();frames_=status.frames;
         const auto peak=MiB(session_->GpuPeak());
         session_.reset();sources_.Enable(false);items_.Enable(false);stopping_=false;begun_=snapshotted_=sealed_=false;
-        if(!performance_.Active()) presentation_.Enable(false);
+        // P1-04: Keep presentation hook active for always-on lightweight Present telemetry.
         if(error.empty()&&status.stage==RecordingStage::Complete) {
             Set(CaptureState::Complete,std::to_string(frames_)+" frames written to "+status.folder.u8string()+", GPU peak "+peak);
             if(report_)report_(("Capture host: take complete, "+std::to_string(frames_)+" frames, GPU peak "+peak).c_str());
@@ -163,7 +166,19 @@ private:
         catch(...){Fail("Unexpected native presentation failure.");}
     }
     void AfterPresent(HRESULT result) noexcept {
-        performance_.End(result == S_OK);
+        vrv::performance::PresentTelemetrySample tele{};
+        const bool ok = (result == S_OK);
+        const bool occluded = (result == DXGI_STATUS_OCCLUDED);
+        if(performance_.End(ok, nullptr, nullptr, &tele, occluded)) {
+            if(tele.hasFrame) {
+                const unsigned clampedFrame = tele.frameUs > 600000000ull ? 600000000u : static_cast<unsigned>(tele.frameUs);
+                const unsigned clampedWait  = tele.presentUs > 600000000ull ? 600000000u : static_cast<unsigned>(tele.presentUs);
+                vrv::perf::PresentSample(clampedFrame, clampedWait, vrv::motion::Trace::Now());
+            }
+            vrv::perf::attribution.RecordDirect(vrv::perf::AttrBucket::DxgiPresentWait, tele.presentUs);
+        } else if(tele.swapChanged && report_) {
+            report_("Capture host: DXGI swap-chain change detected; Present telemetry cadence reset");
+        }
         try{if(!session_)return;session_->AfterPresent(result);frames_=session_->Status().frames;
             if(begun_||snapshotted_)return;Set(CaptureState::Recording,"Recording the take in "+folder_+PlayerFrameText());}
         catch(const std::exception& failure){Fail(failure.what());}
@@ -174,7 +189,7 @@ private:
     static void __cdecl Present_(IDXGISwapChain* chain, UINT, UINT flags) noexcept {
         auto& host = Host();
         host.BeforePresent(chain);
-        host.performance_.Begin((flags & DXGI_PRESENT_TEST) != 0);
+        host.performance_.Begin((flags & DXGI_PRESENT_TEST) != 0, reinterpret_cast<std::uintptr_t>(chain));
     }
     static void __cdecl Presented_(HRESULT result) noexcept{Host().AfterPresent(result);}
 public:
@@ -185,12 +200,18 @@ public:
         performance_.Configure(path, seconds);
     }
     void ArmPerformance() {
+        performance_.ResetTelemetry();
         if(performance_.Arm()) presentation_.Enable(true);
+    }
+    void ResetTelemetry() noexcept {
+        performance_.ResetTelemetry();
     }
     void FlushPerformance(bool shutdown = false) {
         vrv::performance::PresentTrace::Output output;
         if(!performance_.Take(output, shutdown)) return;
-        if(!Active()) presentation_.Enable(false);
+        // P1-04: Keep presentation hook enabled while installed so FrameGuard &
+        // FrameAttribution continue receiving Present timing after CSV capture ends.
+        if(shutdown) presentation_.Enable(false);
         if(!output.samples.empty() && report_) {
             if(!output.Save()) report_("Performance capture: CSV write failed");
             else if(output.capped) report_("Performance capture: CSV reached its sample limit");
@@ -208,6 +229,10 @@ public:
             return false;
         }
         installed_.store(true);
+        // P1-04: Enable lightweight Present timing continuously once installed
+        // (sources_ and items_ remain disabled until a video take starts).
+        performance_.ResetTelemetry();
+        presentation_.Enable(true);
         Set(CaptureState::Idle,"Frames are not being recorded.");
         if(report_)report_("Capture host: native frame, source, item and presentation hooks installed");
         return true;
@@ -216,6 +241,7 @@ public:
     // and abandoned rather than finalized from an unrelated thread.
     void Shutdown() {
         FlushPerformance(true);
+        performance_.ResetTelemetry();
         if(session_) {
             if(session_->OwnerThread()==GetCurrentThreadId()){try{session_->Abort("The video host shut down before the take finished.");}catch(...){}session_.reset();}
             else {if(report_)report_("Capture host: an unfinished take cannot be finalized off its render thread; it stays incomplete.");session_.release();}

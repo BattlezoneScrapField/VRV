@@ -1436,6 +1436,9 @@ int main() {
             const vrv::rigapproach::Vec3 fromPt{ 100.0f, 5.0f, 30.0f };
             const vrv::rigapproach::Vec3 centerPt{ 100.0f, 5.0f, 100.0f };
 
+            // Reset stats before exercising the 4 builder tasks + 1 non-builder task.
+            (void)vrv::rigapproach::TakeStats();
+
             // Test Upgrade & UpgradeT vtables.
             for(DWORD vtRva : { vrv::rigapproach::detail::kRvaVtblUpgrade, vrv::rigapproach::detail::kRvaVtblUpgradeT }) {
                 std::vector<unsigned char> task(0x200, 0);
@@ -1481,6 +1484,31 @@ int main() {
                 Check(res == reinterpret_cast<void*>(0x12345678u) && rigCap.calls == 1 &&
                       rigCap.seenDest.x == centerPt.x && rigCap.seenDest.z == centerPt.z,
                     "ThunkRigPlanPath passes non-builder GotoTask destinations through untouched");
+            }
+
+            // P0-03: verify independent PlanRigPath & ResolveRigPlanDest stats (zero overhead on non-builder tasks).
+            {
+                const auto st = vrv::rigapproach::TakeStats();
+                Check(st.resolveCalls == 4 && st.resolveSubstituted == 4 &&
+                      st.resolveBackoffs == 0 && st.resolveFails == 0 && st.planCalls == 4,
+                    "EngineRigApproach instruments builder ResolveRigPlanDest and PlanRigPath independently");
+                const auto zeroed = vrv::rigapproach::TakeStats();
+                Check(zeroed.resolveCalls == 0 && zeroed.planCalls == 0,
+                    "EngineRigApproach TakeStats resets counters after snapshot");
+
+                // Repeated replans for the same stationary task must back off on the 3rd attempt.
+                alignas(16) unsigned char stuckTask[0x200]{};
+                *reinterpret_cast<std::uintptr_t*>(stuckTask) =
+                    reinterpret_cast<std::uintptr_t>(rimg + vrv::rigapproach::detail::kRvaVtblUpgrade);
+                *reinterpret_cast<float*>(stuckTask + 0x164) = 100.0f;
+                *reinterpret_cast<float*>(stuckTask + 0x16c) = 100.0f;
+                *reinterpret_cast<float*>(stuckTask + 0x170) = 22.0f * 22.0f;
+                for(int i = 0; i < 3; ++i) (void)invokePlan(stuckTask, &fromPt, &centerPt);
+                const auto st2 = vrv::rigapproach::TakeStats();
+                Check(st2.resolveCalls == 3 && st2.resolveSubstituted == 2 &&
+                      st2.resolveBackoffs == 1 && st2.planCalls == 3 &&
+                      rigCap.seenDest.x == centerPt.x && rigCap.seenDest.z == centerPt.z,
+                    "EngineRigApproach records stationary replan backoff while preserving fallback destination");
             }
 
             Check(rigAdapter.Remove(), "EngineRigApproach removes hook cleanly");

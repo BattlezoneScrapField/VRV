@@ -12,6 +12,7 @@
 #include "GamePrefsHost.h"
 #include "WeaponChoiceHost.h"
 #include "DeployWatch.h"
+#include "WorldObjectIndex.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -574,9 +575,9 @@ void CpuDirector::BuildStartingForce(int k, const Vector &Base)
 		const bool defense=info && vrv::layout::BuildingRole(info->baseClassLabel)==vrv::layout::DEFENSE;
 		if(defense)
 		{
-			size_t count=0;GetAllGameObjectHandles(count,NULL);std::vector<Handle> handles(count);
+			std::vector<Handle> handles;
 			std::vector<Vector> occupied;
-			if(count && GetAllGameObjectHandles(count,handles.data()))
+			if(vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 				for(Handle other:handles) if(IsAround(other)) {Vector p;GetPosition(other,p);occupied.push_back(p);}
 			if(!UnitDefense::BaseBuildingSite(Base,front,vrv::layout::DEFENSE,defenseSlot++,occupied,spawnPos)) continue;
 			if(!IsBuildingODF(odf)) spawnPos.y+=kfSPAWN_HEIGHT;
@@ -684,9 +685,9 @@ bool CpuDirector::PrepareBaseLayout(int k, const char *AIPFile)
 	text.resize(bytes);if(!text.empty() && text.back()=='\0') text.pop_back();
 	const auto sites=vrv::layout::Sites(text,team);
 	if(sites.empty()) return false;
-	size_t count=0;GetAllGameObjectHandles(count,NULL);std::vector<Handle> handles(count);
+	std::vector<Handle> handles;
 	std::vector<Vector> occupied;
-	if(!count || !GetAllGameObjectHandles(count,handles.data())) return false;
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); })) return false;
 	for(Handle h:handles) if(IsAround(h) && IsBuilding(h)) {Vector p;GetPosition(h,p);occupied.push_back(p);}
 	Vector home;GetPosition(base,home);const Vector front=BaseFront(team,home);
 	std::vector<Vector> places;

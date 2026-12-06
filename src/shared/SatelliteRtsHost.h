@@ -81,8 +81,26 @@ void PublishPoolOrders(const PoolOrderCue *pools, int count);
 formation::Settings ReadFormationSettings();
 bool FormationReachable(Vec3 from, Vec3 goal, float maxGrade);
 // Paths per second (Ctrl+. > Paths): the world-0 overlay's rebuild period in
-// turns. Never below one turn.
+// turns. Never below one turn. Retained for older callers; UnitOrders uses
+// PathRefreshDue, whose wall-clock interval never exceeds the requested rate.
 int PathRefreshDivisor(int TPS);
+
+// Coalesced world-0 overlay publication: true at most once per exact
+// 1e6/path.rate microsecond interval, including command-triggered requests.
+// A turn that rewinds resets the scheduler for a new or restarted mission.
+bool PathRefreshDue(int TPS, int turn, std::uint64_t nowUs);
+
+// Navigation generation changed (new mission, save/load, rebuilt world): every
+// cached visual route, builder approach, terrain height cell and draped ribbon
+// from the previous generation is invalidated.
+void InvalidateRouteCache();
+
+// Local spatial navigation/terrain invalidation (building placement/destruction,
+// terrain flattening, editor terrain edits): expires only cached routes,
+// builder approaches, and (when terrainChanged is true) terrain height cells
+// and draped ribbon spans intersecting [cx +/- radius, cz +/- radius],
+// avoiding global invalidation storms during construction.
+void InvalidateRouteRegion(float cx, float cz, float radius, bool terrainChanged = false);
 
 // Non-destructive RTS control groups (Ctrl+1..0 / 1..0), persisted with SaveTail.
 SelectionController &Groups();

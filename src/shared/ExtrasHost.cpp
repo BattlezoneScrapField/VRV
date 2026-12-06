@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "ExtrasHost.h"
+#include "PresentationDiskCache.h"
 #include "ProfilePath.h"
 #include "GamePrefsHost.h"
 #include "VrvLog.h"
@@ -41,6 +42,17 @@ fs::path Folder()
 {
 	const std::wstring profile = vrv::profile::Folder();
 	return profile.empty() ? fs::path() : fs::path(profile) / L"addon" / kFOLDER;
+}
+fs::path StampFile()
+{
+	const std::wstring profile = vrv::profile::Folder();
+	return profile.empty() ? fs::path() : fs::path(profile) / L"Runtime" / L"vrv_extras_stamp.txt";
+}
+size_t ItemSize(const std::string &name)
+{
+	size_t size = 0;
+	if(DoesFileExist(name.c_str())) LoadFile(name.c_str(), nullptr, size);
+	return size;
 }
 std::string ReadAll(const fs::path &path)
 {
@@ -121,19 +133,25 @@ std::string ItemBytes(const std::string &name)
 // byte, a silent sound by its length (VRV writes it alike each time). Every
 // other file in the folder goes, it is VRV's own. A choice with a copy
 // missing from VRV's files is the game's own: half a mod is no mod.
-bool Project(const int choice[kSWITCH_COUNT])
+bool Project(const int choice[kSWITCH_COUNT], bool *anyModified = nullptr)
 {
+	if(anyModified) *anyModified = false;
 	const fs::path folder = Folder();
 	if(folder.empty()) return false;
 	int use[kSWITCH_COUNT];
 	bool any = false, whole = true;
 	for(int s = 0; s < kSWITCH_COUNT; ++s) { use[s] = Clamp(s, choice[s]); any = any || use[s]; }
 	std::vector<File> files;
-	if(any && !ParseList(ItemBytes(kLIST), files))
+	std::string listBytes;
+	if(any)
 	{
-		VrvLog("Extras: %s is not in VRV's files or not VRV's list, the game's own for each", kLIST);
-		files.clear();
-		whole = false;
+		listBytes = ItemBytes(kLIST);
+		if(!ParseList(listBytes, files))
+		{
+			VrvLog("Extras: %s is not in VRV's files or not VRV's list, the game's own for each", kLIST);
+			files.clear();
+			whole = false;
+		}
 	}
 	for(const File &f : files)
 	{
@@ -152,9 +170,40 @@ bool Project(const int choice[kSWITCH_COUNT])
 	if(fs::is_directory(folder, error))
 		for(const auto &entry : fs::directory_iterator(folder, error))
 			if(!wanted.count(Lower(Narrow(entry.path().filename().wstring())))) others.push_back(entry.path());
+
+	// P0-05: Fast warm-start stamp check. Build a strict manifest of effective
+	// choices, taken addon names, list digest and exact expected byte sizes of
+	// every wanted output; skip reading & byte-comparing multi-MB VFS files
+	// when the output folder already matches 100%.
+	std::string stamp = "VRV_EXTRAS_STAMP_V1|";
+	for(int s = 0; s < kSWITCH_COUNT; ++s) stamp += std::to_string(use[s]) + ",";
+	stamp += "|" + std::to_string(vrv::prescache::Fnv1a64(listBytes.data(), listBytes.size())) + "|";
+	for(const auto &t : Current().taken) stamp += t + ";";
+	stamp += "|";
+	bool allExistMatchingSize = others.empty();
+	for(const auto &w : wanted)
+	{
+		const File &f = *w.second;
+		const size_t expectedSize = f.item.empty() ? (44 + f.bytes) : ItemSize(f.item);
+		stamp += f.game + "=" + std::to_string(expectedSize) + ";";
+		if(allExistMatchingSize)
+		{
+			const fs::path path = folder / f.game;
+			std::error_code szErr;
+			if(!expectedSize || !fs::is_regular_file(path, szErr) || fs::file_size(path, szErr) != expectedSize)
+				allExistMatchingSize = false;
+		}
+	}
+	const fs::path stampPath = StampFile();
+	if(allExistMatchingSize && !stampPath.empty() && ReadAll(stampPath) == stamp)
+	{
+		if(wanted.empty()) fs::remove(folder, error);
+		return whole;
+	}
+
 	for(const fs::path &path : others)
 	{
-		fs::remove(path, error);
+		if(fs::remove(path, error) && anyModified) *anyModified = true;
 		ok = !fs::exists(path, error) && ok;
 	}
 	for(const auto &w : wanted)
@@ -168,8 +217,14 @@ bool Project(const int choice[kSWITCH_COUNT])
 		if(there && ReadAll(path) == bytes) continue;
 		fs::create_directories(folder, error);
 		if(!WriteAll(path, bytes)) { VrvLog("Extras: could not write %ls", path.c_str()); ok = false; }
+		else if(anyModified) *anyModified = true;
 	}
 	if(wanted.empty()) fs::remove(folder, error); // only while empty
+	if(ok && !stampPath.empty())
+	{
+		fs::create_directories(stampPath.parent_path(), error);
+		WriteAll(stampPath, stamp);
+	}
 	return ok && whole;
 }
 
@@ -209,8 +264,12 @@ void Update()
 		int eff[kSWITCH_COUNT];
 		for(int i = 0; i < kSWITCH_COUNT; ++i) eff[i] = s.choice[i];
 		ApplyRaceOverrides(eff);
-		Project(eff);
-		vrv::gameprefs::Refresh(); // the HUD's colours over the game's file the next mission has
+		bool modified = false;
+		Project(eff, &modified);
+		// P0-05: GamePrefsHost::Restore() already ran ReadGame + WriteColours +
+		// WriteMenu earlier on this exact first UI tick; only re-run Refresh()
+		// if Project() actually changed files in addon\VRV Extras.
+		if(modified) vrv::gameprefs::Refresh();
 		s.loaded = true;
 		VrvLog("Extras: %s (VRV-extras.txt)", Summary(eff).c_str());
 		return;

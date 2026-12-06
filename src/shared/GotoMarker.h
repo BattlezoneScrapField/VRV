@@ -122,6 +122,24 @@ inline std::atomic<int> &RouteCount() {
     return c;
 }
 
+inline std::atomic<std::uint64_t> &SnapshotVersionStore() {
+    static std::atomic<std::uint64_t> v{ 1 };
+    return v;
+}
+
+inline std::atomic<std::uint64_t> &SettingsVersionStore() {
+    static std::atomic<std::uint64_t> v{ 1 };
+    return v;
+}
+
+inline std::uint64_t SnapshotVersion() {
+    return SnapshotVersionStore().load(std::memory_order_acquire);
+}
+
+inline std::uint64_t SettingsVersion() {
+    return SettingsVersionStore().load(std::memory_order_acquire);
+}
+
 inline bool HasRoutes() {
     return RouteCount().load(std::memory_order_relaxed) > 0;
 }
@@ -133,6 +151,7 @@ inline void Publish(const Snapshot &snap) {
     dst.count = n;
     for (int i = 0; i < n; ++i) dst.routes[i] = snap.routes[i];
     RouteCount().store(n, std::memory_order_release);
+    SnapshotVersionStore().fetch_add(1, std::memory_order_release);
 }
 
 inline void Copy(Snapshot &out) {
@@ -152,11 +171,13 @@ inline void Clear() {
     std::lock_guard<std::mutex> lock(Mutex());
     Store().count = 0;
     RouteCount().store(0, std::memory_order_release);
+    SnapshotVersionStore().fetch_add(1, std::memory_order_release);
 }
 
 inline void SetSettings(const Settings &settings) {
     std::lock_guard<std::mutex> lock(Mutex());
     SettingsStore() = settings;
+    SettingsVersionStore().fetch_add(1, std::memory_order_release);
 }
 
 inline void CopySettings(Settings &out) {
@@ -167,6 +188,7 @@ inline void CopySettings(Settings &out) {
 inline void ResetSettings() {
     std::lock_guard<std::mutex> lock(Mutex());
     SettingsStore() = Settings{};
+    SettingsVersionStore().fetch_add(1, std::memory_order_release);
 }
 
 } // namespace radarroutes

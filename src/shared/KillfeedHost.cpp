@@ -9,6 +9,7 @@
 #include "KillfeedHost.h"
 #include "KillfeedUi.h"
 #include "FrameGuard.h"
+#include "PresentationDiskCache.h"
 #include "HostPolicy.h"
 #include "CrosshairHost.h"
 #include "CrosshairSize.h"
@@ -41,7 +42,7 @@ struct State {
     std::map<std::string,Weapon> weapons;
     std::map<std::string,std::vector<std::string>> explosions;
     std::map<std::string,bool> extractorUpgrades;
-    std::vector<Reticle> sprites,reticles;std::string reticleStyle,assetFamily,cacheFamily;bool assetsReady=false;
+    std::vector<Reticle> sprites,reticles;std::string reticleStyle,assetFamily,cacheFamily,activeCfg;bool assetsReady=false;
     std::map<std::string,Raster> sheetRasters;std::string warmStyle;
     std::map<std::string,std::string> hudCache;
     std::set<std::string> deathTextures;
@@ -53,9 +54,10 @@ struct State {
     // how many icons the executed configuration knows, the kinds met as they appeared
     // and when one last brought an icon.
     std::map<std::string,int> kinds;std::map<std::string,std::string> drawn;size_t builtIcons=0;std::set<std::string> met;double metAt=0;
+    std::map<std::string,std::string> depSignatures; // P0-05: per-mission VFS dependency digest cache for MakeCachedMeshIcon
     // The executed configuration's frame geometry and, per row slot, the
     // child controls Render has shown (T-639: rows toggle only those).
-    Geometry geometry;int builtRows=0;std::array<std::vector<std::string>,10> shown;
+    Geometry geometry;int builtRows=0;bool builtNetworkOnly=false;std::array<std::vector<std::string>,10> shown;
     fs::path folder;bool started=false,made=false,open=false,ready=false,dirty=true,buildFailed=false;
     std::deque<EncounteredKind> pendingKinds;
     bool keys[9]={};int section=0,row=0,generation=0,trace=400;
@@ -69,7 +71,7 @@ bool Write(const fs::path&p,const std::string&text){if(p.empty())return false;st
 std::string Resource(const char*name){size_t n=0;if(!DoesFileExist(name))return {};LoadFile(name,nullptr,n);if(!n||n>65536)return {};std::string out(n,'\0');if(!LoadFile(name,&out[0],n))return {};out.resize(n);return out;}
 void SaveNow(){if(!Write(S().folder/L"settings.txt",Save(S().settings)))S().status="Settings save failed; current changes are temporary.";}
 void Reset(){S().queue.Reset();S().preview.Reset();S().attribution.Reset();S().combo.Reset();S().signature.clear();}
-void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();s.pendingKinds.clear();s.definitions.clear();
+void ReadIcons(){State&s=S();s.icons=Icons();s.kinds.clear();s.met.clear();s.pendingKinds.clear();s.definitions.clear();s.depSignatures.clear();
     s.icons.Add("craft.extractor","vrv_kf_extractor");
     s.icons.Add("craft.extractor_upgraded","vrv_kf_extractor_u");
     s.icons.Add("craft.environment","vrv_kf_environment");
@@ -126,11 +128,12 @@ bool WriteCache(const fs::path&p,const std::string&data){if(p.empty())return fal
     const auto temp=fs::path(p.wstring()+L"."+std::to_wstring(GetCurrentProcessId())+L".tmp");
     {std::ofstream out(temp,std::ios::binary|std::ios::trunc);if(!out.write(data.data(),data.size()))return false;}
     return MoveFileExW(temp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING)!=0;}
-uint64_t HashBytes(const std::string&data){uint64_t h=14695981039346656037ULL;
-    for(unsigned char c:data){h^=c;h*=1099511628211ULL;}return h;}
+uint64_t HashBytes(const std::string&data){return vrv::prescache::Fnv1a64(data.data(),data.size());}
 std::string AssetSignature(const std::string& bytes) {
     return std::to_string(bytes.size()) + ":" + std::to_string(HashBytes(bytes));
 }
+bool GameFileInto(const std::string&name,std::string&buf){buf.clear();size_t n=0;if(!DoesFileExist(name.c_str()))return false;LoadFile(name.c_str(),nullptr,n);if(!n||n>64*1024*1024)return false;
+    buf.resize(n);if(!LoadFile(name.c_str(),&buf[0],n)){buf.clear();return false;}buf.resize(n);return true;}
 bool IconDependency(const std::string& name) {
     return name.size() <= 128 && name.find("..")==name.npos &&
         (name.size()>=4 && (name.compare(name.size()-4,4,".dds")==0 ||
@@ -139,7 +142,7 @@ bool IconDependency(const std::string& name) {
             return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.';
         });
 }
-bool MakeCachedMeshIcon(const fs::path& folder,const std::string& stem,const std::string& mesh,std::string& dds,bool& cachedIcon) {
+bool MakeCachedMeshIcon(const fs::path& folder,const std::string& stem,const std::string& mesh,std::string& dds,bool& cachedIcon,std::map<std::string,std::string>* depSigCache=nullptr) {
     cachedIcon=false;
     if(mesh.empty())return false;
     if(folder.empty())return meshicon::Make(mesh,&GameFile,dds);
@@ -149,6 +152,17 @@ bool MakeCachedMeshIcon(const fs::path& folder,const std::string& stem,const std
     const auto key="VRV mesh icon 2 "+stem+" "+AssetSignature(mesh)+"\n";
     constexpr size_t maxBytes=64*1024,maxDependencies=128;
     constexpr size_t iconDdsBytes=148+4*(4*meshicon::kSIDE*meshicon::kSIDE-1)/3;
+    std::string scratch;
+    const auto depSig=[&](const std::string& name) -> std::string {
+        if(depSigCache) {
+            const auto it=depSigCache->find(name);
+            if(it!=depSigCache->end()) return it->second;
+        }
+        GameFileInto(name,scratch);
+        auto sig=AssetSignature(scratch);
+        if(depSigCache && depSigCache->size()<512) depSigCache->emplace(name,sig);
+        return sig;
+    };
     std::ifstream input(path,std::ios::binary|std::ios::ate);
     const auto size=input.tellg();
     if(size>0 && size<=static_cast<std::streamoff>(maxBytes)) {
@@ -168,7 +182,7 @@ bool MakeCachedMeshIcon(const fs::path& folder,const std::string& stem,const std
                 const auto end=cached.find('\n',at),separator=cached.find('|',at);
                 if(end==cached.npos||separator>=end||++count>maxDependencies)break;
                 const auto name=cached.substr(at,separator-at);
-                if(!IconDependency(name)||AssetSignature(GameFile(name))!=cached.substr(separator+1,end-separator-1))break;
+                if(!IconDependency(name)||depSig(name)!=cached.substr(separator+1,end-separator-1))break;
                 at=end+1;
             }
         }
@@ -179,8 +193,11 @@ bool MakeCachedMeshIcon(const fs::path& folder,const std::string& stem,const std
     size_t count=0;
     if(!meshicon::Make(mesh,[&](const std::string& name) {
         auto bytes=GameFile(name);
-        if(cacheable && ++count<=maxDependencies && IconDependency(name))
-            record+=name+"|"+AssetSignature(bytes)+"\n";
+        if(cacheable && ++count<=maxDependencies && IconDependency(name)) {
+            const auto sig=AssetSignature(bytes);
+            if(depSigCache && depSigCache->size()<512) (*depSigCache)[name]=sig;
+            record+=name+"|"+sig+"\n";
+        }
         else cacheable=false;
         return bytes;
     },dds))return false;
@@ -204,7 +221,7 @@ int KindIcon(const std::string&craft,bool draw){State&s=S();if(craft.empty())ret
         else if(!stem.empty()&&s.icons.entries.size()<kMAX_ICONS){const auto started=GetTickCount64();std::string dds;
             const auto meshBytes=GameFile(stem+".msh");
             bool cached=false;
-            if(MakeCachedMeshIcon(s.folder,stem,meshBytes,dds,cached)){
+            if(MakeCachedMeshIcon(s.folder,stem,meshBytes,dds,cached,&s.depSignatures)){
                 icon=share(texture);s.drawn[texture+".dds"]=std::move(dds);
                 const auto elapsed=GetTickCount64()-started;
                 if(!cached)VrvLog("Killfeed: %s drawn from %s.msh in %llu ms",id.c_str(),stem.c_str(),elapsed);
@@ -532,21 +549,38 @@ void Pressed(int code){if(code==1){Hide();gameprefs::Show(5);}else if(code==2||c
 void HideRows(){State&s=S();for(auto&row:s.shown){for(const auto&name:row)IFace_Deactivate(name.c_str());row.clear();}s.signature.clear();}
 // Hide the whole tree (before a new configuration, at release).
 void HideHud(){State&s=S();if(s.ready)IFace_Deactivate(Root);for(auto&row:s.shown)row.clear();s.signature.clear();}
-// Every child of one row leaf (HudConfig).
+// Every child of one row leaf (HudConfig) actually emitted for current settings.
 std::vector<std::string> LeafChildren(const State&s){
-    std::vector<std::string> out={"OwnLeft","OwnRight","Death","OutcomeDeath","Cause"};
-    for(size_t j=0;j<s.geometry.widths.size();++j)for(const char*part:{"Bg","OwnTop","OwnBottom"})out.push_back(part+std::to_string(j));
-    for(int bucket=1;bucket<=16;++bucket)out.push_back("OutcomeBg"+std::to_string(bucket));
-    for(int c=0;c<kNAME_GROUPS;++c)for(const char*part:{"Outcome","KName","VName"})out.push_back(part+std::to_string(c));
-    for(int slot=0;slot<3;++slot)for(size_t i=0;i<s.icons.entries.size();++i)if(IconSlot(s.icons.entries[i],slot)&&!(slot==1&&!i))out.push_back(IconControl(slot,static_cast<int>(i)));
-    for(size_t i=0;i<s.reticles.size();++i)if(!s.reticles[i].texture.empty())out.push_back("Ret"+std::to_string(i));
+    std::vector<std::string> out;
+    const HudControlPlan plan=PlanHudControls(s.settings,s.builtNetworkOnly);
+    if(plan.useDeath)out.push_back("Death");
+    if(plan.useUnary)out.push_back("OutcomeDeath");
+    if(plan.useCause)out.push_back("Cause");
+    if(plan.useOwn){out.push_back("OwnLeft");out.push_back("OwnRight");}
+    for(size_t j=0;j<s.geometry.widths.size();++j){
+        if(plan.useBg)out.push_back("Bg"+std::to_string(j));
+        if(plan.useOwn){out.push_back("OwnTop"+std::to_string(j));out.push_back("OwnBottom"+std::to_string(j));}}
+    if(plan.useUnary&&plan.useBg)for(int bucket=1;bucket<=16;++bucket)out.push_back("OutcomeBg"+std::to_string(bucket));
+    for(int c=0;c<kNAME_GROUPS;++c){
+        if(!NameGroupActive(c,&s.palette))continue;
+        if(plan.useUnary)out.push_back("Outcome"+std::to_string(c));
+        out.push_back("KName"+std::to_string(c));
+        out.push_back("VName"+std::to_string(c));
+    }
+    for(int slot=0;slot<3;++slot)if(plan.slotEnabled[slot])for(size_t i=0;i<s.icons.entries.size();++i){
+        if(plan.killerIconZeroOnly&&slot==0&&i!=0)continue;
+        if(CanonicalIconControl(s.icons,slot,i)==static_cast<int>(i))out.push_back(IconControl(slot,static_cast<int>(i)));
+    }
+    if(plan.useReticles)for(size_t i=0;i<s.reticles.size();++i)
+        if(CanonicalReticleControl(s.reticles,i)==static_cast<int>(i))out.push_back("Ret"+std::to_string(i));
     return out;
 }
 // Once after a configuration runs: the root and every row leaf stay shown,
 // every child hidden. From then on a row shows and hides single children;
 // showing a parent would re-activate all of its children.
 void ClearRows(){State&s=S();IFace_Activate(Root);const auto children=LeafChildren(s);
-    for(int r=0;r<s.builtRows;++r)for(int p=0;p<4;++p){const std::string leaf=std::string(Root)+'.'+Leaf(r,p);IFace_Activate(leaf.c_str());
+    const int phaseFirst=UsesFadePhases(s.settings)?0:3;
+    for(int r=0;r<s.builtRows;++r)for(int p=phaseFirst;p<4;++p){const std::string leaf=std::string(Root)+'.'+Leaf(r,p);IFace_Activate(leaf.c_str());
         for(const auto&child:children)IFace_Deactivate((leaf+'.'+child).c_str());}
     for(auto&row:s.shown)row.clear();s.signature.clear();}
 // Show exactly want in row slot r: hide what is no longer wanted, show what is new.
@@ -558,37 +592,78 @@ void ShowRow(size_t r,std::vector<std::string> want){auto&shown=S().shown[r];
 // row then writes prepared bytes instead of starting cold mid-battle (T-636).
 const Raster& SheetRaster(const std::string& sheet){State&s=S();
     const auto found=s.sheetRasters.find(sheet);if(found!=s.sheetRasters.end())return found->second;
-    crosshair::Picture picture;Raster raster;
+    Raster raster;
+    crosshair::Picture picture;
     if(crosshair::ReticleSheet(sheet,picture)&&picture.w>0&&picture.h>0&&picture.rgba.size()==static_cast<size_t>(picture.w)*picture.h*4){
-        raster.bytes=crosshair::PictureDds(picture);raster.w=picture.w;raster.h=picture.h;}
+        // P1-06: Dependency-aware disk cache keyed on exact tinted source pixels
+        // so missing/changed pack sheets can never return stale textures.
+        vrv::prescache::DiskBundleCache diskCache;
+        std::string depKey;
+        if(!s.folder.empty() && !s.warmStyle.empty()) {
+            diskCache.rootDir = s.folder / L"reticlecache-v1";
+            diskCache.maxSlots = 32;
+            depKey = "kf-sheet-v2|" + s.warmStyle + "|" + sheet + "|" +
+                     std::to_string(picture.w) + "x" + std::to_string(picture.h) + "|" +
+                     std::to_string(vrv::prescache::Fnv1a64(picture.rgba.data(), picture.rgba.size()));
+            std::map<std::string, std::string> cached;
+            if(diskCache.Load("sheets", depKey, cached)) {
+                const auto itDds = cached.find("dds");
+                if(itDds != cached.end() && !itDds->second.empty()) {
+                    raster.w = picture.w; raster.h = picture.h; raster.bytes = itDds->second;
+                    return s.sheetRasters.emplace(sheet, std::move(raster)).first->second;
+                }
+            }
+        }
+        raster.bytes=crosshair::PictureDds(picture);raster.w=picture.w;raster.h=picture.h;
+        if(!depKey.empty() && !raster.bytes.empty()) {
+            std::map<std::string, std::string> bundle;
+            bundle.emplace("dds", raster.bytes);
+            diskCache.Store("sheets", depKey, bundle);
+        }
+    }
     return s.sheetRasters.emplace(sheet,std::move(raster)).first->second;}
-void WarmSheets(){State&s=S();const auto style=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon)?crosshair::ReticleStyle():std::string();
+void WarmSheets(bool networkOnly=false){State&s=S();const auto style=(!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon))?crosshair::ReticleStyle():std::string();
     if(style==s.warmStyle)return;s.warmStyle=style;s.sheetRasters.clear();if(style.empty())return;
     const ULONGLONG started=GetTickCount64();size_t sheets=0,bytes=0;std::set<std::string> unique;
     for(const auto&r:s.sprites)unique.insert(r.sheet);
     for(const auto&sheet:unique){const auto&raster=SheetRaster(sheet);if(raster.bytes.empty()||raster.bytes.size()>64*1024*1024-bytes)continue;bytes+=raster.bytes.size();++sheets;}
     VrvLog("Killfeed: prepared %zu reticle sheets, %zu bytes in %llu ms (style %s)",sheets,bytes,GetTickCount64()-started,style.c_str());}
-bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();HideHud();WarmSheets();s.buildFailed=false;const auto started=GetTickCount64();const auto cfg="vrv_killfeed_hud"+std::to_string(s.generation+1)+".cfg";
+bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
+    const bool networkOnly=IsNetworkOn()&&s.preview.rows.empty();
+    WarmSheets(networkOnly);s.buildFailed=false;const auto started=GetTickCount64();const auto cfg="vrv_killfeed_hud"+std::to_string(s.generation+1)+".cfg";
     // Textures depend on the settings and the selected pack/tint, never on the
     // team palette: a new team re-emits the CFG but reuses every indexed sheet.
-    const std::string assets=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon)?s.reticleStyle:std::string();
-    const std::string family=Save(s.settings)+assets+":"+s.palette.Signature()+":"+std::to_string(layout.scale)+":"+
-        std::to_string(layout.cfgScale)+":"+std::to_string(layout.rowHeight)+":"+std::to_string(layout.limitWidth);
+    const std::string assets=(!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon))?("ret:"+s.reticleStyle):std::string();
+    std::string iconSig;
+    iconSig.reserve(s.icons.entries.size()*20);
+    for(const auto&e:s.icons.entries){iconSig+=e.key;iconSig+='=';iconSig+=e.texture;iconSig+=';';}
+    const std::string family=Save(s.settings)+assets+":net="+std::to_string(networkOnly?1:0)+":"+s.palette.Signature()+":"+std::to_string(layout.scale)+":"+
+        std::to_string(layout.cfgScale)+":"+std::to_string(layout.rowHeight)+":"+std::to_string(layout.limitWidth)+":"+
+        iconSig+":"+std::to_string(s.reticles.size());
     // layout is the frame (the widest row); the fitted widths only add
     // background buckets to the same configuration.
     std::string key=std::to_string(layout.width)+":"+std::to_string(layout.icon);for(int w:fitWidths)key+=","+std::to_string(w);
     // A temporary dirty flag (new team, preview) must not re-export textures:
     // only an actual asset input change does.
     if(assets!=s.assetFamily){s.assetFamily=assets;s.assetsReady=false;}
-    if(s.dirty||family!=s.cacheFamily){s.cacheFamily=family;s.hudCache.clear();}
+    if(!s.assetsReady||!s.drawn.empty()||family!=s.cacheFamily){s.cacheFamily=family;s.hudCache.clear();}
     if(const auto found=s.hudCache.find(key);found!=s.hudCache.end()){
+        // P1-07: If this exact cached layout is ALREADY the live native control
+        // tree in memory, reuse persistent controls directly with 0 IFace_ExecScaled!
+        if(s.ready && s.activeCfg==found->second){
+            s.geometry=FrameGeometry(s.settings,layout,fitWidths);s.builtRows=static_cast<int>(s.settings[Rows]);s.builtNetworkOnly=networkOnly;
+            s.dirty=false;s.layout=layout;HideRows();return true;
+        }
+        HideHud();
         if(!UseKillfeedFiles(found->second)){s.status="Cached Killfeed layout unavailable; reload settings.";s.buildFailed=true;s.dirty=false;return false;}
-        s.geometry=FrameGeometry(s.settings,layout,fitWidths);s.builtRows=static_cast<int>(s.settings[Rows]);
+        s.activeCfg=found->second;
+        s.geometry=FrameGeometry(s.settings,layout,fitWidths);s.builtRows=static_cast<int>(s.settings[Rows]);s.builtNetworkOnly=networkOnly;
         s.ready=true;s.dirty=false;s.layout=layout;ClearRows();return true;
     }
+    HideHud();
     if(s.hudCache.size()>=64){s.status="Killfeed layout cache limit; reload settings to rebuild.";s.buildFailed=true;return false;}
     // Only a new style exports textures. Auto-fit reuses indexed images and
-    // at most64 bucketed CFG variants; steady frames never remount files.
+    // at most 64 bucketed CFG variants; steady frames never remount files.
     static uint64_t textureSerial=0;const bool newAssets=!s.assetsReady;
     const auto textureGeneration=newAssets?++textureSerial:textureSerial;
     std::map<std::string,std::string> files;++s.generation;
@@ -603,7 +678,7 @@ bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
     if(!s.deathTextures.count(deathTexture))files.emplace(deathTexture,crosshair::PictureDds(DeathRaster(layout)));
     std::set<std::string> sheets;for(const auto&r:s.sprites)sheets.insert(r.sheet);
     size_t textureBytes=0;
-    if(newAssets&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon))for(const auto&sheet:sheets){
+    if(newAssets&&!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon))for(const auto&sheet:sheets){
         const auto&raster=SheetRaster(sheet);
         if(raster.bytes.empty()||raster.bytes.size()>64*1024*1024-textureBytes)continue;textureBytes+=raster.bytes.size();
         const std::string texture="vrv_kfr"+std::to_string(textureGeneration)+"_"+sheet;
@@ -613,14 +688,21 @@ bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
             if(r.w>0&&r.h>0)r.texture=texture;}
     }
     for(const auto&picture:s.drawn)files.insert(picture);
-    files.emplace(cfg,HudConfig(s.settings,layout,s.icons,s.reticles,&s.palette,fitWidths));
-    if(!MountKillfeedFiles(files,cfg,s.generation)){s.status="HUD stream unavailable; retry with Advanced > Reload icons.";s.dirty=false;s.buildFailed=true;s.cacheFamily.clear();s.hudCache.clear();s.assetsReady=false;return false;}
+    const std::string hudCfgText=HudConfig(s.settings,layout,s.icons,s.reticles,&s.palette,fitWidths,networkOnly);
+    const size_t controlCount=CountHudControls(hudCfgText);
+    files.emplace(cfg,hudCfgText);
+    if(!MountKillfeedFiles(files,cfg,s.generation)){s.status="HUD stream unavailable; retry with Advanced > Reload icons.";s.dirty=false;s.buildFailed=true;s.cacheFamily.clear();s.hudCache.clear();s.activeCfg.clear();s.assetsReady=false;return false;}
     s.deathTextures.insert(deathTexture);
     s.drawn.clear();s.builtIcons=s.icons.entries.size();
     size_t uploaded=0;for(const auto&file:files)uploaded+=file.second.size();
-    VrvLog("Killfeed: mounted %zu files, %zu bytes in %llu ms (%s)",files.size(),uploaded,GetTickCount64()-started,newAssets?"assets+cfg":"cfg");
-    s.geometry=FrameGeometry(s.settings,layout,fitWidths);s.builtRows=static_cast<int>(s.settings[Rows]);
-    s.assetsReady=true;s.hudCache[key]=cfg;s.ready=true;s.dirty=false;s.layout=layout;ClearRows();return true;}
+    VrvLog("Killfeed: mounted %zu files, %zu bytes, %zu controls in %llu ms (%s%s)",files.size(),uploaded,controlCount,GetTickCount64()-started,newAssets?"assets+cfg":"cfg",networkOnly?",network":"");
+    s.geometry=FrameGeometry(s.settings,layout,fitWidths);s.builtRows=static_cast<int>(s.settings[Rows]);s.builtNetworkOnly=networkOnly;
+    s.assetsReady=true;
+    // Recompute family with finalized s.reticles size so subsequent identical checks hit hudCache.
+    s.cacheFamily=Save(s.settings)+assets+":net="+std::to_string(networkOnly?1:0)+":"+s.palette.Signature()+":"+std::to_string(layout.scale)+":"+
+        std::to_string(layout.cfgScale)+":"+std::to_string(layout.rowHeight)+":"+std::to_string(layout.limitWidth)+":"+
+        iconSig+":"+std::to_string(s.reticles.size());
+    s.hudCache[key]=cfg;s.activeCfg=cfg;s.ready=true;s.dirty=false;s.layout=layout;ClearRows();return true;}
 // The game's current colour of one team (0 0 0: none readable).
 std::array<int,3> TeamColour(int team){int r=0,g=0,b=0;if(team<1||team>kTEAM_GROUPS)return {0,0,0};
     GetFFATeamColor(TEAMCOLOR_TYPE_CURRENT,team,r,g,b);
@@ -660,13 +742,15 @@ void Prepare(){State&s=S();
     // feed appears even on a machine that never recovers; after that the mounted
     // feed keeps drawing itself and a new kind or style waits for the frames.
     if(vrv::perf::Slow() && s.ready) return;
-    const bool usesReticles=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
+    const bool networkOnly=IsNetworkOn()&&s.preview.rows.empty();
+    const bool usesReticles=!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
     const auto style=usesReticles?crosshair::ReticleStyle():std::string();
     // The first UI tick may precede Crosshairs loading its profile. The
     // empty feed has nothing to display yet, so wait for the real style
     // instead of exporting and mounting a layout we immediately replace.
     if(usesReticles&&style.empty())return;
-    if(style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}
+    if(usesReticles&&style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}
+    if(s.ready&&s.builtNetworkOnly!=networkOnly)s.dirty=true;
     if((s.buildFailed&&!s.dirty)||IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu"))return;
     if(s.pendingKinds.empty()&&s.ready&&!s.dirty)return;
     Viewport vp,reserved;Layout frame;if(!Frame(vp,reserved,frame))return;
@@ -689,8 +773,11 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
     if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Killfeed)&&s.preview.rows.empty()){HideRows();return;}
     if(queue.rows.empty()){HideRows();if(s.ready&&!s.buildFailed&&s.icons.entries.size()!=s.builtIcons&&GetTime()-s.metAt>=kMET_SETTLE)s.dirty=true;Prepare();return;}
     if(IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu")){HideRows();return;}
-    const auto style=s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon)?crosshair::ReticleStyle():std::string();
-    if(style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}
+    const bool networkOnly=IsNetworkOn()&&s.preview.rows.empty();
+    const bool usesReticles=!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
+    const auto style=usesReticles?crosshair::ReticleStyle():std::string();
+    if(usesReticles&&style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}
+    if(s.ready&&s.builtNetworkOnly!=networkOnly)s.dirty=true;
     if(s.buildFailed&&!s.dirty){HideRows();return;}
     Viewport vp,reserved;Layout frame;if(!Frame(vp,reserved,frame)){HideRows();return;}
     const double now=GetTime();std::vector<const Entry*> visible;
@@ -730,14 +817,15 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         const size_t killerLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),rowLayout.killerWidth/rowLayout.glyph));
         const size_t victimLimit=static_cast<size_t>((std::min)(static_cast<int>(s.settings[NameLength]),rowLayout.victimWidth/rowLayout.glyph));
         IFace_SetString(("vrv.kf.killer"+std::to_string(r)).c_str(),SafeName(RowKillerText(e),killerLimit).c_str());IFace_SetString(("vrv.kf.victim"+std::to_string(r)).c_str(),SafeName(RowVictimText(s.settings,e),victimLimit).c_str());
-        const int reticle=s.settings.On(WeaponReticle)?FindReticle(s.reticles,e.killer.reticle):-1;
+        const int reticleRaw=(!s.builtNetworkOnly&&s.settings.On(WeaponReticle))?FindReticle(s.reticles,e.killer.reticle):-1;
+        const int reticle=reticleRaw>=0?CanonicalReticleControl(s.reticles,static_cast<size_t>(reticleRaw)):-1;
         // Reticle preference does not erase a known weapon when the selected
         // pack lacks its sprite/sheet. Keep identified art, then its name.
-        const int weaponIcon=s.settings.On(WeaponReticle)&&e.killer.methodIcon?e.killer.methodIcon:
-            e.killer.weaponIcon?e.killer.weaponIcon:e.killer.methodIcon;
-        const auto cause=reticle<0&&s.settings.On(WeaponName)&&!weaponIcon&&!e.killer.weapon.empty()?SafeName(e.killer.weapon,static_cast<size_t>((std::max)(3,l.icon/7))):std::string();
+        const int weaponIcon=s.builtNetworkOnly?0:(s.settings.On(WeaponReticle)&&e.killer.methodIcon?e.killer.methodIcon:
+            e.killer.weaponIcon?e.killer.weaponIcon:e.killer.methodIcon);
+        const auto cause=(!s.builtNetworkOnly&&reticle<0&&s.settings.On(WeaponName)&&!weaponIcon&&!e.killer.weapon.empty())?SafeName(e.killer.weapon,static_cast<size_t>((std::max)(3,l.icon/7))):std::string();
         IFace_SetString(("vrv.kf.cause"+std::to_string(r)).c_str(),cause.c_str());
-        if(OwnKillHighlight(s.settings,e)&&rowFit.bucket>=0){const auto j=std::to_string(rowFit.bucket);const int w=g.widths[static_cast<size_t>(rowFit.bucket)];
+        if(!s.builtNetworkOnly&&OwnKillHighlight(s.settings,e)&&rowFit.bucket>=0){const auto j=std::to_string(rowFit.bucket);const int w=g.widths[static_cast<size_t>(rowFit.bucket)];
             for(const auto&edge:{branch+"OwnTop"+j,branch+"OwnBottom"+j,branch+"OwnLeft",branch+"OwnRight"})want.push_back(edge);
             place(branch+"OwnTop"+j,rowFit.start,0);place(branch+"OwnBottom"+j,rowFit.start,g.rowHeight-g.stroke);
             place(branch+"OwnLeft",rowFit.start,0);place(branch+"OwnRight",rowFit.start+w-g.stroke,0);}
@@ -756,11 +844,14 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
         } else {
         if(s.settings.On(Background)&&rowFit.bucket>=0){const auto name=branch+"Bg"+std::to_string(rowFit.bucket);want.push_back(name);place(name,rowFit.start,0);}
         want.push_back(branch+"KName"+std::to_string(kc));want.push_back(branch+"VName"+std::to_string(vc));
-        const int chosen[]={e.killer.craftIcon,weaponIcon,e.victim.craftIcon};const bool show[]={s.settings.On(KillerIcon),s.settings.On(WeaponIcon),s.settings.On(VictimIcon)};
-        for(int slot=0;slot<3;++slot)if(show[slot]&&(slot!=1||reticle<0)&&(slot!=1||chosen[slot]))want.push_back(branch+IconControl(slot,chosen[slot]));
-        if(show[1]&&reticle<0&&!weaponIcon&&cause.empty()&&s.settings.On(UnknownWeapon))want.push_back(branch+"Death");
-        if(s.settings.On(WeaponIcon)&&reticle>=0)want.push_back(branch+"Ret"+std::to_string(reticle));
-        if(!cause.empty()&&s.settings.On(WeaponIcon)&&(!e.killer.weapon.empty()||s.settings.On(UnknownWeapon)))want.push_back(branch+"Cause");
+        const int chosen[]={s.builtNetworkOnly?0:e.killer.craftIcon,weaponIcon,e.victim.craftIcon};const bool show[]={s.settings.On(KillerIcon),!s.builtNetworkOnly&&s.settings.On(WeaponIcon),s.settings.On(VictimIcon)};
+        for(int slot=0;slot<3;++slot)if(show[slot]&&(slot!=1||reticle<0)&&(slot!=1||chosen[slot])){
+            const int canon=CanonicalIconControl(s.icons,slot,static_cast<size_t>(chosen[slot]));
+            if(canon>=0&&!(s.builtNetworkOnly&&slot==0&&canon!=0))want.push_back(branch+IconControl(slot,canon));
+        }
+        if(s.settings.On(WeaponIcon)&&reticle<0&&!weaponIcon&&cause.empty()&&s.settings.On(UnknownWeapon))want.push_back(branch+"Death");
+        if(!s.builtNetworkOnly&&s.settings.On(WeaponIcon)&&reticle>=0)want.push_back(branch+"Ret"+std::to_string(reticle));
+        if(!s.builtNetworkOnly&&!cause.empty()&&s.settings.On(WeaponIcon)&&(!e.killer.weapon.empty()||s.settings.On(UnknownWeapon)))want.push_back(branch+"Cause");
         }
         ShowRow(r,std::move(want));
         const int slide=!s.settings.On(ReducedMotion)&&s.settings[Slide]>0?static_cast<int>((1-Alpha(s.settings,now-e.event.time))*s.settings[Slide]*l.scale):0;

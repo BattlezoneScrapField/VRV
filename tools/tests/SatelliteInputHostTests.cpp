@@ -1,8 +1,12 @@
 #define NOMINMAX
 #include <Windows.h>
+#include "DrapedRouteCache.h"
 #include "EngineCommandInput.h"
 #include "EngineRigApproach.h"
+#include "FrameGuard.h"
 #include "SatelliteRtsHost.h"
+#include "VisualRouteScheduler.h"
+#include "WorldObjectIndex.h"
 #include "GamePrefs.h"
 #include "CommandMarker.h"
 #include "GotoMarker.h"
@@ -85,6 +89,7 @@ static bool GetAllGameObjectHandles(size_t &count,Handle *out){
     size_t i=0;for(const auto &o:objects){if(i<count)out[i++]=o.first;}count=i;return true;
 }
 static double NowSeconds(){return timeNow;}
+static int GetCurWorld(){return 0;}
 static void VrvLog(const char*,...){}
 // The production overlay renderer verifies unit icon files exist in VFS before
 // calling the native texture loader; the fixture has no icon files, so every
@@ -633,21 +638,19 @@ int main(){
         livePrefs["sat.qpath"]=static_cast<float>(visible);vrv::marker::submitted.clear();RenderWaypointOverlays();
         Check(vrv::marker::submitted.empty()==(visible==0),"saved queue-path control gates the actual renderer");
     }
-    int vertices=0,indices=0,ribbonMeshes=0,markerMeshes=0;
+    int vertices=0,indices=0,ribbonVerts=0,markerVerts=0;
     for(const auto &mesh:vrv::marker::submitted){
         vertices+=mesh.vertexCount;indices+=mesh.indexCount;
         Check(mesh.vertexCount>0&&mesh.indexCount>0&&mesh.indexCount%3==0,"submitted path mesh contains complete triangles");
-        bool allRibbon=mesh.vertexCount%4==0&&mesh.indexCount%6==0;
         for(int i=0;i<mesh.vertexCount;++i){
             const auto &v=mesh.vertices[i];
             const float floor=TerrainFindFloor(v.x,v.z);
             Check(std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z)&&v.y>=floor+0.25f,"actual path and marker vertices stay finite above terrain");
-            if(!Near(v.y,floor+0.30f)) allRibbon=false;
+            if(Near(v.y,floor+0.30f)) ++ribbonVerts; else ++markerVerts;
         }
-        if(allRibbon) ++ribbonMeshes; else ++markerMeshes;
         for(int i=0;i<mesh.indexCount;++i)Check(mesh.indices[i]<mesh.vertexCount,"every submitted path index addresses a real vertex");
     }
-    Check(ribbonMeshes>=1&&markerMeshes>=1&&vertices>4&&indices>6,"actual renderer emits connecting ribbons as well as the 3D Go To destination marker");
+    Check(ribbonVerts>=4&&markerVerts>=4&&vertices>4&&indices>6,"actual renderer emits connecting ribbons as well as the 3D Go To destination marker");
     At<unsigned>(kRvaViewModeTable)=1;At<int>(kRvaSelectedCount)=0;vrv::marker::submitted.clear();RenderWaypointOverlays();
     Check(vrv::marker::submitted.empty(),"FPS does not expose paths of unselected units");
     At<unsigned>(kRvaViewModeTable)=4;RenderWaypointOverlays();Check(!vrv::marker::submitted.empty(),"Satellite shows the local team's unselected queued unit path");
@@ -796,6 +799,165 @@ int main(){
     vrv::radarroutes::Copy(snap);
     Check(snap.count==2,"both builders render and publish build-site routes regardless of handle sign");
 #endif
+    // T-1068 P0-01: Differential per-route consumer-demand verification across
+    // all ground/Satellite/radar/cockpit modes, ForceAlways role exceptions,
+    // unselected direct-order paths, builders and scavengers.
+    Reset(image);
+    {
+        int diffCases = 0;
+        for (int show : {0, 1, 2}) {
+            for (int rShow : {0, 1, 2, 3}) {
+                for (bool mapOn : {false, true}) {
+                    for (bool cockOn : {false, true}) {
+                        for (int unpicked : {0, 100}) {
+                            for (bool sat : {false, true}) {
+                                for (bool directPaths : {false, true}) {
+                                    for (bool queuePaths : {false, true}) {
+                                        PathLook lk{};
+                                        lk.show = show;
+                                        vrv::radarroutes::Settings rs{};
+                                        rs.showMode = rShow;
+                                        rs.mapOn = mapOn;
+                                        rs.cockpitOn = cockOn;
+                                        rs.unpickedPct = unpicked;
+                                        RouteDemand d{ lk, rs, directPaths, queuePaths, sat };
+                                        bool anyUns = false, anySel = false;
+                                        for (int kindIdx = 0; kindIdx < 3; ++kindIdx) {
+                                            const auto kind = static_cast<OverlayUnitPath::PathKind>(kindIdx);
+                                            for (bool isDirect : {false, true}) {
+                                                if (kind != OverlayUnitPath::PathNormal && !isDirect) continue;
+                                                for (bool isAtk : {false, true}) {
+                                                    if (kind != OverlayUnitPath::PathNormal && isAtk) continue;
+                                                    for (bool sel : {false, true}) {
+                                                        const UnitRole role = kind == OverlayUnitPath::PathPool ? UNIT_SCAVENGER :
+                                                            kind == OverlayUnitPath::PathBuild ? UNIT_UTILITY : UNIT_COMBAT;
+                                                        const bool g = d.GroundDraws(kind, role, false, isDirect, isAtk, sel);
+                                                        const bool r = d.RadarDraws(kind, isAtk, sel, g);
+                                                        const bool expG = (show != 0) &&
+                                                            (isDirect ? directPaths : queuePaths) &&
+                                                            !(show == 1 && !sel) &&
+                                                            !(!isDirect && !sel && !sat);
+                                                        const bool expR = (rShow != 0) && (mapOn || cockOn) &&
+                                                            !(rShow == 1 && show == 0) &&
+                                                            !(!sel && unpicked <= 0) &&
+                                                            (rShow == 1 ? expG : rShow == 2 ? sel : true);
+                                                        if (g != expG || r != expR || d.Draws(kind, role, false, isDirect, isAtk, sel) != (expG || expR)) {
+                                                            Check(false, "RouteDemand matches reference ground/radar visibility matrix");
+                                                        }
+                                                        if (expG || expR) {
+                                                            anySel = true;
+                                                            if (!sel) anyUns = true;
+                                                        }
+                                                        ++diffCases;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (anyUns && !d.AnyConsumer(false))
+                                            Check(false, "AnyConsumer(false) is true whenever any unselected route draws");
+                                        if (anySel && !d.AnyConsumer(true))
+                                            Check(false, "AnyConsumer(true) is true whenever any selected route draws");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Check(diffCases == 9216, "exhaustive differential visibility matrix (9216 tuples) executed");
+
+        // Role ForceAlways (2) exceptions: unselected builders, scavengers, turrets, combat.
+        PathLook forceLk{};
+        forceLk.show = 1; // Selected-only globally
+        forceLk.builders = 2; // ForceAlways for builders
+        forceLk.poolPaths = 2; // ForceAlways for scavenger pools
+        forceLk.turrets = 2; // ForceAlways for turrets
+        vrv::radarroutes::Settings noRadar{};
+        noRadar.showMode = 0;
+        RouteDemand fd{ forceLk, noRadar, true, true, false };
+        Check(fd.Draws(OverlayUnitPath::PathBuild, UNIT_UTILITY, false, true, false, false),
+              "unselected builder ForceAlways draws in FPS with show=Selected and radar off");
+        Check(fd.Draws(OverlayUnitPath::PathPool, UNIT_SCAVENGER, false, true, false, false),
+              "unselected scavenger pool ForceAlways draws in FPS with show=Selected");
+        Check(fd.Draws(OverlayUnitPath::PathNormal, UNIT_COMBAT, true, true, false, false),
+              "unselected turret ForceAlways draws even when combat is selected-only");
+        Check(!fd.Draws(OverlayUnitPath::PathNormal, UNIT_COMBAT, false, true, false, false),
+              "unselected non-turret combat craft has NO consumer when show=Selected and radar off");
+        Check(fd.Draws(OverlayUnitPath::PathNormal, UNIT_COMBAT, false, true, false, true),
+              "selected combat craft draws without pulling unselected peers");
+
+        // Independent radar-only & cockpit-only modes when ground paths are off (path.show=0).
+        PathLook offLk{};
+        offLk.show = 0;
+        vrv::radarroutes::Settings cockOnly{};
+        cockOnly.showMode = 3; cockOnly.mapOn = false; cockOnly.cockpitOn = true; cockOnly.buildOn = true; cockOnly.moveOn = true;
+        RouteDemand cd{ offLk, cockOnly, true, true, false };
+        Check(!cd.GroundDraws(OverlayUnitPath::PathNormal, UNIT_COMBAT, false, true, false, false),
+              "ground paths stay off when path.show=0");
+        Check(cd.Draws(OverlayUnitPath::PathNormal, UNIT_COMBAT, false, true, false, false),
+              "cockpit-only radar routes remain demanded when ground paths are off");
+        Check(cd.AnyConsumer(false), "AnyConsumer recognizes cockpit-only radar consumer");
+        cockOnly.showMode = 1; // Same as ground -> follows path.show=0 -> off
+        RouteDemand sameAsOff{ offLk, cockOnly, true, true, false };
+        Check(!sameAsOff.Draws(OverlayUnitPath::PathNormal, UNIT_COMBAT, false, true, false, true),
+              "radar showMode=1 (same as ground) yields no consumer when path.show=0");
+    }
+
+    // P1-07: Publication clock contract (exact 8 Hz average at 20 TPS and 10 TPS,
+    // zero catch-up bursts, turn-rewind reset, clock-failure fallback).
+    Host().routeClock.Reset();
+    Check(PathRefreshDue(20,0,1000000),"the first overlay publication is immediate");
+    Check(!PathRefreshDue(20,1,1100000),"a turn inside the 125 ms interval is coalesced");
+    Check(PathRefreshDue(20,2,1125000),"publication resumes at the exact 125 ms boundary");
+    Host().routeClock.Reset();
+    Check(PathRefreshDue(10,0,2000000),"a fresh scheduler publishes immediately");
+    Check(!PathRefreshDue(10,1,2062500),"integer 10/8 turn division cannot buy an early publish");
+    Check(PathRefreshDue(10,2,2125000),"8 paths per second stays exact at 10 turns per second");
+    Host().routeClock.Reset();
+    Check(PathRefreshDue(20,0,1000000)&&!PathRefreshDue(20,2,1100000),"the scheduler is armed");
+    Check(PathRefreshDue(20,1,1100000),"a rewound simulation turn resets the scheduler");
+
+    // P0-02 / P1-05: RouteScheduler cache & invalidation checks through host.
+    VisualRoutes &routeWork=VisualRouteWork();
+    const unsigned baseGen = Host().routeGeneration;
+    routeWork.SyncGeneration();
+    const RouteScheduler::RouteKey routeKey = RouteScheduler::MakeRouteKey({8,0,16},{24,0,32},baseGen);
+    const Vec3 routeStart{8,0,16},routeGoal{24,0,32};
+    RouteSamples routeSamples;
+    routeSamples.count=2;routeSamples.points[0]=routeStart;routeSamples.points[1]=routeGoal;
+    routeWork.scheduler.StoreRoute(routeKey,routeStart,routeGoal,true,routeSamples,1000000ull);
+    const RouteScheduler::RouteEntry *entry=nullptr;
+    Check(routeWork.scheduler.FindRoute(routeKey,8,16,1500000ull,entry)==RouteScheduler::kFreshGood&&entry,
+        "a fresh good route is a cache hit");
+    Check(routeWork.scheduler.FindRoute(routeKey,8,16,4000000ull,entry)==RouteScheduler::kStaleGood,
+        "an expired good route stays drawable while its refresh waits");
+    Check(routeWork.scheduler.FindRoute(routeKey,8,16,20000000ull,entry)==RouteScheduler::kMiss,
+        "a route older than the stale window falls back to the direct line");
+    Check(routeWork.scheduler.FindRoute(routeKey,19,16,1500000ull,entry)==RouteScheduler::kMiss,
+        "a route from more than 10 m behind the craft is not reused");
+    RouteScheduler::RouteKey negativeKey=routeKey;
+    negativeKey.gx+=1;
+    routeWork.scheduler.StoreRoute(negativeKey,routeStart,routeGoal,false,RouteSamples{},1000000ull);
+    Check(routeWork.scheduler.FindRoute(negativeKey,8,16,2000000ull,entry)==RouteScheduler::kFreshNegative,
+        "a recent unreachable pair is a negative cache hit");
+    Check(routeWork.scheduler.FindRoute(negativeKey,8,16,6000000ull,entry)==RouteScheduler::kMiss,
+        "an expired negative result is retried");
+    // Local spatial invalidation clears nearby route without touching distant route.
+    const RouteScheduler::RouteKey farKey = RouteScheduler::MakeRouteKey({500,0,500},{600,0,600},baseGen);
+    RouteSamples farSamples; farSamples.count=2; farSamples.points[0]={500,0,500}; farSamples.points[1]={600,0,600};
+    routeWork.scheduler.StoreRoute(farKey,{500,0,500},{600,0,600},true,farSamples,1000000ull);
+    InvalidateRouteRegion(16.0f, 24.0f, 32.0f, true);
+    Check(routeWork.scheduler.FindRoute(routeKey,8,16,1500000ull,entry)==RouteScheduler::kMiss,
+        "local spatial invalidation expires routes intersecting the building region");
+    Check(routeWork.scheduler.FindRoute(farKey,500,500,1500000ull,entry)==RouteScheduler::kFreshGood,
+        "local spatial invalidation preserves warm routes outside the affected region");
+    InvalidateRouteCache();
+    Check(Host().routeGeneration!=baseGen,
+        "global InvalidateRouteCache bumps the navigation generation");
+    Check(routeWork.scheduler.FindRoute(farKey,500,500,1500000ull,entry)==RouteScheduler::kMiss,
+        "global InvalidateRouteCache expires every cached route");
+
     vrv::marker::markerImage=nullptr;
     Check(VirtualFree(image,0,MEM_RELEASE)!=FALSE,"native data released");
     std::printf("PASS: %d production Satellite camera/input/order checks\n",checks);

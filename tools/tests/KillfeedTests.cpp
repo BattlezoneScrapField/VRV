@@ -218,5 +218,119 @@ int main(int argc,char**argv){Settings s;Check(!s.On(Enabled),"default OFF");
     a.Reset();
     shot.reticle="gatstab";a.Fire(1,"same_ord",shot,30,5);shot.reticle="gplstab";a.Fire(1,"same_ord",shot,30,5);
     Check(!a.Find(1,"same_ord",31).known,"same-name weapons with distinct reticles cannot merge into false attribution");
+    // P1-07: Exhaustive parity & control-reduction matrix across icon, fade, background, and highlight settings.
+    {
+        const Layout baseLayout = Place(s, {0,0,1920,1080}, 1);
+        const auto baseWidths = FitWidths(s, {0,0,1920,1080}, 1);
+        const size_t fullNoPalette = CountHudControls(HudConfig(s, baseLayout, native, sprites, nullptr, baseWidths));
+        const size_t activePalette = CountHudControls(HudConfig(s, baseLayout, native, sprites, &teams, baseWidths));
+        Check(activePalette < fullNoPalette,
+              "P1-07: active TeamPalette prunes unreachable team name controls while keeping known teams + fallback");
+        for (int bg : {0, 1}) for (int ownH : {0, 1}) for (int fade : {0, 1})
+        for (int kIco : {0, 1}) for (int wIco : {0, 1}) for (int vIco : {0, 1}) {
+            Settings comb;
+            comb.Set(Enabled, 1);
+            comb.Set(ReducedMotion, 0);
+            comb.Set(Background, bg);
+            comb.Set(OwnHighlight, ownH);
+            comb.Set(FadeIn, fade ? 0.1 : 0.0);
+            comb.Set(FadeOut, fade ? 0.4 : 0.0);
+            comb.Set(KillerIcon, kIco);
+            comb.Set(WeaponIcon, wIco);
+            comb.Set(VictimIcon, vIco);
+            const auto c = HudConfig(comb, baseLayout, native, sprites, &teams, baseWidths);
+            Check((c.find("CreateControl(\"Bg0\"") != std::string::npos) == (bg != 0), "P1-07 parity: Bg0 matches Background");
+            Check((c.find("CreateControl(\"OwnLeft\"") != std::string::npos) == (ownH != 0), "P1-07 parity: OwnLeft matches OwnHighlight");
+            Check((c.find("CreateControl(\"R0P0\"") != std::string::npos) == (fade != 0), "P1-07 parity: R0P0 matches Fade");
+            Check((c.find("CreateControl(\"K1\"") != std::string::npos) == (kIco != 0), "P1-07 parity: K1 matches KillerIcon");
+            Check((c.find("CreateControl(\"V1\"") != std::string::npos) == (vIco != 0), "P1-07 parity: V1 matches VictimIcon");
+            Check((c.find("CreateControl(\"W2\"") != std::string::npos) == (wIco != 0), "P1-07 parity: W2 matches WeaponIcon");
+            Check((c.find("CreateControl(\"Ret0\"") != std::string::npos) == (wIco != 0), "P1-07 parity: Ret0 matches WeaponIcon+Reticle");
+            Check((c.find("CreateControl(\"Death\"") != std::string::npos) == (wIco != 0), "P1-07 parity: Death matches WeaponIcon+UnknownWeapon");
+            Check((c.find("CreateControl(\"Cause\"") != std::string::npos) == (wIco != 0), "P1-07 parity: Cause matches WeaponIcon+WeaponName");
+            Check(c.find("CreateControl(\"KName0\"") != std::string::npos &&
+                  c.find("CreateControl(\"KName5\"") != std::string::npos &&
+                  c.find("CreateControl(\"KName15\"") != std::string::npos &&
+                  c.find("CreateControl(\"KName3\"") == std::string::npos,
+                  "P1-07 parity: known team slots + fallback emitted, unknown inactive team slots omitted");
+        }
+        // P1-05: Animated reticle subframe pruning, identical reticle/icon deduplication, and network-only pruning.
+        auto animSprites = ReadReticles(
+            TestSprites() +
+            TestSprite("gmaggun.1", "ir_mag", 64, 0, 64, 32) +
+            TestSprite("gmaggun.2", "ir_mag", 0, 32, 64, 32) +
+            TestSprite("gdup_stab", "ir_cann", 0, 0, 32, 32));
+        for (auto& r : animSprites) r.texture = "selected_sheet";
+        Check(IsAnimatedSubframe(animSprites, 4) && IsAnimatedSubframe(animSprites, 5) && !IsAnimatedSubframe(animSprites, 3),
+              "P1-05: animated subframes (.1/.2 with .0 sibling) detected while .0 remains reachable");
+        Check(CanonicalReticleControl(animSprites, 4) == -1 && CanonicalReticleControl(animSprites, 5) == -1,
+              "P1-05: unreachable animated subframes produce no canonical Ret control");
+        Check(CanonicalReticleControl(animSprites, 6) == 0,
+              "P1-05: identical reticle rect deduplicates to canonical control index");
+        Icons dupIcons = native;
+        dupIcons.Add("craft.pilot_alias", "icon_ivscout");
+        Check(CanonicalIconControl(dupIcons, 0, static_cast<size_t>(dupIcons.Find("craft.pilot_alias"))) == dupIcons.Find("craft.ivscout"),
+              "P1-05: duplicate craft icon texture deduplicates within slot");
+        const auto dedupCfg = HudConfig(s, baseLayout, dupIcons, animSprites, &teams, baseWidths, false);
+        Check(dedupCfg.find("CreateControl(\"Ret4\"") == std::string::npos &&
+              dedupCfg.find("CreateControl(\"Ret5\"") == std::string::npos &&
+              dedupCfg.find("CreateControl(\"Ret6\"") == std::string::npos &&
+              dedupCfg.find("CreateControl(\"Ret3\"") != std::string::npos &&
+              dedupCfg.find("CreateControl(\"K" + std::to_string(dupIcons.Find("craft.pilot_alias")) + "\"") == std::string::npos,
+              "P1-05: HudConfig omits unreachable animated subframes and duplicate reticle/icon controls");
+        const auto netCfg = HudConfig(s, baseLayout, dupIcons, animSprites, &teams, baseWidths, true);
+        Check(netCfg.find("CreateControl(\"OwnLeft\"") == std::string::npos &&
+              netCfg.find("CreateControl(\"Ret0\"") == std::string::npos &&
+              netCfg.find("CreateControl(\"W2\"") == std::string::npos &&
+              netCfg.find("CreateControl(\"Cause\"") == std::string::npos &&
+              netCfg.find("CreateControl(\"K1\"") == std::string::npos &&
+              netCfg.find("CreateControl(\"K0\"") != std::string::npos &&
+              netCfg.find("CreateControl(\"V1\"") != std::string::npos &&
+              netCfg.find("CreateControl(\"Death\"") != std::string::npos &&
+              netCfg.find("CreateControl(\"Outcome0\"") != std::string::npos,
+              "P1-05: network-only HUD prunes unreachable killer/weapon/reticle/own-highlight controls while keeping local death controls");
+        // Measure real-catalog + real-sprite.stb control counts when paths are supplied.
+        if (argc > 2 && argv[1][0] && argv[2][0]) {
+            Icons realIcons;
+            realIcons.Add("craft.extractor", "vrv_kf_extractor");
+            realIcons.Add("craft.extractor_upgraded", "vrv_kf_extractor_u");
+            realIcons.Add("craft.environment", "vrv_kf_environment");
+            realIcons.Add("craft.generic", "vrv_kf_craft");
+            std::ifstream catIn(argv[1]);
+            std::string line, iconKey, tex;
+            while (std::getline(catIn, line)) {
+                if (line.empty() || line[0] == '#') continue;
+                std::istringstream row(line);
+                if (row >> iconKey >> tex) realIcons.Add(Id(iconKey), Id(tex));
+            }
+            std::ifstream stbIn(argv[2], std::ios::binary);
+            auto realSprites = ReadReticles(std::string(std::istreambuf_iterator<char>(stbIn), {}));
+            for (auto& r : realSprites) r.texture = "vrv_kfr1_" + r.sheet;
+            size_t reachableRets = 0, uniqueRets = 0;
+            for (size_t i = 0; i < realSprites.size(); ++i) {
+                if (!IsAnimatedSubframe(realSprites, i)) ++reachableRets;
+                if (CanonicalReticleControl(realSprites, i) == static_cast<int>(i)) ++uniqueRets;
+            }
+            Check(uniqueRets < realSprites.size(), "P1-05: real sprite.stb prunes animated subframes and duplicate rects");
+            TeamPalette threeTeams;
+            threeTeams.Set(1, 32, 96, 255); threeTeams.Set(2, 32, 255, 32); threeTeams.Set(6, 255, 32, 32);
+            Settings defS; defS.Set(Enabled, 1);
+            const Layout realLayout = Place(defS, {0,0,1920,1080}, 1);
+            const auto realWidths = FitWidths(defS, {0,0,1920,1080}, 1);
+            const auto cfgFull16 = HudConfig(defS, realLayout, realIcons, realSprites, nullptr, realWidths, false);
+            const auto cfgSolo3 = HudConfig(defS, realLayout, realIcons, realSprites, &threeTeams, realWidths, false);
+            Settings noFadeS = defS; noFadeS.Set(ReducedMotion, 1);
+            const auto cfgNoFade3 = HudConfig(noFadeS, realLayout, realIcons, realSprites, &threeTeams, realWidths, false);
+            const auto cfgNet3 = HudConfig(defS, realLayout, realIcons, realSprites, &threeTeams, realWidths, true);
+            Check(CountHudControls(cfgNet3) < CountHudControls(cfgSolo3) && CountHudControls(cfgSolo3) < CountHudControls(cfgFull16),
+                  "P1-05: monotonic control reduction across fallback -> solo active palette -> network-only");
+            std::printf("INFO P1-05 real controls: sprites=%zu reachable=%zu unique=%zu | full16=%zu (%zu B) | solo3=%zu (%zu B) | solo3_nofade=%zu (%zu B) | net3=%zu (%zu B)\n",
+                        realSprites.size(), reachableRets, uniqueRets,
+                        CountHudControls(cfgFull16), cfgFull16.size(),
+                        CountHudControls(cfgSolo3), cfgSolo3.size(),
+                        CountHudControls(cfgNoFade3), cfgNoFade3.size(),
+                        CountHudControls(cfgNet3), cfgNet3.size());
+        }
+    }
     std::printf("PASS: %d Killfeed event, attribution, settings and HUD checks\n",checks);
 }

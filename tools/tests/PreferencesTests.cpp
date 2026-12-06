@@ -22,6 +22,7 @@
 // turn in its Frame: line. This program is not the game -- there is no engine
 // image and no turn counter -- so the guard is the real one and the turn is -1.
 #include "FrameGuard.h"
+#include "FrameAttribution.h"
 namespace vrv { namespace physics { inline int NativeJetTurn(unsigned char*) { return -1; } } }
 static std::map<std::string,int> menu;
 static std::wstring output;
@@ -40,6 +41,7 @@ int GetCurWorld() { return 0; }
 constexpr int Get_GOClass = 0;
 #endif
 bool GetAllGameObjectHandles(size_t &count, Handle *handles);
+#include "WorldObjectIndex.h"
 bool IsAround(Handle);
 bool IsAlive2(Handle);
 int GetTeamNum(Handle);

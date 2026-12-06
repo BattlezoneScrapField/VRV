@@ -5,6 +5,27 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.4.9b — pixel-sharp HUD, MapRadar & fonts + performance campaign (T-1067 / T-1068)
+
+- **Pixel-sharp NO-AA HUD, MapRadar & fonts** (`EngineCrosshairSharp.h`, `New-HudColorize.ps1`, `mod/Data/HUD/colorize*.dds`):
+  - Rebuilt all nine `Data/HUD/colorize*.dds` radar/HUD sprite sheets with `-if POINT -m 1` (single-mip sharp pixels, zero bilinear blur).
+  - Extended `EngineCrosshairSharp` (`D3D11_FILTER_MIN_MAG_MIP_POINT`, `CLAMP`, `MaxLOD=0` + `Sprite::Draw2D` integer quad snapping) to cover the `MapRadar` terrain bitmap (`*(image + 0x4aa0d4)` on the zero-syscall fast path, tracking mid-mission recreation immediately), radar/HUD `colorize*` sprites, `bzone`/`blnkspot`/`sight`, IFace scaled `colorize*.dds` sheets, and engine UI font atlases while keeping 3D world textures smoothly filtered (`Test-EngineCrosshairSharp.ps1` 499 checks Debug+Release).
+
+- **Shared per-route visual-route demand & fair persistent scheduler** (`VisualRouteScheduler.h`, `SatelliteRtsHost.cpp`):
+  - Replaced coarse visibility gating with a shared per-route `RouteDemand` policy matching ground, Satellite, Map Radar, and Cockpit Radar consumers independently (preserving unselected direct-order routes, `ForceAlways` role exceptions, builder sites, and scavenger pool routes while skipping native A* and approach work for unrendered routes).
+  - Replaced the per-publication 256-slot array with a bounded 512-slot persistent fair queue (`O(1)` lookup, `O(log N)` priority queue + 4-way 8192-slot served history) with coalescing, cancellation, generation-safe invalidation, backpressure, adaptive `FrameGuard` budgets (4 tiers from `8/2000µs` down to `1/250µs`), and complete stage-level cost/percentile telemetry.
+  - Moved visual builder approach queries into the same scheduled budget with a TTL/radius-keyed `ApproachCache`; added relaxed-atomic independent `EngineRigApproach` (`ResolveRigPlanDest` / `PlanRigPath`) telemetry without altering authoritative construction behavior.
+  - Replaced `QPC * 1e6 / freq` with overflow-safe monotonic clocks, wired local spatial (`96 m`) and mission/save/world navigation invalidation, and implemented exact target-average `PublishClock` with anti-burst protection (exact 8.00 Hz at both 20 TPS and 10 TPS).
+- **Terrain-draped route geometry cache, draw batching & radar cache** (`DrapedRouteCache.h`, `SatelliteRtsHost.cpp`, `EngineMapRoutes.h`):
+  - Added a 4,096-slot 2 m terrain height cache (`TerrainCellCache`), 512-slot 4-way station-strip `RibbonGeometryCache` (reusing unchanged spans across scrolling dash phase, opacity, and selection while streaming moving first spans), batched white-sprite overlay submissions (`AppendMeshBatched`), and 2D projected-segment caching for Map/Cockpit radar routes.
+- **Wave 2 Deterministic World Object Index** (`WorldObjectIndex.h`):
+  - Synchronously invalidated per-world (`0..3`) handle cache wired across `DllBase`, `ObjectScan`, `SatelliteRtsHost` (unified single-pass overlay enumeration), `UnitOrders`, `UnitDefense`, `HealAll`, `AiDispatch`, `CpuDirector`, `CpuTactics`, `AvionicsHost`, and `CombatVisualsHost`, preserving native handle order and MPI lockstep determinism.
+- **Hidden UI & persistent logging** (`UnitOrders.h/.cpp`, `VrvLog.cpp`):
+  - Cached `StatusPanel` queries per UI tick, gated pure-editor helpers when the editor is closed, and switched `VrvLog` to a persistent shared Win32 append handle with in-memory 4 MB rollover tracking.
+- **Defaults hygiene & offline verification**:
+  - Restored 7 runtime-contaminated `mod/Data/vrv_defaults_*.bin` blobs while keeping intentional `vrv_defaults_0060.bin` (`vrv_shell_prefs.cfg`).
+  - Added `Test-VisualRouteScheduler.ps1` (877 checks), `Test-DrapedRouteCache.ps1` (41 checks), and `Test-WorldObjectIndex.ps1` (123 checks); declared suite passed **140/140** and `build.cmd native` built all 6 DLLs (`LIVE_UNVERIFIED` — no game launched).
+
 ## VRV 0.4.9a — the presentation guard for late frames
 
 - Presentation guard (`FrameGuard.h`): while the game's frames stay later than

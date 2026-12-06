@@ -496,11 +496,8 @@ int HealAll::BaseCalls(int Team, Handle *Calls, int Max) const
 	}
 
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
-		count = 0;
+	vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); });
+	const size_t count = handles.size();
 	const int first = n;
 	for(size_t i = 0; i < count; ++i)
 	{
@@ -532,11 +529,9 @@ int HealAll::FindPatients(int Team, const UnitDefense &Defense, int Mode)
 {
 	m_NumPatients = 0;
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
+	const size_t count = handles.size();
 	struct RankedPatient {Patient patient;VrvObjectScan::Candidate key;};
 	std::vector<RankedPatient> ranked;
 	for(size_t i = 0; i < count; ++i)
@@ -957,11 +952,9 @@ Handle HealAll::HealNear(int t) const
 	const Vector pos = PositionOf(T.h);
 	if(patientValid && (Distance(T.h, T.patient) > kMEDIC_LEASH)) return patientNeeds?T.patient:0;
 	static std::vector<Handle> handles;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return 0;
+	const size_t count = handles.size();
 	HealChoice heavy,truck(kHEAL_TRUCK_HURT),unit;
 	for(size_t i = 0; i < count; ++i)
 	{
@@ -1010,11 +1003,9 @@ static Fight FightAround(int Team, const Vector &At, float Radius, Handle Self)
 	Fight F = { 0, 0, 0, 0.0f, 0.0f, 0.0f, 0.0f, Vector(0.0f, 0.0f, 0.0f), false };
 	static std::vector<Handle> handles;
 	static std::vector<Vector> fighters;
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
+	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return F;
+	const size_t count = handles.size();
 	// The sums below are float additions, so their order must be the same on
 	// every peer. Enumeration order is local; the shared object sequence is
 	// not (T-945).
@@ -1213,11 +1204,8 @@ Handle HealAll::HealTarget(Handle Truck) const
 	const int team = GetTeamNum(Truck);
 	const Vector truckPos = PositionOf(Truck);
 
-	size_t count = 0;
-	GetAllGameObjectHandles(count, NULL);
-	handles.resize(count);
-	if((count == 0) || !GetAllGameObjectHandles(count, &handles[0]))
-		count = 0;
+	vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); });
+	const size_t count = handles.size();
 
 	dangers.clear();
 	bases.clear();
