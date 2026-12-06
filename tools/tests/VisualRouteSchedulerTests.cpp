@@ -888,6 +888,82 @@ static void TestP105CircuitBreaker() {
           "recovery latency measured accurately from circuit open to close");
 }
 
+void TestRouteContinuityAndHairpinTrim() {
+    // 1. Hairpin >90 deg cliff detour: start=(0,0), p0=(0,0), p1=(0,100) cliff corner,
+    //    p2=(-40,80), p3=(-80,60). Old dot-only check deleted p1 and drew straight through cliff!
+    {
+        const Vec3 p1{0.0f, 0.0f, 100.0f};
+        const Vec3 p2{-40.0f, 0.0f, 80.0f};
+        Check(!RouteScheduler::WaypointPassed(0.0f, 0.0f, p1, p2, 9.0f),
+              "WaypointPassed preserves >90 deg cliff corner ahead of unit");
+        // Long-straightaway ridge hairpin: unit on south side of thin ridge, corner at (0,60),
+        // long destination leg to (-180,20) closer to unit than corner-to-goal.
+        const Vec3 ridgeCorner{0.0f, 0.0f, 60.0f};
+        const Vec3 ridgeGoal{-180.0f, 0.0f, 20.0f};
+        Check(!RouteScheduler::WaypointPassed(0.0f, 0.0f, ridgeCorner, ridgeGoal, 36.0f),
+              "WaypointPassed lateral corridor preserves ridge hairpin corner");
+        // Once unit rounds corner and drives along p1 -> p2, p1 IS trimmed cleanly.
+        Check(RouteScheduler::WaypointPassed(-20.0f, 90.0f, p1, p2, 9.0f),
+              "WaypointPassed trims corner once unit actually drives past it onto segment");
+        Check(RouteScheduler::WaypointPassed(1.0f, 99.0f, p1, p2, 9.0f),
+              "WaypointPassed trims waypoint within snap radius");
+    }
+
+    // 2. Flush() must preserve >90 deg cliff corner in thinned A* output, and
+    //    LookupCachedRoute() must return the freshly flushed route on the same tick
+    //    without mutating queue or cache metrics.
+    {
+        auto sp = std::make_unique<RouteScheduler>();
+        auto &s = *sp;
+        s.InvalidateAll(1);
+        MockEnv env;
+        struct HairpinEnv {
+            MockEnv *base;
+            float pts[8];
+        } hp{ &env, { 0.0f, 0.0f,  0.0f, 100.0f,  -40.0f, 80.0f,  -80.0f, 60.0f } };
+
+        RouteScheduler::Callbacks cb = env.Cb();
+        cb.ctx = &hp;
+        cb.nowUs = [](void *c) -> std::uint64_t { return static_cast<HairpinEnv *>(c)->base->nowUs; };
+        cb.findPath = [](void *c, const Vec3 &, const Vec3 &) -> RouteScheduler::NativePathResult {
+            auto *h = static_cast<HairpinEnv *>(c);
+            h->base->nowUs += 50ull;
+            ++h->base->findCalls;
+            RouteScheduler::NativePathResult r{};
+            r.handle = h->pts;
+            r.points = h->pts;
+            r.count  = 4;
+            r.usable = true;
+            return r;
+        };
+        cb.releasePath = [](void *, void *) {};
+        cb.terrainFloor = [](void *, float, float) { return 0.0f; };
+
+        const Vec3 start{0.0f, 0.0f, 0.0f};
+        const Vec3 goal{-80.0f, 0.0f, 60.0f};
+        RouteSamples out;
+        s.BeginPublish();
+        Check(!s.QueryRoute({7, 0, RouteScheduler::kReqNormal, 0u}, start, goal, true, cb, out),
+              "initial miss admits hairpin route job");
+        Check(s.Flush(cb) == 1, "Flush computes hairpin route");
+
+        const auto hitsBefore = s.metrics.cacheHits;
+        const auto missBefore = s.metrics.cacheMiss;
+        const auto admBefore  = s.metrics.admitted;
+        RouteSamples backfilled;
+        Check(s.LookupCachedRoute(start, goal, cb, backfilled),
+              "LookupCachedRoute backfills freshly flushed route on same tick");
+        Check(s.metrics.cacheHits == hitsBefore && s.metrics.cacheMiss == missBefore &&
+              s.metrics.admitted == admBefore && s.activeCount == 0,
+              "LookupCachedRoute is pure read-only with zero queue/metric mutation");
+        Check(backfilled.count == 3,
+              "Flush skips only start point p0 and keeps cliff corner p1 + p2 + goal");
+        Check(std::fabs(backfilled.points[0].x - 0.0f) < 0.01f &&
+              std::fabs(backfilled.points[0].z - 100.0f) < 0.01f,
+              "first retained waypoint is cliff corner (0, 100), not cut straight through cliff");
+    }
+}
+
 int main() {
     TestP104TimerOverflow();
     TestP107PublicationClock();
@@ -895,6 +971,7 @@ int main() {
     TestP001CancellationAdversarial();
     TestP102CrossTierFairness();
     TestP105CircuitBreaker();
+    TestRouteContinuityAndHairpinTrim();
 
     // P0-02 required scale sweep: 1, 8, 32, 256, 257, 512, 2048 (stable & changing order)
     for (int n : {1, 8, 32, 256, 257, 512, 2048}) {

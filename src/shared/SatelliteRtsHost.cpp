@@ -377,9 +377,19 @@ struct RuntimeHostState {
     SatelliteExitState   exitState;
 
     static constexpr int kMaxOverlayPaths = 128;
+    struct PrevRouteEntry {
+        Handle                   unit = 0;
+        std::uint8_t             leg  = 0;
+        OverlayUnitPath::PathKind kind = OverlayUnitPath::PathNormal;
+        float                    goalX = 0.0f, goalZ = 0.0f;
+        float                    minX = 0.0f, minZ = 0.0f, maxX = 0.0f, maxZ = 0.0f;
+        OverlayUnitPath::Route   route{};
+    };
     OverlayUnitPath      overlayPaths[kMaxOverlayPaths] = {};
     int                  overlayCount     = 0;
     int                  overlayTeam      = 1;
+    std::vector<PrevRouteEntry> prevRoutes;
+    unsigned             prevRoutesGen    = 0;
     std::vector<formation::Slot> formationPlaces;
     std::vector<OrderCue> orderCues;
     std::vector<PoolOrderCue> poolOrders;
@@ -2946,14 +2956,9 @@ void __cdecl RenderWaypointOverlays() {
                         const Vec3 next = (startIdx + 1 < route.count)
                             ? route.points[startIdx + 1]
                             : Vec3{ goal.x, goal.y, goal.z };
-                        const float ux = prev.x - pt.x, uz = prev.z - pt.z;
-                        const float distSq = ux * ux + uz * uz;
-                        if (distSq <= 36.0f) { ++startIdx; continue; }
-                        const float sx = next.x - pt.x, sz = next.z - pt.z;
-                        const float segSq = sx * sx + sz * sz;
-                        if (segSq > 1.0f && (ux * sx + uz * sz) > 0.0f) {
-                            const float dxNext = prev.x - next.x, dzNext = prev.z - next.z;
-                            if (dxNext * dxNext + dzNext * dzNext < segSq) { ++startIdx; continue; }
+                        if (RouteScheduler::WaypointPassed(prev.x, prev.z, pt, next, 36.0f)) {
+                            ++startIdx;
+                            continue;
                         }
                         break;
                     }
@@ -3412,6 +3417,10 @@ struct VisualRoutes {
         return scheduler.QueryRoute(id, start, goal, NativeRoutes().Available(), MakeCallbacks(), out);
     }
 
+    bool LookupCached(const Vec3 &start, const Vec3 &goal, RouteSamples &out) const {
+        return scheduler.LookupCachedRoute(start, goal, MakeCallbacks(), out);
+    }
+
     bool Get(const Vec3 &start, const Vec3 &goal, RouteSamples &out) {
         return GetForConsumer(0, 0, RouteScheduler::kReqAnonymous, start, goal, out);
     }
@@ -3523,12 +3532,25 @@ void InvalidateRouteCache() {
     ++h.routeGeneration;
     h.routeWorld = -1;
     h.routeClock.Reset();
+    h.prevRoutes.clear();
+    h.prevRoutesGen = h.routeGeneration;
     VisualRouteWork().InvalidateAll(h.routeGeneration);
     OverlayTerrainCells().InvalidateAll();
     OverlayRibbonCache().InvalidateAll();
 }
 
 void InvalidateRouteRegion(float cx, float cz, float radius, bool terrainChanged) {
+    RuntimeHostState &h = Host();
+    if (std::isfinite(cx) && std::isfinite(cz) && radius > 0.0f && !h.prevRoutes.empty()) {
+        const float minX = cx - radius, maxX = cx + radius;
+        const float minZ = cz - radius, maxZ = cz + radius;
+        h.prevRoutes.erase(
+            std::remove_if(h.prevRoutes.begin(), h.prevRoutes.end(),
+                [&](const RuntimeHostState::PrevRouteEntry &e) {
+                    return e.maxX >= minX && e.minX <= maxX && e.maxZ >= minZ && e.minZ <= maxZ;
+                }),
+            h.prevRoutes.end());
+    }
     VisualRouteWork().InvalidateRegion(cx, cz, radius);
     if (terrainChanged) {
         OverlayTerrainCells().InvalidateRegion(cx, cz, radius);
@@ -3581,6 +3603,54 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
         return false;
     };
 
+    // Retain previously published valid A* routes for this nav generation so a
+    // moving unit crossing an 8 m grid cell or hitting a budget/transient miss
+    // never flashes a straight line through obstacles while its refresh runs.
+    if (h.prevRoutesGen != h.routeGeneration) {
+        h.prevRoutes.clear();
+        h.prevRoutesGen = h.routeGeneration;
+    } else {
+        for (int i = 0; i < h.overlayCount; ++i) {
+            const OverlayUnitPath &oldUp = h.overlayPaths[i];
+            if (!oldUp.unit) continue;
+            for (int k = 0; k < oldUp.count; ++k) {
+                const OverlayUnitPath::Route &r = oldUp.routes[k];
+                if (r.count < 2 || r.straight) continue;
+                const WaypointNode &wp = oldUp.nodes[k];
+                float gx = wp.pos.x, gz = wp.pos.z;
+                if (wp.target != 0 && IsAround(wp.target)) {
+                    const Vector tp = GetPosition(wp.target);
+                    gx = tp.x; gz = tp.z;
+                }
+                if (!std::isfinite(gx) || !std::isfinite(gz)) continue;
+                float mnX = gx, mxX = gx, mnZ = gz, mxZ = gz;
+                for (int j = 0; j < r.count; ++j) {
+                    mnX = (std::min)(mnX, r.points[j].x);
+                    mxX = (std::max)(mxX, r.points[j].x);
+                    mnZ = (std::min)(mnZ, r.points[j].z);
+                    mxZ = (std::max)(mxZ, r.points[j].z);
+                }
+                bool updated = false;
+                for (auto &pe : h.prevRoutes) {
+                    if (pe.unit == oldUp.unit && pe.leg == static_cast<std::uint8_t>(k) && pe.kind == oldUp.kind) {
+                        pe.goalX = gx; pe.goalZ = gz;
+                        pe.minX = mnX; pe.minZ = mnZ; pe.maxX = mxX; pe.maxZ = mxZ;
+                        pe.route = r;
+                        updated = true;
+                        break;
+                    }
+                }
+                if (!updated) {
+                    if (h.prevRoutes.size() >= 256u) {
+                        h.prevRoutes.erase(h.prevRoutes.begin());
+                    }
+                    h.prevRoutes.push_back({ oldUp.unit, static_cast<std::uint8_t>(k), oldUp.kind,
+                                             gx, gz, mnX, mnZ, mxX, mxZ, r });
+                }
+            }
+        }
+    }
+
     h.overlayCount = 0;
     static thread_local std::vector<Handle> poolScavengers;
     poolScavengers.clear();
@@ -3594,6 +3664,18 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
         return std::find(poolScavengers.begin(), poolScavengers.end(), unit) != poolScavengers.end();
     };
 
+    struct PendingBackfill {
+        int                       slot = 0;
+        Handle                    unit = 0;
+        std::uint8_t              leg  = 0;
+        OverlayUnitPath::PathKind kind = OverlayUnitPath::PathNormal;
+        Vec3                      from{};
+        Vec3                      goal{};
+    };
+    static thread_local std::vector<PendingBackfill> pendingBackfill;
+    pendingBackfill.clear();
+
+    int outIdx = 0;
     const auto sampleRoute = [&](Handle unit, std::uint8_t leg, RouteScheduler::RequestKind reqKind,
                                  bool needRoute, Vec3 from, Vec3 goal, OverlayUnitPath::Route& route) {
         route.count = 0;
@@ -3608,10 +3690,13 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
             std::copy_n(samples.points, samples.count, route.points);
         } else {
             route.straight = true;
+            if (outIdx > 0) {
+                const int slotIdx = outIdx - 1;
+                pendingBackfill.push_back({ slotIdx, unit, leg, h.overlayPaths[slotIdx].kind, from, goal });
+            }
         }
     };
 
-    int outIdx     = 0;
     const int n    = planner.TrackedUnitCount();
     for (int i = 0; i < n; ++i) {
         const UnitQueue *q = planner.TrackedSlot(i);
@@ -3863,8 +3948,38 @@ void PublishOverlayState(const WaypointPlanner &planner, int localTeam) {
             sampleRoute(scav, 0, RouteScheduler::kReqPool, needPoolRoute, {from.x, from.y, from.z}, {to.x, to.y, to.z}, dst.routes[0]);
         }
     }
-    h.overlayCount = outIdx;
     routes.Flush();
+
+    // Same-tick backfill: apply routes Flush() just computed immediately, and if
+    // a moving unit's refresh was deferred by budget/circuit or hit a transient
+    // unnavigable cell, preserve its previous valid A* route for the same goal
+    // rather than flashing a straight line through obstacles.
+    for (const auto &pb : pendingBackfill) {
+        if (pb.slot < 0 || pb.slot >= outIdx) continue;
+        OverlayUnitPath &dst = h.overlayPaths[pb.slot];
+        if (dst.unit != pb.unit || dst.kind != pb.kind || pb.leg >= dst.count) continue;
+        OverlayUnitPath::Route &route = dst.routes[pb.leg];
+        RouteSamples samples;
+        if (routes.LookupCached(pb.from, pb.goal, samples) &&
+            samples.count >= 2 && samples.count <= kOverlayRoutePoints) {
+            route.count = static_cast<unsigned char>(samples.count);
+            std::copy_n(samples.points, samples.count, route.points);
+            route.straight = false;
+            continue;
+        }
+        for (const auto &pe : h.prevRoutes) {
+            if (pe.unit == pb.unit && pe.leg == pb.leg && pe.kind == pb.kind) {
+                const float dgx = pe.goalX - pb.goal.x;
+                const float dgz = pe.goalZ - pb.goal.z;
+                if (dgx * dgx + dgz * dgz <= 256.0f && pe.route.count >= 2) {
+                    route = pe.route;
+                    route.straight = false;
+                }
+                break;
+            }
+        }
+    }
+    h.overlayCount = outIdx;
 
     const std::uint64_t pubEndUs = vrv::motion::Trace::Now();
     const std::uint64_t pubDurUs = pubEndUs >= pubBeginUs ? pubEndUs - pubBeginUs : 0;
@@ -3881,7 +3996,14 @@ SelectionController &Groups() {
 }
 
 void NotifyUnitRemoved(int handle) {
-    Host().selection.PurgeHandle(handle);
+    RuntimeHostState &h = Host();
+    h.selection.PurgeHandle(handle);
+    if (handle != 0 && !h.prevRoutes.empty()) {
+        h.prevRoutes.erase(
+            std::remove_if(h.prevRoutes.begin(), h.prevRoutes.end(),
+                [handle](const RuntimeHostState::PrevRouteEntry &e) { return e.unit == handle; }),
+            h.prevRoutes.end());
+    }
     VisualRouteWork().CancelUnit(handle);
 }
 

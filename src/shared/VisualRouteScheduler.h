@@ -515,6 +515,23 @@ struct RouteScheduler {
         return cb.nowUs ? cb.nowUs(cb.ctx) : DefaultNowUs(nullptr);
     }
 
+    // True only when (curX, curZ) has genuinely passed waypoint `pt` onto
+    // segment `pt -> next` within a bounded lateral corridor, preventing >90 deg
+    // bends or ridge hairpins around cliffs from stripping obstacle corners.
+    static bool WaypointPassed(float curX, float curZ, const Vec3 &pt, const Vec3 &next,
+                               float snapRadiusSq, float corridorRadiusSq = 576.0f) {
+        const float ux = curX - pt.x, uz = curZ - pt.z;
+        if (ux * ux + uz * uz <= snapRadiusSq) return true;
+        const float sx = next.x - pt.x, sz = next.z - pt.z;
+        const float segSq = sx * sx + sz * sz;
+        if (segSq <= 1.0f) return false;
+        if (ux * sx + uz * sz <= 0.0f) return false;
+        const float dxNext = curX - next.x, dzNext = curZ - next.z;
+        if (dxNext * dxNext + dzNext * dzNext >= segSq) return false;
+        const float cross = ux * sz - uz * sx;
+        return (cross * cross) <= corridorRadiusSq * segSq;
+    }
+
     static RouteKey MakeRouteKey(const Vec3 &start, const Vec3 &goal, unsigned gen) {
         constexpr float invGrid = 1.0f / 8.0f;
         RouteKey k;
@@ -1124,6 +1141,24 @@ struct RouteScheduler {
         return false;
     }
 
+    // Pure read-only cache lookup for same-tick backfill immediately after Flush()
+    // (no queue admission, no cancellation, no metric mutation).
+    bool LookupCachedRoute(const Vec3 &start, const Vec3 &goal,
+                           const Callbacks &cb, RouteSamples &out) const {
+        out.count = 0;
+        if (!std::isfinite(start.x) || !std::isfinite(start.z) ||
+            !std::isfinite(goal.x) || !std::isfinite(goal.z)) return false;
+        const std::uint64_t nowUs = ReadNowUs(cb);
+        const RouteKey key = MakeRouteKey(start, goal, generation);
+        const RouteEntry *entry = nullptr;
+        const Lookup st = FindRoute(key, start.x, start.z, nowUs, entry);
+        if ((st == kFreshGood || st == kStaleGood) && entry && entry->samples.count >= 2) {
+            out = entry->samples;
+            return true;
+        }
+        return false;
+    }
+
     // P0-03: Scheduled visual builder approach query. Never executes
     // PickNearBuildApproachFast synchronously outside Flush().
     bool QueryBuildApproach(int unit, const Vec3 &from, const Vec3 &to,
@@ -1454,13 +1489,10 @@ struct RouteScheduler {
             if (copied >= 2) {
                 const std::uint64_t tPost0 = ReadNowUs(cb);
                 int skip = 0;
-                while (copied - skip > 2) {
-                    const Vec3 &p = samples.points[skip], &next = samples.points[skip + 1];
-                    const float ux = job.start.x - p.x, uz = job.start.z - p.z;
-                    if (ux * ux + uz * uz <= 9.0f) { ++skip; continue; }
-                    const float sxSeg = next.x - p.x, szSeg = next.z - p.z;
-                    if (ux * sxSeg + uz * szSeg > 0.0f) { ++skip; continue; }
-                    break;
+                while (copied - skip > 2 &&
+                       WaypointPassed(job.start.x, job.start.z,
+                                      samples.points[skip], samples.points[skip + 1], 9.0f)) {
+                    ++skip;
                 }
                 if (skip > 0) {
                     for (int i = skip; i < copied; ++i) samples.points[i - skip] = samples.points[i];
