@@ -141,6 +141,9 @@ static bool IsCraftOrPerson(Handle h) { return IsCraftButNotPerson(h); }
 static bool IsBuilding(Handle h) { return ObjectFor(h).cls && !strcmp(ObjectFor(h).cls,"CLASS_BUILDING"); }
 static Handle nearestEnemyHandle = 0;
 static Handle GetNearestEnemy(Handle,bool,bool,float) { return nearestEnemyHandle; }
+// Production UpdateFighter ranks targets (combat > service > building > pilot);
+// this MPI/UI fixture keeps its pre-ranking nearest-enemy oracle.
+static Handle PriorityEnemyNear(int,const Vector&,float Range,Handle h) { return GetNearestEnemy(h,true,false,Range); }
 static void Follow(Handle h,Handle player,int priority) { Check(player==HandleFor(1) && priority==0,"Follow uses player's craft at manual priority"); followed.push_back(h); }
 enum { Get_GOClass, Get_CFG };
 enum { CMD_NONE, CMD_GO, CMD_FOLLOW, CMD_ATTACK, CMD_SERVICE, CMD_HUNT, CMD_DEFEND,
@@ -333,6 +336,39 @@ static int PanelRole(Handle h)
 }
 static unsigned HuntRoleBit(int Role) { return Role==3?1u:Role==11?2u:Role==16?4u:Role==32?8u:16u; }
 static bool IsPerson(Handle) { return false; }
+// T-1081 drivable craft (DrivableCraft.h): the Pick Me Up row 8 for one
+// selected constructor or service truck, Repair row 7 for one constructor,
+// and the network tags 11/12/13; T-1082 tag 14 (Z upgrade, X demolish).
+static const int kDRIVABLE_RIG_BUILD_TAG = 11;
+static const int kDRIVABLE_PICKUP_TAG = 12;
+static const int kDRIVABLE_REPAIR_TAG = 13;
+static const int kDRIVABLE_STRUCTURE_TAG = 14;
+namespace vrv { namespace drivable {
+enum Kind { NONE = 0, RIG, APC, BOMBER, ARTILLERY, SERVICE };
+static const int kITEMS = 10;
+inline Kind KindOf(Handle h)
+{
+	if(!h || !IsAround(h)) return NONE;
+	const char *cls = ObjectFor(h).cls;
+	if(!cls) return NONE;
+	if(!strcmp(cls, "CLASS_CONSTRUCTIONRIG") || !strcmp(cls, "CLASS_CONSTRUCTIONRIGT")) return RIG;
+	if(!strcmp(cls, "CLASS_APC")) return APC;
+	if(!strcmp(cls, "CLASS_BOMBER")) return BOMBER;
+	if(!strcmp(cls, "CLASS_ARTILLERY")) return ARTILLERY;
+	if(!strcmp(cls, "CLASS_SERVICE") || !strcmp(cls, "CLASS_SERVICEH")) return SERVICE;
+	return NONE;
+}
+inline bool NeedsPickupRow(Kind kind) { return kind == RIG || kind == SERVICE; }
+} }
+static int pickupRequests = 0, pickupsApplied = 0, rigBuildsApplied = 0;
+void UnitOrders::RequestPickup(int) { ++pickupRequests; }
+void UnitOrders::ApplyPickup(int, Handle, int) { ++pickupsApplied; }
+void UnitOrders::ApplyRigBuild(int, Handle, int, int) { ++rigBuildsApplied; }
+static int repairRequests = 0, repairsApplied = 0;
+void UnitOrders::RequestRepair(int) { ++repairRequests; }
+void UnitOrders::ApplyRepair(int, Handle, Handle, int) { ++repairsApplied; }
+static int structuresApplied = 0;
+void UnitOrders::ApplyRigStructure(int, Handle, Handle, int, int) { ++structuresApplied; }
 static bool autoPocketAvailable = true;
 static std::vector<int> autoPocketThresholds;
 static bool AutoPocketReady(Handle craft, int hp, int ammo)

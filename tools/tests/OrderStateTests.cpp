@@ -77,6 +77,9 @@ static int s_ThreatReach[1]; // Loader only clears this derived cache.
 static std::map<std::string, float> s_WeaponReach;
 static std::map<std::string, float> s_FormationRadii;
 static std::map<std::string, float> s_CollisionRadii;
+// T-1081: the drivable craft state converts its own handles (DrivableCraft.h);
+// this fixture holds none.
+namespace vrv { namespace drivable { template<class C> inline void ConvertAll(C) {} } }
 #include "mpi_state_impl.inc"
 
 int main()

@@ -20,6 +20,9 @@
 #include "MotionTrace.h"
 #include "FrameGuard.h"
 #include "FrameAttribution.h"
+#include "PerformanceCapture.h"
+#include "DefensePlanTelemetry.h"
+#include "GeneratedBuildIdentity.h"
 #include "EngineCommandInput.h"
 #include "EngineCommandCaption.h"
 #include "ConstructorScout.h"
@@ -55,6 +58,7 @@
 #include "CrosshairHost.h"
 #include "ExtrasHost.h"
 #include "GamePrefsHost.h"
+#include "DrivableCraft.h"
 #include "VideoEditingHost.h"
 #include "CameraPodPhysics.h"
 #include "SatelliteRtsHost.h"
@@ -327,6 +331,14 @@ static const int kTAIL_TAG35 = 0x5A544E48; // HNTZ: Untouchable states, extended
 static const int kTAIL_TAG36 = 0x31554E48; // HNU1: exact Untouchable timers and physics state.
 static const int kTAIL_TAG37 = 0x32554E48; // HNU2: player Air Roll rules for network joins.
 static const int kTAIL_TAG38 = 0x33554E48; // HNU3: Air Roll switches, clearance ramp and response.
+static const int kTAIL_TAG39 = 0x34554E48; // HNU4: Pick Me Up trips and driven constructors' build jobs (T-1081).
+static const int kTAIL_TAG40 = 0x35554E48; // HNU5: HNU4 with the driven constructors' demolitions (T-1082).
+static const int kTAIL_TAG41 = 0x36554E48; // HNU6: HNU5 with the driven service trucks' patients (T-1083).
+// T-1081 VRV order stream messages (DrivableCraft.h).
+static const int kDRIVABLE_RIG_BUILD_TAG = 11; // {11, item 1..10, rig sequence}
+static const int kDRIVABLE_PICKUP_TAG = 12;    // {12, craft sequence}
+static const int kDRIVABLE_REPAIR_TAG = 13;    // {13, rig sequence, building sequence}
+static const int kDRIVABLE_STRUCTURE_TAG = 14; // {14, 1 upgrade (Z) or 2 demolish (X), rig sequence, building sequence}
 static bool LocalCommandPanelOpen(void);
 
 // Scavenger autonomy: a pass every few seconds; a free pool this close to a
@@ -690,6 +702,7 @@ UnitOrders::UnitOrders(void) : m_MenuOptions(false), m_OptionsPrimed(false), m_H
 		else if(adopted < 0)
 			VrvLog("Orders: main menu Options: the profile cannot be written");
 		VrvPreferences::ApplyExperimental();
+		VrvPreferences::ApplyHudSharp();
 		NormalizeMenuSliders();
 		// Mission commands survive mission/DLL reloads in the engine VarSys.
 		// A VarSys guard (not a DLL static) prevents duplicate registration.
@@ -914,6 +927,14 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 		// page, not a native item: a mouse click and the keyboard both come
 		// through this event. Queue the same key the native input path queues
 		// and let the world-0 turn give the native Build order.
+		if(key==8 && m_PickupOffer && CanUseTacticalInput()) {
+			if(!(vrv::input::QueuedKeys() & vrv::input::KEY8)) vrv::input::QueueKey(8);
+			return true;
+		}
+		if(key==7 && m_RepairOffer && CanUseTacticalInput()) {
+			if(!(vrv::input::QueuedKeys() & vrv::input::KEY7)) vrv::input::QueueKey(7);
+			return true;
+		}
 		if(key==6 && !IsNetworkOn() && m_ConstructorScoutOffer) {
 			const Handle rig = m_ConstructorScoutOffer;
 			UpdateCommandPanel();
@@ -1087,6 +1108,91 @@ static void EditorEnvironment(bool editorOpen)
 	else s_SunTicks = 0;
 }
 
+// Audit X (P1-E04): a low-frequency process memory line. NtQueryInformation
+// ProcessVmCounters is read dynamically so no extra import library is needed;
+// the largest free region is walked once a minute through VirtualQuery, which
+// is the expensive part and stays out of every frame path.
+static void LogProcessMemory()
+{
+	// Audit XI P1-10: prefer the documented K32GetProcessMemoryInfo counters
+	// (bytes, exact layout) and fall back to NtQueryInformationProcess only
+	// when kernel32 does not export it. The NtQuery struct order is corrected
+	// to PROCESS_VM_COUNTERS and PrivateUsage is kept as pages in that path.
+	typedef BOOL (WINAPI *K32MemFn)(HANDLE, PVOID, DWORD);
+	typedef LONG (NTAPI *NtQueryVmFn)(HANDLE, UINT, PVOID, ULONG, PULONG);
+	struct ProcMemCountersEx
+	{
+		DWORD cb;
+		DWORD pageFaults;
+		SIZE_T peakWorkingSet, workingSet;
+		SIZE_T quotaPeakPaged, quotaPaged, quotaPeakNonPaged, quotaNonPaged;
+		SIZE_T pagefile, peakPagefile, privateBytes;
+	};
+	struct VmCounters
+	{
+		ULONG_PTR virtualSize, peakVirtual, pageFaults;
+		ULONG_PTR peakWorkingSet, workingSet;
+		ULONG_PTR quotaPeakPaged, quotaPaged, quotaPeakNonPaged, quotaNonPaged;
+		ULONG_PTR pagefile, peakPagefile, privatePages;
+	};
+	static K32MemFn k32 = nullptr;
+	static NtQueryVmFn query = nullptr;
+	static bool resolved = false;
+	if(!resolved)
+	{
+		resolved = true;
+		if(HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll"))
+			k32 = reinterpret_cast<K32MemFn>(GetProcAddress(kernel32, "K32GetProcessMemoryInfo"));
+		if(HMODULE ntdll = GetModuleHandleW(L"ntdll.dll"))
+			query = reinterpret_cast<NtQueryVmFn>(GetProcAddress(ntdll, "NtQueryInformationProcess"));
+	}
+	ProcMemCountersEx mem = {};
+	mem.cb = sizeof(mem);
+	const bool haveMem = k32 && k32(GetCurrentProcess(), &mem, sizeof(mem));
+	VmCounters vm = {};
+	ULONG returned = 0;
+	const bool haveVm = query && query(GetCurrentProcess(), 3, &vm, sizeof(vm), &returned) == 0;
+	// The walk covers the actual process address space, not a hardcoded 2 GiB
+	// ceiling, so a Large Address Aware build reports its real free range.
+	SYSTEM_INFO si = {};
+	GetSystemInfo(&si);
+	const std::uintptr_t maximum = reinterpret_cast<std::uintptr_t>(si.lpMaximumApplicationAddress);
+	std::uintptr_t largestFree = 0;
+	std::uintptr_t address = 0x10000;
+	const ULONGLONG scanStart = GetTickCount64();
+	while(address < maximum)
+	{
+		MEMORY_BASIC_INFORMATION info = {};
+		if(VirtualQuery(reinterpret_cast<LPCVOID>(address), &info, sizeof(info)) != sizeof(info)) break;
+		if(info.State == MEM_FREE && info.RegionSize > largestFree) largestFree = info.RegionSize;
+		const std::uintptr_t next = address + (info.RegionSize ? info.RegionSize : 0x10000u);
+		if(next <= address) break;
+		address = next;
+	}
+	const double scanMs = static_cast<double>(GetTickCount64() - scanStart);
+	if(haveMem)
+		VrvLog("Memory: ws %.1f MiB, private %.1f MiB, virt %.1f MiB (peak %.1f), largest free %.1f MiB (scan %.1f ms), pagefile %.1f MiB, faults %llu",
+			static_cast<double>(mem.workingSet) / 1048576.0,
+			static_cast<double>(mem.privateBytes) / 1048576.0,
+			static_cast<double>(haveVm ? vm.virtualSize : mem.privateBytes) / 1048576.0,
+			static_cast<double>(haveVm ? vm.peakVirtual : mem.peakWorkingSet) / 1048576.0,
+			static_cast<double>(largestFree) / 1048576.0, scanMs,
+			static_cast<double>(mem.pagefile) / 1048576.0,
+			static_cast<unsigned long long>(mem.pageFaults));
+	else if(haveVm)
+		VrvLog("Memory: ws %.1f MiB, private %.1f MiB, virt %.1f MiB (peak %.1f), largest free %.1f MiB (scan %.1f ms), pagefile %.1f MiB, faults %llu",
+			static_cast<double>(vm.workingSet) / 1048576.0,
+			static_cast<double>(vm.privatePages) * 4096.0 / 1048576.0,
+			static_cast<double>(vm.virtualSize) / 1048576.0,
+			static_cast<double>(vm.peakVirtual) / 1048576.0,
+			static_cast<double>(largestFree) / 1048576.0, scanMs,
+			static_cast<double>(vm.pagefile) / 1048576.0,
+			static_cast<unsigned long long>(vm.pageFaults));
+	else
+		VrvLog("Memory: largest free %.1f MiB (scan %.1f ms; process counters unavailable)",
+			static_cast<double>(largestFree) / 1048576.0, scanMs);
+}
+
 // Native escape handlers may already be cached when a mission DLL loads.
 // Observe actual native page changes from an independent UI timer instead of
 // relying on a second definition of EscapePanel replacing those handlers.
@@ -1118,36 +1224,219 @@ void UnitOrders::RefreshEscape(void)
 		// render, its native simulation and its native hooks.
 		void Frame(std::uint64_t us)
 		{
-			static std::uint64_t lastFrame = 0, lastTick = 0, lastLog = 0;
+			static std::uint64_t lastFrame = 0, lastLog = 0, lastReport = 0, lastMemory = 0;
+			static unsigned long long windowTurns = 0, windowAttrFrames = 0;
+			static unsigned long long windowAttrUs[vrv::perf::kAttrBucketCount] = {};
+			static unsigned long long windowTurnTotal = 0, windowTurnMaximum = 0;
+			static unsigned windowTurnCalls = 0;
 			static int lastTurn = -1, logged = 0;
+			static unsigned seenEpoch = 0;
+			using FrameClass = vrv::performance::FrameWindow::FrameClass;
+			static FrameClass lastClass = FrameClass::Unknown;
+			static bool classInit = false;
+			const unsigned curEpoch = vrv::perf::WatchEpoch();
+			if(curEpoch != seenEpoch) {
+				seenEpoch = curEpoch;
+				lastFrame = 0;
+				lastLog = 0;
+				lastTurn = -1;
+				logged = 0;
+				lastReport = 0;
+				lastMemory = 0;
+				windowTurns = 0;
+				windowAttrFrames = 0;
+				for(int i = 0; i < vrv::perf::kAttrBucketCount; ++i) windowAttrUs[i] = 0;
+				windowTurnTotal = windowTurnMaximum = 0;
+				windowTurnCalls = 0;
+				lastClass = FrameClass::Unknown;
+				classInit = false;
+				vrv::performance::frameWindow.Reset();
+			}
 			const int turn = vrv::physics::NativeJetTurn(reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr)));
 			const std::uint64_t now = vrv::motion::Trace::Now();
 			const std::uint64_t frame = lastFrame ? now - lastFrame : 0;
 			const int turns = (turn >= 0 && lastTurn >= 0) ? turn - lastTurn : -1;
-			const std::uint64_t tick = lastTick;
+			// Audit X (P0-E01) / Audit XI (P1-04): the render thread feeds the
+			// continuous distribution and each frame is classified by the best
+			// lifecycle evidence the UI tick owns. A state change is explicitly
+			// marked as a transition, never inferred from frame duration.
+			DWORD fgPid = 0;
+			if(HWND fg = GetForegroundWindow()) GetWindowThreadProcessId(fg, &fgPid);
+			const int focused = (fgPid != 0 && fgPid == GetCurrentProcessId()) ? 1 : 0;
+			const bool gameplay = (focused != 0) && (escape == 0) && (GetCurWorld() == 0);
+			const FrameClass cls = vrv::perf::LoadingActive() ? FrameClass::Loading
+				: (gameplay ? FrameClass::Foreground
+					: (escape != 0 ? FrameClass::Escape : FrameClass::Background));
+			if(!classInit) { classInit = true; lastClass = cls; }
+			else if(cls != lastClass) {
+				// Verified lifecycle evidence: Escape/focus/world just changed.
+				// The few frames straddling the change are Transition frames.
+				vrv::performance::frameWindow.MarkTransition(3);
+				lastClass = cls;
+			}
+			vrv::performance::frameWindow.SetState(cls);
+			if(gameplay && turns > 0) windowTurns += static_cast<unsigned long long>(turns);
+			if(lastMemory == 0 || now - lastMemory >= 60000000ULL)
+			{
+				lastMemory = now;
+				LogProcessMemory();
+			}
+			// `frame` spans [lastFrame, now], which contains THIS UI tick (`us`)
+			// and matches the RenderPrep/FilesystemVfs scopes just flushed into attrSnap.
+			const std::uint64_t tick = us;
 			lastFrame = now;
-			lastTick = us;
 			lastTurn = turn;
 			// The interval between two ticks is the frame the player saw: it arms
 			// the presentation guard for the next tick's rebuilds (T-1066).
 			vrv::perf::Frame(static_cast<unsigned>((std::min)(frame, static_cast<std::uint64_t>(600000)) / 1000), now);
 			// Taken every frame, logged only on a slow one: the DLL's own
-			// per-turn work inside this frame, which no Phase scope covers.
+			// per-turn work, object-index stats, and exclusive attribution inside this frame.
 			std::uint64_t turnTotal = 0, turnMaximum = 0;
 			std::uint32_t turnCalls = 0;
 			vrv::motion::turnCost.Take(turnTotal, turnMaximum, turnCalls);
+			const auto idxStats = vrv::worldindex::TakeStats();
 			const auto attrSnap = vrv::perf::attribution.TakeFrame(frame);
+			if(gameplay)
+			{
+				++windowAttrFrames;
+				for(int i = 0; i < vrv::perf::kAttrBucketCount; ++i)
+					windowAttrUs[i] += attrSnap.buckets[i].exclusiveUs;
+				windowTurnTotal += turnTotal;
+				if(turnMaximum > windowTurnMaximum) windowTurnMaximum = turnMaximum;
+				windowTurnCalls += turnCalls;
+			}
+			// Audit XI P1-05: bounded pre-stall flight recorder. One fixed record
+			// per UI tick, no allocation and no I/O; read only on a stall.
+			struct FlightRecord {
+				std::uint64_t atUs;
+				std::uint64_t attrExclUs;
+				unsigned frameMs, tickMs;
+				int turns;
+				std::int16_t world;
+				std::uint8_t cls;
+			};
+			static FlightRecord flight[64] = {};
+			static unsigned flightNext = 0, flightCount = 0;
+			flight[flightNext].atUs = now;
+			flight[flightNext].attrExclUs = attrSnap.measuredExclusiveUs;
+			flight[flightNext].frameMs = static_cast<unsigned>((std::min)(frame, static_cast<std::uint64_t>(600000)) / 1000);
+			flight[flightNext].tickMs = static_cast<unsigned>((std::min)(tick, static_cast<std::uint64_t>(600000)) / 1000);
+			flight[flightNext].turns = turns;
+			flight[flightNext].world = static_cast<std::int16_t>(GetCurWorld());
+			flight[flightNext].cls = static_cast<std::uint8_t>(cls);
+			flightNext = (flightNext + 1) % 64;
+			if(flightCount < 64) ++flightCount;
+			// Audit XI (P1-04): one bounded window report per 10 s of WALL time,
+			// not per 10 s of foreground gameplay. Durations and counts are
+			// reported per lifecycle class; only the inclusive foreground class
+			// drives the primary FPS/percentiles. A multi-second foreground
+			// stall stays in fg count/sum/max. The attribution line below is an
+			// explicitly labelled UI-watch average, not a Present-frame join.
+			if(lastReport == 0 || now - lastReport >= 10000000ULL)
+			{
+				lastReport = now;
+				const auto summary = vrv::performance::frameWindow.Take();
+				const auto &fg = summary.classes[static_cast<int>(FrameClass::Foreground)];
+				const auto &esc = summary.classes[static_cast<int>(FrameClass::Escape)];
+				const auto &bg = summary.classes[static_cast<int>(FrameClass::Background)];
+				const auto &tr = summary.classes[static_cast<int>(FrameClass::Transition)];
+				const auto &ld = summary.classes[static_cast<int>(FrameClass::Loading)];
+				const auto &un = summary.classes[static_cast<int>(FrameClass::Unknown)];
+				const unsigned long long windowTurnCount = windowTurns;
+				const double tpsFg = fg.sumUs > 0
+					? static_cast<double>(windowTurnCount) * 1000000.0 / static_cast<double>(fg.sumUs) : 0.0;
+				const double tpsWall = summary.intervalUs > 0
+					? static_cast<double>(windowTurnCount) * 1000000.0 / static_cast<double>(summary.intervalUs) : 0.0;
+				windowTurns = 0;
+				const std::uint64_t total = fg.presents + esc.presents + bg.presents + tr.presents + ld.presents + un.presents;
+				if(total > 0)
+					VrvLog("Perf window: wall %.2fs (fg %.2fs esc %.2fs bg %.2fs trans %.2fs load %.2fs unknown %.2fs), presents fg %llu esc %llu bg %llu trans %llu load %llu unknown %llu, fg fps %.1f, p50 %.1f, p95 %.1f, p99 %.1f, p99.9 %.1f ms, 1%% low %.1f fps, 0.1%% low %.1f fps, slowest 1%% mean %.1f ms (%.1f fps), slowest 0.1%% mean %.1f ms (%.1f fps), fg min %.1f max %.1f ms, long %llu (>=500ms included), trimmed fg %llu (<500ms only), turns %llu (%.1f tps of fg time, %.1f tps of wall), attr samples %llu, focus %d esc %d, world %d, map %s, build %s",
+						static_cast<double>(summary.intervalUs) / 1000000.0,
+						static_cast<double>(fg.sumUs) / 1000000.0, static_cast<double>(esc.sumUs) / 1000000.0,
+						static_cast<double>(bg.sumUs) / 1000000.0, static_cast<double>(tr.sumUs) / 1000000.0,
+						static_cast<double>(ld.sumUs) / 1000000.0, static_cast<double>(un.sumUs) / 1000000.0,
+						static_cast<unsigned long long>(fg.presents), static_cast<unsigned long long>(esc.presents),
+						static_cast<unsigned long long>(bg.presents), static_cast<unsigned long long>(tr.presents),
+						static_cast<unsigned long long>(ld.presents), static_cast<unsigned long long>(un.presents),
+						fg.fps, fg.p50Us / 1000.0, fg.p95Us / 1000.0, fg.p99Us / 1000.0, fg.p999Us / 1000.0,
+						summary.low1Fps, summary.low01Fps,
+						summary.slow1AvgUs / 1000.0, summary.slow1AvgFps,
+						summary.slow01AvgUs / 1000.0, summary.slow01AvgFps,
+						fg.minUs / 1000.0, fg.maxUs / 1000.0,
+						static_cast<unsigned long long>(fg.longFrames),
+						static_cast<unsigned long long>(summary.trimmedPresents),
+						windowTurnCount, tpsFg, tpsWall,
+						static_cast<unsigned long long>(windowAttrFrames), focused, escape,
+						GetCurWorld(), GetMissionFilename() ? GetMissionFilename() : "?", VRV_BUILD_ID_STR);
+				if(windowAttrFrames > 0)
+				{
+					const auto bucket = [&](vrv::perf::AttrBucket b) {
+						return static_cast<double>(windowAttrUs[static_cast<int>(b)]) / 1000.0 / static_cast<double>(windowAttrFrames);
+					};
+					VrvLog("Perf UI-watch: %llu UI tick(s) (not Present frames), avg excl(ms): dll %.2f msn %.2f nav %.2f rig %.2f prep %.2f hook %.2f vfs %.2f presWait %.2f unattr %.2f; turn max %.1f ms in %u call(s), total %.1f ms",
+						static_cast<unsigned long long>(windowAttrFrames), bucket(vrv::perf::AttrBucket::DllUpdate),
+						bucket(vrv::perf::AttrBucket::MissionExecute),
+						bucket(vrv::perf::AttrBucket::NativeNavigation),
+						bucket(vrv::perf::AttrBucket::NativeBuilderPlanPath),
+						bucket(vrv::perf::AttrBucket::RenderPrep),
+						bucket(vrv::perf::AttrBucket::HookOutsideUpdate),
+						bucket(vrv::perf::AttrBucket::FilesystemVfs),
+						bucket(vrv::perf::AttrBucket::DxgiPresentWait),
+						bucket(vrv::perf::AttrBucket::Unattributed),
+						static_cast<double>(windowTurnMaximum) / 1000.0, windowTurnCalls,
+						static_cast<double>(windowTurnTotal) / 1000.0);
+					windowAttrFrames = 0;
+					for(int i = 0; i < vrv::perf::kAttrBucketCount; ++i) windowAttrUs[i] = 0;
+					windowTurnTotal = windowTurnMaximum = 0;
+					windowTurnCalls = 0;
+				}
+			}
 			if(frame < 250 * 1000) return;
 			// Bounded output: the first three frames of a stall, then one per
-			// two seconds, and nothing after two hundred lines in one process.
+			// two seconds, and nothing after two hundred lines per mission.
 			if((logged >= 3 && now - lastLog < 2000000ULL) || logged >= 200) return;
 			++logged;
 			lastLog = now;
-			const auto idxStats = vrv::worldindex::TakeStats();
+			// Audit XI P1-05: on an exceptional stall (> 500 ms) publish one
+			// bounded pre-stall snapshot from the ring plus the recent defense
+			// plan costs. Formatting is a few hundred bytes; VrvLog enqueues it
+			// asynchronously (the slow frame never waits for disk I/O).
+			if(frame >= 500 * 1000)
+			{
+				unsigned long long defUs[8] = {};
+				const int defN = VrvRecentPlanDurations(defUs, 8);
+				char defText[192] = "";
+				int off = 0;
+				for(int i = 0; i < defN && off >= 0 && off < static_cast<int>(sizeof(defText)) - 24; ++i)
+					off += snprintf(defText + off, sizeof(defText) - static_cast<std::size_t>(off),
+						"%s%.1f", i ? " " : "", static_cast<double>(defUs[i]) / 1000.0);
+				char ringText[512] = "";
+				off = 0;
+				const unsigned n = flightCount < 12 ? flightCount : 12;
+				for(unsigned i = 0; i < n && off >= 0 && off < static_cast<int>(sizeof(ringText)) - 40; ++i)
+				{
+					const unsigned at = (flightNext + 64 - n + i) % 64;
+					const auto &r = flight[at];
+					off += snprintf(ringText + off, sizeof(ringText) - static_cast<std::size_t>(off),
+						"%s%u/%u%s/t%d", i ? " " : "", r.frameMs, r.tickMs,
+						vrv::performance::FrameWindow::FrameClassName(
+							static_cast<vrv::performance::FrameWindow::FrameClass>(r.cls)), r.turns);
+				}
+				VrvLog("Stall trace: %llu ms, %d turn(s), world %d, map %s, build %s; recent frame/tick/class/turns: %s; defense plan ms newest-first: %s",
+					static_cast<unsigned long long>(frame / 1000), turns, GetCurWorld(),
+					GetMissionFilename() ? GetMissionFilename() : "?", VRV_BUILD_ID_STR,
+					n ? ringText : "none", defN ? defText : "none");
+			}
 			size_t objects = 0;
 			GetAllGameObjectHandles(objects, nullptr);
 			const auto &b = attrSnap.buckets;
-			VrvLog("Frame: %llu ms, %d turn(s), the DLL's own %llu ms in %u call(s) (max %llu ms), the UI tick %llu ms, world %d, %zu object(s), objIdx hit=%llu build=%llu inv=%llu | excl(ms): dll=%.1f msn=%.1f nav=%.1f rig=%.1f prep=%.1f hook=%.1f vfs=%.1f presWait=%.1f unattr=%.1f ovlp=%.1f",
+			char extraCpu[64] = "";
+			if(attrSnap.offThreadExclusiveUs > 0 || attrSnap.asyncExclusiveUs > 0) {
+				snprintf(extraCpu, sizeof(extraCpu), " cpu=%.1f offThr=%.1f",
+					static_cast<double>(attrSnap.cpuThreadTotalUs) / 1000.0,
+					static_cast<double>(attrSnap.offThreadExclusiveUs + attrSnap.asyncExclusiveUs) / 1000.0);
+			}
+			VrvLog("Frame: %llu ms, %d turn(s), the DLL's own %llu ms in %u call(s) (max %llu ms), the UI tick %llu ms, world %d, %zu object(s), objIdx hit=%llu build=%llu inv=%llu, focus=%d esc=%d | excl(ms): dll=%.1f msn=%.1f nav=%.1f rig=%.1f prep=%.1f hook=%.1f vfs=%.1f presWait=%.1f unattr=%.1f ovlp=%.1f%s",
 				static_cast<unsigned long long>(frame / 1000), turns,
 				static_cast<unsigned long long>(turnTotal / 1000), static_cast<unsigned>(turnCalls),
 				static_cast<unsigned long long>(turnMaximum / 1000),
@@ -1155,6 +1444,7 @@ void UnitOrders::RefreshEscape(void)
 				static_cast<unsigned long long>(idxStats.hits),
 				static_cast<unsigned long long>(idxStats.builds),
 				static_cast<unsigned long long>(idxStats.invalidations),
+				focused, escape,
 				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::DllUpdate)].exclusiveUs) / 1000.0,
 				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::MissionExecute)].exclusiveUs) / 1000.0,
 				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::NativeNavigation)].exclusiveUs) / 1000.0,
@@ -1164,7 +1454,8 @@ void UnitOrders::RefreshEscape(void)
 				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::FilesystemVfs)].exclusiveUs) / 1000.0,
 				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::DxgiPresentWait)].exclusiveUs) / 1000.0,
 				static_cast<double>(b[static_cast<int>(vrv::perf::AttrBucket::Unattributed)].exclusiveUs) / 1000.0,
-				static_cast<double>(attrSnap.overlapExcessUs) / 1000.0);
+				static_cast<double>(attrSnap.overlapExcessUs) / 1000.0,
+				extraCpu);
 		}
 		~Watch()
 		{
@@ -1194,6 +1485,7 @@ void UnitOrders::RefreshEscape(void)
 	// settings here; tactical selection polling must not gate menu edits.
 	if(IsNetworkOn() && CanUseTacticalInput()) {PollNetworkOptions();PollForcedGoto();}
 	else if(!IsNetworkOn()) {if(m_OptionsPrimed) VrvPreferences::SecureNavUi(true); if(!VrvPreferences::PollExperimental()) VrvLog("Experimental settings: could not write VRV-experimental.txt");}
+	if(!VrvPreferences::PollHudSharp()) VrvLog("HUD/MapRadar filter: could not write VRV-hudsharp.txt");
 	const bool open=IFace_GetInteger("options.entered")!=0;
 	watch.escape=open?1:0;
 	const bool wasOpen=IFace_GetInteger("vrv.escape.observedopen")!=0;
@@ -2012,7 +2304,9 @@ void UnitOrders::UpdateFighter(int f, int TPS)
 	}
 	if((target == 0) && ((gotoMode >= 2) || (pilotFallback != 0)))
 	{
-		const Handle enemy = GetNearestEnemy(h, true, false, 180.0f);
+		Vector nearPos(0, 0, 0);
+		GetPosition(h, nearPos);
+		const Handle enemy = PriorityEnemyNear(team, nearPos, 180.0f, h);
 		if((enemy != 0) && IsAlive2(enemy) && (IsCraftOrPerson(enemy) || IsBuilding(enemy)))
 		{
 			const int other = GetTeamNum(enemy);
@@ -2129,7 +2423,9 @@ bool UnitOrders::UpdateFighterFight(int f, int Command, int TPS)
 	if(((gotoMode >= 2 && !m_FighterForced[f]) || (pilotShooter != 0)) && !tooFar && !tooLong)
 	{
 		const int team = GetTeamNum(h);
-		const Handle enemy = GetNearestEnemy(h, true, false, 180.0f);
+		Vector nearPos(0, 0, 0);
+		GetPosition(h, nearPos);
+		const Handle enemy = PriorityEnemyNear(team, nearPos, 180.0f, h);
 		if((enemy != 0) && (enemy != m_FighterTarget[f]) && IsAlive2(enemy) &&
 			(IsCraftOrPerson(enemy) || IsBuilding(enemy)))
 		{
@@ -2637,6 +2933,9 @@ int UnitOrders::StartHuntOrder(int Team, const std::vector<Handle> &Units, int M
 
 int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int Deepness)
 {
+    // Audit X: every turret in this one order shares the batch's exact terrain
+    // results; the batch ends before the next frame can change the map.
+    DefensePlanScope planScope;
     m_DefendSelectionAccepted=false;
     if(Deepness<10 || Deepness>100 || Team<=0 || Team>=MAX_TEAMS || !IsHumanTeam(Team)) return 0;
     // A beacon/building can share a native squad selection; a casualty can
@@ -2674,6 +2973,7 @@ int UnitOrders::StartDefendOrder(int Team, const std::vector<Handle> &Units, int
 
 int UnitOrders::StartSecureOrder(int Team, const std::vector<Handle> &Units, int Mode, int TurretShare)
 {
+	DefensePlanScope planScope;
 	if(Mode < UnitDefense::SECURE_SIDE || Mode > UnitDefense::SECURE_AGGRESSIVE ||
 		TurretShare < kTURRET_SECURE_SHARE_MIN || TurretShare > kTURRET_SECURE_SHARE_MAX) return 0;
 	std::vector<Handle> combat, turrets;
@@ -3071,6 +3371,8 @@ bool UnitOrders::NativeCommandKey(int Key)
 	if((Key!=0 && Key!=4 && (Key<5 || Key>9)) || !CanUseTacticalInput()) return false;
 	UpdateCommandPanel();
 	if(Key==6 && m_ConstructorScoutOffer) return vrv::input::QueueKey(6);
+	if(Key==8 && m_PickupOffer) return vrv::input::QueueKey(8);
+	if(Key==7 && m_RepairOffer) return vrv::input::QueueKey(7);
 	if(!m_ReactiveGoto) return false;
 	if(Key==4) return (m_PanelMode & 128) && vrv::input::QueueKey(4);
 	if(Key==5) return (m_PanelMode & 16) && vrv::input::QueueKey(5);
@@ -3167,6 +3469,14 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 				vrv::input::QueueKey(6);
 				continue;
 			}
+			if(digits[i].key==8 && m_PickupOffer) {
+				vrv::input::QueueKey(8);
+				continue;
+			}
+			if(digits[i].key==7 && m_RepairOffer) {
+				vrv::input::QueueKey(7);
+				continue;
+			}
 			if(IFace_IsVisible(digits[i].row) || (digits[i].key==0 ? !vrv::input::RowListed(0) : ((m_PanelMode & digits[i].mask) == 0)) ||
 				(digits[i].key==9 && m_AutoPodUseKey0)) continue;
 			if(digits[i].key==6 && !(IFace_IsActive("VrvCommand6") || IFace_IsActive("VrvCommand6Turret") ||
@@ -3257,6 +3567,8 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 	const int queued=vrv::input::QueuedKeys() & tactical;
 	vrv::input::QueuedKeys() &= ~tactical;
 	if((queued & vrv::input::KEY6) && m_ConstructorScoutOffer) StartConstructorScout();
+	if((queued & vrv::input::KEY8) && m_PickupOffer) RequestPickup(TPS);
+	if((queued & vrv::input::KEY7) && m_RepairOffer) RequestRepair(TPS);
 	for(const auto &command:PublishedTacticalCommands())
 	{
 		const bool requested=(command.key==0 && (buildRequest & (1<<(command.mode-1)))) || (command.key==9 && podRequest);
@@ -3411,6 +3723,31 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 		if(team<=0 || team>=MAX_TEAMS || w.empty()) continue;
 		if(w[0] == vrv::formation::kNetTag) {
 			ApplyFormationOrder(team, w, true);
+			continue;
+		}
+		if(w[0] == kDRIVABLE_PICKUP_TAG) {
+			if(w.size() != 2 || w[1] <= 0 || w[1] > 0xfffff) continue;
+			const Handle craft = GetHandle(w[1]);
+			if(craft && IsAround(craft) && GetTeamNum(craft) == team && !IsPlayer(craft)) ApplyPickup(team, craft, TPS);
+			continue;
+		}
+		if(w[0] == kDRIVABLE_REPAIR_TAG) {
+			if(w.size() != 3 || w[1] <= 0 || w[1] > 0xfffff || w[2] <= 0 || w[2] > 0xfffff) continue;
+			const Handle rig = GetHandle(w[1]), target = GetHandle(w[2]);
+			if(rig && target && IsAround(rig) && GetTeamNum(rig) == team && (!IsPlayer(rig) || GetPlayerHandle(team) == rig))
+				ApplyRepair(team, rig, target, TPS);
+			continue;
+		}
+		if(w[0] == kDRIVABLE_STRUCTURE_TAG) {
+			if(w.size() != 4 || (w[1] != 1 && w[1] != 2) || w[2] <= 0 || w[2] > 0xfffff || w[3] <= 0 || w[3] > 0xfffff) continue;
+			const Handle rig = GetHandle(w[2]), target = GetHandle(w[3]);
+			if(rig && target && GetPlayerHandle(team) == rig) ApplyRigStructure(team, rig, target, w[1], TPS);
+			continue;
+		}
+		if(w[0] == kDRIVABLE_RIG_BUILD_TAG) {
+			if(w.size() != 3 || w[1] < 1 || w[1] > vrv::drivable::kITEMS || w[2] <= 0 || w[2] > 0xfffff) continue;
+			const Handle rig = GetHandle(w[2]);
+			if(rig && GetPlayerHandle(team) == rig) ApplyRigBuild(team, rig, w[1], TPS);
 			continue;
 		}
 		if(w[0]==vrv::satrts::WaypointPlanner::kNetTag) {
@@ -4154,7 +4491,26 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(showScout) IFace_Activate("VrvCommand6Scout"); else IFace_Deactivate("VrvCommand6Scout");
 	}
 	if(!(vrv::input::QueuedKeys() & vrv::input::KEY6)) m_ConstructorScoutOffer=showScout?constructor:0;
-	int published = showScout?vrv::input::KEY6:0;
+	// T-1081: one selected constructor or service truck of this team offers
+	// Pick Me Up on row 8; their native slot 5 is Demolish / Medics.
+	// A constructor offers it on its root page only: in its Build list 7 and 8
+	// are buildings. Row 7 there is Repair (DrivableCraft.h).
+	const Handle single=panelUp && m_HealVars && CanUseTacticalInput() && selection.size()==1 &&
+		GetTeamNum(selection.front())==localTeam && !IsPlayer(selection.front())?selection.front():0;
+	const vrv::drivable::Kind singleKind=single?vrv::drivable::KindOf(single):vrv::drivable::NONE;
+	const bool rigRoot=singleKind==vrv::drivable::RIG && ConstructorRootMenu();
+	const Handle pickup=single && vrv::drivable::NeedsPickupRow(singleKind) &&
+		(singleKind!=vrv::drivable::RIG || rigRoot)?single:0;
+	if(IFace_IsActive("VrvCommand8Pickup")!=(pickup!=0)) {
+		if(pickup) IFace_Activate("VrvCommand8Pickup"); else IFace_Deactivate("VrvCommand8Pickup");
+	}
+	if(!(vrv::input::QueuedKeys() & vrv::input::KEY8)) m_PickupOffer=pickup;
+	const Handle repair=rigRoot?single:0;
+	if(IFace_IsActive("VrvCommand7Repair")!=(repair!=0)) {
+		if(repair) IFace_Activate("VrvCommand7Repair"); else IFace_Deactivate("VrvCommand7Repair");
+	}
+	if(!(vrv::input::QueuedKeys() & vrv::input::KEY7)) m_RepairOffer=repair;
+	int published = (showScout?vrv::input::KEY6:0) | (pickup?vrv::input::KEY8:0) | (repair?vrv::input::KEY7:0);
 	bool mixedSupport=false;
 	if(authority)
 	{
@@ -4195,7 +4551,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(isMorphCaption(caption, "MODE_MORPH_SETUNDEPLOYED", "Force UnMorph"))
 			coveredMorphRows |= vrv::input::KEY8;
 	}
-	vrv::input::PublishRows(published, authority || showScout, coveredMorphRows);
+	vrv::input::PublishRows(published, authority || showScout || pickup || repair, coveredMorphRows);
 	// QueueKey only sets a bit inside the engine callback. Publish identities
 	// and settings beforehand, and never replace them while that bit is pending.
 	// Re-reading IsSelected after native dispatch lost the full group (T-334).
@@ -4210,6 +4566,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			if(!(published & vrv::input::KeyBit(key)) && !autoBuildCommand && !autoPodCommand) continue;
 			// A refused mixed selection must not queue a Hunt over its support units.
 			if(key==6 && (mixedSupport || showScout)) continue;
+			if(key==8 && pickup) continue;
+			if(key==7 && repair) continue;
 			const bool medicOrder = ((mode & 16) != 0) && (key == 5 || key == 6 || key == 7);
 			const int cmdMode = medicOrder ? (1 + (key == 5 ? HealAll::MODE_MEDICS : key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
 				(key==0?m_AutoBuildPanelKind:key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode);
@@ -4469,6 +4827,11 @@ void UnitOrders::Execute(int TPS)
 			if(!IsHumanTeam(team))
 				continue;
 			UpdatePickMeUp(team, TPS);
+		}
+		if(GetCurWorld() == 0)
+		{
+			UpdateDrivable(TPS);
+			UpdateRigMenu(TPS);
 		}
 		if(localInputs || GetCurWorld()==0)
 			for(int team=1;team<MAX_TEAMS;++team) if(IsHumanTeam(team)) UpdateScoutPaint(team,TPS);
@@ -4909,6 +5272,571 @@ void UnitOrders::UpdatePickMeUp(int Team, int TPS)
 		RestorePreviousOrder(rescue[i]);
 		VrvLog("Pick Me Up: group rescue keeps unit %d, restores unit %d", best, rescue[i]);
 	}
+}
+
+// ---------------------------------------------------------------- T-1081
+// Drivable constructors, APCs, bombers, artillery and service trucks
+// (DrivableCraft.h). The orders change the game in world 0 only, from the VRV
+// order stream in a network game; the build list is this machine's UI.
+
+static const char *DrivableName(Handle h, char *out, size_t size)
+{
+	char cfg[64] = "";
+	out[0] = '\0';
+	if(h && GetObjInfo(h, Get_CFG, cfg) && cfg[0]) vrv::drivable::UnitName(cfg, out, size);
+	if(!out[0]) strcpy_s(out, size, "The craft");
+	return out;
+}
+
+void UnitOrders::RequestPickup(int TPS)
+{
+	const Handle craft = m_PickupOffer;
+	const int team = GetLocalPlayerTeamNumber();
+	if(!craft || !IsAround(craft) || !IsAlive2(craft) || GetTeamNum(craft) != team || IsPlayer(craft)) return;
+	if(IsNetworkOn() && vrv::orders::engineStream.Active())
+	{
+		const int sequence = craft & 0xFFFFF;
+		if(!sequence || GetHandle(sequence) != craft) return;
+		if(!vrv::orders::stream.Queue({ kDRIVABLE_PICKUP_TAG, sequence })) ShowVrvMessage("VRV command queue is full; retry the order.");
+		return;
+	}
+	ApplyPickup(team, craft, TPS);
+}
+
+void UnitOrders::ApplyPickup(int Team, Handle Craft, int TPS)
+{
+	if(GetCurWorld() != 0) return;
+	const bool ok = vrv::drivable::StartPickup(Team, Craft, m_TurnCounter, TPS);
+	VrvLog("Pick Me Up: team %d craft %d %s", Team, Craft, ok ? "on its way" : "refused");
+	if(Team != GetLocalPlayerTeamNumber()) return;
+	char name[64], text[128];
+	DrivableName(Craft, name, sizeof(name));
+	sprintf_s(text, ok ? "Pick Me Up: %s is on its way." : "Pick Me Up: %s cannot come.", name);
+	ShowVrvMessage(text);
+}
+
+void UnitOrders::ApplyRigBuild(int Team, Handle Rig, int Item, int TPS)
+{
+	if(GetCurWorld() != 0) return;
+	using namespace vrv::drivable;
+	Offer offers[kITEMS];
+	const bool known = Rig && IsAround(Rig) && Item >= 1 && Item <= kITEMS && Offers(Rig, Team, offers) > 0;
+	RigJob made;
+	const StartResult result = FindRepair(Rig) || FindDemolition(Rig) ? BUSY : Start(Team, Rig, Item, m_TurnCounter, TPS, &made);
+	VrvLog("Rig build: team %d rig %d item %d result %d odf %s engine %d seconds %.1f paid %d", Team, Rig, Item,
+		static_cast<int>(result), known ? offers[Item - 1].odf : "-", result == STARTED ? made.native : -1,
+		result == STARTED ? made.seconds : 0.0f, result == STARTED ? made.cost : 0);
+	m_RigMenuRefresh = 0;
+	if(Team != GetLocalPlayerTeamNumber() || result == NO_RIG) return;
+	const char *name = known && offers[Item - 1].listed ? offers[Item - 1].name : "That slot";
+	char text[160] = "";
+	switch(result)
+	{
+	case STARTED: sprintf_s(text, "Building %s: %d scrap paid.", name, made.cost); break;
+	case NO_ITEM: sprintf_s(text, "This constructor has nothing on key %d.", Item % 10); break;
+	case LOCKED: sprintf_s(text, "%s is not available yet.", name); break;
+	case NO_SCRAP: sprintf_s(text, "Not enough scrap: %s costs %d.", name, known ? offers[Item - 1].cost : 0); break;
+	case NO_ROOM: strcpy_s(text, "No room to build here: find flat, clear ground."); break;
+	case BUSY: strcpy_s(text, "The constructor is already building."); break;
+	case FULL: strcpy_s(text, "Too many buildings under construction."); break;
+	case REFUSED: sprintf_s(text, "%s cannot be built now: power, prerequisites or scrap.", name); break;
+	default: break;
+	}
+	if(text[0]) ShowVrvMessage(text);
+}
+
+// The constructor's own voice when a repair begins: unused lines of the stock
+// ISDF and Scion constructors (owner's pick, T-1081). Local sound only.
+static void RepairVoice(Handle Rig)
+{
+	char cfg[64] = "";
+	const bool scion = Rig && GetObjInfo(Rig, Get_CFG, cfg) && (cfg[0] == 'f' || cfg[0] == 'F');
+	const char *wav = scion ? "fvcons06.wav" : "ivcons07.wav";
+	if(DoesFileExist(wav)) AudioMessage(wav);
+}
+
+// In a network game a Repair order goes through the VRV order stream (true);
+// false: apply it at once.
+static bool StreamRepairOrder(Handle Rig, Handle Target)
+{
+	if(!IsNetworkOn() || !vrv::orders::engineStream.Active()) return false;
+	const int rig = Rig & 0xFFFFF, target = Target & 0xFFFFF;
+	if(!rig || !target || GetHandle(rig) != Rig || GetHandle(target) != Target) return true;
+	if(!vrv::orders::stream.Queue({ kDRIVABLE_REPAIR_TAG, rig, target })) ShowVrvMessage("VRV command queue is full; retry the order.");
+	return true;
+}
+
+// Row 7 Repair on the selected AI constructor.
+void UnitOrders::RequestRepair(int TPS)
+{
+	const Handle rig = m_RepairOffer;
+	const int team = GetLocalPlayerTeamNumber();
+	if(!rig || !IsAround(rig) || !IsAlive2(rig) || GetTeamNum(rig) != team || IsPlayer(rig)) return;
+	const Handle target = vrv::drivable::PickRepairTarget(team, rig);
+	if(!target) { ShowVrvMessage("Repair: no damaged building here. Target one (T) or look at it."); return; }
+	if(!StreamRepairOrder(rig, target) && CanUseTacticalInput()) ApplyRepair(team, rig, target, TPS);
+}
+
+// F on the list of the constructor this machine's player drives.
+void UnitOrders::RequestOwnRigRepair(int TPS)
+{
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle rig = team > 0 && team < MAX_TEAMS ? GetPlayerHandle(team) : 0;
+	if(!rig || vrv::drivable::KindOf(rig) != vrv::drivable::RIG) return;
+	const Handle target = vrv::drivable::PickRepairTarget(team, rig);
+	if(!target) { ShowVrvMessage("Repair: no damaged building here. Target one (T) or look at it."); return; }
+	if(!StreamRepairOrder(rig, target) && CanUseTacticalInput()) ApplyRepair(team, rig, target, TPS);
+}
+
+void UnitOrders::ApplyRepair(int Team, Handle Rig, Handle Target, int TPS)
+{
+	if(GetCurWorld() != 0) return;
+	using namespace vrv::drivable;
+	const int price = IsAround(Target) ? RepairCost(Target) : 0;
+	RepairNote began{};
+	const RepairResult result = FindJob(Rig) ? REPAIR_BUSY : OrderRepair(Team, Rig, Target, m_TurnCounter, TPS, &began);
+	VrvLog("Repair: team %d rig %d target %d result %d price %d scrap now %d", Team, Rig, Target, static_cast<int>(result), price, GetScrap(Team));
+	m_RigMenuRefresh = 0;
+	if(Team != GetLocalPlayerTeamNumber()) return;
+	char name[64], text[160] = "";
+	DrivableName(Target, name, sizeof(name));
+	switch(result)
+	{
+	case REPAIR_STARTED: sprintf_s(text, "Repair initiated: %s, %d scrap.", name, began.cost); RepairVoice(Rig); break;
+	case REPAIR_COMING: sprintf_s(text, "Repair: the constructor is on its way to %s (about %d scrap).", name, price); break;
+	case REPAIR_NO_TARGET: strcpy_s(text, "Repair: that is not a friendly building."); break;
+	case REPAIR_WHOLE: sprintf_s(text, "Repair: %s is not damaged.", name); break;
+	case REPAIR_TOO_FAR: sprintf_s(text, "Repair: get within %.0f m of %s.", kREPAIR_REACH, name); break;
+	case REPAIR_NO_SCRAP: sprintf_s(text, "Not enough scrap: repairing %s costs %d.", name, price); break;
+	case REPAIR_BUSY: strcpy_s(text, "Repair: the constructor is busy, or another one repairs that building."); break;
+	case REPAIR_FULL: strcpy_s(text, "Repair: too many repairs under way."); break;
+	default: break;
+	}
+	if(text[0]) ShowVrvMessage(text);
+}
+
+// Z (Action 1) or X (2) on the list of the constructor this machine's player
+// drives: the building goes in the order, picked here (DrivableCraft.h).
+void UnitOrders::RequestOwnRigStructure(int Action, int TPS)
+{
+	using namespace vrv::drivable;
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle rig = team > 0 && team < MAX_TEAMS ? GetPlayerHandle(team) : 0;
+	if(!rig || KindOf(rig) != RIG || (Action != 1 && Action != 2)) return;
+	const Handle target = Action == 1 ? PickUpgradeTarget(team, rig) : PickDemolishTarget(team, rig);
+	if(!target)
+	{
+		ShowVrvMessage(Action == 1 ? "Upgrade: target one of your buildings that upgrades (T) or look at it."
+			: "Demolish: target one of your buildings (T) or look at it.");
+		return;
+	}
+	if(IsNetworkOn() && vrv::orders::engineStream.Active())
+	{
+		const int r = rig & 0xFFFFF, b = target & 0xFFFFF;
+		if(r && b && GetHandle(r) == rig && GetHandle(b) == target &&
+			!vrv::orders::stream.Queue({ kDRIVABLE_STRUCTURE_TAG, Action, r, b }))
+			ShowVrvMessage("VRV command queue is full; retry the order.");
+		return;
+	}
+	if(CanUseTacticalInput()) ApplyRigStructure(team, rig, target, Action, TPS);
+}
+
+void UnitOrders::ApplyRigStructure(int Team, Handle Rig, Handle Target, int Action, int TPS)
+{
+	if(GetCurWorld() != 0) return;
+	using namespace vrv::drivable;
+	char name[64] = "", text[160] = "";
+	if(Target && IsAround(Target)) DrivableName(Target, name, sizeof(name));
+	else strcpy_s(name, "That building");
+	const bool local = Team == GetLocalPlayerTeamNumber();
+	if(Action == 1)
+	{
+		RigJob made;
+		char up[48] = "", upName[48] = "";
+		int price = 0;
+		UpgradeOf(Target, up, &price);
+		const UpgradeResult result = OrderUpgrade(Team, Rig, Target, m_TurnCounter, TPS, &made);
+		VrvLog("Rig upgrade: team %d rig %d target %d result %d odf %s paid %d seconds %.1f scrap now %d", Team, Rig, Target,
+			static_cast<int>(result), up[0] ? up : "-", result == UPGRADE_STARTED ? made.cost : 0,
+			result == UPGRADE_STARTED ? made.seconds : 0.0f, GetScrap(Team));
+		m_RigMenuRefresh = 0;
+		if(!local || result == UPGRADE_NO_RIG) return;
+		if(up[0]) UnitName(up, upName, sizeof(upName));
+		switch(result)
+		{
+		case UPGRADE_STARTED: sprintf_s(text, "Upgrading %s to %s: %d scrap paid.", name, upName, made.cost); break;
+		case UPGRADE_NO_TARGET: strcpy_s(text, "Upgrade: that is not one of your buildings."); break;
+		case UPGRADE_NONE: sprintf_s(text, "%s has no upgrade.", name); break;
+		case UPGRADE_UNDEPLOYED: strcpy_s(text, "Deploy the constructor to upgrade."); break;
+		case UPGRADE_TOO_FAR: sprintf_s(text, "Upgrade: get within %.0f m of %s.", kREPAIR_REACH, name); break;
+		case UPGRADE_NO_SCRAP: sprintf_s(text, "Not enough scrap: upgrading %s costs %d.", name, price); break;
+		case UPGRADE_BUSY: strcpy_s(text, "Upgrade: the constructor or that building is busy."); break;
+		case UPGRADE_FULL: strcpy_s(text, "Too many buildings under construction."); break;
+		case UPGRADE_REFUSED: sprintf_s(text, "%s cannot be upgraded now: power, prerequisites or scrap.", name); break;
+		default: break;
+		}
+	}
+	else
+	{
+		Demolition made;
+		const DemolishResult result = OrderDemolish(Team, Rig, Target, m_TurnCounter, TPS, &made);
+		const int seconds = result == DEMOLISH_STARTED && TPS > 0 ? (made.done - made.started + TPS - 1) / TPS : 0;
+		VrvLog("Rig demolish: team %d rig %d target %d result %d value %d seconds %d shown %d", Team, Rig, Target,
+			static_cast<int>(result), result == DEMOLISH_STARTED ? made.value : 0, seconds, result == DEMOLISH_STARTED ? made.shown : 0);
+		m_RigMenuRefresh = 0;
+		if(!local || result == DEMOLISH_NO_RIG) return;
+		switch(result)
+		{
+		case DEMOLISH_STARTED: sprintf_s(text, "Demolishing %s: %d scrap back in %d s.", name, made.value, seconds); break;
+		case DEMOLISH_NO_TARGET: strcpy_s(text, "Demolish: that is not one of your buildings."); break;
+		case DEMOLISH_LOCKED: sprintf_s(text, "%s cannot be demolished.", name); break;
+		case DEMOLISH_UNDEPLOYED: strcpy_s(text, "Deploy the constructor to demolish."); break;
+		case DEMOLISH_TOO_FAR: sprintf_s(text, "Demolish: get within %.0f m of %s.", kREPAIR_REACH, name); break;
+		case DEMOLISH_BUSY: strcpy_s(text, "Demolish: the constructor or that building is busy."); break;
+		case DEMOLISH_FULL: strcpy_s(text, "Demolish: too many under way."); break;
+		default: break;
+		}
+	}
+	if(text[0]) ShowVrvMessage(text);
+}
+
+void UnitOrders::UpdateDrivable(int TPS)
+{
+	if(GetCurWorld() != 0 || TPS <= 0) return;
+	using namespace vrv::drivable;
+	const int local = GetLocalPlayerTeamNumber();
+	const auto pickupNote = [local](const Note &note)
+	{
+		char name[64], text[128] = "";
+		VrvLog("Pick Me Up: team %d craft %d event %d", note.team, note.craft, static_cast<int>(note.event));
+		if(note.team != local) return;
+		DrivableName(note.craft, name, sizeof(name));
+		if(note.event == EV_PICKUP_GAVE_UP) sprintf_s(text, "Pick Me Up: %s could not reach you.", name);
+		else if(note.event == EV_PICKUP_LOST) strcpy_s(text, "Pick Me Up: the craft was lost.");
+		if(text[0]) ShowVrvMessage(text);
+	};
+	UpdatePickups(m_TurnCounter, TPS, pickupNote);
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		if(!IsHumanTeam(team)) { m_RigBuildMode[team] = false; m_RigDeployWas[team] = 0; continue; }
+		// A flying Pick Me Up is taken over before its crew jumps in the air;
+		// any other is finished when the engine does not seat the pilot.
+		if(m_RescueUnit[team] && AdoptFlyerRescue(team, m_RescueUnit[team], m_TurnCounter, TPS))
+			VrvLog("Pick Me Up: team %d flyer %d comes down for its pilot", team, m_RescueUnit[team]);
+		else if(m_RescueUnit[team]) CompleteNativeRescue(team, m_RescueUnit[team], pickupNote);
+		// A driven constructor shows its build list while it stands deployed.
+		// Without a native deploy the key itself toggles the list. Both come
+		// from the craft's synchronized state and controls.
+		const Handle me = GetPlayerHandle(team);
+		if(!me || KindOf(me) != RIG) { m_RigBuildMode[team] = false; m_RigDeployWas[team] = 0; continue; }
+		const bool deployed = IsDeployed(me) || IsDeploying(me);
+		const bool press = GetControls(me).deploy != 0;
+		const unsigned char was = m_RigDeployWas[team];
+		if(deployed && !(was & 1)) m_RigBuildMode[team] = true;
+		else if(!deployed && (was & 1)) m_RigBuildMode[team] = false;
+		else if(!deployed && press && !(was & 2)) m_RigBuildMode[team] = !m_RigBuildMode[team];
+		m_RigDeployWas[team] = static_cast<unsigned char>((deployed ? 1 : 0) | (press ? 2 : 0));
+	}
+	if(SweepPending()) SweepShows();
+	UpdateRepairs(m_TurnCounter, TPS, [local](const RepairNote &note)
+	{
+		VrvLog("Repair: team %d rig %d target %d event %d cost %d refund %d", note.team, note.rig, note.target,
+			static_cast<int>(note.event), note.cost, note.refund);
+		if(note.team != local) return;
+		char name[64], text[160] = "";
+		DrivableName(note.target, name, sizeof(name));
+		if(note.event == RP_BEGAN) { sprintf_s(text, "Repair initiated: %s, %d scrap.", name, note.cost); RepairVoice(note.rig); }
+		else if(note.event == RP_DONE) sprintf_s(text, "%s repaired.", name);
+		else if(note.event == RP_NO_SCRAP) sprintf_s(text, "Not enough scrap: repairing %s costs %d.", name, note.cost);
+		else if(note.event == RP_GAVE_UP) sprintf_s(text, "Repair: the constructor could not reach %s.", name);
+		else if(note.refund > 0) sprintf_s(text, "Repair of %s stopped: %d scrap returned.", name, note.refund);
+		else sprintf_s(text, "Repair of %s stopped.", name);
+		ShowVrvMessage(text);
+	});
+	// An APC, bomber or Archer its player stepped out of comes down.
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		const Handle now = GetPlayerHandle(team), was = m_DrivenWas[team];
+		if(was && was != now && IsAround(was) && !HasPilot(was) && NeedsLanding(KindOf(was)))
+		{
+			VrvLog("Drivable: team %d left craft %d at height %.1f; letting it down", team, was, HeightOf(was));
+			StartLanding(was, m_TurnCounter, TPS);
+		}
+		m_DrivenWas[team] = now;
+	}
+	// Any other empty APC, bomber or Archer left in the air comes down too:
+	// the crew of a native Pick Me Up can bail out at 77 m (T-1081 probe v5).
+	if(TPS > 0 && (m_TurnCounter % (2 * TPS)) == 0)
+	{
+		size_t count = 0;
+		GetAllGameObjectHandles(count, NULL);
+		std::vector<Handle> all(count);
+		if(count && GetAllGameObjectHandles(count, all.data()))
+			for(size_t i = 0; i < count && i < all.size(); ++i)
+			{
+				const Handle h = all[i];
+				if(!h || HasPilot(h) || IsPlayer(h) || IsDeployed(h) || IsDeploying(h)) continue;
+				if(!NeedsLanding(KindOf(h)) || HeightOf(h) <= 3.0f * kLAND_CLEARANCE) continue;
+				StartLanding(h, m_TurnCounter, TPS);
+			}
+	}
+	UpdateDemolitions(m_TurnCounter, [local](const DemolishNote &note)
+	{
+		VrvLog("Rig demolish: team %d rig %d target %d event %d value %d", note.team, note.rig, note.target,
+			static_cast<int>(note.event), note.value);
+		if(note.team != local) return;
+		char name[64] = "", text[160] = "";
+		if(note.target && IsAround(note.target)) DrivableName(note.target, name, sizeof(name));
+		else strcpy_s(name, "the building");
+		if(note.event == DM_DONE) sprintf_s(text, "%s demolished: %d scrap returned.", name, note.value);
+		else if(note.event == DM_LOST) strcpy_s(text, "Demolish stopped: the building is gone.");
+		else sprintf_s(text, "Demolish of %s stopped.", name);
+		ShowVrvMessage(text);
+	});
+	UpdateLandings(m_TurnCounter, TPS, [](Handle craft, float height, int deploys)
+	{
+		VrvLog("Drivable: craft %d set down at height %.1f (%d deploy calls)", craft, height, deploys);
+	});
+	// T-1083: the service truck a player drives services as its AI would.
+	UpdateDrivenService(m_TurnCounter, TPS, kCHECK_TURNS, [local](int team, Handle truck, Handle patient, int event)
+	{
+		const Duty &d = Duties()[team];
+		VrvLog("Driven service: team %d truck %d patient %d event %d (healed %ld, ammo %ld)", team, truck, patient, event, d.healed, d.armed);
+		if(event == 1) vrv::servicefx::Emit(patient);
+		if(team != local || event == 3) return;
+		char name[64] = "", text[128] = "";
+		DrivableName(patient, name, sizeof(name));
+		if(event == 1) sprintf_s(text, "Servicing %s.", name);
+		else sprintf_s(text, "%s serviced.", name);
+		ShowVrvMessage(text);
+	});
+	// The refresh shows on the patient every 2 s while the truck works on it.
+	if((m_TurnCounter % (2 * TPS)) >= TPS && (m_TurnCounter % (2 * TPS)) < TPS + kCHECK_TURNS)
+		for(int team = 1; team < MAX_TEAMS; ++team)
+			if(const Handle patient = DrivenPatient(team)) vrv::servicefx::Emit(patient);
+	UpdateJobs(m_TurnCounter, [local](const JobNote &note)
+	{
+		VrvLog("Rig build: team %d rig %d event %d odf %s building %d", note.team, note.rig, static_cast<int>(note.event), note.odf, note.building);
+		if(note.team != local) return;
+		char name[48], text[160] = "";
+		UnitName(note.odf, name, sizeof(name));
+		if(note.upgrade && note.event == JOB_BUILT) sprintf_s(text, "Upgraded to %s.", name);
+		else if(note.upgrade && note.cost > 0) sprintf_s(text, "Upgrade to %s stopped: %d scrap returned.", name, note.cost);
+		else if(note.upgrade) sprintf_s(text, "Upgrade to %s stopped.", name);
+		else if(note.event == JOB_BUILT) sprintf_s(text, "%s built.", name);
+		else if(note.event == JOB_CANCELLED && note.cost > 0) sprintf_s(text, "%s cancelled: %d scrap returned.", name, note.cost);
+		else if(note.event == JOB_CANCELLED) sprintf_s(text, "%s cancelled.", name);
+		else sprintf_s(text, "%s could not be placed: %d scrap returned.", name, note.cost);
+		ShowVrvMessage(text);
+	});
+	PoseBuilders(TPS);
+}
+
+// T-1081: the rig works while it builds or repairs. The engine draws the
+// construction itself (EngineRigBuild.h); its "cons" loop is posed here every
+// turn because the walker's own controller turns back to idle at once (probe
+// v4: SetAnimation alone held for under a second). About 15 frames a second,
+// as the native idle runs. World 0 on every machine.
+void UnitOrders::PoseBuilders(int TPS)
+{
+	using namespace vrv::drivable;
+	const auto pose = [this, TPS](Handle rig, int since)
+	{
+		if(!rig || !IsAround(rig) || m_TurnCounter < since) return;
+		const float frames = SetAnimation(rig, "cons", 0);
+		if(!(frames > 1.0f)) return;
+		const long long turns = static_cast<long long>(m_TurnCounter - since);
+		SetAnimationFrame(rig, "cons", static_cast<int>(turns * 15 / (TPS > 0 ? TPS : 10) % static_cast<long long>(frames)));
+		StartAnimation(rig);
+	};
+	for(const auto &job : Jobs()) pose(job.rig, job.start);
+	for(const auto &job : Repairs()) if(job.started) pose(job.rig, job.started);
+	for(const auto &job : Demolitions()) pose(job.rig, job.started);
+}
+
+// This machine's build list for the constructor its player drives. Digits
+// reach it through the native command hook while it is armed, else through
+// the keyboard poll; the choice goes to world 0 like any other VRV order.
+void UnitOrders::UpdateRigMenu(int TPS)
+{
+	if(GetCurWorld() != 0 || TPS <= 0) return;
+	using namespace vrv::drivable;
+	static const char *const kMENU_CFG = "vrv_rigbuild.cfg", *const kMENU = "VrvRigBuild";
+	const int team = GetLocalPlayerTeamNumber();
+	const Handle me = team > 0 && team < MAX_TEAMS ? GetPlayerHandle(team) : 0;
+	const bool driving = me && KindOf(me) == RIG;
+	const bool panel = IFace_IsVisible("|CommandPanel");
+	const bool keys = GameWindowForeground() && IFace_GetInteger("options.entered") == 0;
+	// Letters on this machine's keyboard: C opens and closes the list of the
+	// constructor the player drives, F on it repairs, Z upgrades, X demolishes
+	// (bits 10..13 of the poll).
+	const int letters = keys && driving ? ((GetAsyncKeyState('C') & 0x8000) ? 1 << 10 : 0) | ((GetAsyncKeyState('F') & 0x8000) ? 1 << 11 : 0) |
+		((GetAsyncKeyState('Z') & 0x8000) ? 1 << 12 : 0) | ((GetAsyncKeyState('X') & 0x8000) ? 1 << 13 : 0) : 0;
+	const int freshLetters = letters & ~m_RigMenuHeld;
+	if(!driving) m_RigMenuOpen = false;
+	else if((freshLetters & (1 << 10)) && !panel) m_RigMenuOpen = !m_RigMenuOpen;
+	const bool rig = driving && (m_RigBuildMode[team] || m_RigMenuOpen);
+	const bool wasShown = m_RigMenuRig != 0;
+	if(rig && !m_RigMenuLoaded)
+	{
+		m_RigMenuLoaded = true;
+		if(DoesFileExist(kMENU_CFG)) IFace_ExecScaled(kMENU_CFG, false);
+		else VrvLog("Rig build: %s is missing; the build list stays off", kMENU_CFG);
+	}
+	const bool show = rig && !panel && DoesFileExist(kMENU_CFG);
+	if(show != wasShown)
+	{
+		if(show) IFace_Activate(kMENU); else IFace_Deactivate(kMENU);
+		VrvLog("Rig build: list %s (rig %d, team %d)", show ? "shown" : "hidden", me, team);
+		m_RigMenuRig = show ? me : 0;
+		m_RigMenuRefresh = 0;
+	}
+	else if(show && m_RigMenuRig != me) { m_RigMenuRig = me; m_RigMenuRefresh = 0; }
+	const bool building = show && FindJob(me) != nullptr;
+	// Digits order buildings only from a deployed rig; else they stay the engine's.
+	const bool standing = driving && (IsDeployed(me) || IsDeploying(me));
+	vrv::input::RigMenuArmed() = show && !building && standing ? 1 : 0;
+	// Keys: the hook's swallowed digits, then the poll's fresh presses.
+	int pressed = vrv::input::TakeRigMenuKeys();
+	int held = 0;
+	for(int d = 0; d < 10; ++d) if(keys && (GetAsyncKeyState('0' + d) & 0x8000)) held |= 1 << d;
+	const int fresh = held & ~m_RigMenuHeld;
+	m_RigMenuHeld = held | letters;
+	if(show && (freshLetters & (1 << 11)) && CanUseTacticalInput()) { RequestOwnRigRepair(TPS); m_RigMenuRefresh = 0; }
+	if(show && (freshLetters & (1 << 12)) && CanUseTacticalInput()) { RequestOwnRigStructure(1, TPS); m_RigMenuRefresh = 0; }
+	if(show && (freshLetters & (1 << 13)) && CanUseTacticalInput()) { RequestOwnRigStructure(2, TPS); m_RigMenuRefresh = 0; }
+	// A digit the hook never saw opened the engine's own panel over the list:
+	// close it again and take the key.
+	if(wasShown && panel && fresh && rig && standing)
+	{
+		IFace_ConsoleCmd("control.command.cancel");
+		pressed |= fresh;
+	}
+	else if(show && !building && standing) pressed |= fresh;
+	if(!show || building || !pressed) pressed = 0;
+	if(pressed && !IsDeployed(me) && !IsDeploying(me))
+	{
+		// Buildings rise from a deployed rig; the list C opened only repairs.
+		ShowVrvMessage("Deploy the constructor to build; F repairs.");
+		pressed = 0;
+	}
+	if(pressed)
+	{
+		int item = 0;
+		for(int d = 1; d <= 10 && !item; ++d) if(pressed & (1 << (d % 10))) item = d;
+		if(IsNetworkOn() && vrv::orders::engineStream.Active())
+		{
+			const int sequence = me & 0xFFFFF;
+			if(sequence && GetHandle(sequence) == me &&
+				!vrv::orders::stream.Queue({ kDRIVABLE_RIG_BUILD_TAG, item, sequence }))
+				ShowVrvMessage("VRV command queue is full; retry the order.");
+		}
+		else if(CanUseTacticalInput()) ApplyRigBuild(team, me, item, TPS);
+		m_RigMenuRefresh = 0;
+	}
+	if(!show) return;
+	// The list's text: twice a second, and at once after a change.
+	if(m_RigMenuRefresh && m_TurnCounter - m_RigMenuRefresh < (TPS + 1) / 2) return;
+	m_RigMenuRefresh = m_TurnCounter ? m_TurnCounter : 1;
+	Offer offers[kITEMS];
+	Offers(me, team, offers);
+	char text[96];
+	sprintf_s(text, "Constructor: build  (scrap %d)", GetScrap(team));
+	IFace_SetString("vrv.rigbuild.title", text);
+	const float progress = Progress(me, m_TurnCounter);
+	const float mending = RepairProgress(me);
+	if(progress >= 0.0f)
+	{
+		const RigJob *job = FindJob(me);
+		char name[48];
+		UnitName(job ? job->odf : "", name, sizeof(name));
+		sprintf_s(text, job && job->item == kUPGRADE_ITEM ? "Upgrading to %s  %d%%" : "Building %s  %d%%", name, static_cast<int>(progress * 100.0f));
+	}
+	else if(const Demolition *down = FindDemolition(me))
+	{
+		char name[64];
+		DrivableName(down->target, name, sizeof(name));
+		sprintf_s(text, "Demolishing %s  %d%%", name, static_cast<int>(DemolishShare(*down, m_TurnCounter) * 100.0f));
+	}
+	else if(mending >= 0.0f)
+	{
+		const Repair *job = FindRepair(me);
+		char name[64];
+		DrivableName(job ? job->target : 0, name, sizeof(name));
+		sprintf_s(text, "Repairing %s  %d%%", name, static_cast<int>(mending * 100.0f));
+	}
+	else strcpy_s(text, standing ? "Pick 1-0; F repairs; Deploy drives" : "Deploy to build; F repairs; C closes");
+	IFace_SetString("vrv.rigbuild.status", text);
+	// The F row names what F would repair now and its price.
+	{
+		const Handle aim = PickRepairTarget(team, me);
+		char name[64], line[96] = "", price[16] = "";
+		if(aim)
+		{
+			int missing = 0;
+			const int cost = RepairCost(aim, &missing);
+			const long most = GetMaxHealth(aim);
+			DrivableName(aim, name, sizeof(name));
+			sprintf_s(line, "Repair %s %d%%", name, most > 0 ? static_cast<int>(100 - (100LL * missing) / most) : 0);
+			sprintf_s(price, "%d", cost);
+			if(FlatDistance(me, aim) > kREPAIR_REACH) strcat_s(line, " (too far)");
+		}
+		else strcpy_s(line, "Repair: target a damaged building");
+		IFace_SetString("vrv.rigbuild.repair", line);
+		IFace_SetString("vrv.rigbuild.repaircost", price);
+	}
+	// The Z row names what Z would upgrade and the price; the X row what X
+	// would demolish and the scrap it gives back.
+	{
+		const Handle aim = PickUpgradeTarget(team, me);
+		char name[64], up[48] = "", upName[48] = "", line[128] = "", price[16] = "";
+		int cost = 0;
+		if(aim && UpgradeOf(aim, up, &cost))
+		{
+			DrivableName(aim, name, sizeof(name));
+			UnitName(up, upName, sizeof(upName));
+			sprintf_s(line, "Upgrade %s to %s", name, upName);
+			sprintf_s(price, "%d", cost);
+			if(FlatDistance(me, aim) > kREPAIR_REACH) strcat_s(line, " (too far)");
+		}
+		else strcpy_s(line, "Upgrade: target a building that upgrades");
+		IFace_SetString("vrv.rigbuild.upgrade", line);
+		IFace_SetString("vrv.rigbuild.upgradecost", price);
+	}
+	{
+		const Handle aim = PickDemolishTarget(team, me);
+		char name[64], line[128] = "", value[16] = "";
+		if(aim)
+		{
+			int back = 0;
+			float seconds = 0.0f;
+			DemolishTerms(aim, back, seconds);
+			DrivableName(aim, name, sizeof(name));
+			sprintf_s(line, "Demolish %s", name);
+			sprintf_s(value, "+%d", back);
+			if(!CanDemolish(aim)) strcat_s(line, " (locked)");
+			else if(FlatDistance(me, aim) > kREPAIR_REACH) strcat_s(line, " (too far)");
+		}
+		else strcpy_s(line, "Demolish: target your building");
+		IFace_SetString("vrv.rigbuild.demolish", line);
+		IFace_SetString("vrv.rigbuild.demolishvalue", value);
+	}
+	for(int slot = 1; slot <= kITEMS; ++slot)
+	{
+		const Offer &o = offers[slot - 1];
+		char item[40], cost[40], name[64] = "";
+		sprintf_s(item, "vrv.rigbuild.item%d", slot % 10);
+		sprintf_s(cost, "vrv.rigbuild.cost%d", slot % 10);
+		if(o.listed) sprintf_s(name, o.unlocked ? "%s" : "%s (locked)", o.name);
+		IFace_SetString(item, name);
+		if(o.listed) { char value[16]; sprintf_s(value, "%d", o.cost); IFace_SetString(cost, value); }
+		else IFace_SetString(cost, "");
+	}
+}
+
+bool UnitOrders::TransferDrivable(bool Loading, bool WithDemolitions, bool WithDuties)
+{
+	return vrv::drivable::TransferState(Loading, [Loading](int *data, int count) { return Loading ? Read(data, count) : Write(data, count); }, WithDemolitions, WithDuties);
 }
 
 struct RadarJammer
@@ -9691,6 +10619,7 @@ void UnitOrders::TargetHud(bool Hud)
 
 void UnitOrders::PersistMenuPreferences(void)
 {
+	if(m_HealVars) VrvPreferences::PollHudSharp();
 	if(m_MenuOptions && m_OptionsPrimed && m_HealVars && !IsNetworkOn())
 	{
 		VrvPreferences::Changed(m_PreferencesSeen, 0, VrvPreferences::ORDERS);
@@ -10086,7 +11015,9 @@ bool UnitOrders::HuntLookAround(int f, Handle Current)
 {
 	const Handle h = m_Fighter[f];
 
-	const Handle enemy = GetNearestEnemy(h, true, false, kHUNT_SCAN_RANGE);
+	Vector huntPos(0, 0, 0);
+	GetPosition(h, huntPos);
+	const Handle enemy = PriorityEnemyNear(GetTeamNum(h), huntPos, kHUNT_SCAN_RANGE, h);
 	if((enemy == 0) || (enemy == Current))
 		return false;
 	const float d = DistanceTo(h, enemy);
@@ -10148,9 +11079,10 @@ bool UnitOrders::HuntNearest(int f)
 
 	Vector pos;
 	GetPosition(h, pos);
-	Handle enemy = m_Defense.NearestEnemy(GetTeamNum(h), pos);
+	const int team = GetTeamNum(h);
+	Handle enemy = m_Defense.PriorityTarget(team, pos, 1.0e6f);
 	if(enemy == 0)
-		enemy = GetNearestEnemy(h, true, true, 1.0e6f);
+		enemy = PriorityEnemyNear(team, pos, 1.0e6f, h);
 	if(enemy == 0)
 		return false;
 	const float d = DistanceTo(h, enemy);
@@ -10199,6 +11131,17 @@ bool UnitOrders::Load(bool missionSave)
 	if(GetCurWorld()==0)
 	{
 		m_ConstructorScoutOffer=0;
+		m_PickupOffer=0;
+		m_RigMenuRig=0;
+		m_RigMenuRefresh=0;
+		m_RigMenuHeld=0;
+		memset(m_RigBuildMode,0,sizeof(m_RigBuildMode));
+		m_RepairOffer=0;
+		m_RigMenuOpen=false;
+		memset(m_DrivenWas,0,sizeof(m_DrivenWas));
+		memset(m_RigDeployWas,0,sizeof(m_RigDeployWas));
+		vrv::input::RigMenuArmed()=0;
+		vrv::input::RigMenuKeys()=0;
 		m_ConstructorScoutPending=0;
 		m_ConstructorScoutMenuRig=0;
 		m_ConstructorScoutMenuSlot=0;
@@ -10242,7 +11185,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	FlushOptions();
 	if(m_ParallelScrap < 0)
 		m_ParallelScrap = vrv::parallelscrap::Enabled() >= 0 ? vrv::parallelscrap::Enabled() : (!IsNetworkOn() && IFace_GetInteger("vrv.match.concurrentextractor") != 0 ? 1 : 0);
-	int tag = kTAIL_TAG38;
+	int tag = kTAIL_TAG41;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -10289,6 +11232,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	ret = ret && TransferUntouchable(false);
 	ret = ret && TransferExtendedRules(false);
 	ret = ret && TransferAirRollRules(false);
+	ret = ret && TransferDrivable(false);
 	return ret;
 }
 
@@ -10489,16 +11433,24 @@ bool UnitOrders::LoadTail(bool missionSave)
 	m_UntouchableTailLoaded = false;
 	m_ApcTailFollows = false;
 	m_OptionsPrimed = false;
+	vrv::drivable::Reset();
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34) && (tag != kTAIL_TAG35) && (tag != kTAIL_TAG36) && (tag != kTAIL_TAG37) && (tag != kTAIL_TAG38)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34) && (tag != kTAIL_TAG35) && (tag != kTAIL_TAG36) && (tag != kTAIL_TAG37) && (tag != kTAIL_TAG38) && (tag != kTAIL_TAG39) && (tag != kTAIL_TAG40) && (tag != kTAIL_TAG41)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
 	// prefix, then appends its own block.
 	// HNTZ adds the extended MPI rules and policy mask. HNU1 keeps exact Untouchable state.
 	const bool legacyUntouchable=tag==kTAIL_TAG35;
+	// HNU4 is HNU3 with the Pick Me Up trips and rig build jobs last (T-1081);
+	// HNU5 is HNU4 with the demolitions after them (T-1082); HNU6 is HNU5 with
+	// the driven service trucks' patients last (T-1083).
+	const bool hasDuties = tag == kTAIL_TAG41;
+	const bool hasDemolitions = hasDuties || tag == kTAIL_TAG40;
+	const bool hasDrivable = hasDemolitions || tag == kTAIL_TAG39;
+	if(hasDrivable) tag = kTAIL_TAG38;
 	const bool legacyAirRoll = tag == kTAIL_TAG37;
 	const bool hasAirRollRules = legacyAirRoll || tag == kTAIL_TAG38;
 	s_RollRules = {};
@@ -10669,6 +11621,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(hasMpiParity && !TransferUntouchable(true, legacyUntouchable))return false;
 	if(hasMpiParity && !TransferExtendedRules(true, legacyUntouchable))return false;
 	if(hasAirRollRules && !TransferAirRollRules(true, legacyAirRoll))return false;
+	if(hasDrivable && !TransferDrivable(true, hasDemolitions, hasDuties)) { vrv::drivable::Reset(); return false; }
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -10681,6 +11634,7 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 		return true;
 	ConvertHandles(m_BaseNav, MAX_TEAMS);
 	ConvertHandles(m_JetShip, MAX_TEAMS);
+	vrv::drivable::ConvertAll([](Handle &h) { ConvertHandles(&h, 1); });
 	for(int team=0;team<MAX_TEAMS;++team) ConvertHandles(m_ScoutPainted[team],MAX_SCOUT_PAINTED);
 	RestoreNativeJets();
 	if(!m_Shields.empty())

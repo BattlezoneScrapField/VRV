@@ -22,11 +22,26 @@ private:
     After onAfter_=nullptr;
     bool enabled_=false,pending_=false;
     inline static PresentationHooks* owner_=nullptr;
+    static bool IsReadableStackArg(std::uintptr_t addr,size_t bytes) noexcept {
+        if(addr<0x10000u)return false;
+        // Fast path: check live per-thread committed stack bounds from TEB/NT_TIB.
+        // Automatically tracks render-thread identity, thread replacement, fibers,
+        // stack growth, and guard-page boundaries with zero stale cached regions.
+        const auto* tib=reinterpret_cast<const NT_TIB*>(NtCurrentTeb());
+        if(tib) {
+            const auto limit=reinterpret_cast<std::uintptr_t>(tib->StackLimit);
+            const auto base=reinterpret_cast<std::uintptr_t>(tib->StackBase);
+            if(limit<base && addr>=limit && addr<base && (base-addr)>=bytes)
+                return true;
+        }
+        return messages::Readable(reinterpret_cast<const void*>(addr),bytes);
+    }
     static bool __cdecl BeforeCall(const engine185::Registers* registers) {
         auto* self=owner_;if(!self)return false;
         // pushfd precedes pushad: snapshot ESP is original ESP minus four.
-        const auto* flags=reinterpret_cast<const UINT*>(registers->esp+0x68);
-        self->pending_=messages::Readable(flags,sizeof(*flags));
+        const auto addr=static_cast<std::uintptr_t>(registers->esp+0x68);
+        const auto* flags=reinterpret_cast<const UINT*>(addr);
+        self->pending_=IsReadableStackArg(addr,sizeof(*flags));
         if(self->pending_)self->onBefore_(reinterpret_cast<IDXGISwapChain*>(registers->edx),registers->ecx,*flags);
         return false;
     }

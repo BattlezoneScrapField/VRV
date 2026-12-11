@@ -558,6 +558,7 @@ inline const Vec3 *ResolveRigPlanDest(
 
     if(!std::isfinite(buildDistSq) || buildDistSq <= 16.0f || buildDistSq > 1.0e7f)
         return dest;
+    vrv::perf::AttrScope resolveAttrScope(vrv::perf::AttrBucket::NativeBuilderPlanPath);
     const std::uint64_t t0 = NowMicrosSafe();
     gStats.resolveCalls.fetch_add(1, std::memory_order_relaxed);
     if(ShouldBackoffRigPlan(task, vtbl, from->x, from->z, centerX, centerZ)) {

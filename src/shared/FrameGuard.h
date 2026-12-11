@@ -23,6 +23,34 @@ inline std::atomic<unsigned> presentFrameUs{0};
 inline std::atomic<unsigned> presentWaitUs{0};
 inline std::atomic<unsigned long long> presentSampleAtUs{0};
 inline std::atomic<int> presentActive{0};
+inline std::atomic<unsigned> watchEpoch{0};
+inline std::atomic<unsigned long long> renderLifecycleEpoch{1};
+inline std::atomic<unsigned long long> renderFrameEpoch{1};
+// Audit XI P1-04: explicit mission loading lifecycle evidence. Frames presented
+// while a mission is being set up or loaded are classified Loading, never
+// gameplay, even if the window is focused and Escape is closed.
+inline std::atomic<int> loadingActive{0};
+
+inline void SetLoading(bool on) noexcept {
+    loadingActive.store(on ? 1 : 0, std::memory_order_relaxed);
+}
+inline bool LoadingActive() noexcept {
+    return loadingActive.load(std::memory_order_relaxed) != 0;
+}
+
+inline void BumpRenderLifecycleEpoch() noexcept {
+    renderLifecycleEpoch.fetch_add(1, std::memory_order_release);
+    renderFrameEpoch.fetch_add(1, std::memory_order_release);
+}
+inline void BumpRenderFrameEpoch() noexcept {
+    renderFrameEpoch.fetch_add(1, std::memory_order_release);
+}
+inline unsigned long long RenderLifecycleEpoch() noexcept {
+    return renderLifecycleEpoch.load(std::memory_order_acquire);
+}
+inline unsigned long long RenderFrameEpoch() noexcept {
+    return renderFrameEpoch.load(std::memory_order_acquire);
+}
 
 inline void UpdateGuardFromMs(unsigned FrameMs) {
     guardFrameMs.store(FrameMs, std::memory_order_relaxed);
@@ -39,6 +67,7 @@ inline void PresentSample(unsigned FrameUs, unsigned WaitUs, unsigned long long 
     presentWaitUs.store(WaitUs, std::memory_order_relaxed);
     presentSampleAtUs.store(NowUs, std::memory_order_relaxed);
     presentActive.store(1, std::memory_order_relaxed);
+    renderFrameEpoch.fetch_add(1, std::memory_order_release);
     UpdateGuardFromMs(FrameUs / 1000u);
 }
 
@@ -58,15 +87,25 @@ inline void Frame(unsigned FrameMs, unsigned long long NowUs = 0) {
     }
     UpdateGuardFromMs(FrameMs);
 }
+// Drop stale Present cadence after occlusion, failed Present, or swap-chain reset
+// without clearing the current slow-frame guard hysteresis state.
+inline void InvalidatePresent() {
+    presentActive.store(0, std::memory_order_relaxed);
+    presentSampleAtUs.store(0, std::memory_order_relaxed);
+    presentFrameUs.store(0, std::memory_order_relaxed);
+    presentWaitUs.store(0, std::memory_order_relaxed);
+    BumpRenderLifecycleEpoch();
+}
+
 // A new mission starts outside any previous frame's guard.
 inline void Reset() {
     guardHeld.store(0, std::memory_order_relaxed);
     guardFrameMs.store(0, std::memory_order_relaxed);
-    presentFrameUs.store(0, std::memory_order_relaxed);
-    presentWaitUs.store(0, std::memory_order_relaxed);
-    presentSampleAtUs.store(0, std::memory_order_relaxed);
-    presentActive.store(0, std::memory_order_relaxed);
+    loadingActive.store(0, std::memory_order_relaxed);
+    InvalidatePresent();
+    watchEpoch.fetch_add(1, std::memory_order_relaxed);
 }
+inline unsigned WatchEpoch() { return watchEpoch.load(std::memory_order_relaxed); }
 inline bool Slow() { return guardHeld.load(std::memory_order_relaxed) != 0; }
 inline unsigned FrameMs() { return guardFrameMs.load(std::memory_order_relaxed); }
 inline unsigned LastPresentFrameUs() { return presentFrameUs.load(std::memory_order_relaxed); }

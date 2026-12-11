@@ -8,7 +8,8 @@
 #include <vector>
 #include <ScriptUtils.h>
 
-struct Object { int id, team; Vector pos; const char *cls; bool alive = true, craft = true; };
+struct Object { int id, team; Vector pos; const char *cls; bool alive = true, craft = true;
+    bool person = false, building = false; };
 static std::map<Handle, Object> objects;
 static std::vector<Handle> enumeration;
 static float randomFraction;
@@ -19,7 +20,12 @@ static bool GetAllGameObjectHandles(size_t &count, Handle *out) {
     if(out) std::copy(enumeration.begin(), enumeration.end(), out);
     return true;
 }
-static bool IsCraftOrPerson(Handle h) { return objects.at(h).craft; }
+static bool IsCraftOrPerson(Handle h) { return objects.at(h).craft || objects.at(h).person; }
+static bool IsCraftButNotPerson(Handle h) { return objects.at(h).craft && !objects.at(h).person; }
+static bool IsPerson(Handle h) { return objects.at(h).person; }
+static bool IsBuilding(Handle h) { return objects.at(h).building; }
+static bool HasPilot(Handle h) { return objects.at(h).craft && !objects.at(h).person; }
+static bool IsAround(Handle h) { return objects.find(h) != objects.end(); }
 static bool IsAlive2(Handle h) { return objects.at(h).alive; }
 static int GetTeamNum(Handle h) { return objects.at(h).team; }
 static bool IsTeamAllied(int a, int b) { return a == b || (a == 1 && b == 3) || (a == 3 && b == 1); }
@@ -93,6 +99,37 @@ int main() {
     objects[1].alive = true; objects[1].pos.x = std::numeric_limits<float>::quiet_NaN();
     Check(!EnemyNear(1, Vector(), 100, 0, true) && !EnemyPresentNear(1, Vector(), 100),
         "nonfinite positions cannot enter a target ordering");
+
+    // PriorityEnemyNear: combat unit > service craft > building > pilot.
+    {
+        objects.clear(); enumeration.clear();
+        const auto place = [&](Handle h, int id, float x, const char *cls, bool craft, bool person, bool building) {
+            Object o{};
+            o.id = id; o.team = 2; o.pos = Vector(x, 0, 0); o.cls = cls;
+            o.craft = craft; o.person = person; o.building = building;
+            objects.emplace(h, o); enumeration.push_back(h);
+        };
+        place(10, 10, 60.0f, "CLASS_WINGMAN",    true,  false, false);
+        place(11, 11, 30.0f, "CLASS_SCAVENGER",  true,  false, false);
+        place(12, 12, 5.0f,  "CLASS_FACTORY",    false, false, true);
+        place(13, 13, 2.0f,  "CLASS_PERSON",     false, true,  false);
+        Check(Id(PriorityEnemyNear(1, Vector(), 100, 0)) == 10,
+            "priority pick takes the combat unit behind a closer service craft, building and pilot");
+        objects.erase(10);
+        Check(Id(PriorityEnemyNear(1, Vector(), 100, 0)) == 11,
+            "priority pick takes the service craft when no combat unit is in reach");
+        Check(Id(PriorityEnemyNear(1, Vector(), 100, 0, true, true)) == 11,
+            "priority pick keeps the service craft over a closer building and pilot");
+        objects.erase(11);
+        Check(Id(PriorityEnemyNear(1, Vector(), 100, 0, true, true)) == 12,
+            "priority pick takes the building over a closer pilot");
+        objects.erase(12);
+        Check(Id(PriorityEnemyNear(1, Vector(), 100, 0, true, true)) == 13,
+            "priority pick takes the pilot only when nothing else is in reach");
+        Check(PriorityEnemyNear(1, Vector(), 100, 0) == 0,
+            "priority pick leaves a lone pilot alone unless pilots are allowed");
+    }
+
     std::printf("%s: %d executed object-scan checks.\n", failures ? "FAIL" : "PASS", checks);
     return failures ? 1 : 0;
 }

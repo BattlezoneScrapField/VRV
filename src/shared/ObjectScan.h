@@ -3,6 +3,7 @@
 
 #include <ScriptUtils.h>
 #include "WorldObjectIndex.h"
+#include "TurretPriority.h"
 
 #include <vector>
 #include <algorithm>
@@ -63,6 +64,22 @@ inline bool GatherSpatialCandidates(const Vector &Where, float Range, std::vecto
 			return true;
 		});
 }
+
+inline bool RankBefore(const Candidate &a, const Candidate &b)
+{
+	if(Before(a, b)) return true;
+	if(Before(b, a)) return false;
+	// Coincident twins need the same order on each peer: the low twenty bits
+	// are the shared object sequence, as in CpuTactics and UnitDefense::Scan.
+	return (static_cast<unsigned>(a.h) & 0xfffffu) < (static_cast<unsigned>(b.h) & 0xfffffu);
+}
+
+inline void CopyClass(char (&Dst)[64], const char *Src)
+{
+	size_t i = 0;
+	if(Src) while((i < sizeof(Dst) - 1) && Src[i]) { Dst[i] = Src[i]; ++i; }
+	Dst[i] = '\0';
+}
 }
 
 // A target's position/team/class ranks it, never its local handle or scan
@@ -107,6 +124,107 @@ inline Handle EnemyNear(int Team, const Vector &Where, float Range, Handle Exclu
 	if((pick && Same(found[pick - 1], found[pick])) ||
 		(pick + 1 < found.size() && Same(found[pick], found[pick + 1]))) return 0;
 	return found[pick].h;
+}
+
+// A ranked enemy picker for AI order decisions: combat craft/turrets first,
+// then service craft (scavengers, constructors, service trucks, tugs, empty
+// craft), then buildings, and pilots only when IncludePilots is set. Range is
+// measured in the XZ plane like the engine's GetNearestEnemy. Equal tier and
+// distance fall back to the synchronized key (team, x, z, y, class, object
+// sequence), so both peers of a network game choose the same target.
+inline Handle PriorityEnemyNear(int Team, const Vector &Where, float Range, Handle Exclude,
+	bool IncludeBuildings = true, bool IncludePilots = false)
+{
+	using namespace VrvObjectScan;
+	if((Team <= 0) || !(Range > 0.0f)) return 0;
+	const float rangeSq = Range * Range;
+	vrv::turretprio::Tier bestTier = vrv::turretprio::Tier::Pilot;
+	Handle best = 0;
+	float bestDist = 0.0f;
+	Candidate bestKey = {};
+	bool hasBest = false;
+
+	const auto take = [&](Handle h, int team, const Vector &pos, const char *cls,
+		vrv::turretprio::Tier tier, float d) {
+		best = h;
+		bestTier = tier;
+		bestDist = d;
+		bestKey = {};
+		bestKey.h = h;
+		bestKey.team = team;
+		bestKey.pos = pos;
+		CopyClass(bestKey.cls, cls);
+		hasBest = true;
+	};
+
+	const auto consider = [&](Handle h, bool buildingLane) {
+		if(!h || (h == Exclude) || !IsAround(h) || !IsAlive2(h)) return;
+		const int team = GetTeamNum(h);
+		if((team == 0) || (team == Team) || IsTeamAllied(Team, team)) return;
+		if(buildingLane ? !IsBuilding(h) : !IsCraftOrPerson(h)) return;
+		Vector pos(0, 0, 0);
+		GetPosition(h, pos);
+		const float d = DistanceSquared3(pos, Where);
+		if(!std::isfinite(d) || (d > rangeSq)) return;
+		char cls[64] = "";
+		GetObjInfo(h, Get_GOClass, cls);
+		const bool person = !buildingLane && IsPerson(h);
+		const bool craft = !person && !buildingLane && IsCraftButNotPerson(h);
+		const bool isBuilding = buildingLane || (!person && !craft && IsBuilding(h));
+		const vrv::turretprio::Tier tier = vrv::turretprio::ClassifyClassLabel(cls, person, isBuilding, craft,
+			craft && HasPilot(h));
+		if((tier == vrv::turretprio::Tier::Pilot) && !IncludePilots) return;
+		if(!hasBest) {
+			take(h, team, pos, cls, tier, d);
+			return;
+		}
+		const int cmpTier = static_cast<int>(tier) - static_cast<int>(bestTier);
+		if(cmpTier < 0) {
+			take(h, team, pos, cls, tier, d);
+			return;
+		}
+		if(cmpTier > 0) return;
+		if(d < bestDist) {
+			take(h, team, pos, cls, tier, d);
+			return;
+		}
+		if(d == bestDist) {
+			Candidate cand = {};
+			cand.h = h;
+			cand.team = team;
+			cand.pos = pos;
+			CopyClass(cand.cls, cls);
+			if(RankBefore(cand, bestKey)) take(h, team, pos, cls, tier, d);
+		}
+	};
+
+	std::vector<Handle> candidates;
+	if(GatherSpatialCandidates(Where, Range, candidates)) {
+		const size_t count = candidates.size();
+		for(size_t i = 0; i < count; ++i) consider(candidates[i], false);
+	}
+	if(IncludeBuildings && (!hasBest || (static_cast<int>(bestTier) > static_cast<int>(vrv::turretprio::Tier::Building)))) {
+		// Buildings classify as Building, except gun towers/spires and deployed
+		// turrets the classifier keeps in Combat. They only need a scan when no
+		// combat or service craft is in reach, so the fallback is rare.
+		std::vector<Handle> buildings;
+		if(vrv::worldindex::QuerySpatialCandidates<Handle>(
+			Where.x, Where.z, Range, buildings,
+			[](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); },
+			[](Handle h) { return h && IsAround(h) && IsBuilding(h); },
+			[](Handle h, float &x, float &z) {
+				Vector pos(0, 0, 0);
+				GetPosition(h, pos);
+				x = pos.x;
+				z = pos.z;
+				return true;
+			},
+			false, vrv::worldindex::SpatialClass::Building)) {
+			const size_t count = buildings.size();
+			for(size_t i = 0; i < count; ++i) consider(buildings[i], true);
+		}
+	}
+	return best;
 }
 
 #define VRV_OBJECT_SCAN_PRESENCE 1

@@ -12,7 +12,7 @@ companion is probed beside a name, the `MeshRoot 1.0` entry resolves its chunk a
 and the named loader formats `%s_%.2f.msh` or `%s.msh` from a LOD float before the same key lookup.
 Each body's own failure line is quoted; the chunk payload stays open.
 
-Core module after this page: `304/321` bound procedures cited, 17 still uncited.
+Core module after this page: `305/321` bound procedures cited, 16 still uncited.
 
 ## Contracts
 
@@ -51,7 +51,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x2fc3be` | `0xaf2c` | FUN_00deaf2c | [T-379-0xaf2c-FUN_00deaf2c.md](T-379-0xaf2c-FUN_00deaf2c.md) |
-| `0x2fc3ca` | `0x64275` | FUN_00e44275 | — |
+| `0x2fc3ca` | `0x64275` | FUN_00e44275 | [T-488-0x64275-FUN_00e44275.md](T-488-0x64275-FUN_00e44275.md) |
 | `0x2fc43a` | `0x7458d` | memset | — |
 | `0x2fc448` | `0x9c536` | FUN_00e7c536 | [T-264-0x9c536-FUN_00e7c536.md](T-264-0x9c536-FUN_00e7c536.md) |
 | `0x2fc465` | `0x9c5e1` | FUN_00e7c5e1 | [T-324-0x9c5e1-FUN_00e7c5e1.md](T-324-0x9c5e1-FUN_00e7c5e1.md) |
@@ -107,7 +107,7 @@ Direct call edges:
 | `0x2fc695` | `0x7458d` | memset | — |
 | `0x2fc69f` | `0x2ef0f0` | FUN_010cf0f0 | [T-324-0x2ef0f0-FUN_010cf0f0.md](T-324-0x2ef0f0-FUN_010cf0f0.md) |
 | `0x2fc6b4` | `0x2fad50` | FUN_010dad50 | [CORE-MESH-GOD.md](CORE-MESH-GOD.md) |
-| `0x2fc6bd` | `0x2d73c0` | FUN_010b73c0 | — |
+| `0x2fc6bd` | `0x2d73c0` | FUN_010b73c0 | [T-508-0x2d73c0-FUN_010b73c0.md](T-508-0x2d73c0-FUN_010b73c0.md) |
 | `0x2fc6c8` | `0x9c9b7` | FUN_00e7c9b7 | [T-336-0x9c9b7-FUN_00e7c9b7.md](T-336-0x9c9b7-FUN_00e7c9b7.md) |
 | `0x2fc6d3` | `0x9c7cd` | FUN_00e7c7cd | [T-324-0x9c7cd-FUN_00e7c7cd.md](T-324-0x9c7cd-FUN_00e7c7cd.md) |
 | `0x2fc6de` | `0x9c599` | FUN_00e7c599 | [T-336-0x9c599-FUN_00e7c599.md](T-336-0x9c599-FUN_00e7c599.md) |
@@ -151,7 +151,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x2fc77e` | `0xaf2c` | FUN_00deaf2c | [T-379-0xaf2c-FUN_00deaf2c.md](T-379-0xaf2c-FUN_00deaf2c.md) |
-| `0x2fc78a` | `0x64275` | FUN_00e44275 | — |
+| `0x2fc78a` | `0x64275` | FUN_00e44275 | [T-488-0x64275-FUN_00e44275.md](T-488-0x64275-FUN_00e44275.md) |
 | `0x2fc808` | `0xac68` | FUN_00deac68 | [T-379-0xac68-FUN_00deac68.md](T-379-0xac68-FUN_00deac68.md) |
 | `0x2fc81f` | `0xac68` | FUN_00deac68 | [T-379-0xac68-FUN_00deac68.md](T-379-0xac68-FUN_00deac68.md) |
 | `0x2fc835` | `0x7458d` | memset | — |

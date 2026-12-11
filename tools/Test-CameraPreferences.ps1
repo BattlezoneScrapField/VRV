@@ -25,7 +25,9 @@ function Extract([string]$Path,[string[]]$Required,[string[]]$Optional,[string]$
 try {
     $prefsText=[IO.File]::ReadAllText($PrefsHostSource)
     $radarSwitch=$prefsText.Contains('bool UsesExperimentalRadar(')
-    $prefsFunctions=@('struct State','State &Current(','bool WriteAll(','float GameOf(')
+    # Audit X: the panel stage timers call this helper, so the sliced fixture
+    # carries its exact body just as the production translation unit does.
+    $prefsFunctions=@('std::uint64_t NowUs(','struct State','State &Current(','bool WriteAll(','float GameOf(')
     if($radarSwitch){$prefsFunctions+='bool UsesExperimentalRadar('}
     $prefsFunctions+=@('float Kept(','void Put(','int AdoptMenu(')
     Extract $PrefsHostSource $prefsFunctions @() 'camera_prefs_state.inc'

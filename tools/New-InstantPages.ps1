@@ -1623,11 +1623,13 @@ $HealOptions = @(
 	@{ Var = "vrv.orders.podseconds"; Min = 5; Max = 15; Default = 10 }
 )
 
-# The LOD models switch (Esc > Graphic Options, Write-EscapeGraphic): VRV's
-# own setting, read from the profile when a mission's LOD lines are made
-# (VrvPreferences::LodModels, WorkshopBootstrap PrepareLods).
+# Graphic Options switches (Esc > Graphic & More Options, Write-EscapeGraphic):
+# vrv.lod is read from the profile when a mission's LOD lines are made;
+# vrv.graphics.hudsharp toggles VRV 0.4.9b pixel-sharp MapRadar/HUD/fonts live
+# (1 = pixel-sharp POINT + snap, 0 = native bilinear).
 $LodOptions = @(
-	@{ Var = "vrv.lod"; Min = 0; Max = 1; Default = 1 }
+	@{ Var = "vrv.lod"; Min = 0; Max = 1; Default = 1 },
+	@{ Var = "vrv.graphics.hudsharp"; Min = 0; Max = 1; Default = 1 }
 )
 
 function Write-HealVars([string]$Path) {
@@ -2598,7 +2600,21 @@ CreateControl("VrvShellPlay", "WINDOW")
 	}
 	# Root windows may come up shown; the options screen shows them.
 	# MenuCfg deactivates its own windows after creating them.
-	foreach ($name in @('VrvShellPlay') + @($ShellPages | ForEach-Object { "VrvShell$_" })) {
+	W "CreateControl(`"VrvShellGraphic`", `"WINDOW`")"
+	W "{"
+	W "`tGeometry(`"HCENTRE`", `"VCENTRE`");"
+	W "`tPosition(0, 0);"
+	W "`tSize(760, 345);"
+	W "`tBorderSize(10);"
+	W "`tBevelSize(5);"
+	W "`tStyle(`"TRANSPARENT`", `"INERT`");"
+	W "`tCreateControl(`"HudSharpTitle`", `"STATIC`") { Position(410, 236); Size(340, 10); Font(`"SMALL`"); JustifyText(`"LEFT`"); Text(`"VRV Pixel-sharp HUD & Menu:`"); Style(`"TRANSPARENT`"); }"
+	W "`tCreateControl(`"HudSharpOff`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(415, 252); Size(85, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"Off (Bilinear)`"); Cursor(`"Highlight`"); UseVar(`"vrv.graphics.hudsharp`"); Value(0); }"
+	W "`tCreateControl(`"HudSharpOn`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(515, 252); Size(85, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"On (Pixel)`"); Cursor(`"Highlight`"); UseVar(`"vrv.graphics.hudsharp`"); Value(1); }"
+	W "`tCreateControl(`"HudSharpNote`", `"STATIC`") { Position(410, 270); Size(340, 10); Font(`"TINY`"); JustifyText(`"LEFT`"); Text(`"Live: MapRadar, HUD, menu & fonts (Off = bilinear).`"); Style(`"TRANSPARENT`"); }"
+	W "}"
+	W ""
+	foreach ($name in @('VrvShellPlay', 'VrvShellGraphic') + @($ShellPages | ForEach-Object { "VrvShell$_" })) {
 		W "Cmd(`"iface.deactivate $name`");"
 	}
 	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
@@ -2643,6 +2659,10 @@ function Write-EscapeGraphic([string]$Path) {
 	W "`tCreateControl(`"LodOff`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(415, 252); Size(65, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"Off`"); Cursor(`"Highlight`"); UseVar(`"vrv.lod`"); Value(0); }"
 	W "`tCreateControl(`"LodOn`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(495, 252); Size(65, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"On`"); Cursor(`"Highlight`"); UseVar(`"vrv.lod`"); Value(1); }"
 	W "`tCreateControl(`"LodNote`", `"STATIC`") { Position(410, 270); Size(340, 10); Font(`"TINY`"); JustifyText(`"LEFT`"); Text(`"Next mission or Restart: full models at every distance.`"); Style(`"TRANSPARENT`"); }"
+	W "`tCreateControl(`"HudSharpTitle`", `"STATIC`") { Position(410, 286); Size(340, 10); Font(`"SMALL`"); JustifyText(`"LEFT`"); Text(`"VRV Pixel-sharp HUD & Menu:`"); Style(`"TRANSPARENT`"); }"
+	W "`tCreateControl(`"HudSharpOff`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(415, 302); Size(85, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"Off (Bilinear)`"); Cursor(`"Highlight`"); UseVar(`"vrv.graphics.hudsharp`"); Value(0); }"
+	W "`tCreateControl(`"HudSharpOn`", `"BUTTON`") { ColorGroup(`"LISTBOX`"); Position(515, 302); Size(85, 4); BorderSize(4); BevelSize(3); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Font(`"TINY`"); Text(`"On (Pixel)`"); Cursor(`"Highlight`"); UseVar(`"vrv.graphics.hudsharp`"); Value(1); }"
+	W "`tCreateControl(`"HudSharpNote`", `"STATIC`") { Position(410, 320); Size(340, 10); Font(`"TINY`"); JustifyText(`"LEFT`"); Text(`"Live: MapRadar, HUD, menu & fonts (Off = bilinear).`"); Style(`"TRANSPARENT`"); }"
 	W "}"
 	New-Item -ItemType Directory -Force (Split-Path $Path -Parent) | Out-Null
 	[System.IO.File]::WriteAllText($Path, $script:out.ToString().Replace("`r`n", "`n").Replace("`n", "`r`n"), [System.Text.Encoding]::ASCII)

@@ -169,7 +169,7 @@ function Get-DirDllHashes([string]$Dir) {
 }
 
 # Pure machine-readable deployment check: returns ONLY a structured object, never writes text to stdout.
-function Test-DeployTarget([string]$Label, [string]$Dir, $ExpectedMap, [string]$BuildId) {
+function Test-DeployTarget([string]$Label, [string]$Dir, $ExpectedMap, [string]$BuildId, [string]$ExpectedManifestSha) {
     if (-not $Dir -or -not (Test-Path -LiteralPath $Dir -PathType Container)) {
         return [PSCustomObject]@{
             Label    = $Label
@@ -204,6 +204,32 @@ function Test-DeployTarget([string]$Label, [string]$Dir, $ExpectedMap, [string]$
         else { $stale += "$k($($hashes[$k].Substring(0,12)))" }
     }
     if ($missing.Count -eq 0 -and $stale.Count -eq 0) {
+        $depManifest = Join-Path $Dir 'vrv-build-manifest.json'
+        if (-not (Test-Path -LiteralPath $depManifest -PathType Leaf)) {
+            return [PSCustomObject]@{
+                Label    = $Label
+                Dir      = $Dir
+                State    = 'MANIFEST_MISSING'
+                Matched  = $matched
+                Expected = $ExpectedMap.Count
+                Missing  = @('vrv-build-manifest.json')
+                Stale    = @()
+                Message  = "DEPLOY_MANIFEST_MISSING [$Label]: 6 DLLs match buildId=$BuildId but vrv-build-manifest.json is missing ($Dir)"
+            }
+        }
+        $depManSha = (Get-FileHash -LiteralPath $depManifest -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($ExpectedManifestSha -and $depManSha -ne $ExpectedManifestSha) {
+            return [PSCustomObject]@{
+                Label    = $Label
+                Dir      = $Dir
+                State    = 'MANIFEST_STALE'
+                Matched  = $matched
+                Expected = $ExpectedMap.Count
+                Missing  = @()
+                Stale    = @("vrv-build-manifest.json($($depManSha.Substring(0,12)))")
+                Message  = "DEPLOY_MANIFEST_MISMATCH [$Label]: 6 DLLs match buildId=$BuildId but deployed vrv-build-manifest.json differs ($Dir)"
+            }
+        }
         return [PSCustomObject]@{
             Label    = $Label
             Dir      = $Dir
@@ -212,7 +238,7 @@ function Test-DeployTarget([string]$Label, [string]$Dir, $ExpectedMap, [string]$
             Expected = $ExpectedMap.Count
             Missing  = $missing
             Stale    = $stale
-            Message  = "DEPLOY_PASS [$Label]: all $($ExpectedMap.Count) DLLs match buildId=$BuildId ($Dir)"
+            Message  = "DEPLOY_PASS [$Label]: all $($ExpectedMap.Count) DLLs + manifest match buildId=$BuildId ($Dir)"
         }
     }
     if ($stale.Count -gt 0 -and $matched -gt 0) {
@@ -284,16 +310,17 @@ if ($buildMismatches.Count -gt 0) {
     exit 1
 }
 Write-Output "BUILD_PASS: version=$($manifest['version']) buildId=$($manifest['buildId']) rev=$($manifest['gitRev']) modules=$($expected.Count)"
+$manifestSha = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
 
 # 2. Verify packaged / deployed directories (structured results drive exit code)
 $deployFailed = $false
 if (-not $SkipPackage) {
-    $pkgResult = Test-DeployTarget 'dist-package' $PackageDir $expected $manifest['buildId']
+    $pkgResult = Test-DeployTarget 'dist-package' $PackageDir $expected $manifest['buildId'] $manifestSha
     Write-Output $pkgResult.Message
     if ($pkgResult.State -ne 'PASS') { $deployFailed = $true }
 }
 
-$wsResult = Test-DeployTarget 'steam-workshop' $WorkshopDir $expected $manifest['buildId']
+$wsResult = Test-DeployTarget 'steam-workshop' $WorkshopDir $expected $manifest['buildId'] $manifestSha
 Write-Output $wsResult.Message
 if (-not $OptionalWorkshop -and $wsResult.State -ne 'PASS') { $deployFailed = $true }
 

@@ -1436,6 +1436,7 @@ void KeepObjectsInView(unsigned char *image, const CameraBounds &bounds) {
     if (!camera) return;
     float *const farPlane = reinterpret_cast<float *>(camera + 0x3c4);
     const float wanted = SatelliteFarPlane(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+    SatProfile().lastFarPlane = wanted;
     if (*farPlane == wanted) return;
     *farPlane = wanted;
     *reinterpret_cast<float *>(image + kRvaLastFieldOfView) = -1.0f;
@@ -1473,6 +1474,7 @@ void __fastcall HookedSatelliteUpdate(void *self, void *) {
         h.prevRmbDown = KeyDown(VK_RBUTTON);
         h.prevMmbDown = KeyDown(VK_MBUTTON);
         if (!ctx.satelliteView || owner == OWNER_EDITOR) {
+            if (!ctx.satelliteView) SatProfile().wasActive = false;
             orig(self);
             return;
         }
@@ -1592,10 +1594,32 @@ void __fastcall HookedSatelliteUpdate(void *self, void *) {
     if (inputOwned && native.inputs[7] && !(h.blockedOrbit & (1u << 7))) cin.keyZoomDir = -1.0f;
     if (inputOwned && native.inputs[8] && !(h.blockedOrbit & (1u << 8))) cin.keyZoomDir = 0.0f;
 
+    const std::uint64_t satEnterUs = vrv::motion::Trace::Now();
+    SatRenderProfile &satProf = SatProfile();
+    const bool isTransition = !satProf.wasActive;
+    if (isTransition) {
+        satProf.wasActive = true;
+        ++satProf.transitions;
+        size_t objCount = 0;
+        GetAllGameObjectHandles(objCount, nullptr);
+        if (objCount > satProf.peakWorldObjects) satProf.peakWorldObjects = objCount;
+    }
+    ++satProf.frames;
+
     if (cfg.EffectiveCameraPan()) {
+        static thread_local float lastTgtX = 1e30f, lastTgtZ = 1e30f, lastTgtY = 0.0f;
+        static thread_local float lastSmoX = 1e30f, lastSmoZ = 1e30f, lastSmoY = 0.0f;
         CameraController::Step(h.camera, cin, bounds, cfg);
-        h.camera.target.y   = TerrainFindFloor(h.camera.target.x, h.camera.target.z);
-        h.camera.smoothed.y = TerrainFindFloor(h.camera.smoothed.x, h.camera.smoothed.z);
+        if (h.camera.target.x != lastTgtX || h.camera.target.z != lastTgtZ) {
+            lastTgtX = h.camera.target.x; lastTgtZ = h.camera.target.z;
+            lastTgtY = TerrainFindFloor(lastTgtX, lastTgtZ);
+        }
+        h.camera.target.y = lastTgtY;
+        if (h.camera.smoothed.x != lastSmoX || h.camera.smoothed.z != lastSmoZ) {
+            lastSmoX = h.camera.smoothed.x; lastSmoZ = h.camera.smoothed.z;
+            lastSmoY = TerrainFindFloor(lastSmoX, lastSmoZ);
+        }
+        h.camera.smoothed.y = lastSmoY;
         // Feed smoothed focus into both target and smoothed before native matrix
         // build so this frame renders our exact smoothed camera position.
         engTarget[0] = h.camera.smoothed.x;
@@ -1628,7 +1652,14 @@ void __fastcall HookedSatelliteUpdate(void *self, void *) {
         if (*pCursorY >= vp.bottom - 1) *pCursorY = vp.bottom - 2;
     }
 
+    const std::uint64_t origStartUs = vrv::motion::Trace::Now();
     orig(self);
+    const std::uint64_t origEndUs = vrv::motion::Trace::Now();
+    const std::uint64_t nativeUs = origEndUs >= origStartUs ? origEndUs - origStartUs : 0;
+    const std::uint64_t totalUs = origEndUs >= satEnterUs ? origEndUs - satEnterUs : 0;
+    satProf.nativeUpdateUs += nativeUs;
+    satProf.vrvPrepUs += totalUs >= nativeUs ? totalUs - nativeUs : 0;
+    if (isTransition && totalUs > satProf.transitionMaxUs) satProf.transitionMaxUs = totalUs;
 
     native.Restore();
 
@@ -2787,14 +2818,24 @@ void __cdecl RenderWaypointOverlays() {
     };
 
     // Cached unit icon texture (icon_<cfg>.tga -> .dds via engine texture loader 0x2c2310).
+    // P1-B03: Per-handle fast cache avoids GetObjInfo + std::string + std::map on every frame.
     static std::map<std::string, const unsigned char *> unitIconTextures;
+    static std::unordered_map<Handle, const unsigned char *> unitHandleIconCache;
     static unsigned unitIconCacheGen = 0;
     if (unitIconCacheGen != h.routeGeneration) {
         unitIconTextures.clear();
+        unitHandleIconCache.clear();
         unitIconCacheGen = h.routeGeneration;
     }
     const auto loadUnitIconTex = [&](Handle unit) -> int {
         if (!liveMarker || unit == 0) return 0;
+        const auto hIt = unitHandleIconCache.find(unit);
+        if (hIt != unitHandleIconCache.end()) {
+            if (!hIt->second) return 0;
+            if (*reinterpret_cast<const int *>(hIt->second + 0x90) != 0)
+                return static_cast<int>(reinterpret_cast<std::uintptr_t>(hIt->second));
+            unitHandleIconCache.erase(hIt);
+        }
         char cfg[64] = {};
         if (!GetObjInfo(unit, Get_CFG, cfg) || !cfg[0]) return 0;
         std::string key;
@@ -2806,9 +2847,14 @@ void __cdecl RenderWaypointOverlays() {
         if (key.empty()) return 0;
         auto it = unitIconTextures.find(key);
         if (it != unitIconTextures.end()) {
-            if (!it->second) return 0;
-            if (*reinterpret_cast<const int *>(it->second + 0x90) != 0)
+            if (!it->second) {
+                if (unitHandleIconCache.size() < 512) unitHandleIconCache[unit] = nullptr;
+                return 0;
+            }
+            if (*reinterpret_cast<const int *>(it->second + 0x90) != 0) {
+                if (unitHandleIconCache.size() < 512) unitHandleIconCache[unit] = it->second;
                 return static_cast<int>(reinterpret_cast<std::uintptr_t>(it->second));
+            }
             unitIconTextures.erase(it);
         }
         const auto loader = reinterpret_cast<void *(__cdecl *)(int, int, const char *, int, int, int)>(
@@ -2817,9 +2863,6 @@ void __cdecl RenderWaypointOverlays() {
             if (stem.empty()) return nullptr;
             const std::string ddsName = "icon_" + stem + ".dds";
             const std::string tgaName = "icon_" + stem + ".tga";
-            // Always verify the file exists in VFS before invoking the native
-            // texture loader; calling 0x2c2310 on missing VSR icons logs
-            // "Can't load texture 'icon_*_vsr.tga'" errors and wastes I/O.
             if (!DoesFileExist(ddsName.c_str()) && !DoesFileExist(tgaName.c_str()))
                 return nullptr;
             const auto *tex = static_cast<const unsigned char *>(loader(0, 0, tgaName.c_str(), 0x5b, 1, 0));
@@ -2835,6 +2878,7 @@ void __cdecl RenderWaypointOverlays() {
                 found = tryLoad(key.substr(0, us));
         }
         unitIconTextures[key] = found;
+        if (unitHandleIconCache.size() < 512) unitHandleIconCache[unit] = found;
         return found ? static_cast<int>(reinterpret_cast<std::uintptr_t>(found)) : 0;
     };
 
@@ -3161,6 +3205,19 @@ void InstallHooks() {
 
 void RemoveHooks() {
     RuntimeHostState &h = Host();
+    {
+        SatRenderProfile &sp = SatProfile();
+        if (sp.frames > 0) {
+            VrvLog("SatelliteRTS profile: frames=%llu transitions=%llu (maxTrans=%.2fms) vrvPrep=%.2fms nativeUpdate=%.2fms farPlane=%.0fm peakObjects=%zu",
+                static_cast<unsigned long long>(sp.frames),
+                static_cast<unsigned long long>(sp.transitions),
+                static_cast<double>(sp.transitionMaxUs) / 1000.0,
+                static_cast<double>(sp.vrvPrepUs) / 1000.0,
+                static_cast<double>(sp.nativeUpdateUs) / 1000.0,
+                sp.lastFarPlane, sp.peakWorldObjects);
+        }
+        sp.Reset();
+    }
     h.satelliteControlHook.Remove();
     if (h.overlayRegistered && h.image) {
         using UnregOverlayFn = void (__fastcall *)(void (__cdecl *)());

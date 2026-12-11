@@ -61,6 +61,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-Engine
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EnginePilotSteer.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotFpsResponse.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-FrameGuard.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-FrameWindow.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ObjectTrace.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ChecksumTrace.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineBuildQueue.ps1" || exit /b 1
@@ -75,6 +76,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ComBun
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotFalling.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-PilotRetreat.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CombatVisuals.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CombatDraw.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CombatMarksBench.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-LaserRocket.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-EngineCrosshairSharp.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-RadarGrid.ps1" || exit /b 1
@@ -95,6 +98,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-MapPac
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-BuildProvenance.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-RuntimeProjectionCache.ps1" || exit /b 1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-CompareLiveSessions.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-ReticleSource.ps1" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\Test-WorldObjectIndex.ps1" || exit /b 1
 
 set "OUT=%HERE%build\%CONFIG%"
 

@@ -381,16 +381,16 @@ Direct call edges:
 | `0xee200` | `0xe692` | FUN_00dee692 | [T-160-0xe692-FUN_00dee692.md](T-160-0xe692-FUN_00dee692.md) |
 | `0xee216` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0xee22f` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
-| `0xee25f` | `0x651f3` | FUN_00e451f3 | — |
+| `0xee25f` | `0x651f3` | FUN_00e451f3 | [T-476-0x651f3-FUN_00e451f3.md](T-476-0x651f3-FUN_00e451f3.md) |
 | `0xee279` | `0x7458d` | memset | — |
 | `0xee2ef` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xee2fb` | `0xee030` | FUN_00ece030 | — |
+| `0xee2fb` | `0xee030` | FUN_00ece030 | [T-529-0xee030-FUN_00ece030.md](T-529-0xee030-FUN_00ece030.md) |
 | `0xee300` | `0xedfc6` | FUN_00ecdfc6 | [T-336-0xedfc6-FUN_00ecdfc6.md](T-336-0xedfc6-FUN_00ecdfc6.md) |
 | `0xee314` | `0xee75e` | FUN_00ece75e | — |
 | `0xee357` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xee363` | `0xee030` | FUN_00ece030 | — |
+| `0xee363` | `0xee030` | FUN_00ece030 | [T-529-0xee030-FUN_00ece030.md](T-529-0xee030-FUN_00ece030.md) |
 | `0xee368` | `0xedfc6` | FUN_00ecdfc6 | [T-336-0xedfc6-FUN_00ecdfc6.md](T-336-0xedfc6-FUN_00ecdfc6.md) |
-| `0xee420` | `0xee030` | FUN_00ece030 | — |
+| `0xee420` | `0xee030` | FUN_00ece030 | [T-529-0xee030-FUN_00ece030.md](T-529-0xee030-FUN_00ece030.md) |
 | `0xee42d` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
 Referenced strings (exact):

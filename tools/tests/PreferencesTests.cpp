@@ -192,6 +192,10 @@ static int hitBegins=0,hitUpdates=0; // HitmarkerHost.h: the hitmarker and its w
 namespace vrv { namespace hitmarker { static void Begin() { ++hitBegins; } static void Update() { ++hitUpdates; } } }
 namespace vrv { namespace damagedirection { static void Begin(){} static void Update(){} static void Release(){} } }
 namespace vrv { namespace avionics { static void Begin(){} template<class Reader> static void Update(Reader){} static void Release(){} } }
+// T-1081 DrivableCraft.h: the mission start clears the drivable jobs and the
+// load converts their handles; this fixture holds none.
+namespace vrv { namespace drivable { static void Reset(){} template<class C> static void ConvertAll(C){} } }
+bool UnitOrders::TransferDrivable(bool, bool, bool) { return true; }
 float UnitOrders::TargetShieldFraction(Handle) const {return -1.0f;}
 static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
 namespace vrv { namespace announcer {
@@ -214,6 +218,17 @@ static void ClearCachedODFInfo() {}
 static const char *TargetHudRoot(int * = nullptr) { return "VrvTargetHud"; } // WorkshopBootstrap: the target bars' window
 #include "EditorEnvironment.h"
 #include "RetreatBoost.h"
+// Audit X: RefreshEscape feeds the always-on frame window and names the map
+// through the engine export; this program has no engine, so the map name is a
+// fixture constant and the memory walk is not part of the preference checks.
+#include "PerformanceCapture.h"
+#include "DefensePlanTelemetry.h"
+// This fixture extracts UnitOrders methods but not UnitDefense; the real
+// defense decision ring is linked only into the game DLLs.
+int VrvRecentPlanDurations(unsigned long long*, int) { return 0; }
+#include "GeneratedBuildIdentity.h"
+static void LogProcessMemory() {}
+#define GetMissionFilename() "fixture.bzn"
 #include "orders_impl.inc"
 #include "hover_impl.inc"
 struct MenuOperation {const char *kind,*value;};
@@ -863,6 +878,25 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==kTAIL_TAG41,"HNU6 announces the driven service trucks' patients after the complete HNU5 prefix");
+        if(originalTag==kTAIL_TAG41) {
+            // This fixture's drivable state is stubbed empty: HNU6, HNU5 and HNU4 carry the same bytes here.
+            originalTag=kTAIL_TAG40;memcpy(historical.data(),&originalTag,4);
+            bytes=historical;cursor=0;UnitOrders hnu5;
+            Check(hnu5.LoadTail(false)&&cursor==bytes.size(),"an HNU5 save still loads after HNU6");
+        }
+        Check(originalTag==kTAIL_TAG40,"HNU5 announces the driven constructors' demolitions after the complete HNU4 prefix");
+        if(originalTag==kTAIL_TAG40) {
+            originalTag=kTAIL_TAG39;memcpy(historical.data(),&originalTag,4);
+            bytes=historical;cursor=0;UnitOrders hnu4;
+            Check(hnu4.LoadTail(false)&&cursor==bytes.size(),"an HNU4 save still loads after HNU5");
+        }
+        Check(originalTag==kTAIL_TAG39,"HNU4 announces drivable crews, pickups and rig jobs after the complete HNU3 prefix");
+        if(originalTag==kTAIL_TAG39) {
+            bytes.clear();Check(restored.TransferDrivable(false),"measure appended HNU4 drivable state");
+            historical.resize(historical.size()-bytes.size());
+            originalTag=kTAIL_TAG38;memcpy(historical.data(),&originalTag,4);
+        }
         Check(originalTag==kTAIL_TAG38,"HNU3 announces Air Roll rules after the complete HNU1 prefix");
         if(originalTag==kTAIL_TAG38) {
             historical.resize(historical.size()-rollBytes);
@@ -1686,6 +1720,62 @@ int main(int argc,char **argv) {
             menu[VrvPreferences::options[VrvPreferences::BUILD_FACTORY].name]!=9,
             "MPI startup applies local personal POCKET_KEY and LOD without leaking simulation preferences");
         network=false;
+
+        // Pixel-sharp HUD & Menu vs bilinear toggle (Esc > Graphic):
+        // persists to VRV-hudsharp.txt, fires LiveSink immediately in both IA and MPI,
+        // and shows VrvEscapeGraphic directly on Esc > Graphic.
+        {
+            const std::wstring hsPath = vrv::hudsharp::FilePath(vrv::profile::Folder());
+            _wremove(hsPath.c_str());
+            VrvPreferences::HudSharpPrimed() = false;
+            static int liveCalls = 0;
+            static int liveLast = -1;
+            liveCalls = 0; liveLast = -1;
+            vrv::hudsharp::LiveSink() = [](bool on) { ++liveCalls; liveLast = on ? 1 : 0; };
+
+            menu.clear(); activeControls.clear();
+            UnitOrders hsUi;
+            Check(menu[vrv::hudsharp::kVAR] == 1 && liveCalls == 1 && liveLast == 1,
+                  "HUD/MapRadar/Menu pixel-sharp defaults On and notifies live sink on mission start");
+
+            // Esc > Graphic -> VrvEscapeGraphic shown (hosts both LOD and Pixel-sharp switches).
+            menu["options.entered"] = 1;
+            menu["options.page"] = 1;
+            menu["vrv.escape.custom"] = -1;
+            activeControls.insert("|EscapeGraphic");
+            hsUi.RefreshEscape();
+            Check(activeControls.count("|VrvEscapeGraphic") == 1,
+                  "Esc > Graphic shows VrvEscapeGraphic");
+
+            // Toggle OFF (Bilinear) live -> updates LiveSink immediately and persists to VRV-hudsharp.txt.
+            menu[vrv::hudsharp::kVAR] = 0;
+            hsUi.RefreshEscape();
+            Check(liveCalls == 2 && liveLast == 0 &&
+                  vrv::hudsharp::LoadFromFolder(vrv::profile::Folder()).enabled == 0,
+                  "Toggling HUD/MapRadar/Menu filter OFF notifies live sink and writes VRV-hudsharp.txt");
+
+            // Reload in MPI: preserves saved OFF choice and allows live toggle back ON in MPI.
+            network = true;
+            VrvPreferences::HudSharpPrimed() = false;
+            menu.clear(); activeControls.clear();
+            UnitOrders hsMpi;
+            Check(menu[vrv::hudsharp::kVAR] == 0 && liveCalls == 3 && liveLast == 0,
+                  "MPI mission start preserves saved bilinear preference from VRV-hudsharp.txt");
+            menu["options.entered"] = 1;
+            menu["options.page"] = 1;
+            menu["vrv.escape.custom"] = -1;
+            activeControls.insert("|EscapeGraphic");
+            menu[vrv::hudsharp::kVAR] = 1;
+            hsMpi.RefreshEscape();
+            Check(activeControls.count("|VrvEscapeGraphic") == 1 &&
+                  liveCalls == 4 && liveLast == 1 &&
+                  vrv::hudsharp::LoadFromFolder(vrv::profile::Folder()).enabled == 1,
+                  "MPI Esc > Graphic shows VrvEscapeGraphic and persists live toggle back ON");
+
+            vrv::hudsharp::LiveSink() = nullptr;
+            _wremove(hsPath.c_str());
+            network = false;
+        }
     }
     printf("%s: %d executed settings persistence/save checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

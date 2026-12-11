@@ -39,6 +39,13 @@ inline void NativeContextChanged() {++PanelEpoch();RowMask()=0;RowAuthority()=0;
 // the mission publishes the count it is showing; while VRV draws a row of its
 // own there, that row covers the engine's line instead (T-333).
 inline int &SelectionRows(void) { static int rows = 0; return rows; }
+// T-1081: while the build list of a constructor the player drives is up and the
+// engine's own panel is closed, the digits are that list's rows: the mission arms
+// this, the dispatch swallows itemN.trigger and records bit N (0..9) for the
+// world-0 turn. Integers only, like the rest of the callback.
+inline int &RigMenuArmed(void) { static int armed = 0; return armed; }
+inline int &RigMenuKeys(void) { static int keys = 0; return keys; }
+inline int TakeRigMenuKeys(void) { const int keys = RigMenuKeys(); RigMenuKeys() = 0; return keys; }
 inline int KeyBit(int key) { return key == 4 ? KEY4 : key == 5 ? KEY5 : key == 0 ? KEY0 : (key >= 6 && key <= 9) ? (1 << (key - 5)) : 0; }
 inline void PublishRows(int mask, bool authority, int morphRows = 0) {
     RowMask() = mask;

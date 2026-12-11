@@ -310,9 +310,15 @@ function Analyze-LogFile([string]$Path, [System.Collections.Generic.List[object]
     # Track Escape state strictly from explicit Escape / run-code transitions,
     # NEVER inferred from turns=0. Starts 'Unknown' until mission active or
     # explicit state transition is observed.
+    # Also track explicit window/focus transition evidence so transition frames
+    # are separated from steady-state gameplay/escape/background frames.
     $state = 'Unknown'
-    $vrvRegex = '^Frame:\s+(\d+(?:\.\d+)?)\s*ms,\s*(\d+)\s*turn\(s\),\s*the DLL''s own\s+(\d+(?:\.\d+)?)\s*ms in\s+(\d+)\s*call\(s\)\s*\(max\s+(\d+(?:\.\d+)?)\s*ms\),\s*the UI tick\s+(\d+(?:\.\d+)?)\s*ms,\s*world\s+(-?\d+),\s*(\d+)\s*object\(s\)(.*)$'
+    $lastExplicitFocus = $null
+    $pendingWindowTransition = $false
+    $vrvRegex = '^Frame:\s+(\d+(?:\.\d+)?)\s*ms,\s*(-?\d+|unknown|\?)\s*turn\(s\),\s*the DLL''s own\s+(\d+(?:\.\d+)?)\s*ms in\s+(\d+)\s*call\(s\)\s*\(max\s+(\d+(?:\.\d+)?)\s*ms\),\s*the UI tick\s+(\d+(?:\.\d+)?)\s*ms,\s*world\s+(-?\d+),\s*(\d+)\s*object\(s\)(.*)$'
     $nativeRegex = 'Program took\s+(\d+(?:\.\d+)?)\s*ms for\s+([0-9.]+f?)\s+render cycle'
+    $windowTransitionRegex = 'DXGI_STATUS_OCCLUDED|Present\s+occluded|occluded\s+invalidation|WM_ACTIVATE|WM_ACTIVATEAPP|ResizeBuffers|SetFullscreenState|Alt[- ]?Tab|Window\s+transition|focus\s+(?:lost|gained|changed)|fullscreen\s+(?:restore|restoration|enter|leave|transition)'
+    $cpuThreadBucketNames = @('cpu', 'offthr', 'async', 'cputhread')
 
     foreach ($line in $lines) {
         if ($null -eq $line) { continue }
@@ -331,6 +337,23 @@ function Analyze-LogFile([string]$Path, [System.Collections.Generic.List[object]
         }
         if ($line -match 'Killfeed: mounted|Presentation \(killfeed') {
             $Meta.KillfeedLines.Add($line)
+        }
+
+        # Audit XI P1-04: new per-window records carry per-class durations and
+        # counts; legacy 'Perf 10s:' records stay readable (Legacy = $true).
+        if ($line -match '^Perf window: wall ([\d.]+)s \(fg ([\d.]+)s esc ([\d.]+)s bg ([\d.]+)s trans ([\d.]+)s load ([\d.]+)s unknown ([\d.]+)s\), presents fg (\d+) esc (\d+) bg (\d+) trans (\d+) load (\d+) unknown (\d+), fg fps ([\d.]+), p50 ([\d.]+), p95 ([\d.]+), p99 ([\d.]+), p99\.9 ([\d.]+) ms') {
+            $Meta.PerfWindows.Add([ordered]@{
+                Legacy = $false
+                WallS = [double]$Matches[1]
+                FgS = [double]$Matches[2]; EscS = [double]$Matches[3]; BgS = [double]$Matches[4]
+                TransS = [double]$Matches[5]; LoadS = [double]$Matches[6]; UnknownS = [double]$Matches[7]
+                FgPresents = [int]$Matches[8]; EscPresents = [int]$Matches[9]; BgPresents = [int]$Matches[10]
+                TransPresents = [int]$Matches[11]; LoadPresents = [int]$Matches[12]; UnknownPresents = [int]$Matches[13]
+                FgFps = [double]$Matches[14]
+                P50Ms = [double]$Matches[15]; P95Ms = [double]$Matches[16]; P99Ms = [double]$Matches[17]; P999Ms = [double]$Matches[18]
+            })
+        } elseif ($line -match '^Perf 10s: (\d+) present\(s\), ([\d.]+) fps') {
+            $Meta.PerfWindows.Add([ordered]@{ Legacy = $true; FgPresents = [int]$Matches[1]; FgFps = [double]$Matches[2] })
         }
 
         # Map identity
@@ -378,18 +401,22 @@ function Analyze-LogFile([string]$Path, [System.Collections.Generic.List[object]
         if ($state -eq 'Unknown' -and $line -match '^(?:VRV\s+[^:]+:\s*mission DLL active|Mission start timing|Mission route:|Native runtime data:|Native runtime cache:|Public 2\.0\.185 event adapters:\s*active)') {
             $state = 'Gameplay'
         }
+        if ($line -match $windowTransitionRegex) {
+            $pendingWindowTransition = $true
+        }
 
         # VRV Frame record (legacy or current)
         if ($line -match $vrvRegex) {
-            $frameMs  = [double]::Parse($Matches[1], $InvariantCulture)
-            $turns    = [int]$Matches[2]
-            $dllMs    = [double]::Parse($Matches[3], $InvariantCulture)
-            $dllCalls = [int]$Matches[4]
-            $dllMaxMs = [double]::Parse($Matches[5], $InvariantCulture)
-            $uiMs     = [double]::Parse($Matches[6], $InvariantCulture)
-            $world    = [int]$Matches[7]
-            $objects  = [int]$Matches[8]
-            $tail     = $Matches[9]
+            $frameMs   = [double]::Parse($Matches[1], $InvariantCulture)
+            $turnsRaw  = $Matches[2]
+            $dllMs     = [double]::Parse($Matches[3], $InvariantCulture)
+            $dllCalls  = [int]$Matches[4]
+            $dllMaxMs  = [double]::Parse($Matches[5], $InvariantCulture)
+            $uiMs      = [double]::Parse($Matches[6], $InvariantCulture)
+            $world     = [int]$Matches[7]
+            $objects   = [int]$Matches[8]
+            $tail      = $Matches[9]
+            $turns     = if ($turnsRaw -match '^-?\d+$') { [int]$turnsRaw } else { $null }
 
             $objIdxHit = $null; $objIdxBuild = $null; $objIdxInv = $null
             $hasCurrent = $false
@@ -399,31 +426,85 @@ function Analyze-LogFile([string]$Path, [System.Collections.Generic.List[object]
                 $objIdxInv   = [long]$Matches[3]
                 $hasCurrent  = $true
             }
+
+            # Explicit current-frame focus and escape state (preferred over inferred event state).
+            # NEVER silently treat missing focus as foreground!
+            $explicitFocus = $null
+            $focusState = 'Unknown'
+            if ($tail -match '\bfocus=([01])\b') {
+                $explicitFocus = [int]$Matches[1]
+                $focusState = if ($explicitFocus -eq 1) { 'Foreground' } else { 'Background' }
+                $hasCurrent = $true
+            }
+
+            $explicitEsc = $null
+            $effectiveState = $state
+            $stateSource = 'inferred'
+            if ($tail -match '\besc=([01])\b') {
+                $explicitEsc = [int]$Matches[1]
+                $effectiveState = if ($explicitEsc -eq 1) { 'Escape' } else { 'Gameplay' }
+                $stateSource = 'explicit'
+                $hasCurrent = $true
+            }
+
+            $focusFlipped = ($null -ne $explicitFocus -and $null -ne $lastExplicitFocus -and $explicitFocus -ne $lastExplicitFocus)
+            if ($null -ne $explicitFocus) {
+                $lastExplicitFocus = $explicitFocus
+            }
+            $isWindowTransition = $pendingWindowTransition -or $focusFlipped
+            $pendingWindowTransition = $false
+
+            $classification = if ($isWindowTransition) {
+                'WindowTransition'
+            } elseif ($focusState -eq 'Background') {
+                'BackgroundInactive'
+            } elseif ($focusState -eq 'Foreground') {
+                if ($effectiveState -eq 'Escape') { 'ForegroundEscape' }
+                elseif ($effectiveState -eq 'Gameplay') { 'ForegroundGameplay' }
+                else { 'UnknownFocus' }
+            } else {
+                'UnknownFocus'
+            }
+
             $excl = [ordered]@{}
+            $cpuTotals = [ordered]@{}
             if ($tail -match 'excl\(ms\):(.*)$') {
                 $hasCurrent = $true
                 $bucketMatches = [regex]::Matches($Matches[1], '([A-Za-z][A-Za-z0-9_]*)=([0-9]+(?:\.[0-9]+)?)')
                 foreach ($bm in $bucketMatches) {
-                    $excl[$bm.Groups[1].Value] = [double]::Parse($bm.Groups[2].Value, $InvariantCulture)
+                    $bName = $bm.Groups[1].Value
+                    $bVal  = [double]::Parse($bm.Groups[2].Value, $InvariantCulture)
+                    if ($cpuThreadBucketNames -contains $bName.ToLowerInvariant()) {
+                        $cpuTotals[$bName] = $bVal
+                    } else {
+                        $excl[$bName] = $bVal
+                    }
                 }
             }
 
             $Records.Add([ordered]@{
-                Origin      = 'VRV'
-                Schema      = if ($hasCurrent) { 'vrv_current' } else { 'vrv_legacy' }
-                State       = $state
-                FrameMs     = $frameMs
-                Turns       = $turns
-                DllMs       = $dllMs
-                DllCalls    = $dllCalls
-                DllMaxMs    = $dllMaxMs
-                UiMs        = $uiMs
-                World       = $world
-                Objects     = $objects
-                ObjIdxHit   = $objIdxHit
-                ObjIdxBuild = $objIdxBuild
-                ObjIdxInv   = $objIdxInv
-                ExclMs      = $excl
+                Origin           = 'VRV'
+                Schema           = if ($hasCurrent) { 'vrv_current' } else { 'vrv_legacy' }
+                State            = $effectiveState
+                StateSource      = $stateSource
+                Focus            = $focusState
+                ExplicitFocus    = $explicitFocus
+                ExplicitEsc      = $explicitEsc
+                WindowTransition = $isWindowTransition
+                Classification   = $classification
+                FrameMs          = $frameMs
+                Turns            = $turns
+                DllMs            = $dllMs
+                DllCalls         = $dllCalls
+                DllMaxMs         = $dllMaxMs
+                UiMs             = $uiMs
+                World            = $world
+                Objects          = $objects
+                ObjIdxHit        = $objIdxHit
+                ObjIdxBuild      = $objIdxBuild
+                ObjIdxInv        = $objIdxInv
+                ExclMs           = $excl
+                CpuMs            = $cpuTotals
             })
             continue
         }
@@ -431,26 +512,56 @@ function Analyze-LogFile([string]$Path, [System.Collections.Generic.List[object]
         # Native engine slow render cycle warning
         if ($line -match $nativeRegex) {
             $frameMs = [double]::Parse($Matches[1], $InvariantCulture)
+            $isWindowTransition = $pendingWindowTransition
+            $pendingWindowTransition = $false
             $Records.Add([ordered]@{
-                Origin      = 'Native'
-                Schema      = 'native_vidrend'
-                State       = $state
-                FrameMs     = $frameMs
-                Turns       = $null
-                DllMs       = $null
-                DllCalls    = $null
-                DllMaxMs    = $null
-                UiMs        = $null
-                World       = $null
-                Objects     = $null
-                ObjIdxHit   = $null
-                ObjIdxBuild = $null
-                ObjIdxInv   = $null
-                ExclMs      = [ordered]@{}
+                Origin           = 'Native'
+                Schema           = 'native_vidrend'
+                State            = $state
+                StateSource      = 'inferred'
+                Focus            = 'Unknown'
+                ExplicitFocus    = $null
+                ExplicitEsc      = $null
+                WindowTransition = $isWindowTransition
+                Classification   = if ($isWindowTransition) { 'WindowTransition' } else { 'UnknownFocus' }
+                FrameMs          = $frameMs
+                Turns            = $null
+                DllMs            = $null
+                DllCalls         = $null
+                DllMaxMs         = $null
+                UiMs             = $null
+                World            = $null
+                Objects          = $null
+                ObjIdxHit        = $null
+                ObjIdxBuild      = $null
+                ObjIdxInv        = $null
+                ExclMs           = [ordered]@{}
+                CpuMs            = [ordered]@{}
             })
             continue
         }
     }
+}
+
+# Audit XI P1-04: validate the new Perf window records. Structural checks only:
+# the primary metric is the inclusive foreground distribution, so a foreground
+# count with zero present count, non-monotonic percentiles, or a negative wall
+# interval is a malformed record. Legacy 10 s records are accepted read-only.
+function Get-PerfWindowProblems($Records) {
+    $problems = @()
+    foreach ($r in $Records) {
+        if ($r.Legacy) { continue }
+        if ($r.WallS -lt 0) { $problems += 'perf_window_negative_wall' }
+        $total = $r.FgPresents + $r.EscPresents + $r.BgPresents + $r.TransPresents + $r.LoadPresents + $r.UnknownPresents
+        if ($total -le 0) { $problems += 'perf_window_no_presents' }
+        if ($r.FgPresents -le 0 -and $r.FgFps -gt 0) { $problems += 'perf_window_fps_without_foreground_frames' }
+        if ($r.FgPresents -gt 0 -and $r.FgFps -le 0) { $problems += 'perf_window_foreground_frames_without_fps' }
+        if (-not ($r.P50Ms -le $r.P95Ms -and $r.P95Ms -le $r.P99Ms -and $r.P99Ms -le $r.P999Ms)) {
+            $problems += 'perf_window_percentiles_not_monotonic'
+        }
+        if ($r.EscPresents -lt 0 -or $r.BgPresents -lt 0 -or $r.TransPresents -lt 0) { $problems += 'perf_window_negative_count' }
+    }
+    return $problems
 }
 
 function Analyze-Session(
@@ -468,6 +579,8 @@ function Analyze-Session(
         ProvenanceParsed   = [System.Collections.Generic.List[object]]::new()
         CacheLines         = [System.Collections.Generic.List[string]]::new()
         KillfeedLines      = [System.Collections.Generic.List[string]]::new()
+        PerfWindows        = [System.Collections.Generic.List[object]]::new()
+        PerfProblems       = [System.Collections.Generic.List[string]]::new()
         Map                = $null
         Resolution         = $null
         Msaa               = $null
@@ -483,6 +596,7 @@ function Analyze-Session(
     if ($NativeLogPath) {
         Analyze-LogFile -Path $NativeLogPath -Records $records -Meta $meta
     }
+    foreach ($problem in (Get-PerfWindowProblems $meta.PerfWindows)) { $meta.PerfProblems.Add($problem) }
 
     # Optional Measure-VrvMission report JSON enrichment
     if ($ReportPath) {
@@ -522,8 +636,16 @@ function Analyze-Session(
     $gameplayMs = [System.Collections.Generic.List[double]]::new()
     $escapeMs   = [System.Collections.Generic.List[double]]::new()
     $unknownMs  = [System.Collections.Generic.List[double]]::new()
+    $fgGameMs   = [System.Collections.Generic.List[double]]::new()
+    $fgEscMs    = [System.Collections.Generic.List[double]]::new()
+    $bgInactMs  = [System.Collections.Generic.List[double]]::new()
+    $unkFocusMs = [System.Collections.Generic.List[double]]::new()
+    $winTransMs = [System.Collections.Generic.List[double]]::new()
     $zeroTurnMs = [System.Collections.Generic.List[double]]::new()
+    $negTurnMs  = [System.Collections.Generic.List[double]]::new()
+    $unkTurnMs  = [System.Collections.Generic.List[double]]::new()
     $bucketValues = @{}
+    $cpuBucketValues = @{}
 
     $vrvLegacyCount = 0
     $vrvCurrentCount = 0
@@ -542,8 +664,21 @@ function Analyze-Session(
             'Escape'   { $escapeMs.Add($ms) }
             default    { $unknownMs.Add($ms) }
         }
-        if ($null -ne $rec.Turns -and $rec.Turns -eq 0) {
-            $zeroTurnMs.Add($ms)
+        switch ($rec.Classification) {
+            'ForegroundGameplay' { $fgGameMs.Add($ms) }
+            'ForegroundEscape'   { $fgEscMs.Add($ms) }
+            'BackgroundInactive' { $bgInactMs.Add($ms) }
+            'WindowTransition'   { $winTransMs.Add($ms) }
+            default              { $unkFocusMs.Add($ms) }
+        }
+        if ($rec.Origin -eq 'VRV') {
+            if ($null -eq $rec.Turns) {
+                $unkTurnMs.Add($ms)
+            } elseif ($rec.Turns -eq 0) {
+                $zeroTurnMs.Add($ms)
+            } elseif ($rec.Turns -lt 0) {
+                $negTurnMs.Add($ms)
+            }
         }
         foreach ($bk in $rec.ExclMs.Keys) {
             if (-not $bucketValues.ContainsKey($bk)) {
@@ -551,11 +686,21 @@ function Analyze-Session(
             }
             $bucketValues[$bk].Add([double]$rec.ExclMs[$bk])
         }
+        foreach ($ck in $rec.CpuMs.Keys) {
+            if (-not $cpuBucketValues.ContainsKey($ck)) {
+                $cpuBucketValues[$ck] = [System.Collections.Generic.List[double]]::new()
+            }
+            $cpuBucketValues[$ck].Add([double]$rec.CpuMs[$ck])
+        }
     }
 
     $exclSummary = [ordered]@{}
     foreach ($bk in ($bucketValues.Keys | Sort-Object)) {
         $exclSummary[$bk] = Summarize-Durations ($bucketValues[$bk].ToArray())
+    }
+    $cpuSummary = [ordered]@{}
+    foreach ($ck in ($cpuBucketValues.Keys | Sort-Object)) {
+        $cpuSummary[$ck] = Summarize-Durations ($cpuBucketValues[$ck].ToArray())
     }
 
     # Build provenance verification summary
@@ -637,12 +782,24 @@ function Analyze-Session(
                 Escape   = Summarize-Durations ($escapeMs.ToArray())
                 Unknown  = Summarize-Durations ($unknownMs.ToArray())
             }
+            ByClassification      = [ordered]@{
+                ForegroundGameplay = Summarize-Durations ($fgGameMs.ToArray())
+                ForegroundEscape   = Summarize-Durations ($fgEscMs.ToArray())
+                BackgroundInactive = Summarize-Durations ($bgInactMs.ToArray())
+                UnknownFocus       = Summarize-Durations ($unkFocusMs.ToArray())
+                WindowTransition   = Summarize-Durations ($winTransMs.ToArray())
+            }
             ZeroTurn              = Summarize-Durations ($zeroTurnMs.ToArray())
+            NegativeTurn          = Summarize-Durations ($negTurnMs.ToArray())
+            UnknownTurn           = Summarize-Durations ($unkTurnMs.ToArray())
             NativeCatchupCount    = $meta.NativeCatchupCount
             AttributionExclMs     = $exclSummary
+            AttributionCpuMs      = $cpuSummary
             Records               = @($records)
         }
         Csv                   = $csvInfo
+        PerfWindows           = @($meta.PerfWindows)
+        PerfProblems          = @($meta.PerfProblems)
     }
 }
 
@@ -651,6 +808,8 @@ function Evaluate-Acceptance($Cand, $Base, [string]$ExpCandBuild, [string]$ExpBa
 
     if ($Cand.ReportErrors.Count -gt 0) { $blockers.Add("candidate_report_error: $($Cand.ReportErrors -join '; ')") }
     if ($Base.ReportErrors.Count -gt 0) { $blockers.Add("baseline_report_error: $($Base.ReportErrors -join '; ')") }
+    foreach ($p in @($Cand.PerfProblems)) { $blockers.Add("candidate_perf_window_invalid: $p") }
+    foreach ($p in @($Base.PerfProblems)) { $blockers.Add("baseline_perf_window_invalid: $p") }
 
     if (-not $Cand.Csv.Supplied) { $blockers.Add('candidate_csv_missing') }
     elseif (-not $Cand.Csv.Valid) { $blockers.Add("candidate_csv_invalid: $($Cand.Csv.Errors -join '; ')") }
@@ -734,7 +893,11 @@ function Show-Session([string]$Label, $Sess) {
     Write-Output "    Gameplay state: $(Format-DurSummary $sf.ByState.Gameplay)"
     Write-Output "    Escape state:   $(Format-DurSummary $sf.ByState.Escape)"
     Write-Output "    Unknown state:  $(Format-DurSummary $sf.ByState.Unknown)"
+    Write-Output "    Classification: fgGame=$(Format-DurSummary $sf.ByClassification.ForegroundGameplay) | fgEsc=$(Format-DurSummary $sf.ByClassification.ForegroundEscape) | bg=$(Format-DurSummary $sf.ByClassification.BackgroundInactive) | unkFocus=$(Format-DurSummary $sf.ByClassification.UnknownFocus) | winTrans=$(Format-DurSummary $sf.ByClassification.WindowTransition)"
     Write-Output "    Zero-turn rows: $(Format-DurSummary $sf.ZeroTurn)"
+    if ($sf.NegativeTurn.Count -gt 0 -or $sf.UnknownTurn.Count -gt 0) {
+        Write-Output "    Non-standard turns: negative=$(Format-DurSummary $sf.NegativeTurn) unknown=$(Format-DurSummary $sf.UnknownTurn)"
+    }
     if ($sf.NativeCatchupCount -gt 0) {
         Write-Output "    Native multi-turn catch-up warnings: $($sf.NativeCatchupCount)"
     }
@@ -745,9 +908,28 @@ function Show-Session([string]$Label, $Sess) {
         })
         Write-Output "    Attribution excl(ms): $($parts -join ' ')"
     }
+    if ($sf.AttributionCpuMs.Count -gt 0) {
+        $cparts = @($sf.AttributionCpuMs.Keys | ForEach-Object {
+            $b = $sf.AttributionCpuMs[$_]
+            "${_}:med=$($b.MedianMs)ms/max=$($b.MaxMs)ms"
+        })
+        Write-Output "    Attribution CPU thread(ms): $($cparts -join ' ')"
+    }
     foreach ($c in $Sess.CacheLines) { Write-Output "  Cache: $c" }
     foreach ($k in $Sess.KillfeedLines) { Write-Output "  Killfeed: $k" }
 
+    if ($Sess.PerfWindows.Count -gt 0) {
+        $last = $Sess.PerfWindows[$Sess.PerfWindows.Count - 1]
+        if (-not $last.Legacy) {
+            Write-Output ("  Perf windows: {0} record(s); newest wall={1}s fg={2}s fg-fps={3} p99={4}ms counts fg={5} esc={6} bg={7} trans={8} load={9} unknown={10}" -f `
+                $Sess.PerfWindows.Count, $last.WallS, $last.FgS, $last.FgFps, $last.P99Ms, $last.FgPresents, $last.EscPresents, $last.BgPresents, $last.TransPresents, $last.LoadPresents, $last.UnknownPresents)
+        } else {
+            Write-Output ("  Perf windows: {0} record(s) (legacy 10 s form); newest fg-fps={1} presents={2}" -f $Sess.PerfWindows.Count, $last.FgFps, $last.FgPresents)
+        }
+        if ($Sess.PerfProblems.Count -gt 0) {
+            Write-Output ("  Perf window problems: " + ($Sess.PerfProblems -join '; '))
+        }
+    }
     if ($Sess.Csv.Supplied) {
         if ($Sess.Csv.Valid) {
             Write-Output ("  Present CSV ({0} samples, {1}s): FPS={2} p50={3}ms p95={4}ms p99={5}ms max={6}ms present_p95={7}ms >=100ms={8}" -f `
@@ -769,9 +951,10 @@ if ($BaselineLog) {
         -MapOverride $BaselineMap -GraphicsOverride $BaselineGraphics -ScenarioOverride $BaselineScenario
 }
 
-$malformed = ($cand.Csv.Supplied -and -not $cand.Csv.Valid) -or ($cand.ReportErrors.Count -gt 0)
+$perfFatal = @('perf_window_no_presents','perf_window_percentiles_not_monotonic','perf_window_fps_without_foreground_frames','perf_window_foreground_frames_without_fps','perf_window_negative_count','perf_window_negative_wall')
+$malformed = ($cand.Csv.Supplied -and -not $cand.Csv.Valid) -or ($cand.ReportErrors.Count -gt 0) -or (@($cand.PerfProblems | Where-Object { $perfFatal -contains $_ }).Count -gt 0)
 if ($base) {
-    $malformed = $malformed -or ($base.Csv.Supplied -and -not $base.Csv.Valid) -or ($base.ReportErrors.Count -gt 0)
+    $malformed = $malformed -or ($base.Csv.Supplied -and -not $base.Csv.Valid) -or ($base.ReportErrors.Count -gt 0) -or (@($base.PerfProblems | Where-Object { $perfFatal -contains $_ }).Count -gt 0)
 }
 
 $delta = $null

@@ -513,19 +513,35 @@ int CpuTactics::DefenceAt(int Team, const Vector &Where, float Range) const
 
 Handle CpuTactics::NearestHostile(int Team, const Vector &Where, float Range, bool CombatOnly) const
 {
+	// Ranked like the engine's target hook: combat units and gun towers first,
+	// then mobile support (scavengers, constructors, service trucks), then
+	// static economy and buildings. Distance only breaks a tie inside a tier.
 	Handle best = 0;
 	float bestDistance = Range;
+	int bestTier = 3;
 	for(int i = 0; i < m_NumThings; ++i)
 	{
 		const Thing &T = m_Things[i];
 		if(!Hostile(Team, T.team) || !IsAround(T.h))
 			continue;
-		if(!((T.kind == K_COMBAT) || (!CombatOnly && (T.kind == K_ECON) && T.mobile)))
+		int tier;
+		if((T.kind == K_COMBAT) || (T.kind == K_TOWER))
+			tier = 0;
+		else if(CombatOnly)
+			continue;
+		else if((T.kind == K_ECON) && T.mobile)
+			tier = 1;
+		else if((T.kind == K_ECON) || (T.kind == K_BUILDING) || (T.kind == K_POWER) || (T.kind == K_BASE))
+			tier = 2;
+		else
 			continue;
 		const float d = DistanceXZ(T.pos, Where);
-		if(d < bestDistance)
+		if(d >= Range)
+			continue;
+		if((tier < bestTier) || ((tier == bestTier) && (d < bestDistance)))
 		{
 			bestDistance = d;
+			bestTier = tier;
 			best = T.h;
 		}
 	}

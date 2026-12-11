@@ -19,6 +19,7 @@
 #undef far
 #endif
 #include "ExperimentalPrefs.h"
+#include "HudSharpPrefs.h"
 
 // Local preferences are separate from mission state. Loading a save only
 // displays its own settings; only subsequent user edits update this file.
@@ -378,6 +379,8 @@ inline bool StoreMenu(const int *values)
 		}
         const std::string expCmds = vrv::experimental::MenuCommands(vrv::experimental::LoadFromFolder(vrv::profile::Folder()));
 		if(!expCmds.empty()) ok = (fputs(expCmds.c_str(), file) >= 0) && ok;
+		const std::string hsCmd = vrv::hudsharp::MenuCommand(vrv::hudsharp::LoadFromFolder(vrv::profile::Folder()));
+		if(!hsCmd.empty()) ok = (fputs(hsCmd.c_str(), file) >= 0) && ok;
 	}
 	if(fclose(file) != 0) ok = false;
 	if(ok) ok = MoveFileExW(temporary, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
@@ -485,6 +488,36 @@ inline bool PollExperimental(void)
 	int profile[COUNT];
 	Load(profile);
 	return StoreMenu(profile);
+}
+inline vrv::hudsharp::Settings &HudSharpSeen(void)
+{
+	static vrv::hudsharp::Settings seen;
+	return seen;
+}
+inline bool &HudSharpPrimed(void)
+{
+	static bool primed = false;
+	return primed;
+}
+inline void ApplyHudSharp(void)
+{
+	using namespace vrv::hudsharp;
+	const Settings cur = LoadFromFolder(vrv::profile::Folder());
+	IFace_SetInteger(kVAR, cur.enabled ? 1 : 0);
+	HudSharpSeen() = cur;
+	HudSharpPrimed() = true;
+	NotifyLive(cur.enabled != 0);
+}
+inline bool PollHudSharp(void)
+{
+	using namespace vrv::hudsharp;
+	if(!HudSharpPrimed()) { ApplyHudSharp(); return true; }
+	Settings now;
+	now.enabled = IFace_GetInteger(kVAR) != 0 ? 1 : 0;
+	if(now == HudSharpSeen()) return true;
+	HudSharpSeen() = now;
+	NotifyLive(now.enabled != 0);
+	return StoreToFolder(vrv::profile::Folder(), now);
 }
 inline void Capture(int *values, int first, int end)
 {

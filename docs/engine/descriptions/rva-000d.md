@@ -94,7 +94,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd2601` `GetAllGameObjectHandles` — 93 B, 41 instructions; 1 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd265e` `GetCurrentCommandWhere` — 46 B, 18 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0xb37d`, `0x155708`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd268c` `GetLifeSpan` — 58 B, 18 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0xb37d`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd26c6` `TurnsToSeconds` — 34 B, 10 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd26c6` `TurnsToSeconds` — 34 B, 10 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd26e8` `SecondsToTurns` — 35 B, 9 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd270b` `SetInterpolablePosition` — 53 B, 21 instructions; 3 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xb37d`, `0x2b7900`, `0x2b7a40`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2740` `SetInterpolablePosition` — 123 B, 48 instructions; 7 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x3370b0`, `0xb37d`, `0x2b7890` (+3 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -123,33 +123,33 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd2c09` `HasPilot` — 27 B, 12 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2c24` `GetTeamRelationship` — 45 B, 20 instructions; 3 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x1f0eb1`, `0x1f16ab`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2c51` `GetNetworkListCount` — 12 B, 5 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd2c5d` `GetNetworkListItem` — 49 B, 21 instructions; 1 direct / 1 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0x1d6283`. Signal: declaration only. Semantics: unrecovered.
+- `0xd2c5d` `GetNetworkListItem` — 49 B, 21 instructions; 1 direct / 1 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0x1d6283`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2c8e` `SetCurLocalAmmo` — 70 B, 24 instructions; 2 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x134818`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2cd4` `GetMaxLocalAmmo` — 65 B, 24 instructions; 2 direct / 0 indirect calls; 5 conditional jumps, 2 returns; no strings; calls `0x134818`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2d15` `AddLocalAmmo` — 62 B, 23 instructions; 2 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x134818`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2d53` `GetCurLocalAmmo` — 59 B, 23 instructions; 2 direct / 0 indirect calls; 5 conditional jumps, 2 returns; no strings; calls `0x134818`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2d8e` `SetTap` — 85 B, 33 instructions; 1 direct / 2 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2de3` `GetTap` — 83 B, 33 instructions; 1 direct / 2 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd2e36` `SetLabel` — 37 B, 15 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x155596`, `0x156c88`. Signal: declaration only. Semantics: unrecovered.
+- `0xd2e36` `SetLabel` — 37 B, 15 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x155596`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2e5b` `GetLabel` — 57 B, 23 instructions; 1 direct / 1 indirect calls; 2 conditional jumps, 2 returns; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2e94` `IsNotDeadAndPilot2` — 83 B, 31 instructions; 1 direct / 2 indirect calls; 6 conditional jumps, 2 returns; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2ee7` `IsTeamAllied` — 47 B, 21 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2f16` `GetMapTRNFilename` — 72 B, 25 instructions; 0 direct / 3 indirect calls; 1 conditional jump, 1 return; strings `.trn`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2f5e` `GetTeamStratIndividualColor` — 144 B, 46 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd2fee` `SetMaxPower` — 36 B, 14 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x18275c`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd3012` `SetMaxScrap` — 40 B, 17 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd3012` `SetMaxScrap` — 40 B, 17 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd303a` `AddMaxPower` — 40 B, 16 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x18275c`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3062` `AddMaxScrap` — 43 B, 18 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd308d` `GetMaxPower` — 35 B, 16 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd30b0` `GetPower` — 35 B, 16 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd30d3` `SetPower` — 52 B, 23 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd308d` `GetMaxPower` — 35 B, 16 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd30b0` `GetPower` — 35 B, 16 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd30d3` `SetPower` — 52 B, 23 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3107` `AddPower` — 54 B, 24 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 3 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd313d` `SetTeamColors` — 24 B, 8 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3155` `GetTeamColorsAreFFA` — 6 B, 2 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd315b` `SwapTeamStratColors` — 27 B, 9 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd3176` `GetTeamStratColor` — 143 B, 45 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd3176` `GetTeamStratColor` — 143 B, 45 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3205` `GetFFATeamColor` — 182 B, 53 instructions; 0 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd32bb` `SetTeamStratColors` — 166 B, 53 instructions; 0 direct / 0 indirect calls; 9 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd32bb` `SetTeamStratColors` — 166 B, 53 instructions; 0 direct / 0 indirect calls; 9 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3361` `SetFFATeamColors` — 63 B, 25 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd33a0` `AllowRandomTracks` — 13 B, 6 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd33ad` `SetPilotClass` — 54 B, 24 instructions; 2 direct / 1 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xb37d`, `0x15cc6c`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -174,7 +174,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd3baa` `SetRate` — 17 B, 6 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3bbb` `SetPan` — 17 B, 6 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3bcc` `SetVolume` — 20 B, 7 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd3be0` `ResumeAudio` — 25 B, 11 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xf36fa`. Signal: declaration only. Semantics: unrecovered.
+- `0xd3be0` `ResumeAudio` — 25 B, 11 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xf36fa`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3bf9` `PauseAudio` — 27 B, 12 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xf36fa`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3c14` `StopAudio` — 12 B, 5 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd3c20` `IsAudioPlaying` — 37 B, 17 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xf36c4`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -227,7 +227,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd47e3` `GetUserTarget` — 42 B, 16 instructions; 2 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings; calls `0xe868`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd480d` `CountPlayers` — 5 B, 1 instruction; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4812` `BuildEmptyCraftNear` — 183 B, 58 instructions; 8 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xd4b82`, `0xd4c5d`, `0xd5c59` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd48c9` `GetLastAlliedTeam` — 39 B, 15 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings; calls `0xd4965`. Signal: declaration only. Semantics: unrecovered.
+- `0xd48c9` `GetLastAlliedTeam` — 39 B, 15 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings; calls `0xd4965`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd48f0` `GetFirstAlliedTeam` — 39 B, 15 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings; calls `0xd4965`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4917` `CountAllies` — 78 B, 35 instructions; 4 direct / 0 indirect calls; 4 conditional jumps, 2 returns; no strings; calls `0xd48c9`, `0xd48f0`, `0x1d61d7`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4965` `WhichTeamGroup` — 39 B, 14 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
@@ -236,10 +236,10 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd4b47` `DoGameover` — 59 B, 15 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; strings `<<NULL>>`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4b82` `MakeInert` — 219 B, 66 instructions; 4 direct / 7 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xb37d`, `0x155413`, `0x1f0d9d` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4c5d` `SetRandomHeadingAngle` — 268 B, 65 instructions; 5 direct / 3 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xb37d`, `0x72e4c`, `0x11de4d` (+2 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd4d69` `portable_acos` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33725e`. Signal: declaration only. Semantics: unrecovered.
-- `0xd4d81` `portable_asin` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33723d`. Signal: declaration only. Semantics: unrecovered.
-- `0xd4d99` `portable_atan2` — 29 B, 10 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x3372c1`. Signal: declaration only. Semantics: unrecovered.
-- `0xd4db6` `portable_cos` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x3372a0`. Signal: declaration only. Semantics: unrecovered.
+- `0xd4d69` `portable_acos` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33725e`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd4d81` `portable_asin` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33723d`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd4d99` `portable_atan2` — 29 B, 10 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x3372c1`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd4db6` `portable_cos` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x3372a0`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4dce` `portable_sin` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33727f`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4de6` `TranslateString` — 17 B, 6 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; strings `ScriptUtils`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4df7` `SetMPTeamRace` — 21 B, 10 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
@@ -250,13 +250,13 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd4ee4` `NoteGameoverByScore` — 19 B, 7 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0xd5ba4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4ef7` `NoteGameoverByKillLimit` — 19 B, 7 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0xd5ba4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4f0a` `NoteGameoverByTimelimit` — 15 B, 2 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd4f19` `StopSoundEffect` — 18 B, 9 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd4f19` `StopSoundEffect` — 18 B, 9 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4f2b` `FindSoundEffect` — 37 B, 16 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0x1f0eb1`, `0x32dd81`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd4f50` `StartSoundEffect` — 139 B, 48 instructions; 7 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x109ec`, `0x10a16`, `0x72e4c` (+4 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd4fdb` `ClearTeamColor` — 21 B, 8 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd4ff0` `SetTeamColor` — 51 B, 14 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd5023` `DefaultTeamColors` — 27 B, 11 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd503e` `TeamplayTeamColors` — 97 B, 20 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd4fdb` `ClearTeamColor` — 21 B, 8 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd4ff0` `SetTeamColor` — 51 B, 14 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd5023` `DefaultTeamColors` — 27 B, 11 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd503e` `TeamplayTeamColors` — 97 B, 20 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd509f` `ClearTeamColors` — 18 B, 6 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd50b1` `CalcCliffs` — 302 B, 71 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xa0d22`, `0x272581`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd51df` `CalcCliffs` — 336 B, 74 instructions; 3 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x156c88`, `0x272581`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -264,7 +264,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd533e` `FlagScore` — 306 B, 88 instructions; 14 direct / 0 indirect calls; 6 conditional jumps, 1 return; strings `team1.otf`, `team2.otf`; calls `0x156c88`, `0x10844`, `0x10a9e` (+10 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5470` `FlagRecover` — 200 B, 61 instructions; 9 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x156c88`, `0x10844`, `0x72e4c` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5538` `FlagSteal` — 223 B, 65 instructions; 10 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x156c88`, `0x10844`, `0x10a9e` (+6 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd5617` `StopCheats` — 25 B, 6 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd5617` `StopCheats` — 25 B, 6 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5630` `SetColorFade` — 31 B, 12 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2256d5`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd564f` `CountThreats` — 221 B, 72 instructions; 5 direct / 1 indirect calls; 7 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xca1e`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd572c` `IsIdle` — 58 B, 21 instructions; 1 direct / 0 indirect calls; 5 conditional jumps, 2 returns; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -303,7 +303,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd5ba4` `FUN_00eb5ba4` — 20 B, 7 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5bb8` `PrintConsoleMessage` — 12 B, 5 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5bc4` `GetLocalPlayerDPID` — 6 B, 2 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd5bca` `GetLocalPlayerTeamNumber` — 11 B, 2 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd5bca` `GetLocalPlayerTeamNumber` — 11 B, 2 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5bd5` `AddPilotByHandle` — 75 B, 27 instructions; 2 direct / 1 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xa6773`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5c20` `TerrainFindFloor` — 30 B, 11 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xcc6b`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5c3e` `ClearNoScrapFlagByHandle` — 27 B, 9 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -334,15 +334,15 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd5fd6` `GetSpawnpointHandle` — 12 B, 5 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5fe2` `GetSpawnpoint` — 19 B, 8 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x180937`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd5ff5` `GetSafestSpawnpoint` — 19 B, 8 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x1807ca`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd6008` `Write` — 37 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `i_array`. Signal: declaration only. Semantics: unrecovered.
-- `0xd602d` `Write` — 37 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `f_array`. Signal: declaration only. Semantics: unrecovered.
-- `0xd6052` `Write` — 33 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `b_array`. Signal: declaration only. Semantics: unrecovered.
-- `0xd6073` `Write` — 33 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `DLLBytestream`. Signal: declaration only. Semantics: unrecovered.
-- `0xd6094` `Read` — 40 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd60bc` `Read` — 40 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd60e4` `Read` — 33 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd6105` `Read` — 36 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd6129` `ConvertHandles` — 36 B, 18 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x219bd7`. Signal: declaration only. Semantics: unrecovered.
+- `0xd6008` `Write` — 37 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `i_array`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd602d` `Write` — 37 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `f_array`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd6052` `Write` — 33 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `b_array`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd6073` `Write` — 33 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `DLLBytestream`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd6094` `Read` — 40 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd60bc` `Read` — 40 B, 15 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd60e4` `Read` — 33 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd6105` `Read` — 36 B, 13 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd6129` `ConvertHandles` — 36 B, 18 instructions; 1 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x219bd7`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd614d` `StopEarthQuake` — 5 B, 1 instruction; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6152` `UpdateEarthQuake` — 14 B, 5 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6160` `StartEarthQuake` — 14 B, 5 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
@@ -352,11 +352,11 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd617e` `StartCockpitTimerUp` — 55 B, 13 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0x100e1`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd61b5` `StartCockpitTimer` — 24 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0x10008`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd61cd` `IsInfo` — 45 B, 20 instructions; 1 direct / 1 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0x1a58ad`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd61fa` `FreeAiPath` — 18 B, 10 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: declaration only. Semantics: unrecovered.
-- `0xd620c` `FindAiPath` — 44 B, 16 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa325a`. Signal: declaration only. Semantics: unrecovered.
-- `0xd6238` `CameraCancelled` — 120 B, 26 instructions; 0 direct / 1 indirect calls; 6 conditional jumps, 2 returns; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd61fa` `FreeAiPath` — 18 B, 10 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd620c` `FindAiPath` — 44 B, 16 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa325a`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd6238` `CameraCancelled` — 120 B, 26 instructions; 0 direct / 1 indirect calls; 6 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd62b0` `CameraObject` — 198 B, 61 instructions; 5 direct / 1 indirect calls; 6 conditional jumps, 1 return; no strings; calls `0xb37d`, `0xda5a7`, `0xda5fe` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd6376` `PanDone` — 34 B, 9 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: declaration only. Semantics: unrecovered.
+- `0xd6376` `PanDone` — 34 B, 9 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6398` `CameraPathDir` — 111 B, 31 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings; calls `0xa0d22`, `0x11406e`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6407` `CameraPath` — 223 B, 55 instructions; 4 direct / 0 indirect calls; 6 conditional jumps, 1 return; strings `e:\bigboat\bz2\source\fun3d\scriptutils.cpp`, `Mon Apr 29 01:59:47 2019`, `CameraPath callback requested path '%s' which doesn't exist`; calls `0xb37d`, `0xa0d22`, `0x113e6b` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd64e6` `FreeFinish` — 36 B, 11 instructions; 2 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x116c0e`, `0x117541`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -397,7 +397,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd6e23` `GetIn` — 152 B, 50 instructions; 9 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xb37d`, `0x739be` (+4 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6ebb` `Retreat` — 21 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0xd71a1`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6ed0` `Retreat` — 21 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0xd71a1`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd6ee5` `Patrol` — 32 B, 11 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0xd6c46`, `0xd71a1`. Signal: declaration only. Semantics: unrecovered.
+- `0xd6ee5` `Patrol` — 32 B, 11 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings; calls `0xd6c46`, `0xd71a1`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6f05` `Stop` — 59 B, 21 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xb37d`, `0x1553de`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6f40` `Defend2` — 62 B, 21 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xb37d`, `0x1553de`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd6f7e` `Defend` — 59 B, 21 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xb37d`, `0x1553de`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -460,8 +460,8 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xd8aec` `GetRace` — 30 B, 13 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd8b0a` `IsOdf` — 541 B, 165 instructions; 17 direct / 2 indirect calls; 28 conditional jumps, 1 return; strings `%s.odf`; calls `0xd98f8`, `0x134818`, `0xd95b` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd8d27` `FUN_00eb8d27` — 2,705 B, 665 instructions; 0 direct / 1 indirect calls; 140 conditional jumps, 1 return; strings `CLASS_AIR`, `CLASS_ANCHORROCKET`, `CLASS_APC` (+123 more references). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xd97b8` `FUN_00eb97b8` — 240 B, 74 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `CLASS_ID_NONE`, `CLASS_ID_CRAFT`, `CLASS_ID_VEHICLE` (+18 more references). Signal: no documentation signal. Semantics: unrecovered.
-- `0xd98f8` `FUN_00eb98f8` — 21 B, 11 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0xd97b8` `FUN_00eb97b8` — 240 B, 74 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `CLASS_ID_NONE`, `CLASS_ID_CRAFT`, `CLASS_ID_VEHICLE` (+18 more references). Signal: topic or comment cited. Semantics: unrecovered.
+- `0xd98f8` `FUN_00eb98f8` — 21 B, 11 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd990d` `SetGroup` — 51 B, 19 instructions; 3 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xb37d`, `0x156c0e`, `0x1a4dac`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd9940` `GetFirstEmptyGroup` — 125 B, 46 instructions; 1 direct / 0 indirect calls; 6 conditional jumps, 1 return; no strings; calls `0x72e4c`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xd99bd` `GetTeamplayRanges` — 57 B, 20 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
@@ -484,7 +484,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xda5a7` `GetPosition` — 87 B, 26 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0xabb1`, `0xb37d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xda5fe` `GetFront` — 82 B, 25 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 2 returns; no strings; calls `0xb37d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xda650` `CameraReady` — 121 B, 26 instructions; 4 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x117585`, `0x195f80`, `0x19609b` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xda6c9` `CameraFinish` — 58 B, 14 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x1175c4`. Signal: declaration only. Semantics: unrecovered.
+- `0xda6c9` `CameraFinish` — 58 B, 14 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x1175c4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xda703` `ResetCameraPosition` — 5 B, 1 instruction; 0 direct / 0 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xda708` `CalcCRC` — 17 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x32dd81`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xda719` `GetCameraPosition` — 60 B, 19 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
@@ -500,7 +500,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xdaf34` `FUN_00ebaf34` — 96 B, 24 instructions; 4 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x739be`, `0x739f5`, `0xe6bc0` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdb047` `FUN_00ebb047` — 109 B, 37 instructions; 4 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xdb57d`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdb0b4` `FUN_00ebb0b4` — 1,225 B, 304 instructions; 14 direct / 6 indirect calls; 38 conditional jumps, 1 return; no strings; calls `0xabb1`, `0x134818`, `0xb37d` (+9 more). Signal: no documentation signal. Semantics: unrecovered.
-- `0xdb57d` `FUN_00ebb57d` — 124 B, 43 instructions; 0 direct / 3 indirect calls; 9 conditional jumps, 3 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0xdb57d` `FUN_00ebb57d` — 124 B, 43 instructions; 0 direct / 3 indirect calls; 9 conditional jumps, 3 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdb5f9` `FUN_00ebb5f9` — 139 B, 55 instructions; 3 direct / 1 indirect calls; 9 conditional jumps, 1 return; no strings; calls `0xb37d`, `0xdb047`, `0xdb0b4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdb684` `~ExternalContextBase` — 69 B, 23 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xe0c79`, `0xe0cbe`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdb6c9` `FUN_00ebb6c9` — 14 B, 4 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xe0c2a`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -514,7 +514,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xdbe28` `FUN_00ebbe28` — 50 B, 18 instructions; 1 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x156c38`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdbef8` `FUN_00ebbef8` — 109 B, 37 instructions; 4 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xdc331`, `0x156c88`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdbf65` `FUN_00ebbf65` — 972 B, 240 instructions; 12 direct / 5 indirect calls; 28 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xc9d6`, `0x72e4c` (+8 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xdc331` `FUN_00ebc331` — 124 B, 43 instructions; 0 direct / 3 indirect calls; 9 conditional jumps, 3 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0xdc331` `FUN_00ebc331` — 124 B, 43 instructions; 0 direct / 3 indirect calls; 9 conditional jumps, 3 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdc3ad` `FUN_00ebc3ad` — 139 B, 55 instructions; 3 direct / 1 indirect calls; 9 conditional jumps, 1 return; no strings; calls `0xb37d`, `0xdbef8`, `0xdbf65`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdc438` `~ExternalContextBase` — 69 B, 23 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xe0c79`, `0xe0cbe`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdc47d` `FUN_00ebc47d` — 14 B, 4 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xe0c2a`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -538,7 +538,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xdcee4` `FUN_00ebcee4` — 73 B, 24 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xca5dc`, `0xe0cbe`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdcf33` `FUN_00ebcf33` — 61 B, 25 instructions; 3 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x7458d`, `0xca5a1`, `0x32c613`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdcf73` `FUN_00ebcf73` — 184 B, 46 instructions; 5 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0xa5dbd`, `0xe5f77`, `0xe6042` (+2 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xdd02b` `FUN_00ebd02b` — 57 B, 19 instructions; 3 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xe7a15`, `0xe7bab`, `0xe7c2b`. Signal: no documentation signal. Semantics: unrecovered.
+- `0xdd02b` `FUN_00ebd02b` — 57 B, 19 instructions; 3 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xe7a15`, `0xe7bab`, `0xe7c2b`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd064` `FUN_00ebd064` — 345 B, 87 instructions; 5 direct / 3 indirect calls; 14 conditional jumps, 1 return; no strings; calls `0xb37d`, `0xa1bb7`, `0xe5d58` (+2 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd1bd` `FUN_00ebd1bd` — 75 B, 25 instructions; 4 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0xdd064`, `0xdcf73`, `0xdd02b`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd208` `FUN_00ebd208` — 32 B, 11 instructions; 2 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings; calls `0xdcf73`, `0xdd02b`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -554,7 +554,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xdd428` `FUN_00ebd428` — 53 B, 23 instructions; 3 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x7458d`, `0xdd414`, `0x32c613`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd45d` `FUN_00ebd45d` — 775 B, 183 instructions; 12 direct / 3 indirect calls; 16 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xca1e`, `0x72e4c` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd764` `FUN_00ebd764` — 23 B, 8 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa14d2`, `0x15699b`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xdd786` `FUN_00ebd786` — 14 B, 4 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa16aa`. Signal: no documentation signal. Semantics: unrecovered.
+- `0xdd786` `FUN_00ebd786` — 14 B, 4 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa16aa`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd79a` `FUN_00ebd79a` — 45 B, 21 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xdd786`, `0x32c613`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdd7c7` `FUN_00ebd7c7` — 669 B, 164 instructions; 8 direct / 0 indirect calls; 8 conditional jumps, 1 return; no strings; calls `0xabb1`, `0x156c88`, `0xe5634` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xdda64` `FUN_00ebda64` — 67 B, 17 instructions; 4 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x739be`, `0x739f5`, `0xc384c` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -573,7 +573,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xde3bd` `FUN_00ebe3bd` — 888 B, 218 instructions; 24 direct / 3 indirect calls; 3 conditional jumps, 1 return; strings `cargo(%s)`; calls `0xde77`, `0x1a0030`, `0xe692` (+3 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xde735` `FUN_00ebe735` — 184 B, 71 instructions; 3 direct / 8 indirect calls; 0 conditional jumps, 1 return; strings `where`, `whoHandle`, `curState` (+5 more references); calls `0xbee3`, `0xa15a2`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xde7ed` `FUN_00ebe7ed` — 40 B, 14 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xb37d`, `0x219bd7`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xde815` `FUN_00ebe815` — 182 B, 67 instructions; 1 direct / 8 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa15de`. Signal: no documentation signal. Semantics: unrecovered.
+- `0xde815` `FUN_00ebe815` — 182 B, 67 instructions; 1 direct / 8 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa15de`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xde8cb` `FUN_00ebe8cb` — 47 B, 17 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa14d2`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xde8fa` `~ExternalContextBase` — 69 B, 23 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa163f`, `0xde063`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xde93f` `FUN_00ebe93f` — 62 B, 25 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xa16aa`. Signal: topic or comment cited. Semantics: unrecovered.

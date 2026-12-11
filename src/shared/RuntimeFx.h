@@ -152,6 +152,46 @@ inline int ProjectConstructorBuildItems(const std::map<std::string,std::string>&
     }
     return count;
 }
+// T-1081: the engine classes a player could never sit in (constructors, APC,
+// artillery such as the Archer, bombers, service trucks) become drivable.
+// Their class defaults switch off "Pick Me Up" (canRescue = false); this lets
+// the command panel offer it and keeps a mod from barring players (AIOnly).
+// Constructors and service trucks get a crew (needPilot = true, T-1082, the
+// owner's call): their class default is unmanned, so a player stepping out
+// left nobody and a sniped one had no pilot to lose. The pilot cost a factory
+// charges is its own ODF value (class+0x66c), not tied to needPilot.
+// Computer variants (a name with "cpu") are left alone; every peer projects
+// the same installed ODFs, so a network game sees one rule.
+inline bool DrivableRoot(const std::string& root) {
+    return root=="constructionrig" || root=="constructionrigt" || root=="apc" || root=="bomber" ||
+        root=="artillery" || root=="service" || root=="serviceh";
+}
+inline int ProjectDrivable(const std::map<std::string,std::string>& originals,
+    std::map<std::string,std::string>& projected,const std::function<std::string(const std::string&)>& read={}) {
+    auto sources=originals;
+    CompleteAiOriginals(sources,read?read:[](const std::string&){return std::string();});
+    std::map<std::string,Ini> parsed;
+    for(const auto& file:sources)
+        if(file.first.size()>4 && Lower(file.first.substr(file.first.size()-4))==".odf")
+            parsed[Lower(file.first.substr(0,file.first.size()-4))]=ParseIni(file.second);
+    int count=0;
+    for(const auto& file:sources) {
+        if(file.first.size()<=4 || Lower(file.first.substr(file.first.size()-4))!=".odf")continue;
+        const auto name=Lower(file.first.substr(0,file.first.size()-4));
+        if(name.empty() || name.find("cpu")!=std::string::npos)continue;
+        const auto root=RootClass(parsed,name);
+        if(!DrivableRoot(root))continue;
+        const auto previous=projected.find(file.first);
+        auto lines=Lines(previous==projected.end()?file.second:previous->second);
+        Set(lines,"CraftClass","canRescue","true");
+        Set(lines,"CraftClass","AIOnly","false");
+        if(root=="constructionrig" || root=="constructionrigt" || root=="service" || root=="serviceh")
+            Set(lines,"GameObjectClass","needPilot","true");
+        projected[file.first]=Join(lines);
+        ++count;
+    }
+    return count;
+}
 // Only dormant, trigger-operated mines get ten minutes. A WeaponMine shoots
 // repeatedly and a Flare applies its effect continuously: retain their native
 // balance timers (including inherited variants). A grenade's fuse is separate.

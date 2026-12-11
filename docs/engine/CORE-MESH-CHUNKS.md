@@ -11,7 +11,7 @@ Every reader is decoded in full and hashed. The page records the limits their ow
 the strides and slot bases the instructions use, the two global axis bytes they test, and the argument
 each passes to the triangle reader. The stream objects and helper bodies stay uncontracted.
 
-Core module after this page: `304/321` bound procedures cited, 17 still uncited.
+Core module after this page: `305/321` bound procedures cited, 16 still uncited.
 
 ## Contracts
 
@@ -98,7 +98,7 @@ Direct call edges:
 | `0x2e9d48` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
 | `0x2e9d5b` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
 | `0x2e9d65` | `0x527a6` | FUN_00e327a6 | [T-167-0x527a6-FUN_00e327a6.md](T-167-0x527a6-FUN_00e327a6.md) |
-| `0x2e9d8d` | `0x33823b` | FUN_0111823b | — |
+| `0x2e9d8d` | `0x33823b` | FUN_0111823b | [T-510-0x33823b-FUN_0111823b.md](T-510-0x33823b-FUN_0111823b.md) |
 | `0x2e9db3` | `0x2ea0df` | FUN_010ca0df | — |
 | `0x2e9dc1` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 | `0x2e9dd9` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |

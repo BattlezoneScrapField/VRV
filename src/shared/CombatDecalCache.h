@@ -35,7 +35,13 @@ class StaticDecalCache {
             auto& q=NextSlot();q.corners[0]=a;q.corners[1]=b;q.corners[2]=c;q.corners[3]=d;
             std::memcpy(q.uv,uv,sizeof(q.uv));textured=true;
         }
-        template<class Sink> void Emit(Sink& sink,const float* color)const {
+        template<class Sink>
+        auto EmitImpl(Sink& sink,const float* color,int)const -> decltype(sink.AppendCachedQuads(single_,static_cast<const StaticDecalCache::Quad*>(nullptr),count,textured,color),void()) {
+            if(count==0)return;
+            sink.AppendCachedQuads(single_,extra_?extra_->data():nullptr,count,textured,color);
+        }
+        template<class Sink>
+        void EmitImpl(Sink& sink,const float* color,long)const {
             if(count==0)return;
             if(textured)sink.QuadUV(single_.corners[0],single_.corners[1],single_.corners[2],single_.corners[3],color,single_.uv);
             else sink.Quad(single_.corners[0],single_.corners[1],single_.corners[2],single_.corners[3],color);
@@ -47,8 +53,30 @@ class StaticDecalCache {
                 }
             }
         }
+        template<class Sink> void Emit(Sink& sink,const float* color)const {
+            EmitImpl(sink,color,0);
+        }
     };
-    struct Entry {Mark key;Geometry geometry;int id=-1,older=-1,newer=-1,variant=0;float radius=0;std::uint64_t frame=0;};
+    // Compact geometry-identity key (64 bytes vs full ~192-byte Mark) for better
+    // L2 cache residency and faster identity checks on cache hits (P1-A05/A06).
+    struct GeomKey {
+        Point point{},normal{};
+        float radius=0;
+        unsigned seed=0;
+        unsigned char decal=0;
+        bool grid=false;
+        signed char lift[25]={};
+        void Assign(const Mark& m) {
+            point=m.point;normal=m.normal;radius=m.radius;seed=m.seed;decal=m.decal;grid=m.grid;
+            if(grid)std::memcpy(lift,m.lift,sizeof(lift));
+        }
+        bool Matches(const Mark& b)const {
+            return seed==b.seed && decal==b.decal && grid==b.grid &&
+                !std::memcmp(&point,&b.point,sizeof(Point)) && !std::memcmp(&normal,&b.normal,sizeof(Point)) &&
+                !std::memcmp(&radius,&b.radius,sizeof(float)) && (!grid || !std::memcmp(lift,b.lift,sizeof(lift)));
+        }
+    };
+    struct Entry {GeomKey key;Geometry geometry;int id=-1,older=-1,newer=-1,variant=0;float radius=0;std::uint64_t frame=0;};
     struct Bucket {int id=-1,index=-1;};
     std::vector<Entry> entries_;
     std::vector<Bucket> buckets_;
@@ -96,11 +124,6 @@ class StaticDecalCache {
         }
         buckets_[pos]=Bucket{-1,-1};
     }
-    static bool Same(const Mark& a,const Mark& b) {
-        return a.seed==b.seed && a.decal==b.decal && a.grid==b.grid &&
-            !std::memcmp(&a.point,&b.point,sizeof(Point)) && !std::memcmp(&a.normal,&b.normal,sizeof(Point)) &&
-            !std::memcmp(&a.radius,&b.radius,sizeof(float)) && (!a.grid || !std::memcmp(a.lift,b.lift,sizeof(a.lift)));
-    }
     void Detach(int i) {
         auto& e=entries_[i];
         if(e.older>=0)entries_[e.older].newer=e.newer;else oldest_=e.newer;
@@ -141,7 +164,7 @@ public:
         if(mark.parent || id<0){Build(mark,color,sink,variant,radius);return;}
         int index=Lookup(id);bool rebuild=true;
         if(index>=0) {
-            rebuild=!Same(entries_[index].key,mark) ||
+            rebuild=!entries_[index].key.Matches(mark) ||
                 entries_[index].variant!=variant || entries_[index].radius!=radius;
             if(!rebuild)++hits;
         } else {
@@ -161,7 +184,7 @@ public:
         }
         auto& e=entries_[index];
         if(rebuild) {
-            ++builds;e.key=mark;e.variant=variant;e.radius=radius;e.geometry.count=0;
+            ++builds;e.key.Assign(mark);e.variant=variant;e.radius=radius;e.geometry.count=0;
             const bool hadExtra=e.geometry.extra_!=nullptr;
             const float white[4]={1,1,1,1};
             Build(mark,white,e.geometry,variant,radius);

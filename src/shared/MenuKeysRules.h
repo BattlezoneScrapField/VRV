@@ -170,7 +170,9 @@ inline bool HudWindow(const char *window)
 	static const char *const kHUD[] = {
 		"BasePanel", "InfoPanel", "ActionPanel", "CommandPanel", "RequirePopup", "FactoryPanel",
 		"GroupPanel", "ObjectiveDisplay", "InfoDisplay", "ScrapGauge", "StatsPanel",
-		"WaitingForNewClient", "WaitingForResync", "TeamPanel", "WeaponPanel", "StatusPanel", "StatusIcon"
+		"WaitingForNewClient", "WaitingForResync", "TeamPanel", "WeaponPanel", "StatusPanel", "StatusIcon",
+		// T-1081: a driven constructor's build list; its digits go through the rig hook.
+		"VrvRigBuild"
 	};
 	for(const char *hud : kHUD) if(NameIs(window, hud)) return true;
 	return false;

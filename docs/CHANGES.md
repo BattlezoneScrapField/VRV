@@ -1,5 +1,240 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## 0.5.1 — drivable support craft (T-1081, T-1082, T-1083)
+
+- **ODF projection** (`src/shared/RuntimeFx.h` `ProjectDrivable`, called from
+  `WorkshopBootstrap.cpp`): every non-CPU ODF whose root class is a
+  construction rig, APC, bomber, artillery or service truck gets
+  `[CraftClass] canRescue = true` and `AIOnly = false`; construction rigs and
+  service trucks also get `[GameObjectClass] needPilot = true` (T-1082).
+- **`src/shared/DrivableCraft.h`** (new): world-0 state for
+  - VRV Pick Me Up (`StartPickup`, `UpdatePickups`, `Board`): the craft drives
+    to the player's pilot; within 14 m across and 8 m up the pilot takes the
+    seat (`SetPilotClass`, `SetAsUser`, `RemoveObject`). A native Pick Me Up
+    that arrives without boarding ends the same way (`CompleteNativeRescue`).
+    A native Pick Me Up of an APC, bomber or Archer within 60 m becomes a VRV
+    one (`AdoptFlyerRescue`: Go To replaces CMD_RESCUE before the engine's crew
+    bails out in the air); within 25 m a crewed flyer gets
+    `SetCommand(CMD_DEPLOY, 1)` (a bare `Deploy` loses to the priority-1 Go
+    To) and an empty one `Deploy`; the Go To is not refreshed for 2 s after
+    that; a landed flyer boards from 32 m. Liveness of craft is `Intact` (`IsAlive2` is false for an empty
+    craft that needs a pilot).
+  - Rig builds from the seat (`Offers`, `FindSite`, `Start`, `UpdateJobs`):
+    a ConstructionRig builds through the engine (`EngineRigBuild.h`
+    `rigbuild::Begin`: `SetBuildClass` 0x13a75f, `SetBuildMatrix` 0x13aad8,
+    `StartBuild` 0x13aab6, all RVAs signature-checked), so the engine pays,
+    draws its own construction and places the building. `SetBuildMatrix`
+    snaps the site X/Z to the terrain grid (0x270a63), so `Begin` accepts a
+    site within `kSNAP_RANGE` 16 m and keeps the engine's posit (+0x990) as
+    the job site. Leaving the site or undeploying calls `CancelBuild`
+    0x13a9b9, which refunds only `class+0x668` (ODF scrapReturn, without the key
+    scrapValue `class+0x664`; T-1083 CRC check of the key hashes); VRV adds the
+    rest of the price, and a refused or misplaced `Begin` returns everything
+    the team lost. Other rigs:
+    scrap paid at start; the building is placed after its `buildTime`; the
+    rig leaving the site, undeploying or dying refunds.
+  - Repairs (`OrderRepair`, `BeginRepair`, `UpdateRepairs`, `RepairCost`,
+    `PickRepairTarget`): cost `round(scrapCost * lack / maxHealth)`, at least
+    1; health returns at `ceil(maxHealth / max(8, buildTime))` per second,
+    computed from whole seconds since the start. Leaving 55 m, a new order or
+    the player boarding stops the job and refunds the unrepaired share. The
+    rig plays its `cons` animation. `rigbuild::Show` puts the engine's
+    construction effect of the target's class over it unpaid (`SetBuildMatrix`
+    + `StartBuild`), `Hold` keeps its clock at `share * (buildTime - 3 s)` so it
+    never finishes, `Hide` cancels it; `SweepShows` drops an orphan once after
+    a load.
+  - Empty-craft landing (`StartLanding`, `UpdateLandings`): an APC, bomber
+    or Artillery its player left, or any empty one found high every 2 s, is
+    `Deploy`ed (their landed state in VSR), up to 3 tries, never while
+    deployed or deploying, followed until 12 m when deployed, 30 s limit.
+  - Driven service truck (T-1083, `TermsOf`, `ServiceNeed`,
+    `UpdateDrivenService`): the engine's `ServiceProcess` does not run under a
+    player, so for a team whose player drives a service truck VRV picks, once
+    a second while it has none, the friendly patient within ODF
+    `[ServiceTruck] supplyRange` (buildings +12 m) lacking the largest hull
+    share (ammo counts half; `serviceCraft`/`serviceBuildings`/
+    `servicePilots`/`serviceSTs`/`serviceAllies`), and each turn adds
+    `(r*(k+1))/tps - (r*k)/tps` hull and ammo (r = `supplyRate`, else
+    `healthRate`/`ammoRate`; k = turn mod tps) until it is full or 6 m past
+    the range. Terms are cached per ODF.
+  - `TransferState`/`ConvertAll`/`Reset` for the HNU4/HNU5 save tail; HNU6
+    (`kTAIL_TAG41`, T-1083) adds each team's truck, patient, next scan and
+    totals after the demolitions.
+- **`UnitOrders::PoseBuilders`** poses the rig's `cons` animation every turn
+  of a build or repair (`SetAnimation` + `SetAnimationFrame`, about 15 frames
+  a second): the walker controller turns back to idle within a second
+  otherwise. (A VRV-drawn beam, `BuildBeam.h`, was dropped in T-1082 for the
+  engine's own effect.)
+- **`src/shared/UnitOrders.cpp`**: VRV order stream tags 11 (rig build), 12
+  (Pick Me Up), 13 (repair), validated against sender team and the player's
+  own craft; command rows 8 Pick Me Up (constructors on the root page,
+  service trucks) and 7 Repair (AI constructor); `UpdateRigMenu` (Deploy/C
+  opens the list, digits build while deployed, F repairs); race voice line
+  `ivcons07.wav` / `fvcons06.wav` when a repair begins.
+- **`mod/Data/Config/Escape/vrv_rigbuild.cfg`**: build list overlay with the
+  F Repair row; `tools/New-KeyBindings.ps1`: row 7 Repair.
+- **`src/shared/UnitDefense.cpp`** `RetrySecure`: a refused retry waits 30 s
+  (was 10 s); at most one retry attempt per turn.
+- **`src/shared/EngineThirdPerson.h`** `UprightEye`, called first in
+  `CommitCockpit`: when the cockpit pose of the player's craft has both up and
+  front against the rendered hull (dot < −0.1), up and front are negated
+  (a 180° turn about the right axis). The Archer's `hp_eyepoint` sits under
+  two −90° X turns (`hp_dummyroot_1`, `turret_y_1`) and faces backward and
+  upside down in the folded pose. View only: `obj+0x728` and gameplay are
+  untouched.
+
+## 0.5.0 — Recursive Audit X
+
+- **Planning snapshot cache and decision telemetry** (`src/shared/UnitDefense.cpp`,
+  `src/shared/UnitDefense.h`, `src/shared/UnitOrders.cpp`).
+  - `PlanFloor`, `PlanFlat`, `PlanTravelGet/Put`, `PlanViewGet/Put`,
+    `PlanInsideGet/Put`, `PlanLegGetEx/PutEx` are exact memoizations keyed by
+    the IEEE-754 bits of every input coordinate. Tables are fixed-size and
+    direct-mapped: `floor[8192]` (16 B), `flat[4096]`, `travel[1024]`,
+    `view[1024]`, `inside[4096]`, `leg[1024]`; no allocation on the query path.
+  - A `DefensePlanScope` opens a batch: the outer scope bumps the epoch,
+    invalidating every slot lazily; nested scopes share it. Scopes are declared
+    by `UnitDefense::Execute`, `PlaceBaseTurret`, `StartSecureTurrets`,
+    `StartSecureUnits`, `RetrySecure`, `UnitOrders::StartDefendOrder` and
+    `UnitOrders::StartSecureOrder`.
+  - `DefenseAreaData` is built once per batch and shared by transient
+    `DefenseArea()` objects; `InsideCached` reuses exact point results inside
+    `LegInside`. `Init()` and `LoadTail()` call `PlanInvalidate()`.
+  - `SecurePoolSafe` counts the threat checks it performs. `PlaceBaseTurret`
+    evaluates the cheap exact filters (map bounds, enemy-base clearance,
+    obstacle/spacing) before flatness and travel sampling; all filters are
+    AND-ed, so the accepted set, order, scores, chosen post and issued commands
+    are unchanged.
+  - `PlanDecision` logs a bounded line for a top-level decision of 20 ms or
+    more and a periodic median/P95/max line; nested decisions are included in
+    the parent's deltas and never double counted.
+  - The production source builds with `VRV_DEFENSE_NO_PLAN_CACHE` for
+    `Test-Defense.ps1 -NoPlanCache`, which proves ordered-decision parity and
+    measures the query reduction on identical fixtures.
+- **Continuous 10 s flight recorder** (`src/shared/PerformanceCapture.h`,
+  `src/shared/UnitOrders.cpp`).
+  - `vrv::performance::FrameWindow` holds a 192-bin frame-interval histogram:
+    0.5 ms bins under 32 ms, 2 ms under 128 ms, 8 ms under 384 ms, 32 ms under
+    1408 ms, 128 ms under 3456 ms. The render thread `Record`s a successful
+    Present interval with relaxed atomics; nothing allocates or blocks.
+  - `FrameWindow::Take` exchanges the window and derives P50/P95/P99/P99.9
+    (upper bin edge), average FPS from the sum of intervals, and 1%/0.1% lows
+    as `1e6 / p99` and `1e6 / p99.9`.
+  - Foreground gating is set by the mission UI tick
+    (`focus && !escape && GetCurWorld() == 0`); background presents are counted
+    as `bg`, and frames of 500 ms or more as `long`, and neither enters the
+    histogram. The same tick logs turn count/TPS, focus, Escape, world, map file
+    and `VRV_BUILD_ID_STR`. A second line averages the exclusive attribution
+    buckets (`dll`, `msn`, `nav`, `rig`, `prep`, `hook`, `vfs`, `presWait`,
+    `unattr`) and the per-turn DLL cost for the same window.
+  - The 10 s/60 s report timers and the frame window reset on `WatchEpoch`
+    change (mission transition) and on `PresentTrace::ResetTelemetry`.
+- **Process memory telemetry** (`src/shared/UnitOrders.cpp`). Every 60 s:
+  `NtQueryInformationProcess(ProcessVmCounters)` working set, private bytes,
+  virtual size/peak, pagefile and page faults, plus the largest `MEM_FREE`
+  region from a `VirtualQuery` walk (once a minute, not on a frame path).
+- **Settings panel stage timings** (`src/shared/GamePrefsHost.cpp`).
+  `Make` logs swatches CFG, radar preview, stream switch and native exec
+  separately when the build exceeds 20 ms; `ShowScaled` logs make/page
+  vars/children/values/pick for a page switch; `Remake` logs its two halves;
+  `MakeRadarPreview` logs render, write, mount and release. `NowUs()` uses
+  `steady_clock`; no behaviour changed.
+- **Version** `0.5.0` in `VERSION` (canonical, consumed by `build.cmd` and
+  `New-BuildIdentity.ps1`), changelog, performance record, release notes and
+  Workshop description.
+
+- **Frame guard on the Killfeed kill path** (`src/shared/KillfeedHost.cpp`,
+  `tools/tests/KillfeedHostTests.cpp`). `OnKill` called `DrawKind`
+  unconditionally, so the first kill of a kind with no icon file read the mesh
+  and rasterized the picture (15–172 ms) even while `vrv::perf::Slow()` was
+  armed — contradicting the guard's documented contract ("a generated Killfeed
+  icon" waits for the frames). With the guard armed the kill now calls
+  `MeetKind` for the victim and killer (the same bounded queue as `AddObject`)
+  and leaves the generic building/craft glyph; `Prepare` draws the picture on
+  the first idle UI tick after recovery and the next rebuild carries it. No
+  change on healthy frames. `KillfeedHostTests` gains 5 checks: no mesh read,
+  no icon entry and no mount on the lost frame; the picture once after
+  recovery; the rebuilt feed contains `vrv_kfm_ibpgen00.dds`; the guard is
+  released.
+
+- **AI combat target ranking** (`src/shared/TurretPriority.h`,
+  `src/shared/EngineTurretTarget.h`, `src/shared/ObjectScan.h`,
+  `src/shared/AiDispatch.cpp`, `src/shared/UnitOrders.cpp`,
+  `src/shared/CpuTactics.cpp`, `src/shared/UnitDefense.cpp`,
+  `src/shared/WorldObjectIndex.h`).
+  - `Tier` is now `Combat(0) > Service(1) > Building(2) > Pilot(3)`.
+    `ClassifyTarget` keeps gun towers/spires, weapon mines and torpedoes in
+    Combat, moves scavengers, constructors, service trucks, tugs, empty craft
+    and deployables into Service, puts static structures into Building, and
+    keeps pilots last. `ClassifyClassLabel` applies the same taxonomy to DLL
+    `Get_GOClass` strings.
+  - The native combat/turret hook (`EngineTurretTarget.h`) uses the new order
+    for every engine scan it owns: the eight `FindNearestEnemy` sites, the Gech
+    cone scan, the AssaultTank candidate list, the SAV pilot hunter, all
+    retaliation substitutions and all locked-target preemptions.
+  - `PriorityEnemyNear()` (`ObjectScan.h`) ranks hostile craft, persons and
+    buildings by tier, then XZ distance, with a synchronized tie-break
+    (team, place, class, shared object sequence) so MPI peers choose the same
+    target. It reuses the per-turn `CraftOrPerson` spatial lane and a new
+    `SpatialClass::Building` lane, so repeated picks do not rescan the world.
+  - The ranked pick replaces nearest-any in the CPU commander and lieutenants,
+    idle fighters (`ReactIdle`), guarded escorts (`WatchGuarded`), hunters
+    (`HuntLook`, `Hunt`), Attack-Move and reactive Go To auto-target
+    (`UnitOrders`), carrier waves (`Carriers`), raid threat response
+    (`CpuTactics::NearestHostile`) and `UnitDefense::StationFire` (soft craft
+    no longer compete in the combat tier; a building outranks a pilot).
+  - `UnitDefense` stores the per-entry tier in a runtime-only parallel array,
+    so the serialized `Soft` record keeps its byte shape and old saves load.
+  - Tests: `SessionFixesTests` covers the 4-tier classifier and ordering,
+    `ObjectScanTests` proves combat > service > building > pilot selection and
+    the pilot opt-in; the declared 148-script tactical suite passes.
+
+- **Busy-base turret fire pressure snapshot** (`src/shared/UnitDefense.cpp`,
+  `tools/tests/DefenseTests.cpp`).
+  - `StationFire` scored every candidate with "how many friendly turrets
+    already fight it", and recomputed that count by rescanning all turrets
+    inside the per-candidate loop: O(turrets × candidates × turrets) native
+    reads per turret per turn.
+  - The same counts are now collected once per call into a 2,048-slot
+    open-addressed table (full-handle key, direct increment). No turret's
+    `fight` changes between the snapshot and the candidate loop, so every score
+    is bit-identical. If the table ever fills (more distinct concurrent turret
+    targets than a base can hold), the code falls back to the exact
+    per-candidate scan.
+  - `DefenseTests` counts `IsAlive2` reads over 48 in-range candidates and 48
+    other turrets: **2,352 on the previous source versus 143 now**, with the
+    chosen target unchanged. Neither the fixture nor the production path adds
+    an allocation; `Test-Defense` passes 1,663 checks in Debug and Release and
+    `Test-DefenseDiff` still matches all 1,703 ordered native commands.
+
+- **Defense safety snapshot** (`src/shared/UnitDefense.cpp`,
+  `src/shared/UnitDefense.h`, `tools/tests/DefenseTests.cpp`).
+  - The owner's 30 FPS scene log (`VRV-20261211-020557-804`, quarry.bzn,
+    build `0.5.0+native...095351Z`) records `Defense plan: RetrySecure` at
+    30.2-49.1 ms (p95 30.2-41.8 ms) with 80-93k threat checks per decision,
+    matching the `turn max 42-53 ms` and the FPS dips to 18.6. The sustained
+    ~30 FPS average is engine time: the UI-watch attributes only ~2 ms of the
+    31.5-36.1 ms frame to VRV.
+  - `SecurePoolSafe` replayed every pool candidate against every foe and gun,
+    reading `IsAround`, `IsAlive2`, `IsBuilding`, `IsPowered`, `IsTeamAllied`,
+    the base slots and `WeaponReach` for each pair. `Scan()` now publishes a
+    per-turn snapshot: each foe/gun's building and power flags, each weapon
+    reach, all 15 teams' recycler/factory handles, positions and armed keep-out
+    radii, and the 15x15 alliance matrix.
+  - `SecurePoolSafe`, `EnemyNear`, `PathDangerous` and `NearEnemyBase` read the
+    snapshot while `m_ThreatSnapTurn == m_Turn` and fall back to the old live
+    queries otherwise (test fixtures and direct calls). Handle liveness is
+    deferred: a threat or base is checked with `IsAround`/`IsAlive2` only when
+    it would otherwise veto the leg, so a dead entry never changes the result.
+    `WeaponReach` returns its per-turn cache before opening the reach timer.
+  - The snapshot is runtime only and never serialized; `Init()` and a load
+    clear it (`m_ThreatSnapTurn = -1`), and `Soft` keeps its save record shape.
+  - `DefenseTests` proves the reuse: 50 `SecurePoolSafe` replays with 24
+    hostile craft add at most 4 native eligibility reads (bound check), and
+    `Test-DefenseDiff` still matches all 1,703 ordered native commands
+    (identical handles, order and IEEE float coordinates). `Test-Defense`
+    passes 1,664 checks in Debug and Release.
+
 ## 0.4.9b
 
 - **Pixel-sharp NO-AA HUD, MapRadar & UI fonts** (2026-12-06).

@@ -59,7 +59,7 @@ Direct call edges:
 | `0x1b76ef` | `0x2be180` | FUN_0109e180 | [T-210-0x2be180-FUN_0109e180.md](T-210-0x2be180-FUN_0109e180.md) |
 | `0x1b772f` | `0x2be0b0` | FUN_0109e0b0 | [T-210-0x2be0b0-FUN_0109e0b0.md](T-210-0x2be0b0-FUN_0109e0b0.md) |
 | `0x1b7740` | `0x2be5b0` | FUN_0109e5b0 | — |
-| `0x1b774b` | `0xfb8bf` | FUN_00edb8bf | — |
+| `0x1b774b` | `0xfb8bf` | FUN_00edb8bf | [T-520-0xfb8bf-FUN_00edb8bf.md](T-520-0xfb8bf-FUN_00edb8bf.md) |
 | `0x1b7761` | `0x2b5f70` | FUN_01095f70 | [T-183-0x2b5f70-FUN_01095f70.md](T-183-0x2b5f70-FUN_01095f70.md) |
 | `0x1b7775` | `0x2b5da0` | FUN_01095da0 | [T-336-0x2b5da0-FUN_01095da0.md](T-336-0x2b5da0-FUN_01095da0.md) |
 | `0x1b7784` | `0x2c5de0` | FUN_010a5de0 | — |
@@ -73,23 +73,23 @@ Direct call edges:
 | `0x1b78ba` | `0x2bdb80` | FUN_0109db80 | [T-258-0x2bdb80-FUN_0109db80.md](T-258-0x2bdb80-FUN_0109db80.md) |
 | `0x1b78c0` | `0x2bc3f0` | FUN_0109c3f0 | [T-258-0x2bc3f0-FUN_0109c3f0.md](T-258-0x2bc3f0-FUN_0109c3f0.md) |
 | `0x1b78e8` | `0x335d60` | FUN_01115d60 | [T-148-0x335d60-FUN_01115d60.md](T-148-0x335d60-FUN_01115d60.md) |
-| `0x1b78f5` | `0x2bc9f0` | FUN_0109c9f0 | — |
-| `0x1b79b1` | `0x227b1` | FUN_00e027b1 | — |
+| `0x1b78f5` | `0x2bc9f0` | FUN_0109c9f0 | [T-502-0x2bc9f0-FUN_0109c9f0.md](T-502-0x2bc9f0-FUN_0109c9f0.md) |
+| `0x1b79b1` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b79b7` | `0x281570` | FUN_01061570 | [T-161-0x281570-FUN_01061570.md](T-161-0x281570-FUN_01061570.md) |
-| `0x1b79e9` | `0x227b1` | FUN_00e027b1 | — |
+| `0x1b79e9` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b79fc` | `0xe881` | FUN_00dee881 | [T-335-0xe881-FUN_00dee881.md](T-335-0xe881-FUN_00dee881.md) |
-| `0x1b7a80` | `0x2c7410` | FUN_010a7410 | — |
-| `0x1b7a96` | `0x2cd5a0` | FUN_010ad5a0 | — |
+| `0x1b7a80` | `0x2c7410` | FUN_010a7410 | [T-486-0x2c7410-FUN_010a7410.md](T-486-0x2c7410-FUN_010a7410.md) |
+| `0x1b7a96` | `0x2cd5a0` | FUN_010ad5a0 | [T-487-0x2cd5a0-FUN_010ad5a0.md](T-487-0x2cd5a0-FUN_010ad5a0.md) |
 | `0x1b7ab9` | `0x2c7680` | FUN_010a7680 | [T-159-0x2c7680-FUN_010a7680.md](T-159-0x2c7680-FUN_010a7680.md) |
 | `0x1b7ae7` | `0x2cdcc0` | FUN_010adcc0 | [T-175-0x2cdcc0-FUN_010adcc0.md](T-175-0x2cdcc0-FUN_010adcc0.md) |
 | `0x1b7b90` | `0x74575` | memcpy | — |
-| `0x1b7b9c` | `0x2c76c0` | FUN_010a76c0 | — |
+| `0x1b7b9c` | `0x2c76c0` | FUN_010a76c0 | [T-463-0x2c76c0-FUN_010a76c0.md](T-463-0x2c76c0-FUN_010a76c0.md) |
 | `0x1b7ba5` | `0x2cde60` | FUN_010ade60 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
 | `0x1b7baf` | `0x32df68` | FUN_0110df68 | [T141-0x32df68-FUN_0110df68.md](T141-0x32df68-FUN_0110df68.md) |
 | `0x1b7bbe` | `0x2c93c0` | FUN_010a93c0 | [T-291-0x2c93c0-FUN_010a93c0.md](T-291-0x2c93c0-FUN_010a93c0.md) |
-| `0x1b7bd6` | `0x2c9440` | FUN_010a9440 | — |
-| `0x1b7c26` | `0x2c9320` | FUN_010a9320 | — |
-| `0x1b7c4f` | `0x2c93e0` | FUN_010a93e0 | — |
+| `0x1b7bd6` | `0x2c9440` | FUN_010a9440 | [T-467-0x2c9440-FUN_010a9440.md](T-467-0x2c9440-FUN_010a9440.md) |
+| `0x1b7c26` | `0x2c9320` | FUN_010a9320 | [T-470-0x2c9320-FUN_010a9320.md](T-470-0x2c9320-FUN_010a9320.md) |
+| `0x1b7c4f` | `0x2c93e0` | FUN_010a93e0 | [T-465-0x2c93e0-FUN_010a93e0.md](T-465-0x2c93e0-FUN_010a93e0.md) |
 | `0x1b7c54` | `0x2c9500` | FUN_010a9500 | [T-159-0x2c9500-FUN_010a9500.md](T-159-0x2c9500-FUN_010a9500.md) |
 | `0x1b7cd4` | `0x28182f` | FUN_0106182f | [T-161-0x28182f-FUN_0106182f.md](T-161-0x28182f-FUN_0106182f.md) |
 | `0x1b7d0d` | `0x28182f` | FUN_0106182f | [T-161-0x28182f-FUN_0106182f.md](T-161-0x28182f-FUN_0106182f.md) |
@@ -99,7 +99,7 @@ Direct call edges:
 | `0x1b7ddf` | `0x2c8fa0` | FUN_010a8fa0 | [T-168-0x2c8fa0-FUN_010a8fa0.md](T-168-0x2c8fa0-FUN_010a8fa0.md) |
 | `0x1b7df7` | `0x2b5f70` | FUN_01095f70 | [T-183-0x2b5f70-FUN_01095f70.md](T-183-0x2b5f70-FUN_01095f70.md) |
 | `0x1b7e08` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
-| `0x1b7e15` | `0x2c76c0` | FUN_010a76c0 | — |
+| `0x1b7e15` | `0x2c76c0` | FUN_010a76c0 | [T-463-0x2c76c0-FUN_010a76c0.md](T-463-0x2c76c0-FUN_010a76c0.md) |
 
 Referenced strings (exact):
 

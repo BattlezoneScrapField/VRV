@@ -1410,6 +1410,83 @@ int main(int argc, char **argv) {
     }
 #endif
 
+    // 9. Audit IV live-bug regressions: real Workshop ODF leaf names with spaces &
+    // parentheses ("slamburst(not used).odf", "xwormacar(unused).odf") must publish
+    // and warm-load cleanly while still rejecting '|', slashes, '..', control chars,
+    // leading/trailing spaces/dots, and case collisions.
+    {
+        const fs::path rt = root / L"RealNames9";
+        fs::create_directories(rt, ec);
+        std::map<std::string, std::string> realPackFiles{
+            { "slamburst(not used).odf", "[WeaponClass]\nclassLabel = \"cannon\"\n" },
+            { "xwormacar(unused).odf",   "[ExplosionClass]\nclassLabel = \"explosion\"\n" },
+            { "xsalvocar(unused).odf",   "[ExplosionClass]\nclassLabel = \"explosion\"\n" },
+            { "vrv_runtime_probe.odf",   "[VRV]\r\nvalue = 719\r\n" }
+        };
+        const std::string key9 = "ver=0.4.9b|real_workshop_odf_names=1";
+        auto pub9 = Publish(rt, key9, realPackFiles, {}, {}, {}, false);
+        Check(pub9.ok && pub9.writtenFiles == realPackFiles.size(),
+              "P1-06: Publish accepts real Workshop ODF names containing spaces and parentheses");
+        pub9.lease.Release();
+
+        auto hit9 = TryLoad(rt, key9);
+        Check(hit9.hit && hit9.reusedFiles == realPackFiles.size(),
+              "P1-06: TryLoad verifies and hits cache containing spaces/parentheses leaf names");
+        hit9.lease.Release();
+
+        // Security invariants remain strict: '|', path separators, '..', edge spaces/dots rejected.
+        for (const char *bad : {
+                 "pipe|inject.odf", "sub/file.odf", "sub\\file.odf",
+                 "bad..name.odf", " leading.odf", "trailing.odf ",
+                 ".dotstart.odf", "dotend.", "bad:colon.odf", "bad*glob.odf" }) {
+            Check(!detail::SafeLeafName(bad), "P1-06: SafeLeafName strictly rejects unsafe characters/delimiters");
+        }
+        // P1-C01: Reject Windows reserved DOS device names with extensions, case variations,
+        // trailing spaces before '.', and DOS device aliases.
+        for (const char *reserved : {
+                 "CON", "con", "Con.odf", "CON.odf", "CON.tar.gz", "CON .odf",
+                 "PRN", "prn.odf", "PRN.odf", "PRN   .cfg",
+                 "AUX", "aux.odf", "AUX.odf",
+                 "NUL", "nul", "NUL.dds", "Nul.odf",
+                 "COM0", "COM0.odf", "COM1", "COM1.odf", "com2.dds", "Com9.cfg",
+                 "LPT0", "LPT0.odf", "LPT1", "LPT1.odf", "lpt5.dds", "LPT9.cfg",
+                 "CONIN$", "conin$.odf", "CONOUT$", "conout$.txt", "CLOCK$", "clock$.cfg",
+                 "COM\xC2\xB9.odf", "LPT\xC2\xB2.cfg", " .odf" }) {
+            Check(!detail::SafeLeafName(reserved),
+                  (std::string("P1-C01: SafeLeafName rejects Windows reserved device name: ") + reserved).c_str());
+        }
+        // Verify Publish rejects reserved device filenames fail-closed.
+        {
+            std::map<std::string, std::string> badDev = { { "CON.odf", "x" } };
+            auto pubBadDev = Publish(rt, "ver=0.4.9b|bad_dev_name=1", badDev, {}, {}, {}, false);
+            Check(!pubBadDev.ok, "P1-C01: Publish rejects Windows reserved device filename");
+        }
+        for (const char *good : {
+                 "slamburst(not used).odf", "xwormacar(unused).odf",
+                 "console.odf", "nullify.odf", "com10.odf", "lpt10.cfg",
+                 "aux_tank.odf", "prn_unit.odf", "my.con.odf", "ibcbun.odf" }) {
+            Check(detail::SafeLeafName(good),
+                  (std::string("P1-C01: SafeLeafName permits valid filename: ") + good).c_str());
+        }
+
+        // Fast Win32 FindFirstFileExW source root walk matches nested directories and is deterministic.
+        const fs::path srcA = root / L"FastWalkSrc";
+        fs::create_directories(srcA / L"Hadean" / L"Weapons" / L"CP Worm", ec);
+        Check(WriteFileExact(srcA / L"Hadean" / L"Weapons" / L"CP Worm" / L"xwormacar(unused).odf", "odf-bytes-1"),
+              "9: write nested ODF with spaces/parens");
+        Check(WriteFileExact(srcA / L"Hadean" / L"Weapons" / L"test.aip", "aip-bytes-1"),
+              "9: write nested AIP");
+        const auto fwFp1 = FingerprintSourceRootsVerified({ srcA }, SourceScanMode::RuntimeDiscoveryAndArchives);
+        const auto fwFp2 = FingerprintSourceRootsVerified({ srcA }, SourceScanMode::RuntimeDiscoveryAndArchives);
+        Check(fwFp1.ok && fwFp2.ok && fwFp1.digest == fwFp2.digest && fwFp1.digest.size() == 64,
+              "P1-06: FindFirstFileExW recursive source root fingerprint is deterministic");
+        Check(WriteFileExact(srcA / L"Hadean" / L"Weapons" / L"CP Worm" / L"xwormacar(unused).odf", "odf-bytes-2"),
+              "9: modify nested ODF");
+        const auto fwFp3 = FingerprintSourceRootsVerified({ srcA }, SourceScanMode::RuntimeDiscoveryAndArchives);
+        Check(fwFp3.ok && fwFp3.digest != fwFp1.digest,
+              "P1-06: FindFirstFileExW source root fingerprint changes on nested file edit");
+    }
+
     fs::remove_all(root, ec);
     std::printf("PASS RuntimeProjectionCacheTests (%d checks)\n", gChecks);
     return 0;

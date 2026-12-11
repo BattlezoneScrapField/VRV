@@ -392,6 +392,26 @@ int main()
 		CpuTactics t;Prepare(t,CpuTactics::HARD,2000);
 		Check(t.m_View[CPU].ownCombat==1,"a zero-hull craft awaiting removal does not inflate CPU combat strength");
 	}
+	// T-1079: NearestHostile ranks combat > service craft > buildings, and
+	// CombatOnly keeps combat (and gun towers) only.
+	Reset();
+	{
+		const Handle service = Add(HUMAN, "CLASS_SERVICE", "ibscup", 100.0f, 0.0f);
+		const Handle building = Add(HUMAN, "CLASS_BUILDING", "ibpgen", 60.0f, 0.0f);
+		const Handle combat = Add(HUMAN, "CLASS_HOVER", "ivscout", 300.0f, 0.0f);
+		CpuTactics t;Prepare(t,CpuTactics::HARD,2000);
+		const Vector at(0.0f, 0.0f, 0.0f);
+		Check(t.NearestHostile(CPU, at, 500.0f, false) == combat,
+			"NearestHostile takes combat over a closer service craft and building");
+		world[combat].alive = false; t.Scan();
+		Check(t.NearestHostile(CPU, at, 500.0f, false) == service,
+			"NearestHostile takes service craft over a closer building");
+		Check(t.NearestHostile(CPU, at, 500.0f, true) == 0,
+			"NearestHostile CombatOnly ignores service craft and buildings");
+		world[service].alive = false; t.Scan();
+		Check(t.NearestHostile(CPU, at, 500.0f, false) == building,
+			"NearestHostile falls through to the building");
+	}
 	// A rejected pool must not monopolize patrol selection. This repeats the
 	// live hang stack: StartPatrol -> GroundFor -> SafeGroundNear indefinitely.
 	Reset();

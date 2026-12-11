@@ -5,6 +5,194 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.5.1 — drivable support craft and constructor repair
+
+Status: **OFFLINE_VERIFIED / probe-verified in IA / owner play and two-machine
+MPI UNVERIFIED**.
+
+- **Drivable support craft** (`DrivableCraft.h`, `RuntimeFx.h`,
+  `WorkshopBootstrap.cpp`, `UnitOrders.cpp`). Every constructor, APC, bomber,
+  Archer (artillery) and service truck can now take a pilot: their ODFs are
+  projected at load with `canRescue = true` and `AIOnly = false` (CPU-only
+  variants stay untouched). The bomber and the Archer get the native Pick Me Up;
+  constructors and service trucks get a VRV **Pick Me Up** row (key 8, root page
+  only) because the native slot is Demolish/Medics there. The craft drives to
+  the pilot and the pilot takes the seat within 14 m; a craft that never
+  arrives gives up after 150 s.
+- **Constructor build menu from the seat.** While you drive a constructor,
+  Deploy (or C) opens its build list; once the rig stands deployed, keys 1–0
+  build the item in front of it. The engine itself builds it (`EngineRigBuild.h`):
+  it pays, checks pilots and prerequisites, and shows its own construction —
+  the beams from the rig's arm for ISDF and Hadean, the rising chrome for Scion
+  — with the rig's own sounds. The engine snaps the site to its terrain grid,
+  so the building may stand a few metres from the spot in front of the rig.
+  Undeploying or leaving the site cancels the build and the full price comes
+  back (the engine itself returns only the scrap value; VRV pays the rest).
+  A tracked rig the engine call does not cover builds the VRV
+  way (paid at the start, the building placed after its build time). Deploy
+  again drives on.
+- **Constructor repair.** A new **Repair** row (key 7) on an AI constructor,
+  and C then F for the constructor you drive, repairs a damaged friendly
+  building or gun tower: the target you hold (T), else the one you look at,
+  else the nearest damaged one. The price is the share of the building's scrap
+  cost its health lacks (a 50-scrap Gun Tower at 50% costs 25), paid up front;
+  health comes back over the building's build time while the rig plays its
+  construction animation under the engine's own construction effect (beams or
+  chrome over the building, held short of finishing and never paid). Moving the rig away, a new
+  order or boarding it stops the job and refunds the unrepaired share. The
+  constructor answers with its race's repair voice line (ISDF `ivcons07`,
+  Scion `fvcons06`).
+- **Upgrade (Z) and Demolish (X) from the seat.** With the build list open on
+  the constructor you drive, Z upgrades a building of yours to the class its
+  ODF names in `upgradeName` (a Scion Kiln to a Forge): the one you hold (T),
+  else the one you look at, else the nearest upgradable one within 45 m. The
+  engine does it as its own upgrade does: it charges the new class's price,
+  shows its construction effect over the building
+  and, when the build time is over, replaces it in place, keeping its handle,
+  its label and its health share. X demolishes the building or gun tower you
+  hold or look at (never a guess), if its ODF allows `CanDemolish`: over the
+  building's build time the construction effect runs backward, then the
+  building goes and its `scrapValue` comes back to the team. Both need the rig
+  deployed within 45 m; undeploying, driving off or losing the rig stops them
+  (an unfinished upgrade refunds its price). The build list shows both rows
+  with the price, the refund or why they cannot run.
+- **Crews for constructors and service trucks.** Their ODFs are projected with
+  `needPilot = true`: a constructor or truck now carries a pilot, loses one to
+  a sniper and is left empty when its driver steps out.
+- **The service truck you drive services** (`DrivableCraft.h`
+  `UpdateDrivenService`). The engine's truck repairs and rearms only through
+  its AI process, which does not run under a player: in a probe a tank 7.5 m
+  from the driven truck stayed at 1414/3500 for 24 s. The truck you drive now
+  works as its AI would, free: one patient at a time within its ODF
+  `supplyRange` (buildings 12 m further, counted to their wall), at its
+  `supplyRate` (else `healthRate` and `ammoRate`), the kinds its
+  `serviceCraft`, `serviceBuildings`, `servicePilots`, `serviceSTs` and
+  `serviceAllies` allow. The patient is the one that lacks the largest share
+  of hull (ammunition counts half), the nearer one on a tie; it keeps the
+  truck until it is full or 6 m past the range. A message names it and the
+  service refresh shows on it every 2 s. The choice comes from the
+  synchronized world only and runs in world 0 on every machine; the patients
+  are saved in the new HNU6 save tail (HNU5 and HNU4 saves still load).
+- **APC from the seat.** Deploy on an APC you drive sets it down and lets its
+  soldiers out natively (probe: 3 of 4 `issold` within 2 s); nothing to add.
+- **Empty craft lands.** An APC, bomber or Archer its pilot leaves in the air
+  now sets down instead of hanging where it was: VSR flies them and "deployed"
+  is their landed state, so the empty craft is deployed. Any empty one left in
+  the air (the crew of a native Pick Me Up bails out at 77–85 m) is found every
+  2 s and brought down too.
+- **Flying Pick Me Up lands by the pilot.** Within 60 m VRV takes a native Pick
+  Me Up of an APC, bomber or Archer over before its crew jumps: the craft flies
+  to the pilot, sets down within 25 m, its crew steps out and the pilot gets
+  in from up to 32 m. A crewed flyer is ordered down with a priority deploy:
+  a plain deploy lost to its Go To, so the bomber and the Archer hovered at
+  about 80 m over the pilot.
+- **Archer cockpit view upright.** The Archer's eye point sits on its folded
+  turret and looks backward and upside down, so the cockpit view was inverted
+  and driving forward looked like driving backward. The cockpit camera now
+  turns such an eye the right way up; only the view changes, the craft and
+  its aim do not. Third-person views are unchanged.
+- **Multiplayer.** Rig builds, Pick Me Up, repairs, upgrades and demolitions
+  travel through the VRV order stream (tags 11, 12, 13, 14) and run in world 0
+  on every machine; the jobs and demolitions are saved in the HNU5 save
+  tail, the driven trucks' patients in HNU6 (HNU5 and HNU4 saves still load).
+- **Less defense-planner hitching** (`UnitDefense.cpp`). A refused Secure
+  Pools retry now waits 30 s instead of 10 s, and at most one retry runs per
+  turn. The owner's play log showed RetrySecure taking 25–33 ms every 10–20 s.
+
+## VRV 0.5.0 — performance edition, audit X
+
+Status: **OFFLINE_VERIFIED / 0.5.0_RELEASE_CANDIDATE / LIVE_UNVERIFIED**;
+the original customer 1–2 FPS incident is **CUSTOMER_INCIDENT_OPEN** until an
+equivalent live reproduction passes. No live FPS improvement is claimed below.
+
+- **Defend/Secure Pools planning snapshot cache** (`UnitDefense.cpp`,
+  `UnitDefense.h`, `UnitOrders.cpp`). Terrain height, flatness, line of travel,
+  terrain visibility and map-boundary tests are pure functions of the
+  synchronized map; inside one planning batch (one authoritative turn, or one
+  player order batch between turns) their exact results are reused. Keys are
+  the exact IEEE-754 bits of every input coordinate and every value is exactly
+  what the native query returned, so candidate order, scoring, the chosen
+  post/route and issued commands are unchanged. The batch is invalidated at
+  `Init()`, `LoadTail()` and every outermost scope; construction flattening,
+  mission-script edits, save/load and map changes all happen between batches.
+  The map-boundary data is now built once per batch instead of once per
+  transient query. The production 15-turret fixture drops from **258,045 to
+  223,749 terrain probes** (−13.3%) with **1,508/1,508** decisions identical;
+  the offline wall-clock is fixture noise, not a live claim.
+- **Defense decision telemetry** (`UnitDefense.cpp`). One bounded line names a
+  decision of 20 ms or more (candidates, accepted, ground/spacing/route/view
+  rejections, threat checks, cache queries/hits); a periodic line reports the
+  decision count, median/P95/max, cache savings and retry/refusal counts.
+- **Continuous 10-second performance flight recorder**
+  (`PerformanceCapture.h`, `UnitOrders.cpp`). The render thread records every
+  successful foreground Present interval into a fixed 192-bin distribution (no
+  allocation, mutex or I/O). Every 10 s the owner thread logs successful
+  presents, average FPS, P50/P95/P99/P99.9 frame times, 1% and 0.1% lows,
+  min/max, excluded long/background frames, simulation turns and TPS, focus,
+  Escape and world state, map name and the loaded build id. A second line
+  reports the average exclusive attribution buckets for the same window.
+  Background presents and transition frames of 500 ms or more never enter the
+  distribution. Statistical definitions are in `docs/PERFORMANCE.md`.
+- **Process memory telemetry** (`UnitOrders.cpp`). Once a minute: working set,
+  private committed bytes, virtual size and peak, largest free address range,
+  pagefile and page faults, with the 32-bit address-space pressure visible
+  before a batch allocation fails.
+- **Settings panel stage timings** (`GamePrefsHost.cpp`). The first built page,
+  a page switch, a remake and a radar-preview rebuild now log their own stages
+  (swatches, preview render/write/mount/release, stream switch, native
+  `IFace_Exec`/`IFace_ExecScaled`), so the owner's 1,758 ms Form-page stall and
+  the 118–128 ms follow-ups can be attributed to one stage in the next live
+  run. No behaviour change and no unmeasured "fix" is claimed.
+- **Differential defense harness** (`tools/Test-Defense.ps1 -NoPlanCache`).
+  Builds the same production source with the cache inert and runs the complete
+  1,508-check fixture, proving the optimized path preserves every ordered
+  decision and query count.
+- **Frame guard covers the Killfeed kill path** (`KillfeedHost.cpp`,
+  `tools/tests/KillfeedHostTests.cpp`). The first kill of a craft kind with no
+  icon file read its mesh and rasterized a 64×64 picture synchronously (15–172
+  ms, measured in the owner's log); the frame guard already promised that a
+  generated Killfeed icon never runs on a frame the game has lost, but the kill
+  path bypassed it. A kill inside an armed guard now queues the kind exactly as
+  an appearing object does and keeps the generic craft/building glyph; the
+  picture is drawn on the first idle UI tick after the frames recover and the
+  row takes it with the next rebuild. Healthy frames are unchanged. The host
+  fixture adds 5 checks (30,041) proving no mesh read and no mount on the lost
+  frame, and the picture, once, after recovery.
+- **AI combat target ranking** (`TurretPriority.h`, `EngineTurretTarget.h`,
+  `ObjectScan.h`, `AiDispatch.cpp`, `UnitOrders.cpp`, `CpuTactics.cpp`,
+  `UnitDefense.cpp`). Every target pick now follows Combat > Service > Building
+  > Pilot: the native hook splits the old NonCombat tier, and the DLL AI's own
+  attack choices (commander, lieutenants, idle fighters, guarded escorts,
+  hunters, Attack-Move auto target, carrier waves, raid threat response and
+  stationary turrets) use a ranked spatial pick instead of nearest-any. A unit
+  no longer stops to shoot a scavenger while combat craft shoot at the
+  commander; buildings come third and pilots stay last. The synchronized
+  tie-break keeps every peer's choice identical for MPI lockstep.
+- **Busy-base turret fire pressure snapshot** (`UnitDefense.cpp::StationFire`,
+  `tools/tests/DefenseTests.cpp`). Picking a target for an autonomous turret
+  counted how many friendly turrets already fight each candidate by rescanning
+  the whole turret list for every candidate — O(turrets × candidates) native
+  reads per turret per turn, a real cost in a large base. The counts are now
+  snapshotted once per call in a small open-addressed table with an exact scan
+  fallback if it ever fills; no turret's fight can change during the call, so
+  the values are identical. The 48-candidate/48-turret fixture drops from
+  **2,352 to 143** `IsAlive2` reads, the chosen targets and ordered commands are
+  unchanged (`Test-DefenseDiff` 1,703 commands), and `Test-Defense` passes all
+  **1,663** checks in Debug and Release.
+- **Defense safety snapshot** (`UnitDefense.cpp`, `UnitDefense.h`). The owner's
+  30 FPS scene log (`VRV-20261211-020557`, quarry.bzn) showed `RetrySecure`
+  planning decisions of 30–49 ms with 80–93k threat checks each; the
+  per-candidate `SecurePoolSafe` replay re-read `IsAround`, `IsAlive2`,
+  `IsBuilding`, `IsPowered`, `IsTeamAllied` and the base slots for every
+  candidate and threat. `Scan()` now snapshots each threat's building/power
+  flags, weapon reach, all base slots and the alliance matrix for the turn, and
+  `SecurePoolSafe`, `EnemyNear`, `PathDangerous` and `NearEnemyBase` read it;
+  liveness is checked live only for a threat that would veto the leg.
+  Decisions are unchanged (`Test-DefenseDiff` 1,703 ordered commands identical,
+  `Test-Defense` 1,664 checks in Debug and Release), while 50 safety replays
+  with 24 threats add no native eligibility reads (fixture bound: 4).
+- Version 0.5.0 across `VERSION`, build identity, package metadata and docs.
+
 ## VRV 0.4.9b — pixel-sharp HUD, MapRadar & fonts + performance campaign (T-1067 / T-1068)
 
 - **Pixel-sharp NO-AA HUD, MapRadar & fonts** (`EngineCrosshairSharp.h`, `New-HudColorize.ps1`, `mod/Data/HUD/colorize*.dds`):

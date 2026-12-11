@@ -93,7 +93,7 @@ static void Reset(bool net) {
 }
 int main() {
     try {
-        constexpr size_t fixedControls=30;
+        constexpr size_t fixedControls=32; // T-1081: VrvCommand8Pickup and VrvCommand7Repair
         Reset(false); runtimeUiPending=false;
         EnsureWorkshopRuntimeUi();
         Check(executed.empty()&&deactivated.empty()&&bindingStages.empty(),"legacy/no-preparation must not modify UI");

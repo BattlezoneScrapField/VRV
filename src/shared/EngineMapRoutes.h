@@ -69,10 +69,18 @@ class Adapter {
         const auto orig = reinterpret_cast<OrigFn>(self->image_ + kOriginalDrawRva);
         orig();
 
-        radarroutes::Settings set{};
-        radarroutes::CopySettings(set);
-        if (!set.mapOn || set.showMode == 0) return;
         if (!radarroutes::HasRoutes()) return;
+
+        // P1-B02: Cache radarroutes::Settings by atomic SettingsVersion() to avoid
+        // acquiring radarroutes::Mutex() on every Map Radar render frame.
+        static thread_local radarroutes::Settings set{};
+        static thread_local std::uint64_t cachedReadSetVer = 0;
+        const std::uint64_t liveSetVer = radarroutes::SettingsVersion();
+        if (liveSetVer != cachedReadSetVer) {
+            radarroutes::CopySettings(set);
+            cachedReadSetVer = liveSetVer;
+        }
+        if (!set.mapOn || set.showMode == 0) return;
 
         void *clip = *reinterpret_cast<void *const *>(self->image_ + kClipStructRva);
         if (!clip || reinterpret_cast<std::uintptr_t>(clip) < 0x10000u) return;

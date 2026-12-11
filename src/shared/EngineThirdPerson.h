@@ -4,6 +4,7 @@
 #include "EngineReticle.h"
 #include "ThirdPersonCamera.h"
 #include "TrackedTurretAim.h"
+#include "FrameGuard.h"
 namespace vrv { namespace thirdperson {
 static_assert(offsetof(Settings,bobble)==0,"native camera setting offset");
 enum { SettingsStride=sizeof(Settings) };
@@ -114,9 +115,37 @@ inline bool StabilizeCockpit(void* camera,const float* native,float* next) {
     return true;
 }
 
+// T-1082: an eye hung upside down and backwards on its hull. The Archer's
+// hp_eyepoint (the craft's eye, obj+0x728, found by name at 0x13fa1b) is a
+// child of its gun, turret_x_1 under turret_y_1 under hp_dummyroot_1; the two
+// parents each turn -90 deg about x, so with the gun folded for driving the
+// eye's up and front point down and backwards (fvartl_skel.msh rest pose):
+// the cockpit view was upside down and "forward" drove away from it. Turned
+// 180 deg about its own right axis it faces the hull's front again. An eye the
+// right way up (any other craft, a deployed Archer) is never touched. Only the
+// local view changes; the simulation keeps the engine's eye.
+inline bool UprightEye(void* camera,const float* pose,float* out) {
+    if(camera!=*reinterpret_cast<void* const*>(image+0x5fc298))return false;
+    const auto* player=*reinterpret_cast<const unsigned char* const*>(image+0x48d8c8);
+    const bool liveExe=image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+    if(liveExe ? (reinterpret_cast<std::uintptr_t>(player)<0x10000u) : !messages::Readable(player,0x148))return false;
+    if((liveExe ? (reinterpret_cast<std::uintptr_t>(pose)<0x10000u) : !messages::Readable(pose,64)) || !FinitePose(pose))return false;
+    float body[16];
+    RenderedBody(player,*reinterpret_cast<const float*>(image+0x48c8dc),body);
+    if(!FinitePose(body))return false;
+    const marker::Point up{pose[4],pose[5],pose[6]},front{pose[8],pose[9],pose[10]};
+    const marker::Point hullUp{body[4],body[5],body[6]},hullFront{body[8],body[9],body[10]};
+    if(!(Dot(up,hullUp)< -.1f) || !(Dot(front,hullFront)< -.1f))return false;
+    memcpy(out,pose,64);
+    for(int i=4;i<11;++i)if(i!=7)out[i]=-pose[i];
+    return true;
+}
+
 // Both cockpit calls are thiscall(camera, pose). Use a local copy because the
 // incoming pose can belong to the model node rather than the caller's stack.
 inline void __fastcall CommitCockpit(void* camera,void*,const float* pose) {
+    float upright[16];
+    if(UprightEye(camera,pose,upright))pose=upright;
     float stable[16];
     // Cockpit bobble (third.f1.bobble) Off, the default, holds the eye on the
     // hull; On passes the native sway through untouched.
@@ -196,17 +225,24 @@ inline void __cdecl CameraPose(const engine185::Registers* registers) {
 // never placed. Same formula: 0x335d60 world -> view by the camera's matrix
 // (+0x1a0), 0x2270b view -> pixels; its divide takes |w|, so a point behind
 // the eye is refused here.
-// The camera checked once, for callers that project many points in one frame:
-// Readable is a VirtualQuery system call, too dear per point (T-787).
+// The camera checked once per rendered frame & lifecycle epoch, for callers that
+// project many points in one frame: Readable is a VirtualQuery system call, too
+// dear per point (T-787). Scoped per thread and invalidated across frames, hook
+// install/remove, mission transitions, and DXGI swap-chain/device resets (P1-03).
+inline void InvalidateReadableCaches() noexcept {
+    vrv::perf::BumpRenderLifecycleEpoch();
+}
 inline unsigned char* ViewCamera() {
     if(!image || !viewTransform || !screenProject)return nullptr;
     auto* camera=*reinterpret_cast<unsigned char* const*>(image+0x5fc298);
     if(!camera)return nullptr;
     if(image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))) {
-        static unsigned char* verifiedCam=nullptr;
-        if(camera==verifiedCam)return camera;
+        struct CamCache { unsigned char* cam=nullptr; unsigned char* img=nullptr; unsigned long long epoch=0; };
+        static thread_local CamCache cache;
+        const auto epoch=vrv::perf::RenderFrameEpoch();
+        if(cache.cam==camera && cache.img==image && cache.epoch==epoch)return camera;
         if(!messages::Readable(camera,0x400))return nullptr;
-        verifiedCam=camera;
+        cache={camera,image,epoch};
         return camera;
     }
     return messages::Readable(camera,0x400)?camera:nullptr;
@@ -232,7 +268,16 @@ inline bool DrawCockpitReticle(const marker::Point& pixel) {
     const auto* hud=*reinterpret_cast<const unsigned char* const*>(image+0x48d88c);
     const int sprite=*reinterpret_cast<const int*>(image+0x4b0e1c);
     const int count=*reinterpret_cast<const int*>(image+0xa8b2ecc);
-    if(!messages::Readable(hud,0x400) || sprite<0 || sprite>=count || count>1024)return false;
+    if(!hud || sprite<0 || sprite>=count || count>1024)return false;
+    if(image==reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr))) {
+        struct HudCache { const unsigned char* hud=nullptr; unsigned char* img=nullptr; unsigned long long epoch=0; unsigned renderFrame=0; };
+        static thread_local HudCache cache;
+        const auto epoch=vrv::perf::RenderFrameEpoch();
+        if(cache.hud!=hud || cache.img!=image || cache.epoch!=epoch || cache.renderFrame!=frame) {
+            if(!messages::Readable(hud,0x400))return false;
+            cache={hud,image,epoch,frame};
+        }
+    } else if(!messages::Readable(hud,0x400))return false;
     const auto color=*reinterpret_cast<const unsigned*>(image+0x46a498);
     const float x=std::round(pixel.x),y=std::round(pixel.y);
     void* draw=screenSprite;
@@ -260,6 +305,7 @@ inline void __cdecl Render() {
     const float u=(*reinterpret_cast<const float*>(sprite+4)+*reinterpret_cast<const float*>(sprite+20))*.5f;
     const float v=(*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*.5f;
     marker::Point camera{};marker::cameraPosition(camera);bool shown=false;++frame;
+    vrv::perf::BumpRenderFrameEpoch();
     void* player=*reinterpret_cast<void**>(image+0x48d8c8);
     // Match CameraPose's render-frame interpolated hull position and smoothed
     // tracked turret aim so the 3rd-person reticle never sawtooth-stutters at
@@ -356,6 +402,7 @@ inline bool Remove() {
     trackedturret::cockpitCameraReady=false;
     for(auto& view:cockpit)view={};
     engine185::InvalidateThirdPersonReticle();
+    InvalidateReadableCaches();
     if(ok){image=nullptr;for(auto& installed:callInstalled)installed=false;
         sceneTrace=viewTransform=screenProject=screenSprite=nullptr;
         slerp=nativeLaser=nullptr;thirdPersonInstalled=renderRegistered=false;}return ok;
@@ -423,6 +470,7 @@ inline bool Install(HMODULE module) {
         callInstalled[chosen[k]]=true;
     }
     thirdPersonInstalled=thirdPerson;
+    InvalidateReadableCaches();
     trackedturret::cockpitCameraReady=callInstalled[3]&&callInstalled[4];
     if(thirdPerson) {
         reinterpret_cast<void(__fastcall*)(void(__cdecl*)())>(image+0x14f032)(&Render);

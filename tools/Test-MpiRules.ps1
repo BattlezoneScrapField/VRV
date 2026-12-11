@@ -113,7 +113,7 @@ foreach ($field in @('m_NewUnit', 'm_NewUnitTurn', 'm_NewUnitCmd', 'm_NumNewUnit
 	Assert ($runtime.Contains("TransferOrderState(Loading, $field,") -or
 		$runtime.Contains("TransferOrderState(Loading, &$field,")) "Join state missing: $field"
 }
-Assert (($orders.Contains('int tag = kTAIL_TAG25;') -or $orders.Contains('int tag = kTAIL_TAG26;') -or $orders.Contains('int tag = kTAIL_TAG27;') -or $orders.Contains('int tag = kTAIL_TAG28;') -or $orders.Contains('int tag = kTAIL_TAG29;') -or $orders.Contains('int tag = kTAIL_TAG30;') -or $orders.Contains('int tag = kTAIL_TAG31;') -or $orders.Contains('int tag = kTAIL_TAG32;') -or $orders.Contains('int tag = kTAIL_TAG33;') -or $orders.Contains('int tag = kTAIL_TAG34;') -or $orders.Contains('int tag = kTAIL_TAG35;') -or $orders.Contains('int tag = kTAIL_TAG36;') -or $orders.Contains('int tag = kTAIL_TAG37;') -or $orders.Contains('int tag = kTAIL_TAG38;')) -and $orders.Contains('if(hasNetwork) tag=kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
+Assert (($orders.Contains('int tag = kTAIL_TAG25;') -or $orders.Contains('int tag = kTAIL_TAG26;') -or $orders.Contains('int tag = kTAIL_TAG27;') -or $orders.Contains('int tag = kTAIL_TAG28;') -or $orders.Contains('int tag = kTAIL_TAG29;') -or $orders.Contains('int tag = kTAIL_TAG30;') -or $orders.Contains('int tag = kTAIL_TAG31;') -or $orders.Contains('int tag = kTAIL_TAG32;') -or $orders.Contains('int tag = kTAIL_TAG33;') -or $orders.Contains('int tag = kTAIL_TAG34;') -or $orders.Contains('int tag = kTAIL_TAG35;') -or $orders.Contains('int tag = kTAIL_TAG36;') -or $orders.Contains('int tag = kTAIL_TAG37;') -or $orders.Contains('int tag = kTAIL_TAG38;') -or $orders.Contains('int tag = kTAIL_TAG39;') -or $orders.Contains('int tag = kTAIL_TAG40;') -or $orders.Contains('int tag = kTAIL_TAG41;')) -and $orders.Contains('if(hasNetwork) tag=kTAIL_TAG21;') -and $orders.Contains('if(hasOrderTurns) tag = kTAIL_TAG18;') -and $orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('if(hasShields) tag = kTAIL_TAG16;') -and
 	$orders.Contains('if(hasJets) tag = kTAIL_TAG14;') -and
 	$orders.Contains('if(hasNewTurrets) tag = kTAIL_TAG13;') -and
 	$orders.Contains('if(m_ApcTailFollows) tag = kTAIL_TAG12;') -and
@@ -159,7 +159,7 @@ $execute = [regex]::Match($orders, '(?s)void UnitOrders::Execute\(int TPS\).*?\n
 Assert ($orders.Contains('vrv::orders::stream.Queue({4,best & 0xfffff})') -and
     $orders.Contains('SetUserTarget(team,target);')) 'MPI Auto Target proposals must enter native history before changing any team target.'
 # HNTI: every team's Secure Pools mode reaches a joining player.
-Assert (($orders.Contains('int tag = kTAIL_TAG25;') -or $orders.Contains('int tag = kTAIL_TAG26;') -or $orders.Contains('int tag = kTAIL_TAG27;') -or $orders.Contains('int tag = kTAIL_TAG28;') -or $orders.Contains('int tag = kTAIL_TAG29;') -or $orders.Contains('int tag = kTAIL_TAG30;') -or $orders.Contains('int tag = kTAIL_TAG31;') -or $orders.Contains('int tag = kTAIL_TAG32;') -or $orders.Contains('int tag = kTAIL_TAG33;') -or $orders.Contains('int tag = kTAIL_TAG34;') -or $orders.Contains('int tag = kTAIL_TAG35;') -or $orders.Contains('int tag = kTAIL_TAG36;') -or $orders.Contains('int tag = kTAIL_TAG37;') -or $orders.Contains('int tag = kTAIL_TAG38;')) -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
+Assert (($orders.Contains('int tag = kTAIL_TAG25;') -or $orders.Contains('int tag = kTAIL_TAG26;') -or $orders.Contains('int tag = kTAIL_TAG27;') -or $orders.Contains('int tag = kTAIL_TAG28;') -or $orders.Contains('int tag = kTAIL_TAG29;') -or $orders.Contains('int tag = kTAIL_TAG30;') -or $orders.Contains('int tag = kTAIL_TAG31;') -or $orders.Contains('int tag = kTAIL_TAG32;') -or $orders.Contains('int tag = kTAIL_TAG33;') -or $orders.Contains('int tag = kTAIL_TAG34;') -or $orders.Contains('int tag = kTAIL_TAG35;') -or $orders.Contains('int tag = kTAIL_TAG36;') -or $orders.Contains('int tag = kTAIL_TAG37;') -or $orders.Contains('int tag = kTAIL_TAG38;') -or $orders.Contains('int tag = kTAIL_TAG39;') -or $orders.Contains('int tag = kTAIL_TAG40;') -or $orders.Contains('int tag = kTAIL_TAG41;')) -and $orders.Contains('int mode = m_Defense.GetSecureMode(team);') -and
 	$orders.Contains('if(hasTeamModes) tag = kTAIL_TAG17;') -and $orders.Contains('m_Defense.SetSecureMode(team, mode);')) 'A joining player gets every team''s Secure Pools mode (HNTI).'
 # HNTJ: each Heal All truck's handoff window (the turn of its last order)
 # reaches a joining player, who would otherwise end a medic's job on a
@@ -335,6 +335,9 @@ try {
 		(Method $orders 'void UnitOrders::ConvertUntouchable(') + "`n" +
 		(Method $orders 'void UnitOrders::ConvertExtendedRules(')
 	$implementation += "`n" + (([regex]::Matches($defense, '(?m)^static const int kTAIL_TAG[0-9]* =[^\r\n]+;') | ForEach-Object Value) -join "`n")
+	# Audit X: LoadTail invalidates the planning snapshot; this join-state
+	# fixture carries only the save/load slice, so the invalidation is a no-op.
+	$implementation += "`nstatic void PlanInvalidate() {}`n"
 	$implementation += "`n" + (Method $defense 'bool UnitDefense::SaveTail(') + "`n" + (Method $defense 'bool UnitDefense::LoadTail(')
 
     $hunt=[IO.File]::ReadAllText((Join-Path $repo 'src/shared/HuntTactics.cpp'))
@@ -434,6 +437,9 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	foreach($signature in @('int UnitOrders::StartDefendOrder(', 'int UnitOrders::StartSecureOrder(')) {
 		if($orders.Contains($signature)) { $uiImplementation += "`n" + (Method $orders $signature) }
 	}
+	# Audit X: the order entry points open a planning batch; this UI fixture
+	# carries no terrain cache, so its scope is a no-op.
+	$uiImplementation += "`nDefensePlanScope::DefensePlanScope() {}`nDefensePlanScope::~DefensePlanScope() {}`n"
 	# Historical subjects compile the same oracle; lack of custom Hunt
 	# dispatch must fail behaviorally rather than at source extraction.
 	if($orders.Contains('void UnitOrders::HuntSelected(')) { $uiImplementation += "`n" + (Method $orders 'void UnitOrders::HuntSelected(') }

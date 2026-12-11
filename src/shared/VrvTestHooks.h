@@ -114,6 +114,7 @@
 #include <algorithm>
 #include <map>
 #include <chrono>
+#include <type_traits>
 #include <AiCmds.h>
 #include "VrvLog.h"
 #include "ClassicWrecks.h"
@@ -121,6 +122,7 @@
 #include "RecyclerDeploy.h"
 #include "CombatVisuals.h"
 #include "PilotRetreat.h"
+#include "DrivableCraft.h"
 #pragma push_macro("near")
 #pragma push_macro("far")
 #include "EngineApiProfile.h"
@@ -4000,11 +4002,389 @@ static inline void VrvTestPatrolSpin(int Turn,int TPS)
     }
 }
 
+extern "C" __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
+template<class F> struct VrvSecondArg;
+template<class R,class A,class B,class C> struct VrvSecondArg<R (DLLAPI *)(A,B,C)> {using type=B;};
+// T-1081 probe v2: the drivable craft through VRV's own code. One craft per
+// slot, built 60 m ahead when its slot starts, so no other craft answers the
+// pilot first (in v1 the Archer came by itself and took the player). A Bomber
+// Bay stands 90 m behind from 6 s: a bomber without one dies at once (v1).
+//  slot 0 constructor (70 s): VRV Pick Me Up (drivable::StartPickup, driven by
+//    UnitOrders::UpdateDrivable); a DLL board at 30 s if it never boarded;
+//    31 s Deploy pressed (SetControls); 35 s scrap 300 and drivable::Start of
+//    the power plant slot; the job, the deploy state and the building are
+//    logged each second to 66 s; 66 s hop out, 67 s Go To, 71 s self drive.
+//  slot 1 service truck (40 s): VRV Pick Me Up, hop out at 30 s, self drive.
+//  slots 2..4 APC, bomber, Archer (40 s): native CMD_RESCUE; the bomber's bay
+//    is destroyed at 25 s with the player inside; hop out at 30 s and the
+//    height above the ground logged to 38 s (an empty craft must come down).
+//  slot 5 repair (60 s): a Gun Tower 45 m ahead at half health, an AI
+//    constructor 70 m to its side ordered to repair it (scrap 100: 25 paid);
+//    at 32 s the player sits in it, the tower at a quarter, a second repair
+//    from the seat. Health, scrap and the jobs each second. Any key held on
+//    the keyboard is logged each second (a key pressed into the probe's
+//    window moved the driven craft in v2). done.txt at the end.
+static inline void VrvTestDrivable(int Turn,int TPS)
+{
+    static int first=-1;static Handle craft[5]={};static char odf[5][40]={};static Vector startAt[5];
+    static char pilotOdf[40]="";static bool boarded[5]={};static Handle bay=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto stateOf=[&](Handle h,char* out,size_t size) {
+        Vector p;GetPosition(h,p);Vector q;GetPosition(me,q);
+        const char* pc=GetPilotClass(h);
+        sprintf_s(out,size,"cmd %d who %d dist %.1f pilot %d(%s) alive2 %d deploying %d deployed %d user %d meperson %d agl %.1f",GetCurrentCommand(h),GetCurrentWho(h),
+            std::hypot(p.x-q.x,p.z-q.z),HasPilot(h)?1:0,pc?pc:"-",IsAlive2(h)?1:0,IsDeploying(h)?1:0,IsDeployed(h)?1:0,me==h?1:0,IsPerson(me)?1:0,
+            p.y-TerrainFindFloor(p.x,p.z));
+    };
+    const auto ahead=[&](float d,float side) {
+        Matrix pose;GetPosition(me,pose);
+        const float x=pose.posit.x+pose.front.x*d+pose.front.z*side,z=pose.posit.z+pose.front.z*d-pose.front.x*side;
+        return Vector(x,TerrainFindFloor(x,z)+1.0f,z);
+    };
+    if(at==6*TPS) {
+        SetMaxScrap(team,500);SetScrap(team,0);
+        for(const char* name:{"ibbomb_vsr","ibbomb"}) if(!bay && DoesODFExist(name)) bay=BuildObject(name,team,ahead(-90.0f,0.0f));
+        VrvLog("TEST drivable: bomber bay %d, max scrap 500",bay);
+    }
+    if(at==9*TPS) {HopOut(me);VrvLog("TEST drivable: player %d hops out",me);}
+    if(at%TPS==0) {
+        char keys[200]="";
+        for(int vk=0x08;vk<0xFF;++vk) if(GetAsyncKeyState(vk)&0x8000) {char k[8];sprintf_s(k," %02x",vk);strcat_s(keys,k);}
+        if(keys[0]) VrvLog("TEST drivable: keys held at %d s:%s",at/TPS,keys);
+    }
+    if(at<12*TPS)return;
+    int slot=0,t=at-12*TPS;
+    for(const int length:{70,40,40,40,40,60}) {if(t<length*TPS)break;t-=length*TPS;++slot;}
+    if(slot==5) {
+        static Handle tower=0,rig=0;
+        const auto status=[&](const char* when) {
+            const Vector a=tower?GetPosition(tower):Vector(0,0,0),b=rig?GetPosition(rig):Vector(0,0,0);
+            const vrv::drivable::Repair* job=rig?vrv::drivable::FindRepair(rig):nullptr;
+            VrvLog("TEST drivable: repair %s: tower %ld/%ld rig dist %.1f cmd %d user %d scrap %d job %d started %d healed %d/%d cost %d cons %.1f shown %d engine %d/%d %.1f",when,
+                tower?GetCurHealth(tower):-1L,tower?GetMaxHealth(tower):-1L,std::hypot(a.x-b.x,a.z-b.z),rig?(int)GetCurrentCommand(rig):-1,
+                GetPlayerHandle(team)==rig?1:0,GetScrap(team),job?1:0,job?job->started:0,job?job->healed:0,job?job->total:0,job?job->cost:0,
+                rig&&IsAround(rig)?GetAnimationFrame(rig,"cons"):-1.0f,job?job->shown:0,
+                vrv::rigbuild::Query(rig).active?1:0,vrv::rigbuild::Query(rig).paid?1:0,vrv::rigbuild::Query(rig).elapsed);
+        };
+        if(t==0) {
+            if(!IsPerson(me)) HopOut(me);
+            for(const char* name:{"ibgtow_vsr","ibgtow"}) if(!tower && DoesODFExist(name)) tower=BuildObject(name,team,ahead(45.0f,0.0f));
+            for(const char* name:{"ivcons_vsr","ivcons"}) if(!rig && DoesODFExist(name)) rig=BuildObject(name,team,ahead(45.0f,70.0f));
+            int missing=0;
+            VrvLog("TEST drivable: repair slot: tower %d rig %d, price at full %d",tower,rig,tower?vrv::drivable::RepairCost(tower,&missing):-1);
+        }
+        if(!tower || !rig) return;
+        if(t==TPS) {
+            SetCurHealth(tower,GetMaxHealth(tower)/2);SetScrap(team,100);
+            int missing=0,seconds=0;const int price=vrv::drivable::RepairCost(tower,&missing,&seconds);
+            const int r=static_cast<int>(vrv::drivable::OrderRepair(team,rig,tower,Turn,TPS));
+            VrvLog("TEST drivable: repair AI order: result %d price %d missing %d seconds %d",r,price,missing,seconds);
+        }
+        if(t%TPS==0) {char when[16];sprintf_s(when,"t %d",t/TPS);status(when);}
+        if(t==31*TPS) {HopOut(rig);VrvLog("TEST drivable: repair rig crew steps out");}
+        if(t==32*TPS) {
+            if(IsPerson(me)) {Matrix m;GetPosition(rig,m);m.posit.x+=m.right.x*6.0f;m.posit.z+=m.right.z*6.0f;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+1.0f;SetPosition(me,m);}
+            {
+                const Handle p=GetPlayerHandle(team);
+                VrvLog("TEST drivable: seat check: player %d me %d person %d alive2 %d; rig intact %d team %d isplayer %d pilot %d alive2 %d",
+                    p,me,p&&IsPerson(p)?1:0,p&&IsAlive2(p)?1:0,vrv::drivable::Intact(rig)?1:0,GetTeamNum(rig),IsPlayer(rig)?1:0,HasPilot(rig)?1:0,IsAlive2(rig)?1:0);
+            }
+            const bool sat=vrv::drivable::Board(team,rig);
+            SetCurHealth(tower,GetMaxHealth(tower)/4);SetScrap(team,100);
+            const int price=vrv::drivable::RepairCost(tower);
+            const int r=static_cast<int>(vrv::drivable::OrderRepair(team,rig,tower,Turn,TPS));
+            VrvLog("TEST drivable: repair from the seat: boarded %d result %d price %d",sat?1:0,r,price);
+        }
+        if(t==58*TPS && GetPlayerHandle(team)==rig) HopOut(rig);
+        return;
+    }
+    if(slot>=6) {
+        if(t==TPS) {
+            char dir[260]="";size_t size=0;FILE* file=nullptr;
+            if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+            VrvLog("TEST drivable: done");
+        }
+        return;
+    }
+    const bool vrvPickup=slot<2;
+    const int hopAt=slot==0?66:30;
+    if(t==0) {
+        const char* sets[5][2]={{"ivcons_vsr","ivcons"},{"ivserv_vsr","ivserv"},{"ivapc_vsr","ivapc"},{"ivbomb_vsr","ivbomb"},{"fvartl_vsr","fvartl"}};
+        if(!IsPerson(me)) {HopOut(me);VrvLog("TEST drivable: slot %d: player %d was in a craft, hops out",slot,me);}
+        for(int k=0;k<2 && !odf[slot][0];++k) if(DoesODFExist(sets[slot][k])) strcpy_s(odf[slot],sets[slot][k]);
+        if(!odf[slot][0]) {VrvLog("TEST drivable: no ODF for slot %d",slot);return;}
+        craft[slot]=BuildObject(odf[slot],team,ahead(60.0f,0.0f));
+        GetObjInfo(me,Get_CFG,pilotOdf);
+        char s[220];stateOf(craft[slot],s,sizeof(s));
+        VrvLog("TEST drivable: slot %d built %s %d: %s",slot,odf[slot],craft[slot],s);
+    }
+    const Handle h=craft[slot];
+    if(!h || !IsAround(h)) {if(t%TPS==0 && t<=hopAt*TPS)VrvLog("TEST drivable: slot %d %s gone at %d s",slot,odf[slot],t/TPS);return;}
+    if(t==TPS) {
+        GetPosition(h,startAt[slot]);
+        if(vrvPickup) {
+            const bool ok=vrv::drivable::StartPickup(team,h,Turn,TPS);
+            VrvLog("TEST drivable: %s VRV Pick Me Up %s",odf[slot],ok?"started":"refused");
+        } else {
+            SetCommand(h,CMD_RESCUE,1,me);
+            VrvLog("TEST drivable: %s native Pick Me Up (CMD_RESCUE) on pilot %d",odf[slot],me);
+        }
+    }
+    if(t%TPS==0 && t<=(hopAt+(slot>=2?8:0))*TPS) {
+        char s[220];stateOf(h,s,sizeof(s));Vector p;GetPosition(h,p);
+        const vrv::rigbuild::State eng=vrv::rigbuild::Query(h);const vrv::drivable::RigJob* job=vrv::drivable::FindJob(h);
+        const vrv::drivable::Pickup* pick=vrv::drivable::FindPickup(h);
+        VrvLog("TEST drivable: %s t %d: %s moved %.1f engine %d/%d/%d %.1f of %.1f job %d native %d cons %.1f pickup %d crewOut %d landed %d range %d",odf[slot],t/TPS,s,
+            std::hypot(p.x-startAt[slot].x,p.z-startAt[slot].z),eng.rig?1:0,eng.active?1:0,eng.paid?1:0,eng.elapsed,eng.duration,
+            job?1:0,job?job->native:-1,GetAnimationFrame(h,"cons"),pick?1:0,pick?pick->crewOut:0,pick?pick->landed:0,
+            IsPerson(GetPlayerHandle(team))&&vrv::drivable::InBoardRange(h,GetPlayerHandle(team))?1:0);
+        if(me==h && !boarded[slot]){boarded[slot]=true;VrvLog("TEST drivable: %s BOARDED at %d s",odf[slot],t/TPS);}
+    }
+    if(slot==0 && t==30*TPS && me!=h && IsPerson(me)) {
+        const bool ok=vrv::drivable::Board(team,h);
+        VrvLog("TEST drivable: %s DLL board fallback %s, player now %d",odf[slot],ok?"done":"failed",GetPlayerHandle(team));
+    }
+    if(slot==0 && t==31*TPS) {
+        const auto press=[](auto set,Handle c) {
+            using Sdk=std::remove_cv_t<std::remove_reference_t<typename VrvSecondArg<decltype(set)>::type>>;
+            Sdk v{};v.deploy=1;set(c,v,CTRL_DEPLOY);
+        };
+        press(&SetControls,h);
+        VrvLog("TEST drivable: user rig Deploy pressed: deploying %d deployed %d",IsDeploying(h)?1:0,IsDeployed(h)?1:0);
+    }
+    if(slot==0 && t==35*TPS) {
+        SetScrap(team,300);
+        vrv::drivable::Offer offers[vrv::drivable::kITEMS];
+        const int listed=vrv::drivable::Offers(h,team,offers);
+        int item=0;
+        for(int i=0;i<vrv::drivable::kITEMS;++i) {
+            if(!offers[i].listed) continue;
+            VrvLog("TEST drivable: rig offer %d: %s \"%s\" cost %d time %.1f unlocked %d",i+1,offers[i].odf,offers[i].name,offers[i].cost,offers[i].seconds,offers[i].unlocked?1:0);
+            if(!item && offers[i].unlocked && offers[i].cost<=300) item=i+1;
+        }
+        const int result=item?static_cast<int>(vrv::drivable::Start(team,h,item,Turn,TPS)):-1;
+        VrvLog("TEST drivable: rig build start: %d offers, item %d, result %d, scrap now %d, user %d",listed,item,result,GetScrap(team),GetPlayerHandle(team)==h?1:0);
+    }
+    if(slot==3 && t==25*TPS && bay && IsAround(bay)) {
+        Damage(bay,100000);
+        char s[220];stateOf(h,s,sizeof(s));
+        VrvLog("TEST drivable: bomber bay destroyed with the bomber at: %s",s);
+    }
+    if(t==hopAt*TPS && me==h) {HopOut(h);VrvLog("TEST drivable: %s player hops out",odf[slot]);}
+    if(t==(hopAt+1)*TPS) {
+        char s[220];stateOf(h,s,sizeof(s));
+        VrvLog("TEST drivable: %s after hop out: %s",odf[slot],s);
+        GetPosition(h,startAt[slot]);
+        Vector q=startAt[slot];q.x+=40.0f;q.y=TerrainFindFloor(q.x,q.z);
+        Goto(h,q,1);
+    }
+    if(t==(hopAt+5)*TPS) {
+        char s[220];stateOf(h,s,sizeof(s));Vector p;GetPosition(h,p);
+        VrvLog("TEST drivable: %s self drive check: %s moved %.1f",odf[slot],s,std::hypot(p.x-startAt[slot].x,p.z-startAt[slot].z));
+    }
+}
+
+// T-1082: Z upgrade and X demolish from the driven constructor, through
+// VRV's own orders (DrivableCraft.h OrderUpgrade, OrderDemolish). At 6 s an
+// ISDF constructor 12 m ahead, a Scion kiln 32 m ahead (upgradeName names the
+// forge) and a Gun Tower 30 m ahead 22 m aside; the player sits in the rig at
+// 8 s and deploys it at 9 s. 14 s: Z on the kiln with 600 scrap; every second
+// the job, the engine's rig state, the kiln's ODF and health, the scrap. Once
+// the upgrade is over (or at 100 s): X on the tower; every second the
+// demolition, the tower and the scrap, to its end. done.txt at the end.
+static inline void VrvTestRigStructure(int Turn,int TPS)
+{
+    static int first=-1,upgradeEnd=0,demolishAt=0,doneAt=0;static Handle rig=0,kiln=0,tower=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto ahead=[&](float d,float side) {
+        Matrix pose;GetPosition(me,pose);
+        const float x=pose.posit.x+pose.front.x*d+pose.front.z*side,z=pose.posit.z+pose.front.z*d-pose.front.x*side;
+        return Vector(x,TerrainFindFloor(x,z)+1.0f,z);
+    };
+    const auto cfgOf=[](Handle h,char (&out)[64]) {out[0]='\0';if(h && IsAround(h))GetObjInfo(h,Get_CFG,out);};
+    if(at==6*TPS) {
+        if(!IsPerson(me)) HopOut(me);
+        SetMaxScrap(team,1000);SetScrap(team,0);
+        for(const char* name:{"ivcons_vsr","ivcons"}) if(!rig && DoesODFExist(name)) rig=BuildObject(name,team,ahead(12.0f,0.0f));
+        for(const char* name:{"fbkiln_vsr","fbkiln"}) if(!kiln && DoesODFExist(name)) kiln=BuildObject(name,team,ahead(32.0f,0.0f));
+        // T-1083 run 1: the tower 22 m beside the kiln was gone before X (the forge's larger footprint replaced the kiln next to it); it now stands behind the player.
+        for(const char* name:{"ibgtow_vsr","ibgtow"}) if(!tower && DoesODFExist(name)) tower=BuildObject(name,team,ahead(-20.0f,0.0f));
+        char up[48]="";const bool has=kiln && vrv::rigbuild::UpgradeName(static_cast<int>(kiln),up);
+        char kc[64];cfgOf(kiln,kc);
+        VrvLog("TEST rigstructure: rig %d kiln %d (%s, engine upgrade %d %s) tower %d, native rig %d",rig,kiln,kc,has?1:0,up,tower,
+            vrv::rigbuild::Available(static_cast<int>(rig))?1:0);
+    }
+    if(!rig) return;
+    // Probe 1: Board failed (result 0) with the rig's own pilot aboard
+    // (needPilot): its crew steps out first, as in VrvTestDrivable slot 5.
+    if(at==7*TPS) {HopOut(rig);VrvLog("TEST rigstructure: rig crew steps out");}
+    if(at==8*TPS) {
+        if(IsPerson(me)) {Matrix m;GetPosition(rig,m);m.posit.x+=m.right.x*6.0f;m.posit.z+=m.right.z*6.0f;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+1.0f;SetPosition(me,m);}
+        const bool ok=vrv::drivable::Board(team,rig);VrvLog("TEST rigstructure: board %d, player %d",ok?1:0,GetPlayerHandle(team));
+    }
+    if(at==9*TPS) {
+        const auto press=[](auto set,Handle c) {
+            using Sdk=std::remove_cv_t<std::remove_reference_t<typename VrvSecondArg<decltype(set)>::type>>;
+            Sdk v{};v.deploy=1;set(c,v,CTRL_DEPLOY);
+        };
+        press(&SetControls,rig);
+        VrvLog("TEST rigstructure: Deploy pressed");
+    }
+    if(at==14*TPS) {
+        SetScrap(team,600);
+        char up[48]="";int cost=0;const bool has=vrv::drivable::UpgradeOf(kiln,up,&cost);
+        const int r=static_cast<int>(vrv::drivable::OrderUpgrade(team,rig,kiln,Turn,TPS));
+        VrvLog("TEST rigstructure: Z upgrade order: result %d, upgrade %d %s cost %d, scrap now %d, deployed %d, dist %.1f, user %d",r,has?1:0,up,cost,
+            GetScrap(team),IsDeployed(rig)?1:0,vrv::drivable::FlatDistance(rig,kiln),GetPlayerHandle(team)==rig?1:0);
+        if(r!=0) upgradeEnd=at;
+    }
+    if(at>14*TPS && at%TPS==0 && !demolishAt) {
+        const vrv::rigbuild::State eng=vrv::rigbuild::Query(static_cast<int>(rig));const vrv::drivable::RigJob* job=vrv::drivable::FindJob(rig);
+        char kc[64];cfgOf(kiln,kc);
+        VrvLog("TEST rigstructure: upgrade t %d: job %d item %d engine %d/%d/%d %.1f of %.1f kiln %d alive %d cfg %s health %ld/%ld scrap %d",at/TPS,job?1:0,job?job->item:0,
+            eng.pending?1:0,eng.active?1:0,eng.paid?1:0,eng.elapsed,eng.duration,kiln,kiln&&IsAround(kiln)?1:0,kc,kiln&&IsAround(kiln)?GetCurHealth(kiln):-1L,
+            kiln&&IsAround(kiln)?GetMaxHealth(kiln):-1L,GetScrap(team));
+        if(!job && !upgradeEnd) upgradeEnd=at;
+        if(at%(5*TPS)==0) VrvLog("TEST rigstructure: tower %d around %d health %ld",tower,tower&&IsAround(tower)?1:0,tower&&IsAround(tower)?GetCurHealth(tower):-1L);
+    }
+    if(!demolishAt && ((upgradeEnd && at>=upgradeEnd+2*TPS) || at>=100*TPS)) {
+        demolishAt=at;
+        SetScrap(team,100);
+        int value=0;float seconds=0.0f;vrv::drivable::DemolishTerms(tower,value,seconds);
+        const int r=static_cast<int>(vrv::drivable::OrderDemolish(team,rig,tower,Turn,TPS));
+        const vrv::drivable::Demolition* job=vrv::drivable::FindDemolition(rig);
+        VrvLog("TEST rigstructure: X demolish order: result %d value %d seconds %.1f can %d shown %d scrap %d dist %.1f",r,value,seconds,
+            tower?(vrv::drivable::CanDemolish(tower)?1:0):-1,job?job->shown:-1,GetScrap(team),tower?vrv::drivable::FlatDistance(rig,tower):-1.0f);
+        if(r!=0) doneAt=at+2*TPS;
+    }
+    if(demolishAt && at>demolishAt && at%TPS==0 && !doneAt) {
+        const vrv::drivable::Demolition* job=vrv::drivable::FindDemolition(rig);
+        const vrv::rigbuild::State eng=vrv::rigbuild::Query(static_cast<int>(rig));
+        VrvLog("TEST rigstructure: demolish t %d: job %d engine %d/%d/%d %.1f of %.1f tower around %d scrap %d",at/TPS,job?1:0,eng.pending?1:0,eng.active?1:0,
+            eng.paid?1:0,eng.elapsed,eng.duration,tower&&IsAround(tower)?1:0,GetScrap(team));
+        if(!job) doneAt=at+2*TPS;
+    }
+    if(doneAt && at==doneAt) {
+        VrvLog("TEST rigstructure: end: tower around %d, scrap %d",tower&&IsAround(tower)?1:0,GetScrap(team));
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST rigstructure: done");
+    }
+}
+
+// T-1083: what a driven service truck and a driven APC do for their player.
+// 6 s: an ISDF service truck 14 m ahead, a Gun Tower 12 m beside it at 40 %,
+// a tank 10 m beside it at 40 % hull and no ammunition. 7 s the truck's crew
+// steps out, 8 s the player sits in it. To 28 s every second: the tower's and
+// the tank's health and the tank's ammunition (does the truck service them
+// with its player aboard?). 29-31 s fire held. 33 s the player steps out; an
+// APC 16 m ahead, its crew out at 35 s, the player in at 36 s; 38-40 s fire
+// held, 46-47 s deploy held; every second the persons around by kind
+// (soldiers, pilots) and the APC's ammunition (InternalSoldiersAreAmmo).
+static inline void VrvTestDriveDuty(int Turn,int TPS)
+{
+    static int first=-1;static Handle truck=0,tower=0,tank=0,apc=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto ahead=[&](float d,float side) {
+        Matrix pose;GetPosition(me,pose);
+        const float x=pose.posit.x+pose.front.x*d+pose.front.z*side,z=pose.posit.z+pose.front.z*d-pose.front.x*side;
+        return Vector(x,TerrainFindFloor(x,z)+1.0f,z);
+    };
+    const auto press=[](Handle c,bool fire,bool deploy) {
+        using Sdk=std::remove_cv_t<std::remove_reference_t<typename VrvSecondArg<decltype(&SetControls)>::type>>;
+        Sdk v{};v.fire=fire?1:0;v.deploy=deploy?1:0;SetControls(c,v,(fire?CTRL_FIRE:0)|(deploy?CTRL_DEPLOY:0));
+    };
+    const auto seat=[&](Handle craft,const char* what) {
+        if(IsPerson(me)) {Matrix m;GetPosition(craft,m);m.posit.x+=m.right.x*7.0f;m.posit.z+=m.right.z*7.0f;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+1.0f;SetPosition(me,m);}
+        const bool ok=vrv::drivable::Board(team,craft);
+        VrvLog("TEST driveduty: board %s %d: %d, player %d",what,craft,ok?1:0,GetPlayerHandle(team));
+    };
+    if(at==6*TPS) {
+        if(!IsPerson(me)) HopOut(me);
+        SetMaxScrap(team,1000);SetScrap(team,200);
+        for(const char* name:{"ivserv_vsr","ivserv"}) if(!truck && DoesODFExist(name)) truck=BuildObject(name,team,ahead(14.0f,0.0f));
+        // T-1083 run 1: a crewed tank drove to the truck on its own repair trip and spent a pocket charge,
+        // and the tower stood 21-25 m off (supplyRange 20); now both stand within 9 m and the tank is empty.
+        for(const char* name:{"ibgtow_vsr","ibgtow"}) if(!tower && DoesODFExist(name)) tower=BuildObject(name,team,ahead(14.0f,-9.0f));
+        for(const char* name:{"ivtank_vsr","ivtank"}) if(!tank && DoesODFExist(name)) tank=BuildObject(name,team,ahead(20.0f,6.0f));
+        if(tower) SetCurHealth(tower,GetMaxHealth(tower)*2/5);
+        // Run 3 (VRV servicing): the tank fills within the window, then the truck turns to the tower.
+        if(tank) {SetCurHealth(tank,GetMaxHealth(tank)*4/5);SetCurAmmo(tank,GetMaxAmmo(tank)>400?GetMaxAmmo(tank)-400:0);}
+        char cfg[64]="";if(truck)GetObjInfo(truck,Get_CFG,cfg);
+        char range[32]="",rate[32]="";
+        GetODFStringInherited(cfg,"ServiceTruck","supplyRange",range,sizeof(range));GetODFStringInherited(cfg,"ServiceTruck","supplyRate",rate,sizeof(rate));
+        VrvLog("TEST driveduty: truck %d (%s supplyRange %s supplyRate %s) tower %d tank %d",truck,cfg,range[0]?range:"-",rate[0]?rate:"-",tower,tank);
+    }
+    if(!truck) return;
+    if(at==7*TPS) {HopOut(truck);if(tank)HopOut(tank);VrvLog("TEST driveduty: truck and tank crews step out");}
+    // Run 3: a crew got back into the truck before 8 s (board 0, the AI truck serviced the tower);
+    // the crews that stepped out are taken away.
+    if(at==7*TPS+TPS/2) {
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);int gone=0;
+        if(n && GetAllGameObjectHandles(n,all.data()))
+            for(size_t i=0;i<n;++i) if(all[i] && all[i]!=me && IsPerson(all[i]) && GetTeamNum(all[i])==team && vrv::drivable::FlatDistance(all[i],truck)<60.0f) {RemoveObject(all[i]);++gone;}
+        VrvLog("TEST driveduty: %d crew taken away, truck pilot %d tank pilot %d",gone,HasPilot(truck)?1:0,tank&&HasPilot(tank)?1:0);
+    }
+    if(at==8*TPS) seat(truck,"truck");
+    if(at>8*TPS && at<=33*TPS && at%TPS==0) {
+        VrvLog("TEST driveduty: truck t %d: patient %d user %d tower %ld/%ld (%.1f m) tank %ld/%ld ammo %ld/%ld (%.1f m) tank cmd %d",at/TPS,vrv::drivable::DrivenPatient(team),GetPlayerHandle(team)==truck?1:0,
+            tower&&IsAround(tower)?GetCurHealth(tower):-1L,tower&&IsAround(tower)?GetMaxHealth(tower):-1L,tower?vrv::drivable::FlatDistance(truck,tower):-1.0f,
+            tank&&IsAround(tank)?GetCurHealth(tank):-1L,tank&&IsAround(tank)?GetMaxHealth(tank):-1L,tank&&IsAround(tank)?GetCurAmmo(tank):-1L,
+            tank&&IsAround(tank)?GetMaxAmmo(tank):-1L,tank?vrv::drivable::FlatDistance(truck,tank):-1.0f,tank&&IsAround(tank)?(int)GetCurrentCommand(tank):-1);
+    }
+    if(at>=29*TPS && at<32*TPS && GetPlayerHandle(team)==truck) press(truck,true,false);
+    if(at==33*TPS && GetPlayerHandle(team)==truck) {HopOut(truck);VrvLog("TEST driveduty: player leaves the truck");}
+    if(at==34*TPS) {
+        for(const char* name:{"ivapc_vsr","ivapc"}) if(!apc && DoesODFExist(name)) apc=BuildObject(name,team,ahead(16.0f,0.0f));
+        char cfg[64]="",kind[32]="",count[16]="";if(apc)GetObjInfo(apc,Get_CFG,cfg);
+        GetODFStringInherited(cfg,"APCClass","soldierType",kind,sizeof(kind));GetODFStringInherited(cfg,"APCClass","soldierCount",count,sizeof(count));
+        VrvLog("TEST driveduty: apc %d (%s soldierType %s soldierCount %s) ammo %ld/%ld",apc,cfg,kind[0]?kind:"-",count[0]?count:"-",apc?GetCurAmmo(apc):-1L,apc?GetMaxAmmo(apc):-1L);
+    }
+    if(!apc) {if(at>=40*TPS){/* no APC: end */}else return;}
+    if(apc && at==35*TPS) {HopOut(apc);VrvLog("TEST driveduty: apc crew steps out");}
+    if(apc && at==36*TPS) seat(apc,"apc");
+    if(apc && at>=38*TPS && at<41*TPS && GetPlayerHandle(team)==apc) press(apc,true,false);
+    if(apc && at>=46*TPS && at<48*TPS && GetPlayerHandle(team)==apc) press(apc,false,true);
+    if(apc && at>36*TPS && at<=56*TPS && at%TPS==0) {
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
+        int soldiers=0,pilots=0;
+        if(n && GetAllGameObjectHandles(n,all.data()))
+            for(size_t i=0;i<n;++i) {
+                const Handle h=all[i];
+                if(!h || h==GetPlayerHandle(team) || !IsPerson(h) || GetTeamNum(h)!=team || vrv::drivable::FlatDistance(h,apc)>200.0f) continue;
+                char c[64]="";GetObjInfo(h,Get_CFG,c);
+                if(strstr(c,"sold")) ++soldiers; else ++pilots;
+            }
+        VrvLog("TEST driveduty: apc t %d: user %d ammo %ld/%ld soldiers %d pilots %d deployed %d deploying %d agl %.1f",at/TPS,GetPlayerHandle(team)==apc?1:0,
+            GetCurAmmo(apc),GetMaxAmmo(apc),soldiers,pilots,IsDeployed(apc)?1:0,IsDeploying(apc)?1:0,vrv::drivable::HeightOf(apc));
+    }
+    if(at==57*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST driveduty: done");
+    }
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "drivable") && !IsNetworkOn() && TPS>0) {
+			VrvTestDrivable(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "driveduty") && !IsNetworkOn() && TPS>0) {
+			VrvTestDriveDuty(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "rigstructure") && !IsNetworkOn() && TPS>0) {
+			VrvTestRigStructure(Turn,TPS);return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "armorymines") && !IsNetworkOn() && TPS>0) {
 			VrvTestArmoryMines(Turn,TPS);return;
 		}

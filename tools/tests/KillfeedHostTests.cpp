@@ -31,6 +31,7 @@ static std::map<std::string,std::pair<int,int>> positions;
 static float mockHudScale=1;
 namespace vrv {namespace crosshair {
 std::string ReticleStyle(){return reticleStyleReady?std::to_string(selectedPack)+":"+std::to_string(selectedTint):std::string();}
+bool ReticleSheetSourceSignature(const std::string&name,std::string&outSig){if(missingSheet||!reticleStyleReady)return false;outSig="stub:"+name+":"+std::to_string(selectedPack)+":"+std::to_string(selectedTint);return true;}
 bool ReticleSheet(const std::string&,Picture&out){++sheetReads;if(missingSheet)return false;out.w=out.h=selectedPack==1?512:256;out.rgba.assign(static_cast<size_t>(out.w)*out.h*4,static_cast<uint8_t>(selectedPack+selectedTint));return true;}
 }}
 int GetCurWorld(){return world;}double GetTime(){return mockTime;}bool IsNetworkOn(){return mockNetwork;}
@@ -49,9 +50,9 @@ bool GetODFStringInherited(const char*odf,const char*,const char*key,char*out,si
     else if(!strcmp(key,"unitName"))value="AI Tank";else if(!strcmp(key,"baseName"))value=odf;
     else if(!strcmp(key,"unitIcon")&&!strcmp(odf,"fvtank_vsr"))value="icon_fvtank.tga";
     strcpy_s(out,size,value.c_str());return !value.empty();}
-bool DoesFileExist(const char*name){const std::string n=name;return iconDependencies.count(n)||(stockWarmup&&(n=="ibrecy.odf"||n=="ibpgen.odf"))||n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="broken.msh";}
+bool DoesFileExist(const char*name){const std::string n=name;return iconDependencies.count(n)||(stockWarmup&&(n=="ibrecy.odf"||n=="ibpgen.odf"))||n=="sprite.stb"||n=="vrv_killfeed_icons.txt"||n=="vrv_killfeed.cfg"||n=="icon_ivscout.dds"||n=="icon_ivtank.dds"||n=="icon_fvtank.dds"||n=="hp_gun.dds"||n=="hp_special.dds"||n=="icon_ivbomb.dds"||n=="icon_ibgtow.dds"||n=="icon_fbspir.dds"||n=="icon_evturr.dds"||n=="icon_cvpack.dds"||n=="cbrecy00.msh"||n=="ibpgen00.msh"||n=="broken.msh";}
 static int meshReads=0;
-bool LoadFile(const char*name,void*out,size_t&size){if(!strcmp(name,"cbrecy00.msh")||!strcmp(name,"broken.msh")){const auto mesh=!strcmp(name,"broken.msh")?std::string(200,'x'):meshfixture::Sample();size=mesh.size();if(!out){++meshReads;return false;}memcpy(out,mesh.data(),size);return true;}
+bool LoadFile(const char*name,void*out,size_t&size){if(!strcmp(name,"cbrecy00.msh")||!strcmp(name,"ibpgen00.msh")||!strcmp(name,"broken.msh")){const auto mesh=!strcmp(name,"broken.msh")?std::string(200,'x'):meshfixture::Sample();size=mesh.size();if(!out){++meshReads;return false;}memcpy(out,mesh.data(),size);return true;}
     if(const auto dependency=iconDependencies.find(name);dependency!=iconDependencies.end()){
         size=dependency->second.size();if(!out)return false;memcpy(out,dependency->second.data(),size);return true;}
     const auto bytes=!strcmp(name,"sprite.stb")?TestSprites()+TestSprite("gmitsmin","ir_cann",0,64,32,32)+TestSprite("gproxmin","ir_cann",32,64,32,32)+TestSprite("gion","sr_cann",0,64,32,32):catalog;size=bytes.size();if(!out)return false;memcpy(out,bytes.data(),size);return true;}
@@ -253,8 +254,8 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     Check(mounts==loadedMounts+1&&S().met.empty(),
         "the empty feed mounts without preloading stock kinds absent from the mission");
     stockWarmup=false;mockTime=19.95;Update();
-    Check(mounts==loadedMounts+1&&sheetReads>loadedReads&&S().queue.rows.empty(),
-        "the ready reticle style mounts once before the first combat row");
+    Check(mounts==loadedMounts+1&&!S().sheetRasters.empty()&&sheetReads==loadedReads&&S().queue.rows.empty(),
+        "the ready reticle style mounts once before the first combat row (reusing warm reticlecache-v1 with 0 decodes)");
     const int warmReads=sheetReads;mockTime=20;Entry fitEntry;fitEntry.event=Event(1001);fitEntry.killer.name="Owner";fitEntry.victim.name="AI Tank";fitEntry.killer.reticle="gminigun";
     S().queue.Push(fitEntry,S().settings);mockTime=20.2;Update();const int firstFitMount=mounts,firstFitReads=sheetReads;
     const int fitCached=cachedExecutions;S().queue.rows[0].killer.name="Longer Owner Name";Update();
@@ -499,6 +500,30 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         Check(mounts==quiet,"the configuration waits until the kinds stop coming");
         mockTime=appeared+1.2;Update();Check(mounts==quiet+1&&mountedFiles.count("vrv_kfm_cbrecy00.dds")&&mounted.find("vrv_kfm_cbrecy00.tga")!=std::string::npos&&mounted.find("icon_evturr.tga")!=std::string::npos,"the empty feed then takes them all in, once");
         const int taken=mounts;mockTime+=.1;combat::Publish(Event(4705),9,1);mockTime+=.1;Update();Check(mounts==taken&&S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==met&&active.count("VrvKillfeed.R0P3.V"+std::to_string(met))!=0,"so its first kill builds nothing");
+        // T-1078: the frame guard's contract names a generated Killfeed icon:
+        // a kill on a frame the game has already lost queues the kind and keeps
+        // the generic glyph instead of reading and rasterizing the mesh, and
+        // the picture arrives on the first idle tick after the frames recover.
+        {   Reset();mockTime+=.4;meshReads=0;const int iconsBefore=static_cast<int>(S().icons.entries.size());const int mountedBefore=mounts;
+            nativeOdfs["ibpgen"]["geometryName"]="ibpgen00.xsi";
+            units[15]=Unit{};units[15].odf="ibpgen";units[15].building=true;units[15].name="Cerberi Generator";
+            vrv::perf::UpdateGuardFromMs(900);
+            combat::Publish(Event(4720),15,1);
+            Check(S().queue.rows.size()==1&&S().queue.rows[0].victim.craftIcon==S().icons.Find("craft.building"),
+                "T-1078: a new kind's kill on a lost frame keeps its generic building");
+            Check(meshReads==0&&static_cast<int>(S().icons.entries.size())==iconsBefore&&mounts==mountedBefore,
+                "T-1078: ... reads no mesh and mounts nothing while the frames are lost");
+            Reset();vrv::perf::UpdateGuardFromMs(0);
+            mockTime+=1.5;Update();
+            Check(meshReads==1&&S().icons.Find("craft.ibpgen")&&S().icons.entries[S().icons.Find("craft.ibpgen")].texture=="vrv_kfm_ibpgen00",
+                "T-1078: the queued kind's picture is drawn on the first idle tick after recovery");
+            // Any other encountered kind (the killer's, which already has its icon file)
+            // resolves on its own idle tick; the rebuild waits for the settle.
+            for(int i=0;i<8&&!S().pendingKinds.empty();++i){mockTime+=.2;Update();}
+            mockTime+=1.5;Update();
+            Check(mountedFiles.count("vrv_kfm_ibpgen00.dds")!=0,"T-1078: and the rebuilt feed carries it");
+            Check(!vrv::perf::Slow(),"T-1078: the guard is released for the rest of the fixture");
+        }
     }
     // Each row keeps the ordinal of its own kill, even after another kill,
     // the combo timeout, or the killer's later death.
@@ -619,6 +644,50 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         Update();
         Check(S().builtNetworkOnly, "P1-05: clearing Preview in network mode returns to pruned network HUD");
         mockNetwork = false;
+        Release();
+    }
+    // P0-05 (Audit IV): Warm reticlecache-v1 hit must skip ReticleSheet() WIC decode & tint
+    // completely (0 sheetReads on warm mission start), while changing pack or tint invalidates.
+    {
+        selectedPack = 1;
+        selectedTint = 2;
+        missingSheet = false;
+        reticleStyleReady = true;
+        mockNetwork = false;
+        Begin();
+        S().settings = Settings();
+        S().settings.Set(Enabled, 1);
+        S().settings.Set(WeaponIcon, 1);
+        S().settings.Set(WeaponReticle, 1);
+        SyncHooks();
+        const int readsColdStart = sheetReads;
+        mockTime = 3000;
+        Update();
+        const int readsAfterCold = sheetReads;
+        Check(readsAfterCold > readsColdStart && S().ready,
+              "P0-05: cold mission start decodes reticle sheets and populates reticlecache-v1");
+        Release();
+
+        // Warm second mission start with identical pack & tint must reuse cached DDS directly
+        // without calling crosshair::ReticleSheet() (zero WIC decode / zero CPU pixel tint).
+        Begin();
+        S().settings = Settings();
+        S().settings.Set(Enabled, 1);
+        S().settings.Set(WeaponIcon, 1);
+        S().settings.Set(WeaponReticle, 1);
+        SyncHooks();
+        const int readsWarmStart = sheetReads;
+        mockTime = 3010;
+        Update();
+        Check(sheetReads == readsWarmStart && S().ready && !S().sheetRasters.empty(),
+              "P0-05: warm mission start hits reticlecache-v1 with ZERO ReticleSheet decodes");
+
+        // Changing tint must invalidate and re-decode.
+        selectedTint = 3;
+        mockTime = 3020;
+        Update();
+        Check(sheetReads > readsWarmStart,
+              "P0-05: changing reticle tint invalidates reticlecache-v1 and re-decodes");
         Release();
     }
     const auto resolvedProfile=fs::absolute(testProfile).lexically_normal();

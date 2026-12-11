@@ -12,7 +12,7 @@ counted arrays reallocated at `0x10` and `0x20` byte strides, a magic dword that
 an assert pair that reports `Corrupt GOD file`. The second reader delegates the nested record to the
 first, so the walk is one pipeline.
 
-Core module after this page: `304/321` bound procedures cited, 17 still uncited.
+Core module after this page: `305/321` bound procedures cited, 16 still uncited.
 
 ## Contracts
 
@@ -139,7 +139,7 @@ Direct call edges:
 | `0x2fb313` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2fb364` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2fb3bc` | `0x57c30` | FUN_00e37c30 | [T-333-0x57c30-FUN_00e37c30.md](T-333-0x57c30-FUN_00e37c30.md) |
-| `0x2fb3d5` | `0x2f0af0` | FUN_010d0af0 | — |
+| `0x2fb3d5` | `0x2f0af0` | FUN_010d0af0 | [T-522-0x2f0af0-FUN_010d0af0.md](T-522-0x2f0af0-FUN_010d0af0.md) |
 | `0x2fb3f5` | `0x2fbe10` | FUN_010dbe10 | [T-332-0x2fbe10-FUN_010dbe10.md](T-332-0x2fbe10-FUN_010dbe10.md) |
 | `0x2fb408` | `0x2fa5d0` | FUN_010da5d0 | — |
 | `0x2fb441` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |

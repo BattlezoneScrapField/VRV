@@ -80,17 +80,21 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert ($panel.Contains('Pos(10, 245);')) 'Custom row 8 matches native slot 8.'
 	Assert ($panel.Contains('Pos(10, 262);')) 'Custom row 9 matches native slot 9.'
 	Assert (-not [regex]::IsMatch($panel, '(?m)^\s*Activate\("\|?VrvCommand')) 'Independent roots start inactive until the mission validates selection and menu.'
-	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 19) 'Every root must hide during Escape/menu rendering.'
+	Assert ([regex]::Matches($panel, 'Style\([^)]*"NORENDERMENU"\)').Count -eq 21) 'Every root must hide during Escape/menu rendering.'
 	$scoutBlock = [regex]::Match($panel, '(?s)CreateControl\("VrvCommand6Scout", "STATIC"\).*?OnEvent\("Press"\) \{ Cmd\("([^"]+)"\); \}').Groups[1].Value
 	Assert ($panel.Contains('CreateControl("VrvCommand6Scout", "STATIC")') -and
 		$panel.Contains('Text("Build Empty Scout 20");') -and
 		$scoutBlock -eq 'script.vrv.tactical.key6') 'Constructor Scout row uses the script key6 adapter so a click builds.'
+	$pickupBlock = [regex]::Match($panel, '(?s)CreateControl\("VrvCommand8Pickup", "STATIC"\).*?OnEvent\("Press"\) \{ Cmd\("([^"]+)"\); \}').Groups[1].Value
+	Assert ($panel.Contains('Text("Pick Me Up");') -and $pickupBlock -eq 'script.vrv.tactical.key8') 'T-1081: constructor/service Pick Me Up row 8 uses the script key8 adapter so a click sends it.'
+	$repairBlock = [regex]::Match($panel, '(?s)CreateControl\("VrvCommand7Repair", "STATIC"\).*?OnEvent\("Press"\) \{ Cmd\("([^"]+)"\); \}').Groups[1].Value
+	Assert ($panel.Contains('Text("Repair");') -and $repairBlock -eq 'script.vrv.tactical.key7') 'T-1081: constructor Repair row 7 uses the script key7 adapter so a click sends it.'
 	Assert ($panel.Contains('VrvCommand0Pod') -and $panel.Contains('VrvCommand0PodOn') -and ([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.autopod"\);\s*\}')).Count -eq 2) 'Slot 0 AutoPod fallback states must exist with their dedicated autopod click adapter.'
 	Assert ($panel.Contains('VrvCommand0Off') -and $panel.Contains('VrvCommand0On')) 'Both producer AutoBuild toggle states must exist on slot 0.'
 	Assert ($panel.Contains('VrvCommandFOff') -and $panel.Contains('VrvCommandFOn') -and $panel.Contains('Pos(10, 296);') -and $panel.Contains('Text("F");')) 'Both Hadean AutoBuild toggle states must exist on slot 11 (F).'
 	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 4) 'All AutoBuild buttons must use their own adapter without the native command hook.'
 	Assert (-not [regex]::IsMatch($panel, 'OnEvent\("Button::Press"\)')) 'A control never handles Button::Press itself: the press is raised to its parent.'
-	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 19) 'Every added row button raises its press to the row container.'
+	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 21) 'Every added row button raises its press to the row container.'
 	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Defend medics'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
 		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "STATIC")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}

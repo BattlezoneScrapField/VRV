@@ -142,10 +142,10 @@ Direct call edges:
 | `0x28233d` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x282353` | `0x40941` | FUN_00e20941 | [T-337-0x40941-FUN_00e20941.md](T-337-0x40941-FUN_00e20941.md) |
 | `0x28237b` | `0x19aea` | FUN_00df9aea | [T-336-0x19aea-FUN_00df9aea.md](T-336-0x19aea-FUN_00df9aea.md) |
-| `0x282388` | `0xe038` | FUN_00dee038 | — |
+| `0x282388` | `0xe038` | FUN_00dee038 | [T-498-0xe038-FUN_00dee038.md](T-498-0xe038-FUN_00dee038.md) |
 | `0x2823aa` | `0xb814` | FUN_00deb814 | [T-248-0xb814-FUN_00deb814.md](T-248-0xb814-FUN_00deb814.md) |
 | `0x2823ed` | `0x72ea4` | free | — |
-| `0x2823f4` | `0x651f3` | FUN_00e451f3 | — |
+| `0x2823f4` | `0x651f3` | FUN_00e451f3 | [T-476-0x651f3-FUN_00e451f3.md](T-476-0x651f3-FUN_00e451f3.md) |
 | `0x2823fd` | `0x338d13` | FUN_01118d13 | [T-396-0x338d13-FUN_01118d13.md](T-396-0x338d13-FUN_01118d13.md) |
 | `0x282414` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |
 | `0x282421` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |

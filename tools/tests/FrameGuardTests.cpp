@@ -100,6 +100,42 @@ int main() {
               "ResetTelemetry prevents mission-transition gap from leaking into FrameGuard");
     }
 
+    // P1-04 (Audit IV): InvalidatePresent drops stale pre-occlusion/pre-reset sample immediately
+    // and WatchEpoch advances on Reset() so per-mission slow-frame watchdogs re-arm cleanly.
+    {
+        Reset();
+        const unsigned epoch1 = WatchEpoch();
+        PresentSample(350000u, 20000u, 8000000ull);
+        Check(Slow() && HasFreshPresent(8100000ull), "pre-occlusion PresentSample active");
+        InvalidatePresent();
+        Check(!HasFreshPresent(8100000ull) && LastPresentFrameUs() == 0 && LastPresentWaitUs() == 0,
+              "InvalidatePresent clears stale Present sample immediately without waiting 1 s");
+        Frame(16, 8100000ull);
+        Check(!Slow() && FrameMs() == 16,
+              "after InvalidatePresent, Frame() immediately uses fresh UI tick instead of stale Present");
+        Reset();
+        Check(WatchEpoch() != epoch1, "Reset() advances WatchEpoch for next mission");
+    }
+
+    // P1-03 / P1-04 (Audit IX): RenderLifecycleEpoch and RenderFrameEpoch advance on
+    // PresentSample, InvalidatePresent (swap-chain/occlusion/device reset), and Reset().
+    {
+        const auto life0 = RenderLifecycleEpoch();
+        const auto frame0 = RenderFrameEpoch();
+        PresentSample(16000u, 1000u, 9000000ull);
+        Check(RenderFrameEpoch() > frame0 && RenderLifecycleEpoch() == life0,
+              "PresentSample advances RenderFrameEpoch without bumping RenderLifecycleEpoch");
+        const auto frame1 = RenderFrameEpoch();
+        InvalidatePresent();
+        Check(RenderLifecycleEpoch() > life0 && RenderFrameEpoch() > frame1,
+              "InvalidatePresent advances both RenderLifecycleEpoch and RenderFrameEpoch");
+        const auto life2 = RenderLifecycleEpoch();
+        const auto frame2 = RenderFrameEpoch();
+        Reset();
+        Check(RenderLifecycleEpoch() > life2 && RenderFrameEpoch() > frame2,
+              "Reset advances both RenderLifecycleEpoch and RenderFrameEpoch");
+    }
+
     Reset();
     std::printf("PASS frame guard: %d checks\n",checks);
     return 0;

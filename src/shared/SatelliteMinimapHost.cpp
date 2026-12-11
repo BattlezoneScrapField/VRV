@@ -22,6 +22,7 @@
 #include "EngineMessages.h"
 #include "VrvLog.h"
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 
@@ -75,6 +76,18 @@ struct State {
     float          margin = 0.f; // the backdrop's border past the panel, pixels
     bool           logged = false;
     bool           buttonTurned = false;
+    // P1-B03: Avoid redundant sin/cos + FitButton recompute when ObserveQuad
+    // immediately follows ObserveBackdrop or when camera yaw/rect are unchanged.
+    bool           cacheValid = false;
+    bool           cacheWanted = false;
+    bool           cacheFrame = false;
+    float          cacheYaw = 0.f;
+    float          cacheMargin = 0.f;
+    int            cacheRect[4] = {};
+    float          cacheScreen[4] = {};
+    std::uint64_t  decideCalls = 0;
+    std::uint64_t  decideRebuilds = 0;
+    std::uint64_t  turnPoints = 0;
 } g;
 
 using PressedFn = unsigned char(__thiscall *)(void *);
@@ -196,15 +209,18 @@ bool GameForeground() {
 // that stuck capture so the cursor never glues to the minimap.
 void ReleaseStuckMapCapture() {
     if (!g.image) return;
+    // P1-B03: Fast pointer check before Win32 GetAsyncKeyState/GetForegroundWindow
+    // syscalls (avoids 6 syscalls per frame when the minimap has no mouse capture).
+    auto *slot = reinterpret_cast<const void *const *>(g.image + kRvaMapButton);
+    const void *mapBtn = *slot;
+    unsigned char *ref = g.image + kRvaUiMouseCapture;
+    const void *captured = *reinterpret_cast<const void *const *>(ref + 8);
+    const bool hasMapCapture = (mapBtn != nullptr && captured == mapBtn);
+    if (!hasMapCapture && !g.drag.active && !g.drag.prevButtonDown) return;
     const bool anyBtn = ((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000) != 0;
     if (anyBtn && GameForeground()) return;
     g.drag.Reset();
-    auto *slot = reinterpret_cast<const void *const *>(g.image + kRvaMapButton);
-    const void *mapBtn = *slot;
-    if (!mapBtn) return;
-    unsigned char *ref = g.image + kRvaUiMouseCapture;
-    const void *captured = *reinterpret_cast<const void *const *>(ref + 8);
-    if (captured != mapBtn) return;
+    if (!hasMapCapture) return;
     const auto *genPtr = *reinterpret_cast<const unsigned *const *>(ref + 4);
     const bool live = LiveImage();
     if (!genPtr || (live ? (reinterpret_cast<std::uintptr_t>(genPtr) < 0x10000u) : !vrv::messages::Readable(genPtr, sizeof(*genPtr))) ||
@@ -215,6 +231,7 @@ void ReleaseStuckMapCapture() {
 // The drawn map decides the turn: its backdrop and its terrain quad come in
 // that order each frame; the points and the click use the last decision.
 void DecideTurn() {
+    ++g.decideCalls;
     ReleaseStuckMapCapture();
     const int *rect = reinterpret_cast<const int *>(g.image + kRvaMapRect);
     const float yaw = *reinterpret_cast<const float *>(g.image + kRvaYawSmooth);
@@ -222,9 +239,24 @@ void DecideTurn() {
     const bool wanted = Wanted(frame);
     float sl = 0.f, st = 0.f, sr = 0.f, sb = 0.f;
     if (wanted) Screen(sl, st, sr, sb);
+    const float m = frame ? g.margin : 0.f;
+    if (g.cacheValid && g.cacheWanted == wanted && g.cacheFrame == frame &&
+        g.cacheYaw == yaw && g.cacheMargin == m &&
+        std::memcmp(g.cacheRect, rect, sizeof(g.cacheRect)) == 0 &&
+        g.cacheScreen[0] == sl && g.cacheScreen[1] == st &&
+        g.cacheScreen[2] == sr && g.cacheScreen[3] == sb) {
+        return;
+    }
+    ++g.decideRebuilds;
+    g.cacheValid = true;
+    g.cacheWanted = wanted;
+    g.cacheFrame = frame;
+    g.cacheYaw = yaw;
+    g.cacheMargin = m;
+    std::memcpy(g.cacheRect, rect, sizeof(g.cacheRect));
+    g.cacheScreen[0] = sl; g.cacheScreen[1] = st; g.cacheScreen[2] = sr; g.cacheScreen[3] = sb;
     // With the frame its tip, not the map's, touches the screen's edge: the
     // panel grows by the border on every side, so its centre stays.
-    const float m = frame ? g.margin : 0.f;
     g.turn = Make(wanted, yaw, static_cast<float>(rect[0]) - m, static_cast<float>(rect[1]) - m,
                   static_cast<float>(rect[2]) + m, static_cast<float>(rect[3]) + m, sl, st, sr, sb);
     g.frame = g.turn.on && frame;
@@ -271,6 +303,7 @@ void __cdecl ObserveQuad(void *vertices) {
 
 float *__cdecl TurnPoint(float *out) {
     if (g.turn.on && out) {
+        ++g.turnPoints;
         Forward(g.turn, out[0], out[1]);
         out[0] = Whole(out[0]);
         out[1] = Whole(out[1]);
@@ -328,6 +361,12 @@ bool __fastcall MapPressed(void *self) {
 }
 
 void Release() {
+    if (g.decideCalls > 0) {
+        VrvLog("Satellite minimap profile: decideCalls=%llu rebuilds=%llu turnedPoints=%llu",
+            static_cast<unsigned long long>(g.decideCalls),
+            static_cast<unsigned long long>(g.decideRebuilds),
+            static_cast<unsigned long long>(g.turnPoints));
+    }
     bool restored = true;
     for (int i = 6; i >= 0; --i) restored = RestoreSite(g.sites[i]) && restored;
     // The code page stays mapped if a site could not be put back.

@@ -5,7 +5,7 @@ references a `core` `__FILE__` string. The module has
 **321 procedures / 184,906 bytes**.
 This page contracts the **10 / 9,311 bytes** of
 them bound to `system/dlmalloc.cpp`, so that file is fully covered while the module does not close here:
-`17` procedures remain uncited elsewhere in `core`.
+`16` procedures remain uncited elsewhere in `core`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -256,7 +256,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x331f3e` | `0x33201f` | FUN_0111201f | — |
+| `0x331f3e` | `0x33201f` | FUN_0111201f | [T-525-0x33201f-FUN_0111201f.md](T-525-0x33201f-FUN_0111201f.md) |
 | `0x331f76` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x331fd7` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 
@@ -282,7 +282,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x332140` | `0x331f1d` | FUN_01111f1d | — |
-| `0x33215e` | `0x33201f` | FUN_0111201f | — |
+| `0x33215e` | `0x33201f` | FUN_0111201f | [T-525-0x33201f-FUN_0111201f.md](T-525-0x33201f-FUN_0111201f.md) |
 | `0x3321ef` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x332290` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x332311` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
@@ -319,7 +319,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x332549` | `0x33201f` | FUN_0111201f | — |
+| `0x332549` | `0x33201f` | FUN_0111201f | [T-525-0x33201f-FUN_0111201f.md](T-525-0x33201f-FUN_0111201f.md) |
 | `0x332701` | `0x33104d` | FUN_0111104d | [T-148-0x33104d-FUN_0111104d.md](T-148-0x33104d-FUN_0111104d.md) |
 | `0x332728` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x3327a9` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |

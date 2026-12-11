@@ -167,6 +167,13 @@ try {
 	# T-1018 (SRC-891): Experimental (IA Only) Ragdoll and Tactical Radar toggles exist, default Off,
 	# and appear on both Esc -> Play (VrvEscapeAces) and Main Menu -> Options -> Play (VrvShellPlay).
 	Assert ($varsPage.Contains('CreateInteger("vrv.exp.ragdoll", 0);') -and $varsPage.Contains('CreateInteger("vrv.exp.radar", 0);')) 'Experimental switches exist and default Off.'
+	# Pixel-sharp HUD & Menu vs bilinear switch on Esc > Graphic (VrvEscapeGraphic) and Main Menu > Options > Graphic (VrvShellGraphic).
+	Assert ($varsPage.Contains('CreateInteger("vrv.graphics.hudsharp", 1);') -and $varsPage.Contains('SetIntegerRange("vrv.graphics.hudsharp", 0, 1);')) 'HUD/MapRadar/Menu pixel-sharp variable exists and defaults On.'
+	$graphicPage = [IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_graphic.cfg'))
+	Assert ($graphicPage.Contains('CreateControl("VrvEscapeGraphic", "WINDOW")') -and
+		(-not $graphicPage.Contains('VrvEscapeGraphic2')) -and
+		$graphicPage.Contains('UseVar("vrv.graphics.hudsharp"); Value(0);') -and
+		$graphicPage.Contains('UseVar("vrv.graphics.hudsharp"); Value(1);')) 'Esc > Graphic carries the pixel-sharp HUD & Menu Off/On switch directly.'
 	$expBlock = $block.Substring($origins['Experimental'][2], $block.IndexOf('CreateControl("VrvEscapeNetwork"') - $origins['Experimental'][2])
 	Assert ($expBlock.Contains('UseVar("vrv.exp.ragdoll"); Value(0);') -and $expBlock.Contains('UseVar("vrv.exp.ragdoll"); Value(1);')) 'Esc -> Play carries Experimental Ragdoll Off/On.'
 	Assert ($expBlock.Contains('UseVar("vrv.exp.radar"); Value(0);') -and $expBlock.Contains('UseVar("vrv.exp.radar"); Value(1);')) 'Esc -> Play carries Experimental Tactical Radar Off/On.'
@@ -412,7 +419,10 @@ try {
 	$prefs = [IO.File]::ReadAllText($prefsFile)
 	$shell += "`r`n" + $prefs
 	Assert (-not $shell.Contains('script.vrv.')) 'Main menu Options must not call the mission DLL.'
-	$shellRoots = @('VrvShellPlay', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys') + $shellPrefsRoots
+	Assert ($shellOpts.Contains('CreateControl("VrvShellGraphic", "WINDOW")') -and
+		$shellOpts.Contains('UseVar("vrv.graphics.hudsharp"); Value(0);') -and
+		$shellOpts.Contains('UseVar("vrv.graphics.hudsharp"); Value(1);')) 'Main Menu -> Options -> Graphic carries the pixel-sharp HUD & Menu Off/On switch.'
+	$shellRoots = @('VrvShellPlay', 'VrvShellGraphic', 'VrvShellOrders', 'VrvShellHeal', 'VrvShellScreen', 'VrvShellJet', 'VrvShellKeys') + $shellPrefsRoots
 	foreach ($root in $shellRoots) {
 		Assert ((Count $shell "CreateControl(`"$root`", `"WINDOW`")") -eq 1) "Main menu Options must define $root once."
 		Assert ((Count $shell "Cmd(`"iface.deactivate $root`");") -eq 1) "Main menu Options must start with $root hidden."

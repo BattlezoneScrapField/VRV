@@ -95,7 +95,7 @@ from the inventory into a sample of P0 exports:
 | `SetControls` | 0xd838b | 210 | 0 | 1 | SDK comment | — |
 | `SetPosition` | 0xd657e | 182 | 0 | 3 | explicit topic scope | — |
 | `SetInterpolablePosition` | 0xd2740 | 123 | 0 | 6 | explicit topic scope | — |
-| `TerrainFindFloor` | 0xd5c20 | 30 | 0 | 1 | SDK comment | — |
+| `TerrainFindFloor` | 0xd5c20 | 30 | 0 | 1 | explicit topic scope | — |
 | `SetCommand` | 0xd36d3 | 136 | 0 | 7 | SDK comment | — |
 
 

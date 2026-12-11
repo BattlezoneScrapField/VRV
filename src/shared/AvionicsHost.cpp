@@ -431,21 +431,26 @@ Scan ReadContacts(Handle ship,int team,bool readMissiles,bool readTrackers) {
     };
     for(size_t i=0;i<count&&i<all.size();++i) {
         const Handle h=all[i];
-        if(!h||h==ship)continue;
-        char cls[64]="";
-        if(readMissiles&&GetObjInfo(h,Get_GOClass,cls)&&GuidedMissile(cls)) {
-            const Vec offset=offsetFromShip(h);
-            const float range=std::sqrt(Dot(offset,offset));
-            if(!Finite(offset)||range<=0||range>kMWS_RANGE||!HostileProjectile(ship,h))continue;
-            const Vector missile=GetVelocity(h);
-            MissileContact m;
-            m.handle=static_cast<int>(h);m.offset=offset;
-            m.velocity={missile.x-playerVelocity.x,missile.y-playerVelocity.y,missile.z-playerVelocity.z};
-            m.team=GetTeamNum(h);m.kind=cls;m.targeting=GetTarget(h)==ship;
-            out.missiles.push_back(m);
+        if(!h||h==ship||!IsAround(h))continue;
+        const bool craft=IsCraftButNotPerson(h)!=0;
+        if(!craft) {
+            if(readMissiles&&!IsBuilding(h)&&!IsPerson(h)) {
+                char cls[64]="";
+                if(GetObjInfo(h,Get_GOClass,cls)&&GuidedMissile(cls)) {
+                    const Vec offset=offsetFromShip(h);
+                    const float range=std::sqrt(Dot(offset,offset));
+                    if(!Finite(offset)||range<=0||range>kMWS_RANGE||!HostileProjectile(ship,h))continue;
+                    const Vector missile=GetVelocity(h);
+                    MissileContact m;
+                    m.handle=static_cast<int>(h);m.offset=offset;
+                    m.velocity={missile.x-playerVelocity.x,missile.y-playerVelocity.y,missile.z-playerVelocity.z};
+                    m.team=GetTeamNum(h);m.kind=cls;m.targeting=GetTarget(h)==ship;
+                    out.missiles.push_back(m);
+                }
+            }
             continue;
         }
-        if(!IsAround(h)||!IsCraftButNotPerson(h)||!IsVisibleTo(h,team))continue;
+        if(!IsVisibleTo(h,team))continue;
         const Contact contact{static_cast<int>(h),offsetFromShip(h),IdentityOf(ship,h),GetTeamNum(h),CachedUnitName(h)};
         out.seen.push_back(contact);
         if(readTrackers&&contact.identity!=Friendly&&GetTarget(h)==ship)out.threats.push_back(contact);

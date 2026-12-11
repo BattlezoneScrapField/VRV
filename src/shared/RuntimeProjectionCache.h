@@ -509,17 +509,44 @@ inline std::uint64_t NextProcessSeq() {
     return seq.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
+inline bool IsWindowsReservedDeviceName(const std::string &lowerName) {
+    // Win32 DOS device name rules (RtlIsDosDeviceName_U): evaluate the stem
+    // before the first '.' with any trailing ASCII spaces stripped.
+    const size_t dot = lowerName.find('.');
+    std::string stem = (dot == std::string::npos) ? lowerName : lowerName.substr(0, dot);
+    while (!stem.empty() && stem.back() == ' ') stem.pop_back();
+    if (stem.empty()) return true;
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" ||
+        stem == "conin$" || stem == "conout$" || stem == "clock$") {
+        return true;
+    }
+    if (stem.size() == 4 &&
+        ((stem[0] == 'c' && stem[1] == 'o' && stem[2] == 'm') ||
+         (stem[0] == 'l' && stem[1] == 'p' && stem[2] == 't')) &&
+        (stem[3] >= '0' && stem[3] <= '9')) {
+        return true;
+    }
+    return false;
+}
+
 inline bool SafeLeafName(const std::string &name) {
     if (name.empty() || name.size() > 128) return false;
-    if (name.front() == '.' || name.back() == '.') return false;
-    for (char c : name) {
-        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                        (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
-        if (!ok) return false;
+    if (name.front() == '.' || name.back() == '.' || name.front() == ' ' || name.back() == ' ') return false;
+    for (unsigned char c : name) {
+        // Match RuntimeAi.h SafeOdfName: installed packs include leaf ODFs with
+        // spaces and parentheses (e.g. "slamburst(not used).odf", "xwormacar(unused).odf").
+        // Strictly reject control chars, non-ASCII, path separators, Windows reserved
+        // chars, and '|' (the manifest field delimiter).
+        if (c < 0x20 || c >= 0x7F) return false;
+        if (c == '<' || c == '>' || c == ':' || c == '"' ||
+            c == '/' || c == '\\' || c == '|' || c == '?' || c == '*') {
+            return false;
+        }
     }
     if (name.find("..") != std::string::npos) return false;
     const std::string low = LowerAscii(name);
     if (low == "manifest.bin" || low == "complete") return false;
+    if (IsWindowsReservedDeviceName(low)) return false;
     return true;
 }
 
@@ -1671,6 +1698,95 @@ inline SourceFingerprintResult FingerprintSourceRootsVerified(
         };
         std::vector<Candidate> candidates;
 
+#if defined(_WIN32)
+        {
+            struct DirWork {
+                std::wstring absDir;
+                std::string  relPrefix; // lowercase, ends with '/' when non-empty
+            };
+            std::vector<DirWork> stack;
+            stack.reserve(64);
+            std::wstring rootW = root.wstring();
+            while (rootW.size() > 3 && (rootW.back() == L'\\' || rootW.back() == L'/')) rootW.pop_back();
+            stack.push_back({ std::move(rootW), {} });
+
+            auto wideToUtf8Fast = [](const wchar_t *ws, std::string &out) {
+                out.clear();
+                bool ascii = true;
+                size_t len = 0;
+                for (; ws[len] != L'\0'; ++len) {
+                    if (ws[len] >= 0x80) ascii = false;
+                }
+                if (ascii) {
+                    out.resize(len);
+                    for (size_t i = 0; i < len; ++i) out[i] = static_cast<char>(ws[i]);
+                    return;
+                }
+                const int need = WideCharToMultiByte(CP_UTF8, 0, ws, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
+                if (need > 0) {
+                    out.resize(static_cast<size_t>(need));
+                    WideCharToMultiByte(CP_UTF8, 0, ws, static_cast<int>(len), &out[0], need, nullptr, nullptr);
+                }
+            };
+
+            std::string leafUtf8;
+            while (!stack.empty()) {
+                DirWork cur = std::move(stack.back());
+                stack.pop_back();
+                const std::wstring pattern = cur.absDir + L"\\*";
+                WIN32_FIND_DATAW fd{};
+                HANDLE fh = FindFirstFileExW(
+                    pattern.c_str(), FindExInfoBasic, &fd,
+                    FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+                if (fh == INVALID_HANDLE_VALUE) {
+                    const DWORD err = GetLastError();
+                    if (err == ERROR_FILE_NOT_FOUND) continue;
+                    res.rootEnumUs += detail::SteadyNowUs() - tEnum0;
+                    res.error = "root_enumerate_failed:" + root.u8string();
+                    return res;
+                }
+                bool walkOk = true;
+                do {
+                    if ((fd.cFileName[0] == L'.' && fd.cFileName[1] == L'\0') ||
+                        (fd.cFileName[0] == L'.' && fd.cFileName[1] == L'.' && fd.cFileName[2] == L'\0')) {
+                        continue;
+                    }
+                    const std::wstring childW = cur.absDir + L"\\" + fd.cFileName;
+                    if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+                        FindClose(fh);
+                        res.rootEnumUs += detail::SteadyNowUs() - tEnum0;
+                        res.error = "source_symlink_rejected:" + std::filesystem::path(childW).u8string();
+                        return res;
+                    }
+                    wideToUtf8Fast(fd.cFileName, leafUtf8);
+                    const std::string leafLower = detail::LowerAscii(leafUtf8);
+                    if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                        std::string nextPrefix = cur.relPrefix;
+                        nextPrefix += leafLower;
+                        nextPrefix.push_back('/');
+                        stack.push_back({ childW, std::move(nextPrefix) });
+                        continue;
+                    }
+                    const size_t dot = leafLower.rfind('.');
+                    const std::string extLower = (dot != std::string::npos && dot > 0)
+                        ? leafLower.substr(dot)
+                        : std::string();
+                    if (!detail::ShouldHashSourceFile(leafLower, extLower, mode)) continue;
+                    std::string relStr = cur.relPrefix;
+                    relStr += leafLower;
+                    candidates.push_back({ std::move(relStr), std::filesystem::path(childW), isArchiveExt(extLower) });
+                } while (FindNextFileW(fh, &fd));
+                const DWORD lastErr = GetLastError();
+                FindClose(fh);
+                if (lastErr != ERROR_NO_MORE_FILES) walkOk = false;
+                if (!walkOk) {
+                    res.rootEnumUs += detail::SteadyNowUs() - tEnum0;
+                    res.error = "root_walk_error:" + root.u8string();
+                    return res;
+                }
+            }
+        }
+#else
         std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::none, ec);
         if (ec) {
             res.rootEnumUs += detail::SteadyNowUs() - tEnum0;
@@ -1719,6 +1835,7 @@ inline SourceFingerprintResult FingerprintSourceRootsVerified(
             std::string relStr = detail::LowerAscii(rel.generic_u8string());
             candidates.push_back({ std::move(relStr), entryPath, isArchiveExt(extLower) });
         }
+#endif
 
         std::sort(candidates.begin(), candidates.end(), [](const Candidate &a, const Candidate &b) {
             return a.relLower < b.relLower;

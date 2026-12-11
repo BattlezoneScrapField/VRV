@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "UnitDefense.h"
+#include "DefensePlanTelemetry.h"
 #include "MapUtils.h"
 #include "ObjectScan.h"
 #include "VrvLog.h"
@@ -44,6 +45,579 @@ struct SubAcc
 
 // Orders to a player's unit use priority 0 (see UnitOrders.cpp).
 static const int kPLAYER_PRIORITY = 0;
+
+// ---------------------------------------------------------------------------
+// Audit X (P0-A01/A02/A04): planning-snapshot cache and decision telemetry.
+//
+// Terrain height, flatness, line of travel, terrain visibility and map-boundary
+// tests are pure functions of the synchronized map. Inside one planning batch
+// (one authoritative turn, or one batch of player orders issued between turns)
+// the map cannot change, so an exact result may be reused. Every key is the
+// exact IEEE-754 bit pattern of its input coordinates and every cached value is
+// exactly what the native query returned: sampling coordinates, their order and
+// all floating-point results stay identical, only repeated evaluation is
+// skipped. The batch is dropped at its end; construction flattening, mission
+// script terrain edits, save/load and map changes all happen between batches,
+// and Init()/PostLoadTail() invalidate explicitly as well.
+// ---------------------------------------------------------------------------
+namespace
+{
+const int kPLAN_FLOOR_SLOTS  = 8192;
+const int kPLAN_FLAT_SLOTS   = 4096;
+const int kPLAN_TRAVEL_SLOTS = 1024;
+const int kPLAN_VIEW_SLOTS   = 1024;
+const int kPLAN_INSIDE_SLOTS = 4096;
+const int kPLAN_LEG_SLOTS    = 1024;
+
+// The offline differential harness (Test-Defense.ps1 -NoPlanCache) builds the
+// same production source with the cache inert, so the ordered decisions of the
+// legacy path and the cached path can be compared and the terrain-query
+// reduction measured. The shipping builds never define this.
+#if defined(VRV_DEFENSE_NO_PLAN_CACHE)
+const bool kPLAN_CACHE_BUILD = false;
+#else
+const bool kPLAN_CACHE_BUILD = true;
+#endif
+
+struct PlanFloorSlot { unsigned x, z, epoch; float y; };
+struct PlanBoolSlot  { unsigned x, z, epoch; unsigned char value; };
+// Audit XI P0-07: exact whole-result memo for DefenseGround/CraftGround.
+// Success stores the selected point bit-for-bit; a verified failure stores
+// ok=0. Both are batch-scoped (epoch) exactly like the other plan tables.
+struct PlanGroundSlot { unsigned fx, fz, wx, wz, epoch; unsigned char kind, ok; float ox, oy, oz; };
+struct PlanTravelSlot { unsigned fx, fz, tx, tz, epoch; unsigned char combat, value; };
+struct PlanViewSlot  { unsigned fx, fy, fz, tx, ty, tz, epoch; unsigned char value; };
+
+struct PlanCache
+{
+	unsigned epoch = 0;
+	int depth = 0;
+	int watchDepth = 0;
+	bool areaBuilt = false;
+	unsigned long long floorQ = 0, floorHit = 0;
+	unsigned long long flatQ = 0, flatHit = 0;
+	unsigned long long travelQ = 0, travelHit = 0;
+	unsigned long long viewQ = 0, viewHit = 0;
+	unsigned long long insideQ = 0, insideHit = 0;
+	unsigned long long legQ = 0, legHit = 0;
+	unsigned long long groundQ = 0, groundHit = 0;
+	unsigned long long threatChecks = 0;
+	PlanFloorSlot floor[kPLAN_FLOOR_SLOTS];
+	PlanBoolSlot flat[kPLAN_FLAT_SLOTS];
+	PlanTravelSlot travel[kPLAN_TRAVEL_SLOTS];
+	PlanViewSlot view[kPLAN_VIEW_SLOTS];
+	PlanBoolSlot inside[kPLAN_INSIDE_SLOTS];
+	PlanGroundSlot ground[1024];
+};
+
+PlanCache &Plan()
+{
+	static thread_local PlanCache cache;
+	return cache;
+}
+
+inline unsigned PlanBits(float value)
+{
+	unsigned bits = 0;
+	memcpy(&bits, &value, sizeof(bits));
+	return bits;
+}
+
+// Fibonacci hashing: one multiply per key word, high bits as the index. The
+// tables are direct-mapped, so a miss costs one hash and one slot write; a
+// query that repeats exactly hits the same slot.
+inline unsigned PlanHash2(unsigned a, unsigned b)
+{
+	unsigned long long h = (static_cast<unsigned long long>(a) << 32) | b;
+	h *= 0x9E3779B97F4A7C15ull;
+	return static_cast<unsigned>(h >> 32);
+}
+
+inline unsigned PlanHash4(unsigned a, unsigned b, unsigned c, unsigned d)
+{
+	unsigned long long h = (static_cast<unsigned long long>(a) << 32) | b;
+	h ^= ((static_cast<unsigned long long>(c) << 32) | d) * 0xC2B2AE3D27D4EB4Full;
+	h *= 0x9E3779B97F4A7C15ull;
+	return static_cast<unsigned>(h >> 32);
+}
+
+inline unsigned PlanHash6(unsigned a, unsigned b, unsigned c, unsigned d, unsigned e, unsigned f)
+{
+	unsigned long long h = (static_cast<unsigned long long>(a) << 32) | b;
+	h ^= ((static_cast<unsigned long long>(c) << 32) | d) * 0xC2B2AE3D27D4EB4Full;
+	h ^= ((static_cast<unsigned long long>(e) << 32) | f) * 0x165667B19E3779F9ull;
+	h *= 0x9E3779B97F4A7C15ull;
+	return static_cast<unsigned>(h >> 32);
+}
+
+float PlanFloor(float x, float z)
+{
+	PlanCache &p = Plan();
+	if(kPLAN_CACHE_BUILD && p.depth > 0)
+	{
+		++p.floorQ;
+		const unsigned xb = PlanBits(x), zb = PlanBits(z);
+		PlanFloorSlot &slot = p.floor[PlanHash2(xb, zb) & (kPLAN_FLOOR_SLOTS - 1)];
+		if((slot.epoch == p.epoch) && (slot.x == xb) && (slot.z == zb))
+		{
+			++p.floorHit;
+			return slot.y;
+		}
+		const float y = TerrainFindFloor(x, z);
+		slot.x = xb; slot.z = zb; slot.epoch = p.epoch; slot.y = y;
+		return y;
+	}
+	return TerrainFindFloor(x, z);
+}
+
+bool PlanBoolGet(PlanBoolSlot *table, unsigned slots, unsigned hash, float x, float z, bool &out)
+{
+	PlanCache &p = Plan();
+	if(!kPLAN_CACHE_BUILD || p.depth <= 0) return false;
+	const unsigned xb = PlanBits(x), zb = PlanBits(z);
+	const PlanBoolSlot &slot = table[hash & (slots - 1)];
+	if((slot.epoch != p.epoch) || (slot.x != xb) || (slot.z != zb)) return false;
+	out = slot.value != 0;
+	return true;
+}
+
+void PlanBoolPut(PlanBoolSlot *table, unsigned slots, unsigned hash, float x, float z, bool value)
+{
+	PlanCache &p = Plan();
+	if(p.depth <= 0) return;
+	const unsigned xb = PlanBits(x), zb = PlanBits(z);
+	PlanBoolSlot &slot = table[hash & (slots - 1)];
+	slot.x = xb; slot.z = zb; slot.epoch = p.epoch; slot.value = value ? 1 : 0;
+}
+
+bool PlanFlat(float x, float z)
+{
+	PlanCache &p = Plan();
+	const unsigned hash = PlanHash2(PlanBits(x), PlanBits(z));
+	bool value = false;
+	if(p.depth > 0)
+	{
+		++p.flatQ;
+		if(PlanBoolGet(p.flat, kPLAN_FLAT_SLOTS, hash, x, z, value))
+		{
+			++p.flatHit;
+			return value;
+		}
+	}
+	value = IsFlatGround(x, z);
+	PlanBoolPut(p.flat, kPLAN_FLAT_SLOTS, hash, x, z, value);
+	return value;
+}
+
+bool PlanTravelGet(bool combat, const Vector &from, const Vector &to, bool &out)
+{
+	PlanCache &p = Plan();
+	if(!kPLAN_CACHE_BUILD || p.depth <= 0) return false;
+	++p.travelQ;
+	const unsigned fx = PlanBits(from.x), fz = PlanBits(from.z);
+	const unsigned tx = PlanBits(to.x), tz = PlanBits(to.z);
+	const PlanTravelSlot &slot = p.travel[(PlanHash4(fx, fz, tx, tz) ^ (combat ? 0x9E37u : 0u)) & (kPLAN_TRAVEL_SLOTS - 1)];
+	if((slot.epoch != p.epoch) || (slot.fx != fx) || (slot.fz != fz) ||
+		(slot.tx != tx) || (slot.tz != tz) || (slot.combat != (combat ? 1 : 0))) return false;
+	out = slot.value != 0;
+	++p.travelHit;
+	return true;
+}
+
+void PlanTravelPut(bool combat, const Vector &from, const Vector &to, bool value)
+{
+	PlanCache &p = Plan();
+	if(p.depth <= 0) return;
+	const unsigned fx = PlanBits(from.x), fz = PlanBits(from.z);
+	const unsigned tx = PlanBits(to.x), tz = PlanBits(to.z);
+	PlanTravelSlot &slot = p.travel[(PlanHash4(fx, fz, tx, tz) ^ (combat ? 0x9E37u : 0u)) & (kPLAN_TRAVEL_SLOTS - 1)];
+	slot.fx = fx; slot.fz = fz; slot.tx = tx; slot.tz = tz;
+	slot.epoch = p.epoch; slot.combat = combat ? 1 : 0; slot.value = value ? 1 : 0;
+}
+
+// kind 0 = DefenseGround (turret station), 1 = CraftGround (craft post).
+bool PlanGroundGet(int kind, const Vector &from, const Vector &wanted, bool &ok, Vector &out)
+{
+	PlanCache &p = Plan();
+	if(!kPLAN_CACHE_BUILD || p.depth <= 0) return false;
+	++p.groundQ;
+	const unsigned fx = PlanBits(from.x), fz = PlanBits(from.z);
+	const unsigned wx = PlanBits(wanted.x), wz = PlanBits(wanted.z);
+	const PlanGroundSlot &slot = p.ground[(PlanHash4(fx, fz, wx, wz) ^ (kind ? 0x85EBu : 0x9E37u)) & 1023u];
+	if((slot.epoch != p.epoch) || (slot.kind != (unsigned char)kind) ||
+		(slot.fx != fx) || (slot.fz != fz) || (slot.wx != wx) || (slot.wz != wz)) return false;
+	ok = slot.ok != 0;
+	out = Vector(slot.ox, slot.oy, slot.oz);
+	++p.groundHit;
+	return true;
+}
+
+void PlanGroundPut(int kind, const Vector &from, const Vector &wanted, bool ok, const Vector &out)
+{
+	PlanCache &p = Plan();
+	if(p.depth <= 0) return;
+	const unsigned fx = PlanBits(from.x), fz = PlanBits(from.z);
+	const unsigned wx = PlanBits(wanted.x), wz = PlanBits(wanted.z);
+	PlanGroundSlot &slot = p.ground[(PlanHash4(fx, fz, wx, wz) ^ (kind ? 0x85EBu : 0x9E37u)) & 1023u];
+	slot.fx = fx; slot.fz = fz; slot.wx = wx; slot.wz = wz; slot.epoch = p.epoch;
+	slot.kind = (unsigned char)kind; slot.ok = ok ? 1 : 0;
+	slot.ox = out.x; slot.oy = out.y; slot.oz = out.z;
+}
+
+bool PlanViewGet(const Vector &from, const Vector &to, bool &out)
+{
+	PlanCache &p = Plan();
+	if(!kPLAN_CACHE_BUILD || p.depth <= 0) return false;
+	++p.viewQ;
+	const unsigned fx = PlanBits(from.x), fy = PlanBits(from.y), fz = PlanBits(from.z);
+	const unsigned tx = PlanBits(to.x), ty = PlanBits(to.y), tz = PlanBits(to.z);
+	const PlanViewSlot &slot = p.view[PlanHash6(fx, fy, fz, tx, ty, tz) & (kPLAN_VIEW_SLOTS - 1)];
+	if((slot.epoch != p.epoch) || (slot.fx != fx) || (slot.fy != fy) || (slot.fz != fz) ||
+		(slot.tx != tx) || (slot.ty != ty) || (slot.tz != tz)) return false;
+	out = slot.value != 0;
+	++p.viewHit;
+	return true;
+}
+
+void PlanViewPut(const Vector &from, const Vector &to, bool value)
+{
+	PlanCache &p = Plan();
+	if(p.depth <= 0) return;
+	const unsigned fx = PlanBits(from.x), fy = PlanBits(from.y), fz = PlanBits(from.z);
+	const unsigned tx = PlanBits(to.x), ty = PlanBits(to.y), tz = PlanBits(to.z);
+	PlanViewSlot &slot = p.view[PlanHash6(fx, fy, fz, tx, ty, tz) & (kPLAN_VIEW_SLOTS - 1)];
+	slot.fx = fx; slot.fy = fy; slot.fz = fz; slot.tx = tx; slot.ty = ty; slot.tz = tz;
+	slot.epoch = p.epoch; slot.value = value ? 1 : 0;
+}
+
+bool PlanInsideGet(const Vector &point, bool &out)
+{
+	PlanCache &p = Plan();
+	if(!kPLAN_CACHE_BUILD || p.depth <= 0) return false;
+	++p.insideQ;
+	const unsigned hash = PlanHash2(PlanBits(point.x), PlanBits(point.z));
+	if(PlanBoolGet(p.inside, kPLAN_INSIDE_SLOTS, hash, point.x, point.z, out))
+	{
+		++p.insideHit;
+		return true;
+	}
+	return false;
+}
+
+void PlanInsidePut(const Vector &point, bool value)
+{
+	PlanCache &p = Plan();
+	PlanBoolPut(p.inside, kPLAN_INSIDE_SLOTS, PlanHash2(PlanBits(point.x), PlanBits(point.z)), point.x, point.z, value);
+}
+
+// LegInside needs both endpoints; keep its own four-word key table so the
+// two-word bool table stays shared with point tests.
+struct PlanLegSlotEx { unsigned fx, fz, tx, tz, epoch; unsigned char value; };
+// Audit XI P0-06: the leg table must share the thread_local PlanCache's
+// ownership contract. A process-global table keyed by a thread-local epoch let
+// two planning threads (or two world epochs) admit each other's stale hits.
+thread_local PlanLegSlotEx gPlanLeg[kPLAN_LEG_SLOTS];
+
+bool PlanLegGetEx(const Vector &from, const Vector &to, bool &out)
+{
+	PlanCache &p = Plan();
+	if(!kPLAN_CACHE_BUILD || p.depth <= 0) return false;
+	++p.legQ;
+	const unsigned fx = PlanBits(from.x), fz = PlanBits(from.z);
+	const unsigned tx = PlanBits(to.x), tz = PlanBits(to.z);
+	const PlanLegSlotEx &slot = gPlanLeg[PlanHash4(fx, fz, tx, tz) & (kPLAN_LEG_SLOTS - 1)];
+	if((slot.epoch != p.epoch) || (slot.fx != fx) || (slot.fz != fz) ||
+		(slot.tx != tx) || (slot.tz != tz)) return false;
+	out = slot.value != 0;
+	++p.legHit;
+	return true;
+}
+
+void PlanLegPutEx(const Vector &from, const Vector &to, bool value)
+{
+	PlanCache &p = Plan();
+	if(p.depth <= 0) return;
+	const unsigned fx = PlanBits(from.x), fz = PlanBits(from.z);
+	const unsigned tx = PlanBits(to.x), tz = PlanBits(to.z);
+	PlanLegSlotEx &slot = gPlanLeg[PlanHash4(fx, fz, tx, tz) & (kPLAN_LEG_SLOTS - 1)];
+	slot.fx = fx; slot.fz = fz; slot.tx = tx; slot.tz = tz;
+	slot.epoch = p.epoch; slot.value = value ? 1 : 0;
+}
+
+struct PlanCounters
+{
+	unsigned long long floorQ, floorHit, flatQ, flatHit;
+	unsigned long long travelQ, travelHit, viewQ, viewHit;
+	unsigned long long insideQ, insideHit, legQ, legHit, threats;
+};
+
+PlanCounters PlanTakeCounters()
+{
+	const PlanCache &p = Plan();
+	PlanCounters c;
+	c.floorQ = p.floorQ; c.floorHit = p.floorHit;
+	c.flatQ = p.flatQ; c.flatHit = p.flatHit;
+	c.travelQ = p.travelQ; c.travelHit = p.travelHit;
+	c.viewQ = p.viewQ; c.viewHit = p.viewHit;
+	c.insideQ = p.insideQ; c.insideHit = p.insideHit;
+	c.legQ = p.legQ; c.legHit = p.legHit;
+	c.threats = p.threatChecks;
+	return c;
+}
+
+// Per-mission totals and a bounded ring for the tail percentiles.
+struct PlanTotals
+{
+	unsigned long long decisions = 0, totalUs = 0, maxUs = 0;
+	unsigned long long retries = 0, refused = 0;
+	unsigned long long floorQ = 0, floorHit = 0, flatQ = 0, flatHit = 0;
+	unsigned long long travelQ = 0, travelHit = 0, viewQ = 0, viewHit = 0;
+	unsigned long long insideQ = 0, insideHit = 0, legQ = 0, legHit = 0;
+	int ring[128] = {};
+	int ringCount = 0, ringNext = 0;
+	unsigned long long lastAggregateUs = 0;
+	unsigned long long pending = 0;
+};
+PlanTotals &Totals()
+{
+	static PlanTotals totals;
+	return totals;
+}
+
+
+unsigned long long PlanNowUs()
+{
+	return static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// Audit XI P1-09: bounded inclusive latency for every nested planning stage.
+// Cumulative mission counters live beside a 30 s rolling window; the aggregate
+// line prints and resets the window, while Init() clears both.
+enum PlanStage
+{
+	PSTAGE_STATION, PSTAGE_ROUTE, PSTAGE_SAFE, PSTAGE_GROUND, PSTAGE_CRAFT_GROUND,
+	PSTAGE_DEF_TRAVEL, PSTAGE_CRAFT_TRAVEL, PSTAGE_NEAR_BASE, PSTAGE_VIEW,
+	PSTAGE_REACH, PSTAGE_RETRY, PSTAGE_PLACE, PSTAGE_COUNT
+};
+struct PlanStageSlot
+{
+	unsigned long long calls = 0, totalUs = 0, maxUs = 0;
+	unsigned long long winCalls = 0, winUs = 0, winMaxUs = 0;
+};
+struct PlanStageTable { PlanStageSlot s[PSTAGE_COUNT]; };
+PlanStageTable &Stages()
+{
+	static PlanStageTable table;
+	return table;
+}
+void ResetPlanStages()
+{
+	PlanStageTable &t = Stages();
+	for(int i = 0; i < PSTAGE_COUNT; ++i) t.s[i] = PlanStageSlot{};
+}
+class PlanStageScope
+{
+public:
+	explicit PlanStageScope(PlanStage stage) : idx(stage), started(PlanNowUs())
+	{
+		PlanStageSlot &t = Stages().s[idx];
+		++t.calls;
+		++t.winCalls;
+	}
+	~PlanStageScope()
+	{
+		const unsigned long long now = PlanNowUs();
+		const unsigned long long us = now >= started ? now - started : 0;
+		PlanStageSlot &t = Stages().s[idx];
+		t.totalUs += us;
+		t.winUs += us;
+		if(us > t.maxUs) t.maxUs = us;
+		if(us > t.winMaxUs) t.winMaxUs = us;
+	}
+	PlanStageScope(const PlanStageScope &) = delete;
+	PlanStageScope &operator=(const PlanStageScope &) = delete;
+private:
+	int idx;
+	unsigned long long started;
+};
+const char *PlanStageName(int stage)
+{
+	static const char *names[PSTAGE_COUNT] = {
+		"station", "route", "safe", "ground", "craftground", "deftravel",
+		"crafttravel", "nearbase", "view", "reach", "retry", "place"
+	};
+	return (stage >= 0 && stage < PSTAGE_COUNT) ? names[stage] : "?";
+}
+
+void PlanInvalidate()
+{
+	PlanCache &p = Plan();
+	++p.epoch;
+	if(p.epoch == 0) p.epoch = 1;
+	p.areaBuilt = false;
+}
+
+class PlanDecision
+{
+public:
+	explicit PlanDecision(const char *name_) : name(name_), before(PlanTakeCounters())
+	{
+		PlanCache &p = Plan();
+		top = (p.watchDepth == 0);
+		++p.watchDepth;
+		started = PlanNowUs();
+	}
+	~PlanDecision()
+	{
+		PlanCache &p = Plan();
+		--p.watchDepth;
+		if(!top) return;
+		const unsigned long long now = PlanNowUs();
+		const unsigned long long us = now >= started ? now - started : 0;
+		const PlanCounters after = PlanTakeCounters();
+		PlanTotals &t = Totals();
+		++t.decisions;
+		t.totalUs += us;
+		if(us > t.maxUs) t.maxUs = us;
+		t.ring[t.ringNext] = static_cast<int>(us > 2000000000ull ? 2000000000ull : us);
+		t.ringNext = (t.ringNext + 1) % 128;
+		if(t.ringCount < 128) ++t.ringCount;
+		t.floorQ += after.floorQ - before.floorQ; t.floorHit += after.floorHit - before.floorHit;
+		t.flatQ += after.flatQ - before.flatQ; t.flatHit += after.flatHit - before.flatHit;
+		t.travelQ += after.travelQ - before.travelQ; t.travelHit += after.travelHit - before.travelHit;
+		t.viewQ += after.viewQ - before.viewQ; t.viewHit += after.viewHit - before.viewHit;
+		t.insideQ += after.insideQ - before.insideQ; t.insideHit += after.insideHit - before.insideHit;
+		t.legQ += after.legQ - before.legQ; t.legHit += after.legHit - before.legHit;
+		if(scored && accepted == 0) ++t.refused;
+		++t.pending;
+		// A single expensive decision is the profile the audit asks for; the
+		// aggregate below keeps a bounded periodic record of the rest.
+		if(us >= 20000ull)
+		{
+			static unsigned long long lastDetail = 0;
+			static unsigned detailLines = 0;
+			if(detailLines < 3 || now - lastDetail >= 1000000ull)
+			{
+				lastDetail = now;
+				++detailLines;
+				VrvLog("Defense plan: %s %.1f ms, %u candidate(s), %u accepted, rejects ground %u spacing %u route %u view %u, threats %llu; terrain q=%llu h=%llu, flat q=%llu h=%llu, travel q=%llu h=%llu, view q=%llu h=%llu, area q=%llu h=%llu",
+					name, static_cast<double>(us) / 1000.0, candidates, accepted,
+					groundRejected, spacingRejected, routeRejected, viewRejected,
+					static_cast<unsigned long long>(after.threats - before.threats),
+					static_cast<unsigned long long>(after.floorQ - before.floorQ),
+					static_cast<unsigned long long>(after.floorHit - before.floorHit),
+					static_cast<unsigned long long>(after.flatQ - before.flatQ),
+					static_cast<unsigned long long>(after.flatHit - before.flatHit),
+					static_cast<unsigned long long>(after.travelQ - before.travelQ),
+					static_cast<unsigned long long>(after.travelHit - before.travelHit),
+					static_cast<unsigned long long>(after.viewQ - before.viewQ),
+					static_cast<unsigned long long>(after.viewHit - before.viewHit),
+					static_cast<unsigned long long>(after.insideQ - before.insideQ),
+					static_cast<unsigned long long>(after.insideHit - before.insideHit));
+			}
+		}
+		if(t.lastAggregateUs == 0) t.lastAggregateUs = now;
+		if((now - t.lastAggregateUs >= 30000000ull) && t.pending > 0)
+		{
+			t.lastAggregateUs = now;
+			t.pending = 0;
+			int sorted[128];
+			const int n = t.ringCount;
+			for(int i = 0; i < n; ++i) sorted[i] = t.ring[i];
+			for(int i = 1; i < n; ++i)
+			{
+				const int value = sorted[i];
+				int j = i - 1;
+				for(; j >= 0 && sorted[j] > value; --j) sorted[j + 1] = sorted[j];
+				sorted[j + 1] = value;
+			}
+			const int p50 = n ? sorted[(n * 50) / 100] : 0;
+			const int p95 = n ? sorted[(n * 95) / 100 < n ? (n * 95) / 100 : n - 1] : 0;
+			VrvLog("Defense plan: %llu decision(s), median %.1f ms, p95 %.1f ms, max %.1f ms, total %.1f ms; saved by cache terrain %llu flat %llu travel %llu view %llu area %llu; retries %llu, refused %llu",
+				t.decisions, static_cast<double>(p50) / 1000.0, static_cast<double>(p95) / 1000.0,
+				static_cast<double>(t.maxUs) / 1000.0, static_cast<double>(t.totalUs) / 1000.0,
+				t.floorHit, t.flatHit, t.travelHit, t.viewHit, t.insideHit, t.retries, t.refused);
+			{
+				char text[512] = "";
+				int off = 0;
+				bool any = false;
+				for(int i = 0; i < PSTAGE_COUNT; ++i)
+				{
+					PlanStageSlot &stage = Stages().s[i];
+					if(!stage.winCalls) continue;
+					any = true;
+					off += snprintf(text + off, sizeof(text) - (size_t)off,
+						"%s%s %llu/%.1f/%.1f", off ? ", " : "", PlanStageName(i),
+						stage.winCalls,
+						static_cast<double>(stage.winUs) / 1000.0 / static_cast<double>(stage.winCalls),
+						static_cast<double>(stage.winMaxUs) / 1000.0);
+					if(off >= (int)sizeof(text) - 8) break;
+				}
+				if(any)
+					VrvLog("Defense stages 30s (incl ms calls/avg/max): %s", text);
+				for(int i = 0; i < PSTAGE_COUNT; ++i)
+				{
+					PlanStageSlot &stage = Stages().s[i];
+					stage.winCalls = 0;
+					stage.winUs = 0;
+					stage.winMaxUs = 0;
+				}
+			}
+		}
+	}
+	void Candidates(unsigned count) { candidates = count; }
+	void Accepted(unsigned count) { accepted = count; }
+	// An ineligible periodic check is not a failed placement decision.
+	void Noop() { scored = false; }
+	void Rejected(unsigned ground, unsigned spacing, unsigned route, unsigned view)
+	{
+		groundRejected = ground; spacingRejected = spacing; routeRejected = route; viewRejected = view;
+	}
+	void Retried() { ++Totals().retries; }
+private:
+	const char *name;
+	bool top;
+	unsigned long long started;
+	PlanCounters before;
+	unsigned candidates = 0, accepted = 0;
+	bool scored = true;
+	unsigned groundRejected = 0, spacingRejected = 0, routeRejected = 0, viewRejected = 0;
+};
+} // namespace
+
+// Audit XI P1-05: bounded read of the recent top-level decision ring.
+int VrvRecentPlanDurations(unsigned long long *outUs, int capacity)
+{
+	if(!outUs || capacity <= 0) return 0;
+	PlanTotals &t = Totals();
+	const int n = (t.ringCount < capacity) ? t.ringCount : capacity;
+	for(int i = 0; i < n; ++i)
+	{
+		const int idx = (t.ringNext - 1 - i + 128) % 128;
+		outUs[i] = (t.ring[idx] > 0) ? static_cast<unsigned long long>(t.ring[idx]) : 0ull;
+	}
+	return n;
+}
+
+DefensePlanScope::DefensePlanScope()
+{
+	if(!kPLAN_CACHE_BUILD) return;
+	PlanCache &p = Plan();
+	if(p.depth == 0)
+	{
+		PlanInvalidate();
+		p.depth = 1;
+	}
+	else ++p.depth;
+}
+
+DefensePlanScope::~DefensePlanScope()
+{
+	if(!kPLAN_CACHE_BUILD) return;
+	PlanCache &p = Plan();
+	if(p.depth > 0) --p.depth;
+}
 
 // Defend: looked at once a second; roles and posts every few seconds.
 static const float kTICK_SECONDS = 1.0f;
@@ -306,7 +880,7 @@ static Vector PositionOf(Handle h)
 
 static Vector OnGround(float x, float z)
 {
-	return Vector(x, TerrainFindFloor(x, z), z);
+	return Vector(x, PlanFloor(x, z), z);
 }
 
 // edge_path is the playable boundary; terrain may extend far beyond it.
@@ -367,23 +941,39 @@ struct DefenseAreaData
 		}
 		return inside;
 	}
+	bool InsideCached(const Vector &p) const
+	{
+		bool cached = false;
+		if(PlanInsideGet(p, cached)) return cached;
+		const bool value = Inside(p);
+		PlanInsidePut(p, value);
+		return value;
+	}
 	bool LegInside(const Vector &from,const Vector &to) const
 	{
-		if(!Inside(to)) return false;
+		if(!InsideCached(to)) return false;
 		if(edge.empty()) return true; // Rectangles are convex, including re-entry from outside.
 		const float distance=DistanceXZ(from,to);
 		if(!(distance<1000000.0f)) return false;
 		const int steps=1+static_cast<int>(distance/8.0f);
-		bool entered=Inside(from);
+		bool entered=InsideCached(from);
 		for(int step=1;step<=steps;++step) {
 			const float t=static_cast<float>(step)/steps;
-			const bool inside=Inside(Vector(from.x+t*(to.x-from.x),0,from.z+t*(to.z-from.z)));
+			const bool inside=InsideCached(Vector(from.x+t*(to.x-from.x),0,from.z+t*(to.z-from.z)));
 			if(entered && !inside) return false;
 			entered=entered || inside;
 		}
 		return entered;
 	}
 };
+
+// The map-boundary data lives for the planning batch when one is open, so a
+// transient DefenseArea() no longer rebuilds it for every candidate point.
+static DefenseAreaData &PlanAreaStorage()
+{
+	static thread_local DefenseAreaData area;
+	return area;
+}
 
 struct DefenseArea
 {
@@ -400,8 +990,20 @@ struct DefenseArea
 	{
 		if(!ref)
 		{
-			owned.Build();
-			ref = &owned;
+			if(kPLAN_CACHE_BUILD && Plan().depth > 0)
+			{
+				if(!Plan().areaBuilt)
+				{
+					PlanAreaStorage().Build();
+					Plan().areaBuilt = true;
+				}
+				ref = &PlanAreaStorage();
+			}
+			else
+			{
+				owned.Build();
+				ref = &owned;
+			}
 			Active() = ref;
 		}
 		minX = ref->minX; maxX = ref->maxX; minZ = ref->minZ; maxZ = ref->maxZ;
@@ -409,27 +1011,51 @@ struct DefenseArea
 	~DefenseArea() { Active() = prev; }
 	DefenseArea(const DefenseArea &) = delete;
 	DefenseArea &operator=(const DefenseArea &) = delete;
-	bool Inside(const Vector &p) const { return ref->Inside(p); }
-	bool LegInside(const Vector &from,const Vector &to) const { return ref->LegInside(from,to); }
+	bool Inside(const Vector &p) const
+	{
+		bool cached = false;
+		if(PlanInsideGet(p, cached)) return cached;
+		const bool value = ref->Inside(p);
+		PlanInsidePut(p, value);
+		return value;
+	}
+	bool LegInside(const Vector &from,const Vector &to) const
+	{
+		bool cached = false;
+		if(PlanLegGetEx(from,to,cached)) return cached;
+		const bool value = ref->LegInside(from,to);
+		PlanLegPutEx(from,to,value);
+		return value;
+	}
 };
 
 // A flat destination on the rim of a canyon is still unreachable. Check
 // the whole approach, including long moves, instead of only its last 160m.
-static bool DefenseTravelGround(const Vector &From, const Vector &To)
+static bool DefenseTravelGroundUncached(const Vector &From, const Vector &To)
 {
 	if(!DefenseArea().LegInside(From,To)) return false;
 	const float distance = DistanceXZ(From, To);
 	if(!(distance < 1000000.0f)) return false;
 	const int steps = 1 + (int)(distance / 8.0f);
-	float last = TerrainFindFloor(From.x, From.z);
+	float last = PlanFloor(From.x, From.z);
 	for(int i = 1; i <= steps; ++i)
 	{
 		const float t = (float)i / steps;
-		const float y = TerrainFindFloor(From.x + t*(To.x-From.x), From.z + t*(To.z-From.z));
+		const float y = PlanFloor(From.x + t*(To.x-From.x), From.z + t*(To.z-From.z));
 		if(!(fabsf(y-last) <= (distance / steps)*0.65f + 0.5f)) return false;
 		last = y;
 	}
 	return true;
+}
+
+static bool DefenseTravelGround(const Vector &From, const Vector &To)
+{
+	PlanStageScope stage(PSTAGE_DEF_TRAVEL);
+	bool cached = false;
+	if(PlanTravelGet(false, From, To, cached)) return cached;
+	const bool value = DefenseTravelGroundUncached(From, To);
+	PlanTravelPut(false, From, To, value);
+	return value;
 }
 
 // A craft is not a turret station. A turret has to shoot from where it stands,
@@ -439,21 +1065,34 @@ static bool DefenseTravelGround(const Vector &From, const Vector &To)
 // units back to Defend on a hilly map, and searching 60 waypoints instead of the
 // straight line starved the simulation in MPI. A craft still cannot climb a
 // cliff wall, and it cannot stand on water.
-static bool CraftTravelGround(const Vector &From, const Vector &To)
+static bool CraftTravelGroundUncached(const Vector &From, const Vector &To)
 {
 	if(!DefenseArea().LegInside(From,To)) return false;
-	if(!(DistanceXZ(From, To) < 1000000.0f)) return false;
+	// Audit XI P0-07(D): the same exact XZ length feeds the bound, the step
+	// count and every slope tolerance; hoisting it changes no float result.
+	const float distance = DistanceXZ(From, To);
+	if(!(distance < 1000000.0f)) return false;
 	if(TerrainIsWater(To.x, To.z)) return false;
-	const int steps = 1 + (int)(DistanceXZ(From, To) / 8.0f);
-	float last = TerrainFindFloor(From.x, From.z);
+	const int steps = 1 + (int)(distance / 8.0f);
+	float last = PlanFloor(From.x, From.z);
 	for(int i = 1; i <= steps; ++i)
 	{
 		const float t = (float)i / steps;
-		const float y = TerrainFindFloor(From.x + t*(To.x-From.x), From.z + t*(To.z-From.z));
-		if(!(fabsf(y-last) <= (DistanceXZ(From, To) / steps) * 1.5f + 0.5f)) return false;
+		const float y = PlanFloor(From.x + t*(To.x-From.x), From.z + t*(To.z-From.z));
+		if(!(fabsf(y-last) <= (distance / steps) * 1.5f + 0.5f)) return false;
 		last = y;
 	}
 	return true;
+}
+
+static bool CraftTravelGround(const Vector &From, const Vector &To)
+{
+	PlanStageScope stage(PSTAGE_CRAFT_TRAVEL);
+	bool cached = false;
+	if(PlanTravelGet(true, From, To, cached)) return cached;
+	const bool value = CraftTravelGroundUncached(From, To);
+	PlanTravelPut(true, From, To, value);
+	return value;
 }
 
 // T-743 / Matriarch roof escape: TerrainFindFloor over a building reads its
@@ -467,7 +1106,7 @@ static Vector BuildingExitStart(const Vector &From, const Vector &To, const Vect
 {
 	const float dist = DistanceXZ(From, To);
 	if(!(dist > 1.0f)) return From;
-	const float yFrom = TerrainFindFloor(From.x, From.z);
+	const float yFrom = PlanFloor(From.x, From.z);
 	const bool underRoof = yFrom > From.y + 2.5f;
 	const bool onAnchor = (Anchor != nullptr) && (DistanceXZ(From, *Anchor) < kPICKET_LEG_START);
 	if(!underRoof && !onAnchor) return From;
@@ -487,7 +1126,7 @@ static Vector BuildingExitStart(const Vector &From, const Vector &To, const Vect
 	const float drop = yFrom - exitPt.y;
 	if((drop > 2.5f) && (drop <= 30.0f))
 	{
-		const float yOpp = TerrainFindFloor(origin.x - kPICKET_LEG_START * ux, origin.z - kPICKET_LEG_START * uz);
+		const float yOpp = PlanFloor(origin.x - kPICKET_LEG_START * ux, origin.z - kPICKET_LEG_START * uz);
 		if(fabsf(exitPt.y - yOpp) <= 16.0f) return exitPt;
 	}
 	return From;
@@ -533,6 +1172,7 @@ static float WeaponReach(Handle h, int Turn)
 {
 	ThreatReach &cache = s_ThreatReach[(unsigned int)h % 768];
 	if((cache.h == h) && (cache.turn == Turn)) return cache.range;
+	PlanStageScope stage(PSTAGE_REACH);
 	float reach = 0.0f;
 	for(int slot = 0; slot < 5; ++slot)
 	{
@@ -577,14 +1217,19 @@ static float SegmentDistance(const Vector &Point, const Vector &From, const Vect
 
 static bool TerrainView(const Vector &From, const Vector &To)
 {
+	PlanStageScope stage(PSTAGE_VIEW);
+	bool cached = false;
+	if(PlanViewGet(From, To, cached)) return cached;
 	const int steps = 1 + (int)(DistanceXZ(From, To) / 16.0f);
+	bool clear = true;
 	for(int i = 1; i < steps; ++i)
 	{
 		const float t = (float)i / steps;
-		if(TerrainFindFloor(From.x + t * (To.x - From.x), From.z + t * (To.z - From.z)) >
-			From.y + 5.0f + t * (To.y - From.y)) return false;
+		if(PlanFloor(From.x + t * (To.x - From.x), From.z + t * (To.z - From.z)) >
+			From.y + 5.0f + t * (To.y - From.y)) { clear = false; break; }
 	}
-	return true;
+	PlanViewPut(From, To, clear);
+	return clear;
 }
 
 // T-655: can a turret with this reach hit To from From? A shot flies in 3-D, so
@@ -601,6 +1246,10 @@ static bool CanHitFrom(const Vector &From, const Vector &To, float Reach, float 
 // a distant flat plateau must not bypass the short-approach slope check.
 static bool DefenseGround(const Vector &From, const Vector &Wanted, Vector &Out)
 {
+	PlanStageScope stage(PSTAGE_GROUND);
+	bool cached = false;
+	Vector cachedOut;
+	if(PlanGroundGet(0, From, Wanted, cached, cachedOut)) { if(cached) Out = cachedOut; return cached; }
 	const DefenseArea area;
 	for(int ring = 0; ring <= 3; ++ring)
 	{
@@ -609,11 +1258,12 @@ static bool DefenseGround(const Vector &From, const Vector &Wanted, Vector &Out)
 		{
 			const float angle = (float)i * 0.39269908f;
 			const Vector p = OnGround(Wanted.x + ring * 20.0f * cosf(angle), Wanted.z + ring * 20.0f * sinf(angle));
-			if(!area.Inside(p) || !IsFlatGround(p.x, p.z) || !DefenseTravelGround(From,p))
+			if(!area.Inside(p) || !PlanFlat(p.x, p.z) || !DefenseTravelGround(From,p))
 				continue;
-			Out = p; return true;
+			Out = p; PlanGroundPut(0, From, Wanted, true, Out); return true;
 		}
 	}
+	PlanGroundPut(0, From, Wanted, false, Vector(0.0f, 0.0f, 0.0f));
 	return false; // Never return the rejected wall as a fallback.
 }
 
@@ -622,6 +1272,10 @@ static bool DefenseGround(const Vector &From, const Vector &Wanted, Vector &Out)
 // shoot from where they stand.
 static bool CraftGround(const Vector &From, const Vector &Wanted, Vector &Out)
 {
+	PlanStageScope stage(PSTAGE_CRAFT_GROUND);
+	bool cached = false;
+	Vector cachedOut;
+	if(PlanGroundGet(1, From, Wanted, cached, cachedOut)) { if(cached) Out = cachedOut; return cached; }
 	const DefenseArea area;
 	for(int ring = 0; ring <= 3; ++ring)
 	{
@@ -631,9 +1285,10 @@ static bool CraftGround(const Vector &From, const Vector &Wanted, Vector &Out)
 			const float angle = (float)i * 0.39269908f;
 			const Vector p = OnGround(Wanted.x + ring * 20.0f * cosf(angle), Wanted.z + ring * 20.0f * sinf(angle));
 			if(!area.Inside(p) || !CraftTravelGround(From, p)) continue;
-			Out = p; return true;
+			Out = p; PlanGroundPut(1, From, Wanted, true, Out); return true;
 		}
 	}
+	PlanGroundPut(1, From, Wanted, false, Vector(0.0f, 0.0f, 0.0f));
 	return false;
 }
 
@@ -660,7 +1315,7 @@ bool UnitDefense::BaseBuildingSite(const Vector &Home, const Vector &Front, int 
 		const auto offset=vrv::layout::Candidate(static_cast<vrv::layout::Role>(Role),Slot,attempt);
 		const Vector point=OnGround(Home.x+offset.forward*Front.x+offset.lateral*Front.z,
 			Home.z+offset.forward*Front.z-offset.lateral*Front.x);
-		if(point.y<0 || !area.Inside(point) || !IsFlatGround(point.x,point.z) ||
+		if(point.y<0 || !area.Inside(point) || !PlanFlat(point.x,point.z) ||
 			BuildingFootprintDelta(point.x,point.z,16.0f)>1.25f || !DefenseTravelGround(Home,point)) continue;
 		bool clear=true;
 		for(const Vector &other:Occupied) if(DistanceXZ(other,point)<60.0f) {clear=false;break;}
@@ -714,6 +1369,8 @@ void UnitDefense::Init(void)
 	for(int team = 0; team < MAX_TEAMS; ++team)
 		m_SecureMode[team] = SECURE_AGGRESSIVE;
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
+	PlanInvalidate();
+	ResetPlanStages();
 	s_WeaponReach.clear();
 	s_FormationRadii.clear();
 	s_CollisionRadii.clear();
@@ -744,6 +1401,7 @@ void UnitDefense::Init(void)
 	m_NumScrapZones = 0;
 	m_NumDeposits = 0;
 	m_ScanTurn = -1;
+	m_ThreatSnapTurn = -1;
 	m_HoldTeam = 0;
 	m_HoldUntil = -1;
 	m_SecureTeam = 0;
@@ -800,6 +1458,9 @@ bool UnitDefense::StartBaseTurret(Handle h, int Deepness, bool Computer)
 
 bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float MinRelocateDistance)
 {
+	PlanStageScope stage(PSTAGE_PLACE);
+	DefensePlanScope planScope;
+	PlanDecision decision("PlaceBaseTurret");
 	if(Deepness < 10 || Deepness > 100 || !IsAround(h) || !IsAlive2(h)) return false;
 	const int team = GetTeamNum(h);
 	if(!Computer && !IsHumanTeam(team)) return false;
@@ -937,6 +1598,7 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	preferred += 0.1f*(4-DefenseDemand(fortifications))*(maximum-preferred);
 	float best = -1.0e30f;
 	int groundRejected=0,spacingRejected=0,routeRejected=0,viewRejected=0,localApproach=0;
+	int planCandidates=0;
 	Vector place(0,0,0), via(0,0,0);
 	const Vector *buildingAnchor = (DistanceXZ(from, home) < kPICKET_LEG_START) ? &home : nullptr;
 	if(!buildingAnchor)
@@ -961,6 +1623,7 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 				? (preferred + (ring - 3) * 30.0f)
 				: (innerRing - (innerRing - 55.0f) * ring / 6.0f);
 			if(radius < 55.0f || radius > maximum) continue;
+			++planCandidates;
 			const float a = (angle-16) * 0.087266463f; // +/-80 degrees about the enemy bearing.
 			const float dx = direction.x*cosf(a)-direction.z*sinf(a);
 			const float dz = direction.z*cosf(a)+direction.x*sinf(a);
@@ -968,13 +1631,17 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 			const Turret &old = m_Turret[index];
 			if(old.job == TURRET_BASE_MOVING && m_Turn-old.started > kTURRET_GIVE_UP_SECONDS*m_TPS &&
 				DistanceXZ(p,Vector(old.x,0,old.z)) < 80.0f) continue;
-			if(!area.Inside(p) || !IsFlatGround(p.x,p.z) ||
-				NearEnemyBase(team,p,enemyClearance)) {++groundRejected;continue;}
+			// Cheap exact gates first (P0-A04): map bounds and enemy-base
+			// clearance, then spacing, and only then the terrain samples that
+			// flatness and travel need. All are AND-ed filters, so the accepted
+			// candidates, their order and the chosen score are unchanged.
+			if(!area.Inside(p) || NearEnemyBase(team,p,enemyClearance)) {++groundRejected;continue;}
 			bool blocked = false;
 			for(const Vector &o : obstacles) if(DistanceXZ(p,o) < 38.0f) { blocked=true; break; }
 			float separation = 300.0f;
 			for(const Vector &g : guns) { const float d=DistanceXZ(p,g); if(d < separation) separation=d; }
 			if(blocked || separation < 55.0f) {++spacingRejected;continue;}
+			if(!PlanFlat(p.x,p.z)) {++groundRejected;continue;}
 			Vector route(0.0f,0.0f,0.0f);
 			// A base station is a short drive to a point the ring already
 			// cleared, not a map-wide Secure Pools approach: the long flank
@@ -1009,7 +1676,7 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 							const float length = DistanceXZ(from,waypoint)+DistanceXZ(waypoint,p);
 							const Vector wpFrom = BuildingExitStart(from, waypoint, buildingAnchor);
 							if(length >= shortest || !area.Inside(waypoint) || DistanceXZ(home,waypoint)>maximum+80.0f ||
-								fabsf(waypoint.x)+fabsf(waypoint.z)<1.0f || !IsFlatGround(waypoint.x,waypoint.z) ||
+								fabsf(waypoint.x)+fabsf(waypoint.z)<1.0f || !PlanFlat(waypoint.x,waypoint.z) ||
 								!DefenseTravelGround(wpFrom,waypoint) || !DefenseTravelGround(waypoint,p) ||
 								!SecurePoolSafe(team,from,waypoint,0,baseSafeMode,false,true) ||
 								!SecurePoolSafe(team,waypoint,p,0,baseSafeMode,false,true)) continue;
@@ -1046,14 +1713,19 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 				fabsf(radius-preferred)*1.5f - DistanceXZ(from,p)*0.1f;
 			if(score > best) { best=score; place=p; via=route; }
 		}
+	decision.Candidates(static_cast<unsigned>(planCandidates));
+	decision.Rejected(static_cast<unsigned>(groundRejected), static_cast<unsigned>(spacingRejected),
+		static_cast<unsigned>(routeRejected), static_cast<unsigned>(viewRejected));
 	if(best == -1.0e30f)
 	{
+		decision.Accepted(0);
 		VrvLog("Defend base: turret %d depth %d%% rejected; ground/bounds/enemy %d, obstacles/spacing %d, route %d, view %d; radius %.0f/%.0f",
 			h,Deepness,groundRejected,spacingRejected,routeRejected,viewRejected,preferred,maximum);
 		return false; // Preserve the prior order when no safe position exists.
 	}
 	if((MinRelocateDistance > 0.0f) && (DistanceXZ(from, place) <= MinRelocateDistance))
 		return false; // Already stationed close to the best post; keep current deployment intact.
+	decision.Accepted(1);
 	Turret &T = m_Turret[index];
 	T.job=TURRET_BASE_MOVING; T.pool=base; T.slot=Deepness;
 	T.x=place.x; T.z=place.z; T.viaX=via.x; T.viaZ=via.z;
@@ -1253,8 +1925,14 @@ void UnitDefense::RememberSecureTurrets(int Team, const std::vector<int> &Fresh,
 
 void UnitDefense::RetrySecure(int TPS)
 {
+	PlanStageScope stage(PSTAGE_RETRY);
+	DefensePlanScope planScope;
+	PlanDecision decision("RetrySecure");
 	// StartSecure may update the sidecar, so iterate an owned snapshot.
 	const std::vector<SecureRequest> requests = m_SecureRequests;
+	decision.Candidates(static_cast<unsigned>(requests.size()));
+	bool acceptedAny = false;
+	bool attempted = false;
 	for(const SecureRequest &r : requests) {
 		if(!IsAround(r.h) || !IsAlive2(r.h) || IsPlayer(r.h) || GetTeamNum(r.h) != r.team || !HasJob(r.h)) {
 			ForgetSecure(r.h); continue;
@@ -1273,10 +1951,21 @@ void UnitDefense::RetrySecure(int TPS)
 		if(!waiting || m_Turn < r.retryTurn) continue;
 		for(SecureRequest &live : m_SecureRequests) if(live.h == r.h) live.retryTurn = m_Turn + 10 * TPS;
 		m_RetrySecure = true;
-		if(r.mode < 0) StartSecureUnits(r.team, &r.h, 1, m_Deposit, m_NumDeposits);
-		else StartSecureTurrets(r.team, &r.h, 1, m_Deposit, m_NumDeposits, r.mode);
+		attempted = true;
+		decision.Retried();
+		const int started = (r.mode < 0)
+			? StartSecureUnits(r.team, &r.h, 1, m_Deposit, m_NumDeposits)
+			: StartSecureTurrets(r.team, &r.h, 1, m_Deposit, m_NumDeposits, r.mode);
+		if(started > 0) acceptedAny = true;
+		// T-1081 FPS: one retry costs the owner's games 25-37 ms of planning
+		// (terrain queries); a refused one waits 30 s, not 10, and the next
+		// due request runs on a later turn, never two in one frame.
+		else for(SecureRequest &live : m_SecureRequests) if(live.h == r.h) live.retryTurn = m_Turn + 30 * TPS;
 		m_RetrySecure = false;
+		break;
 	}
+	decision.Accepted(acceptedAny ? 1u : 0u);
+	if(!attempted) decision.Noop();
 }
 
 bool UnitDefense::HasJob(Handle h) const
@@ -1383,6 +2072,14 @@ bool UnitDefense::PrepareOrder(int Team, const std::vector<Handle> &Units, bool 
 
 // --------------------------------------------------------------------------
 // Enemies
+
+// A live object of Team in an engine team slot. A destroyed building can keep
+// answering the slot for a turn: never take a position from it.
+static Handle LiveSlot(int Team, int Slot)
+{
+	const Handle h = GetObjectByTeamSlot(Team, Slot);
+	return ((h != 0) && IsAround(h) && IsAlive2(h) && (GetTeamNum(h) == Team)) ? h : 0;
+}
 
 // One pass over every object, at most once a turn: living craft on a team
 // (pilots left out) as possible enemies, every team's scavengers and
@@ -1498,6 +2195,7 @@ void UnitDefense::Scan(void)
 			e.team = team;
 			e.pos = pos;
 			e.deployed = IsClass(objClass, "CLASS_EXTRACTOR") || IsDeployed(h);
+			m_SoftTier[m_NumSoft - 1] = IsBuilding(h) ? 2 : 1;
 		}
 		const bool scav = IsClass(objClass, "CLASS_SCAVENGER") || IsClass(objClass, "CLASS_SCAVENGERH");
 		const bool extractor = IsClass(objClass, "CLASS_EXTRACTOR");
@@ -1519,6 +2217,46 @@ void UnitDefense::Scan(void)
 			g.pos = pos;
 		}
 	}
+
+	// Safety-planner snapshot for this turn. The planner's per-candidate loops
+	// read the same m_Foe/m_Gun arrays; precomputing their eligibility here
+	// removes a native call per candidate and threat while keeping the same
+	// per-turn snapshot semantics the positions and teams already have.
+	for(int i = 0; i < m_NumFoes; ++i)
+	{
+		unsigned char snap = 0;
+		if(IsBuilding(m_Foe[i].h))
+		{
+			snap |= 1;
+			if(IsPowered(m_Foe[i].h)) snap |= 2;
+		}
+		m_FoeSnap[i] = snap;
+		m_FoeReach[i] = m_Foe[i].soft ? 0.0f : WeaponReach(m_Foe[i].h, m_Turn);
+	}
+	for(int i = 0; i < m_NumGuns; ++i)
+	{
+		m_GunSnap[i] = IsPowered(m_Gun[i].h) ? 3 : 1;
+		m_GunReach[i] = WeaponReach(m_Gun[i].h, m_Turn);
+	}
+	for(int t = 1; t < MAX_TEAMS; ++t)
+	{
+		for(int b = 0; b < 2; ++b)
+		{
+			const int idx = 2 * t + b;
+			const Handle base = LiveSlot(t, (b == 0) ? DLL_TEAM_SLOT_RECYCLER : DLL_TEAM_SLOT_FACTORY);
+			m_BaseSnapLive[idx] = (base != 0) ? 1 : 0;
+			m_BaseSnapHandle[idx] = base;
+			if(base != 0)
+			{
+				m_BaseSnapPos[idx] = PositionOf(base);
+				m_BaseSnapKeep[idx] = WeaponReach(base, m_Turn) + 40.0f;
+			}
+		}
+	}
+	for(int a = 1; a < MAX_TEAMS; ++a)
+		for(int b = 1; b < MAX_TEAMS; ++b)
+			m_AlliedSnap[a][b] = ((a == b) || IsTeamAllied(a, b)) ? 1 : 0;
+	m_ThreatSnapTurn = m_Turn;
 }
 
 // The nearest enemy craft of Team within Range of Where; 0 if none.
@@ -1579,29 +2317,24 @@ static bool IsEnemyOf(int Team, Handle h)
 	return (t != 0) && (t != Team) && !IsTeamAllied(Team, t);
 }
 
-// A live object of Team in an engine team slot. A destroyed building can keep
-// answering the slot for a turn: never take a position from it.
-static Handle LiveSlot(int Team, int Slot)
-{
-	const Handle h = GetObjectByTeamSlot(Team, Slot);
-	return ((h != 0) && IsAround(h) && IsAlive2(h) && (GetTeamNum(h) == Team)) ? h : 0;
-}
-
-
-
 bool UnitDefense::EnemyNear(int Team, const Vector &Where, float Range) const
 {
 	const float r2 = Range * Range;
+	const bool snap = (m_ThreatSnapTurn == m_Turn);
+	const auto allied = [&](int team) {
+		return (snap && (Team > 0) && (Team < MAX_TEAMS) && (team > 0) && (team < MAX_TEAMS))
+			? (m_AlliedSnap[Team][team] != 0) : IsTeamAllied(Team, team);
+	};
 	for(int i = 0; i < m_NumFoes; ++i)
 	{
 		const Foe &f = m_Foe[i];
-		if(!f.soft && (f.team != Team) && !IsTeamAllied(Team, f.team) && (DistanceSquared3(f.pos, Where) < r2))
+		if(!f.soft && (f.team != Team) && !allied(f.team) && (DistanceSquared3(f.pos, Where) < r2))
 			return true;
 	}
 	for(int g = 0; g < m_NumGuns; ++g)
 	{
 		const Gun &gun = m_Gun[g];
-		if((gun.team != Team) && !IsTeamAllied(Team, gun.team) && (DistanceSquared3(gun.pos, Where) < r2))
+		if((gun.team != Team) && !allied(gun.team) && (DistanceSquared3(gun.pos, Where) < r2))
 			return true;
 	}
 	return false;
@@ -1612,13 +2345,18 @@ bool UnitDefense::PathDangerous(int Team, const Vector &From, const Vector &To, 
 	const float dx = To.x - From.x;
 	const float dz = To.z - From.z;
 	const float len2 = dx * dx + dz * dz;
+	const bool snap = (m_ThreatSnapTurn == m_Turn);
+	const auto allied = [&](int team) {
+		return (snap && (Team > 0) && (Team < MAX_TEAMS) && (team > 0) && (team < MAX_TEAMS))
+			? (m_AlliedSnap[Team][team] != 0) : IsTeamAllied(Team, team);
+	};
 	if(len2 < 1.0f)
 		return EnemyNear(Team, To, 160.0f);
 	const float corridor2 = 165.0f * 165.0f;
 	for(int i = 0; i < m_NumFoes; ++i)
 	{
 		const Foe &f = m_Foe[i];
-		if(f.soft || (f.h == IgnoreTarget) || (f.team == Team) || IsTeamAllied(Team, f.team))
+		if(f.soft || (f.h == IgnoreTarget) || (f.team == Team) || allied(f.team))
 			continue;
 		float t = ((f.pos.x - From.x) * dx + (f.pos.z - From.z) * dz) / len2;
 		if(t < 0.0f) t = 0.0f;
@@ -1631,7 +2369,7 @@ bool UnitDefense::PathDangerous(int Team, const Vector &From, const Vector &To, 
 	for(int g = 0; g < m_NumGuns; ++g)
 	{
 		const Gun &gun = m_Gun[g];
-		if((gun.h == IgnoreTarget) || (gun.team == Team) || IsTeamAllied(Team, gun.team))
+		if((gun.h == IgnoreTarget) || (gun.team == Team) || allied(gun.team))
 			continue;
 		float t = ((gun.pos.x - From.x) * dx + (gun.pos.z - From.z) * dz) / len2;
 		if(t < 0.0f) t = 0.0f;
@@ -1643,6 +2381,34 @@ bool UnitDefense::PathDangerous(int Team, const Vector &From, const Vector &To, 
 	}
 	return NearEnemyBase(Team, To, 280.0f);
 }
+
+Handle UnitDefense::PriorityTarget(int Team, const Vector &Where, float Range) const
+{
+	Handle best = 0;
+	float bestD2 = Range * Range;
+	int bestTier = 3;
+	const auto consider = [&](Handle h, int team, const Vector &pos, int tier) {
+		if((team == Team) || IsTeamAllied(Team, team) || !IsAround(h))
+			return;
+		const float d2 = DistanceSquared3(pos, Where);
+		if(d2 > bestD2)
+			return;
+		if((tier < bestTier) || ((tier == bestTier) && ((best == 0) || (d2 < bestD2))))
+		{
+			best = h;
+			bestD2 = d2;
+			bestTier = tier;
+		}
+	};
+	for(int i = 0; i < m_NumFoes; ++i)
+		consider(m_Foe[i].h, m_Foe[i].team, m_Foe[i].pos, m_Foe[i].soft ? 1 : 0);
+	for(int i = 0; i < m_NumGuns; ++i)
+		consider(m_Gun[i].h, m_Gun[i].team, m_Gun[i].pos, 0);
+	for(int i = 0; i < m_NumSoft; ++i)
+		consider(m_Soft[i].h, m_Soft[i].team, m_Soft[i].pos, (m_SoftTier[i] == 2) ? 2 : 1);
+	return best;
+}
+
 
 Handle UnitDefense::NearestEnemy(int Team, const Vector &Where) const
 {
@@ -1668,6 +2434,25 @@ Handle UnitDefense::NearestEnemy(int Team, const Vector &Where) const
 
 bool UnitDefense::NearEnemyBase(int Team, const Vector &Where, float Range) const
 {
+	PlanStageScope stage(PSTAGE_NEAR_BASE);
+	if(m_ThreatSnapTurn == m_Turn)
+	{
+		for(int t = 1; t < MAX_TEAMS; ++t)
+		{
+			if((t == Team) || ((Team > 0) && (Team < MAX_TEAMS) && (m_AlliedSnap[Team][t] != 0)))
+				continue;
+			for(int b = 0; b < 2; ++b)
+			{
+				const int idx = 2 * t + b;
+				if(!m_BaseSnapLive[idx]) continue;
+				if(DistanceXZ(m_BaseSnapPos[idx], Where) >= Range) continue;
+				const Handle h = m_BaseSnapHandle[idx];
+				if((h != 0) && IsAround(h) && IsAlive2(h) && (GetTeamNum(h) == t))
+					return true;
+			}
+		}
+		return false;
+	}
 	for(int t = 1; t < MAX_TEAMS; ++t)
 	{
 		if((t == Team) || IsTeamAllied(Team, t))
@@ -1752,10 +2537,16 @@ static bool SecureEscapeLeg(const Vector &Threat, const Vector &From, const Vect
 // accepted place answers them instead of giving the place up.
 bool UnitDefense::SecurePoolSafe(int Team, const Vector &From, const Vector &To, Handle Pool, int Mode, bool Combat, bool FixedOnly) const
 {
+	PlanStageScope stage(PSTAGE_SAFE);
 	// Combat craft also need an approach outside fixed guns and enemy bases.
 	// Their aggressive field fights do not authorize a route through a base.
 	if(!DefenseArea().Inside(To)) return false;
 	const bool aggressive = (Mode >= 0 ? Mode : GetSecureMode(Team)) == SECURE_AGGRESSIVE;
+	const bool snap = (m_ThreatSnapTurn == m_Turn);
+	const auto allied = [&](int team) {
+		return (snap && (Team > 0) && (Team < MAX_TEAMS) && (team > 0) && (team < MAX_TEAMS))
+			? (m_AlliedSnap[Team][team] != 0) : IsTeamAllied(Team, team);
+	};
 	if(!aggressive && !FixedOnly && !Combat)
 	{
 		if(EnemyNear(Team, To, kSOFT_GUARD_RADIUS) || PathDangerous(Team, From, To, Pool)) return false;
@@ -1763,43 +2554,76 @@ bool UnitDefense::SecurePoolSafe(int Team, const Vector &From, const Vector &To,
 	{
 		for(int i = 0; i < m_NumFoes + m_NumGuns; ++i)
 		{
+			++Plan().threatChecks;
 			const bool craft = i < m_NumFoes;
 			// Aggressive takes field fights. Passing craft must not veto a
 			// blockade before it starts; deployed guns still count below.
 			if(craft && (FixedOnly || aggressive || Combat)) continue;
 			const Handle h = craft ? m_Foe[i].h : m_Gun[i - m_NumFoes].h;
 			const int team = craft ? m_Foe[i].team : m_Gun[i - m_NumFoes].team;
-			if((craft && m_Foe[i].soft) || (h == Pool) || (team == Team) || IsTeamAllied(Team, team)) continue;
-			if(!IsAround(h) || !IsAlive2(h) || (IsBuilding(h) && !IsPowered(h))) continue;
+			if((craft && m_Foe[i].soft) || (h == Pool) || (team == Team) || allied(team)) continue;
+			if(!snap && (!IsAround(h) || !IsAlive2(h))) continue;
+			if(snap)
+			{
+				// Scan() already read the building and power flags for this
+				// turn. Liveness is checked only if this threat would veto the
+				// leg below: a dead or deleted threat never did.
+				const unsigned char entry = craft ? m_FoeSnap[i] : m_GunSnap[i - m_NumFoes];
+				if((entry & 1) && !(entry & 2)) continue;
+			}
+			else if(IsBuilding(h) && !IsPowered(h)) continue;
 			const Vector &pos = craft ? m_Foe[i].pos : m_Gun[i - m_NumFoes].pos;
-			float reach = WeaponReach(h, m_Turn);
+			float reach = snap
+				? (craft ? m_FoeReach[i] : m_GunReach[i - m_NumFoes])
+				: WeaponReach(h, m_Turn);
 			if((reach <= 0.0f) && !aggressive && !FixedOnly) continue;
 			if(reach <= 0.0f) reach = craft ? 220.0f : 260.0f;
 			if(SecureEscapeLeg(pos, From, To, reach + 40.0f)) continue;
-			if(SegmentDistance(pos, From, To) < reach + 40.0f) return false;
+			if(SegmentDistance(pos, From, To) >= reach + 40.0f) continue;
+			if(snap && (!IsAround(h) || !IsAlive2(h))) continue;
+			return false;
 		}
 	}
 	const float dx = To.x - From.x, dz = To.z - From.z;
 	const float length2 = dx * dx + dz * dz;
 	for(int team = 1; team < MAX_TEAMS; ++team)
 	{
-		if((team == Team) || IsTeamAllied(Team, team))
+		if((team == Team) || allied(team))
 			continue;
 		static const int slots[] = { DLL_TEAM_SLOT_RECYCLER, DLL_TEAM_SLOT_FACTORY };
 		for(int b = 0; b < 2; ++b)
 		{
-			const Handle base = LiveSlot(team, slots[b]);
-			if(base == 0) continue;
-			const Vector pos = PositionOf(base);
+			Handle base = 0;
+			Vector pos(0, 0, 0);
+			float armedReach = 0.0f;
+			if(snap)
+			{
+				const int idx = 2 * team + b;
+				if(!m_BaseSnapLive[idx]) continue;
+				base = m_BaseSnapHandle[idx];
+				pos = m_BaseSnapPos[idx];
+				armedReach = m_BaseSnapKeep[idx];
+			}
+			else
+			{
+				base = LiveSlot(team, slots[b]);
+				if(base == 0) continue;
+				pos = PositionOf(base);
+				armedReach = WeaponReach(base, m_Turn) + 40.0f;
+			}
+			++Plan().threatChecks;
 			float t = (length2 > 1.0f) ? ((pos.x - From.x) * dx + (pos.z - From.z) * dz) / length2 : 0.0f;
 			if(t < 0.0f) t = 0.0f;
 			if(t > 1.0f) t = 1.0f;
 			float keepOut = aggressive ? 140.0f : 400.0f;
-			const float armedReach = WeaponReach(base, m_Turn) + 40.0f;
 			if(armedReach > keepOut) keepOut = armedReach;
 			if(SecureEscapeLeg(pos, From, To, keepOut)) continue;
-			if(DistanceXZ(pos, Vector(From.x + t * dx, 0.0f, From.z + t * dz)) < keepOut)
-				return false;
+			if(DistanceXZ(pos, Vector(From.x + t * dx, 0.0f, From.z + t * dz)) >= keepOut)
+				continue;
+			// Deferred liveness: a dead or reflagged base never vetoed.
+			if(snap && ((base == 0) || !IsAround(base) || !IsAlive2(base) || (GetTeamNum(base) != team)))
+				continue;
+			return false;
 		}
 	}
 	return true;
@@ -1807,6 +2631,7 @@ bool UnitDefense::SecurePoolSafe(int Team, const Vector &From, const Vector &To,
 
 bool UnitDefense::SecureStation(int Team, Handle Turret, Handle Pool, const Vector &Wanted, Vector &Place, Vector &Via, int Mode) const
 {
+	PlanStageScope stage(PSTAGE_STATION);
 	const Vector from = PositionOf(Turret);
 	if((Mode >= 0 ? Mode : GetSecureMode(Team)) != SECURE_AGGRESSIVE)
 		return DefenseGround(from, Wanted, Place) && SecureRoute(Team, from, Place, Pool, Via, Mode);
@@ -1891,6 +2716,7 @@ bool UnitDefense::SecureStation(int Team, Handle Turret, Handle Pool, const Vect
 // both flanks, inside the map, and validate both legs before accepting one.
 bool UnitDefense::SecureRoute(int Team, const Vector &From, const Vector &To, Handle Pool, Vector &Via, int Mode, bool Combat) const
 {
+	PlanStageScope stage(PSTAGE_ROUTE);
 	Via = Vector(0.0f, 0.0f, 0.0f);
 	const DefenseArea area;
 	if(!area.Inside(To)) return false;
@@ -1911,15 +2737,19 @@ bool UnitDefense::SecureRoute(int Team, const Vector &From, const Vector &To, Ha
 			for(int side = -1; side <= 1; side += 2)
 			{
 				const float fraction = 0.25f * step;
-				const Vector wanted = OnGround(From.x + fraction * (To.x - From.x) + side * offsets[ring] * px,
-					From.z + fraction * (To.z - From.z) + side * offsets[ring] * pz);
-				const Vector point = wanted;
+				// Audit XI P0-07(B): the exact XZ length is independent of the
+				// ground height, so reject an over-long flank before the native
+				// terrain, flatness, area and travel queries. Candidate order and
+				// the best-length schedule are unchanged.
+				const float wx = From.x + fraction * (To.x - From.x) + side * offsets[ring] * px;
+				const float wz = From.z + fraction * (To.z - From.z) + side * offsets[ring] * pz;
+				const float length = DistanceXZ(From, Vector(wx, From.y, wz)) + DistanceXZ(Vector(wx, To.y, wz), To);
+				if((length >= bestLength) || (length > distance + 1200.0f)) continue;
+				const Vector point = OnGround(wx, wz);
 				if((fabsf(point.x) + fabsf(point.z)) < 1.0f) continue; // Zero is the saved direct-route sentinel.
-				if(!IsFlatGround(point.x, point.z)) continue;
+				if(!PlanFlat(point.x, point.z)) continue;
 				if(!area.Inside(point) || (Combat ? (!CraftTravelGround(From,point) || !CraftTravelGround(point,To)) :
 					(!DefenseTravelGround(From,point) || !DefenseTravelGround(point,To)))) continue;
-				const float length = DistanceXZ(From, point) + DistanceXZ(point, To);
-				if((length >= bestLength) || (length > distance + 1200.0f)) continue;
 				if(!SecurePoolSafe(Team, From, point, Pool, Mode, Combat) || !SecurePoolSafe(Team, point, To, Pool, Mode, Combat)) continue;
 				Via = point;
 				bestLength = length;
@@ -2484,7 +3314,7 @@ Vector UnitDefense::PicketPlace(const TeamView &V, int Slot) const
 			if(radius < 70.0f) continue;
 			const Vector place = OnGround(V.basePos.x+radius*rx,V.basePos.z+radius*rz);
 			const Vector start = OnGround(V.basePos.x+kPICKET_LEG_START*rx,V.basePos.z+kPICKET_LEG_START*rz);
-			if(!area.Inside(place) || !IsFlatGround(place.x,place.z) || !DefenseTravelGround(start,place)) continue;
+			if(!area.Inside(place) || !PlanFlat(place.x,place.z) || !DefenseTravelGround(start,place)) continue;
 			const float front = (place.x-V.basePos.x)*V.enemyDir.x+(place.z-V.basePos.z)*V.enemyDir.z;
 			if(front > 20.0f) return place;
 		}
@@ -4139,11 +4969,11 @@ void UnitDefense::UpdateUnit(int u, const TeamView &V, int TPS)
 		// Finish the checked downhill leg even after reaching the flat valley
 		// floor; restoring the uphill objective halfway down repeats the trap.
 		if(U.flankUntil>m_Turn && U.orderCmd==CMD_GO && GetCurrentCommand(U.h)==CMD_GO &&
-			TerrainFindFloor(U.orderX,U.orderZ)<TerrainFindFloor(U.movedX,U.movedZ)-3 &&
+			PlanFloor(U.orderX,U.orderZ)<PlanFloor(U.movedX,U.movedZ)-3 &&
 			DistanceXZ(current,Vector(U.orderX,0,U.orderZ))>12) return;
 		vrv::aijet::Vec escape;
 		if(vrv::terrainescape::Find({current.x,current.y,current.z},escape,
-			[](float x,float z) {return TerrainFindFloor(x,z);})) {
+			[](float x,float z) {return PlanFloor(x,z);})) {
 			// Sliding or continuing to thrust against a wall is not progress.
 			if(m_Turn-U.movedTurn>3*TPS && area.LegInside(current,Vector(escape.x,escape.y,escape.z))) {
 				GiveGoto(u,Vector(escape.x,escape.y,escape.z));U.flankUntil=m_Turn+5*TPS;
@@ -5319,7 +6149,7 @@ int UnitDefense::StartRingTurrets(int Team, const int *Idx, int Count, char *Don
 		const Turret &T = m_Turret[Idx[i]];
 		const Vector place(T.x, 0, T.z);
 		if(!Done[i] && started < Limit && T.job == TURRET_RING_ON_STATION && IsDeployed(T.h) &&
-			IsEnemyOf(Team, T.pool) && area.Inside(place) && IsFlatGround(T.x,T.z) &&
+			IsEnemyOf(Team, T.pool) && area.Inside(place) && PlanFlat(T.x,T.z) &&
 			SecurePoolSafe(Team,place,place,0,SECURE_AGGRESSIVE,false,true))
 		{ Done[i] = true; ++started; }
 		if(!Done[i]) reassign.insert(Idx[i]);
@@ -5393,7 +6223,7 @@ int UnitDefense::StartRingTurrets(int Team, const int *Idx, int Count, char *Don
 					const float a = angle + offset;
 					want = OnGround(basePos[b].x + r*sinf(a),basePos[b].z + r*cosf(a));
 					const Vector exit = OnGround(basePos[b].x + (r-80.0f)*sinf(a),basePos[b].z + (r-80.0f)*cosf(a));
-					if(!(area.Inside(want) && IsFlatGround(want.x,want.z) &&
+					if(!(area.Inside(want) && PlanFlat(want.x,want.z) &&
 						(TerrainView(want,basePos[b]) || TerrainView(want,exit)) &&
 						SecurePoolSafe(Team,want,want,0,SECURE_AGGRESSIVE,false,true))) continue;
 					bool taken = false;
@@ -5498,6 +6328,8 @@ int UnitDefense::StartRingTurrets(int Team, const int *Idx, int Count, char *Don
 
 int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurrets, const Handle *Pools, int NumPools, int Mode)
 {
+	DefensePlanScope planScope;
+	PlanDecision decision("StartSecureTurrets");
 	if((Turrets == NULL) || (NumTurrets <= 0) || (NumTurrets > MAX_TURRETS) || (Team <= 0) || (Team >= MAX_TEAMS))
 		return 0;
 	const int orderMode = Mode >= SECURE_SIDE && Mode <= SECURE_AGGRESSIVE ? Mode : GetSecureMode(Team);
@@ -5526,6 +6358,7 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	}
 	if(numFresh == 0)
 		return 0;
+	decision.Candidates(static_cast<unsigned>(numFresh));
 	// Canonical order for the allocation below, as with the combat units.
 	std::sort(fresh.begin(), fresh.begin() + numFresh, [this](int a, int b)
 	{
@@ -5549,7 +6382,9 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	{
 		for(int i=0;i<numFresh;++i) if(!done[i]) ResumeTurretDefend(fresh[i]);
 		RememberSecureTurrets(Team,fresh,numFresh,done,dispatchBudget,orderMode);
-		m_Dirty[Team]=true;m_NextTick=0;return numFresh;
+		m_Dirty[Team]=true;m_NextTick=0;
+		decision.Accepted(static_cast<unsigned>(startedCount));
+		return numFresh;
 	}
 	if(orderMode == SECURE_AGGRESSIVE)
 	{
@@ -5564,6 +6399,7 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 				for(int i = 0; i < numFresh; ++i)
 					if(!done[i]) ResumeTurretDefend(fresh[i]);
 				RememberSecureTurrets(Team,fresh,numFresh,done,dispatchBudget,orderMode);
+				decision.Accepted(static_cast<unsigned>(startedCount));
 				return numFresh;
 			}
 		}
@@ -5764,6 +6600,7 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 		if(!m_RetrySecure) TellOwner(m_Turret[fresh[0]].h, ((job == TURRET_BASE_MOVING) || (job == TURRET_BASE_ON_STATION)) ?
 			"Secure Pools: no safe pools; turrets take Defend." : "Secure Pools: no safe pools; returning to Defend Pools.");
 		RememberSecureTurrets(Team,fresh,numFresh,done,dispatchBudget,orderMode);
+		decision.Accepted(0);
 		return numFresh;
 	}
 
@@ -5950,11 +6787,14 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 	for(int i = 0; i < numFresh; ++i)
 		if(!done[i]) { ResumeTurretDefend(fresh[i]); ++startedCount; }
 	RememberSecureTurrets(Team,fresh,numFresh,done,dispatchBudget,orderMode);
+	decision.Accepted(static_cast<unsigned>(startedCount));
 	return startedCount;
 }
 
 int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, const Handle *Pools, int NumPools)
 {
+	DefensePlanScope planScope;
+	PlanDecision decision("StartSecureUnits");
 	if((Units == NULL) || (NumUnits <= 0) || (NumUnits > MAX_UNITS) || (Team <= 0) || (Team >= MAX_TEAMS))
 		return 0;
 	Scan();
@@ -5986,6 +6826,7 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 	}
 	if(numFresh == 0)
 		return 0;
+	decision.Candidates(static_cast<unsigned>(numFresh));
 	// Canonical order: the allocation below walks this list, so a peer that
 	// registered the same craft in another order must still give the same pool
 	// to the same craft.
@@ -6336,6 +7177,7 @@ int UnitDefense::StartSecureUnits(int Team, const Handle *Units, int NumUnits, c
 		if(!done[i]) { ResumeDefend(fresh[i]); ++startedCount; }
 	m_Dirty[Team] = true;
 	m_NextTick = 0;
+	decision.Accepted(static_cast<unsigned>(startedCount));
 	return startedCount;
 }
 
@@ -6469,7 +7311,7 @@ void UnitDefense::StationFire(int t, int TPS)
 	if(reach<=0) return;
 	auto isCombatTarget = [&](Handle h) -> bool {
 		if(!h) return false;
-		for(int i=0;i<m_NumFoes;++i) if(m_Foe[i].h==h) return true;
+		for(int i=0;i<m_NumFoes;++i) if(m_Foe[i].h==h && !m_Foe[i].soft) return true;
 		for(int i=0;i<m_NumGuns;++i) if(m_Gun[i].h==h) return true;
 		return false;
 	};
@@ -6491,6 +7333,48 @@ void UnitDefense::StationFire(int t, int TPS)
 		GetTeamNum(m_Turret[i].h)==team && CompareCraftPlace(T.h,m_Turret[i].h)==0) {T.fightStarted=m_Turn;return;}
 	Handle best=0;float bestScore=0;int bestTier=2;bool ambiguous=false;
 	const float maxDist=reach*0.95f, maxDist2=(maxDist+0.01f)*(maxDist+0.01f);
+	// T-1080: pressure used to rescan every turret for every candidate, i.e.
+	// O(turrets * candidates * turrets) in a busy base. The same counts are
+	// snapshotted once per call: no turret's fight changes during this call,
+	// so the values are identical, and the lookup is O(1). The small open-
+	// addressed table falls back to the exact scan if it ever fills.
+	enum { kPressureSlots = 2048 };
+	Handle pressureKey[kPressureSlots] = {};
+	int pressureCount[kPressureSlots] = {};
+	int pressureUsed = 0;
+	bool pressureOverflow = false;
+	const auto pressureAdd = [&](Handle target) {
+		if(pressureOverflow || target == 0) return;
+		unsigned idx = (static_cast<unsigned>(target) * 2654435761u) & (kPressureSlots - 1);
+		while(pressureKey[idx] != 0) {
+			if(pressureKey[idx] == target) { ++pressureCount[idx]; return; }
+			idx = (idx + 1) & (kPressureSlots - 1);
+		}
+		if(pressureUsed >= kPressureSlots - 1) { pressureOverflow = true; return; }
+		pressureKey[idx] = target;
+		pressureCount[idx] = 1;
+		++pressureUsed;
+	};
+	for(int i=0;i<m_NumTurrets;++i) {
+		const Turret &other=m_Turret[i];
+		if(i!=t && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team) pressureAdd(other.fight);
+	}
+	const auto pressureOf = [&](Handle target) -> int {
+		if(pressureOverflow) {
+			int n=0;
+			for(int i=0;i<m_NumTurrets;++i) {
+				const Turret &other=m_Turret[i];
+				if(i!=t && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team && other.fight==target) ++n;
+			}
+			return n;
+		}
+		unsigned idx = (static_cast<unsigned>(target) * 2654435761u) & (kPressureSlots - 1);
+		while(pressureKey[idx] != 0) {
+			if(pressureKey[idx] == target) return pressureCount[idx];
+			idx = (idx + 1) & (kPressureSlots - 1);
+		}
+		return 0;
+	};
 	const auto consider=[&](Handle h, int tier) {
 		if(h==current || h==best || !IsEnemyOf(team,h)) return;
 		if(best && tier>bestTier) return;
@@ -6498,27 +7382,36 @@ void UnitDefense::StationFire(int t, int TPS)
 		if(ddx*ddx+ddz*ddz>maxDist2) return;
 		const float distance=DistanceXZ(pos,hp);
 		if(distance>maxDist) return;
-		int pressure=0;for(int i=0;i<m_NumTurrets;++i) {
-			const Turret &other=m_Turret[i];if(i!=t && other.h && IsAlive2(other.h) && GetTeamNum(other.h)==team && other.fight==h) ++pressure;
-		}
-		const float score=distance+60.0f*pressure;
+		const float score=distance+60.0f*(float)pressureOf(h);
 		const int cmp=best?CompareCraftPlace(h,best):-1;
 		if(best && tier==bestTier && (score>bestScore || (score==bestScore && cmp>0))) return;
 		if(!ClearFireLane(T.h,h)) return;
 		if(!best || tier<bestTier || score<bestScore || (score==bestScore && cmp<0)) {best=h;bestTier=tier;bestScore=score;ambiguous=false;}
 		else if(tier==bestTier && score==bestScore && cmp==0) ambiguous=true;
 	};
-	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h, 0);
+	for(int i=0;i<m_NumFoes;++i) consider(m_Foe[i].h, m_Foe[i].soft ? 1 : 0);
 	for(int i=0;i<m_NumGuns;++i) consider(m_Gun[i].h, 0);
 	if(!current || currentIsCombat || currentIsPilot) {
-		for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
+		for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, m_SoftTier[i] == 2 ? 2 : 1);
 	}
 	if(current && !currentIsCombat) {
-		const bool preempted = best && (bestTier == 0 || (currentIsPilot && bestTier == 1));
+		// Rank the current target by the requested order (combat > service >
+		// building > pilot): a better tier in reach preempts it, and the
+		// stale-fight refresh below considers only same-or-better tiers, so a
+		// service target is never replaced by a building and a pilot never
+		// outranks anything.
+		int currentTier = currentIsPilot ? 3 : 1;
+		if(!currentIsPilot) {
+			for(int i=0;i<m_NumSoft;++i) if(m_Soft[i].h==current) { currentTier = (m_SoftTier[i]==2) ? 2 : 1; break; }
+		}
+		const bool preempted = best && (bestTier < currentTier);
 		if(!preempted) {
 			if(m_Turn-T.fightStarted<5*TPS && ClearFireLane(T.h,current)) {FireAt(T.h,current,true);return;}
 			if(!currentIsPilot) {
-				for(int i=0;i<m_NumSoft;++i) consider(m_Soft[i].h, 1);
+				for(int i=0;i<m_NumSoft;++i) {
+					const int tier = (m_SoftTier[i]==2) ? 2 : 1;
+					if(tier <= currentTier) consider(m_Soft[i].h, tier);
+				}
 			}
 		}
 	}
@@ -6527,7 +7420,8 @@ void UnitDefense::StationFire(int t, int TPS)
 	if(command==CMD_ATTACK) {Stop(T.h,kPLAYER_PRIORITY);T.orderCmd=CMD_NONE;}
 	T.fight=best;T.shotSeen=GetLastEnemyShot(best);
 	FireAt(T.h,best,true);
-	VrvLog("Turret fire: %d switches from %d to %s target %d",T.h,current,bestTier==0?"combat":"reachable",best);
+	VrvLog("Turret fire: %d switches from %d to %s target %d",T.h,current,
+		bestTier==0?"combat":(bestTier==1?"service":"building"),best);
 }
 
 // T-161 (SRC-141): a turret driving to its post was an easy kill. It answered
@@ -6872,7 +7766,7 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		// Revalidate saved stations and changed maps/bases too. Explicit player
 		// orders were handled above and are never replaced by this recovery.
 		const Vector legFrom = BuildingExitStart(pos, next, !lost ? &home : nullptr);
-		const bool unsafe = validate && (!area.Inside(station) || !area.Inside(next) || !IsFlatGround(station.x,station.z) ||
+		const bool unsafe = validate && (!area.Inside(station) || !area.Inside(next) || !PlanFlat(station.x,station.z) ||
 			!DefenseTravelGround(legFrom,next) || (hasVia && !DefenseTravelGround(next,station)));
 		const float enemyClearance = (enemyBase && (bearing > 0.0f))
 			? std::min(400.0f, std::max(140.0f, bearing * 0.55f))
@@ -6904,7 +7798,7 @@ void UnitDefense::UpdateTurret(int t, int TPS)
 		// An aggressive direct fallback delegates the approach to engine
 		// pathfinding. Reapplying our straight-line travel gate on the next
 		// tick cancelled exactly the order that fallback had just admitted.
-		const bool unsafe = validate && (!area.Inside(station) || !IsFlatGround(station.x,station.z) ||
+		const bool unsafe = validate && (!area.Inside(station) || !PlanFlat(station.x,station.z) ||
 			!SecurePoolSafe(team,station,station,0,SECURE_AGGRESSIVE,false,true) ||
 			(T.job==TURRET_RING_ON_STATION && (!area.Inside(next) ||
 			!DefenseTravelGround(pos,next) || (via && !DefenseTravelGround(next,station)))));
@@ -7274,6 +8168,7 @@ struct DefWatch
 
 void UnitDefense::Execute(int Turn, int TPS)
 {
+	DefensePlanScope planScope;
 	DefWatch watch;
 	watch.turn = Turn;
 	watch.Mark("setup");
@@ -7776,12 +8671,19 @@ bool UnitDefense::TransferRuntime(bool Loading, bool Legacy, bool TurretsBefore3
 	ret = ret && TransferDefenseList(Loading, m_ScavEntry, m_NumScavEntries, MAX_SCAV_ENTRIES);
 	ret = ret && TransferDefenseList(Loading, m_Gun, m_NumGuns, MAX_GUNS);
 	ret = ret && TransferDefenseList(Loading, m_Soft, m_NumSoft, MAX_SOFT);
+	// The tier array is runtime only and not in the save: a loaded list uses
+	// the service default until the next Scan classifies its entries anew.
+	if(Loading)
+		memset(m_SoftTier, 0, sizeof(m_SoftTier));
 	ret = ret && TransferDefenseList(Loading, m_Pod, m_NumPods, MAX_PODS);
 	ret = ret && TransferDefenseList(Loading, m_ScrapZone, m_NumScrapZones, MAX_SCRAP_ZONES);
 	ret = ret && TransferDefenseList(Loading, m_Deposit, m_NumDeposits, MAX_POSTS);
 	ret = ret && TransferDefenseList(Loading, m_ShotPost, m_NumShotPosts, MAX_POSTS);
 	ret = ret && TransferDefenseField(Loading, m_ShotTime, m_NumShotPosts);
 	ret = ret && TransferDefenseField(Loading, &m_ScanTurn);
+	// Runtime only, never in the save: the first Scan after a load refills it.
+	if(Loading)
+		m_ThreatSnapTurn = -1;
 	ret = ret && TransferDefenseField(Loading, &m_Turn);
 	ret = ret && TransferDefenseField(Loading, &m_TPS);
 	ret = ret && TransferDefenseField(Loading, &m_NextTick);
@@ -7823,6 +8725,7 @@ bool UnitDefense::SaveTail(bool missionSave)
 bool UnitDefense::LoadTail(bool missionSave, bool TurretsBefore311)
 {
 	memset(s_ThreatReach, 0, sizeof(s_ThreatReach));
+	PlanInvalidate();
 	s_WeaponReach.clear();
 	s_FormationRadii.clear();
 	s_CollisionRadii.clear();

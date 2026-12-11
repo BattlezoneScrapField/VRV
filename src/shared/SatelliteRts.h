@@ -1677,4 +1677,18 @@ public:
     }
 };
 
+// P1-B03: Satellite camera transition, visibility range, native update & object telemetry.
+struct SatRenderProfile {
+    std::uint64_t frames = 0;
+    std::uint64_t transitions = 0;
+    std::uint64_t vrvPrepUs = 0;
+    std::uint64_t nativeUpdateUs = 0;
+    std::uint64_t transitionMaxUs = 0;
+    float lastFarPlane = 0.0f;
+    std::size_t peakWorldObjects = 0;
+    bool wasActive = false;
+    void Reset() { *this = {}; }
+};
+inline SatRenderProfile &SatProfile() { static SatRenderProfile p; return p; }
+
 } } // namespace vrv::satrts

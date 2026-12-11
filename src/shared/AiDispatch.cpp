@@ -7,6 +7,7 @@
 #include "TerrainEscape.h"
 #include "ArcNoMorph.h"
 #include "WorldObjectIndex.h"
+#include "ObjectScan.h"
 
 #include <AiCmds.h>
 
@@ -160,6 +161,16 @@ static const int kLEADER_RESPAWN_SECONDS = 120;
 static const int kWAIT_TURNS = 300;
 // An idle lieutenant defends the commander with this chance, else roams.
 static const float kLT_DEFEND_CHANCE = 0.25f;
+
+// The dispatcher's own attack picks are ranked, never nearest-any: combat
+// units first, then service craft, then buildings, with pilots last (the
+// engine's combat-target hook keeps pilots for when nothing else is in reach).
+static Handle PriorityEnemy(Handle h, float Range)
+{
+	Vector pos(0, 0, 0);
+	GetPosition(h, pos);
+	return PriorityEnemyNear(GetTeamNum(h), pos, Range, h);
+}
 
 // Computer team and lieutenant names (AI_Unit's CPUNames).
 static const char *kLeaderNames[] =
@@ -2543,7 +2554,7 @@ void AiDispatch::ReactIdle(int u)
 	const Handle h = m_Unit[u];
 	if(WithdrawDry(h) || FallBack(u))
 		return;
-	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	const Handle enemy = PriorityEnemy(h, kREACT_RANGE);
 	if(enemy == 0)
 	{
 		Leash(u);
@@ -2568,7 +2579,7 @@ void AiDispatch::WatchGuarded(int u)
 	for(int a = 0; a < MAX_ASSAULT; ++a)
 		if(m_Assault[a] == guarded)
 			return;
-	const Handle enemy = GetNearestEnemy(guarded, true, false, kREACT_RANGE);
+	const Handle enemy = PriorityEnemy(guarded, kREACT_RANGE);
 	if(enemy != 0)
 		Attack(h, enemy, 0);
 }
@@ -3021,7 +3032,7 @@ void AiDispatch::Commander(int u)
 		char c[64] = "";
 		return (x != 0) && GetObjInfo(x, Get_GOClass, c) && (strcmp(c, "CLASS_PERSON") == 0);
 	};
-	Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	Handle enemy = PriorityEnemy(h, kREACT_RANGE);
 	const Handle shooter = GetWhoShotMe(h);
 	if((shooter != 0) && IsAround(shooter) && IsAlive2(shooter))
 	{
@@ -3094,7 +3105,7 @@ void AiDispatch::Lieutenant(int u)
 	}
 	if(WithdrawDry(h) || FallBack(u))
 		return;
-	const Handle enemy = GetNearestEnemy(h, true, false, kREACT_RANGE);
+	const Handle enemy = PriorityEnemy(h, kREACT_RANGE);
 	if(enemy != 0)
 	{
 		if(FallBack(u))
@@ -3334,7 +3345,7 @@ void AiDispatch::HuntLook(int u)
 		OrderUnit(u);
 		return;
 	}
-	const Handle enemy = GetNearestEnemy(h, true, false, kHUNT_SCAN_RANGE);
+	const Handle enemy = PriorityEnemy(h, kHUNT_SCAN_RANGE);
 	if(enemy == 0)
 		return;
 	Vector pos, epos;
@@ -3357,7 +3368,7 @@ void AiDispatch::HuntLook(int u)
 	VrvLog("Hunt: team %d unit %d attacks %d on its way (%.0f m)", m_UnitTeam[u], h, enemy, DistanceXZ(pos, epos));
 }
 
-// Hunt: a random piece of scrap, or the nearest enemy when there is none.
+// Hunt: a random piece of scrap, or the best-ranked enemy when there is none.
 void AiDispatch::Hunt(int u)
 {
 	const Handle h = m_Unit[u];
@@ -3367,7 +3378,7 @@ void AiDispatch::Hunt(int u)
 		Goto(h, scrap, 1);
 		return;
 	}
-	const Handle enemy = GetNearestEnemy(h, true, false, 5000.0f);
+	const Handle enemy = PriorityEnemy(h, 5000.0f);
 	if(enemy != 0)
 		Attack(h, enemy, 1);
 }

@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 #include "CrosshairHost.h"
 #include "CrosshairSize.h"
+#include "ReticleSourceResolver.h"
 #include "CursorAsset.h"
 #include "Extras.h"
 #include "PictureGroup.h"
@@ -810,42 +811,67 @@ std::string ReticleStyle()
 		std::to_string(t.saturation) + ":" + std::to_string(t.light);
 }
 
-// Read the same sheet as the native resource search, including installed
-// addons. Own generated/resized sheets are recognized to avoid tinting twice;
-// explicit built-in packs continue to use their lossless original sources.
-bool InstalledReticle(const std::string& name,Picture& out)
+// Common reticle source resolver (P1-C03): shared by ReticleSheet and
+// ReticleSheetSourceSignature so cache signatures always match the exact
+// selected and decoded source bytes while keeping zero WIC decodes on warm hits.
+bool ResolveLiveReticle(int pack, const std::string& name, ResolvedReticleSource& out)
 {
-    out=Picture();
-    if(name.empty()||name.size()>8||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos)return false;
-    const auto file=name+".dds";size_t size=0;
-    if(!DoesFileExist(file.c_str()))return false;
-    LoadFile(file.c_str(),nullptr,size);
-    if(size<128||size>16*1024*1024)return false;
-    std::string bytes(size,'\0');const size_t capacity=size;
-    if(!LoadFile(file.c_str(),&bytes[0],size)||size>capacity)return false;
-    bytes.resize(size);if(bytes.size()<128||bytes.compare(0,4,"DDS "))return false;
-    uint32_t width=0,height=0;std::memcpy(&height,bytes.data()+12,4);std::memcpy(&width,bytes.data()+16,4);
-    if(!width||!height||width>2048||height>2048)return false;
-    Made own;
-    if(ParseMade(ReadAll(Folder()/kMADE_FILE),own)&&bytes==ReadAll(Folder()/file))return false;
-    return DecodeDds(bytes,out);
+    ReticleSourceIO io;
+    io.readVfs = [](const std::string& file, std::string& outBytes) -> bool {
+        outBytes.clear();
+        size_t size = 0;
+        if(!DoesFileExist(file.c_str())) return false;
+        LoadFile(file.c_str(), nullptr, size);
+        if(size < 128 || size > kMAX_RETICLE_SOURCE_BYTES) return false;
+        outBytes.assign(size, '\0');
+        const size_t capacity = size;
+        if(!LoadFile(file.c_str(), &outBytes[0], size) || size > capacity) { outBytes.clear(); return false; }
+        outBytes.resize(size);
+        return true;
+    };
+    io.isOwnGenerated = [](const std::string& file, const std::string& bytes) -> bool {
+        Made own;
+        return ParseMade(ReadAll(Folder() / kMADE_FILE), own) && bytes == ReadAll(Folder() / file);
+    };
+    io.readPackPng = [](const std::string& itemName, std::string& outBytes) -> bool {
+        outBytes = ItemBytes(itemName);
+        return !outBytes.empty();
+    };
+    io.readStockDds = [](int stockIndex, std::string& outBytes) -> bool {
+        const fs::path root = GameRoot();
+        if(root.empty()) return false;
+        outBytes = ReadAll(root / L"bz2r_res" / L"baked" / L"HUD" / L"reticles" / GameFile(stockIndex));
+        return !outBytes.empty();
+    };
+    return ResolveReticleSource(pack, name, io, out);
 }
 
-bool ReticleSheet(const std::string& name,Picture& out)
+bool ReticleSheet(const std::string& name, Picture& out)
 {
-	out = Picture();
-	const State &s = Current();
-	if(!s.loaded) return false;
-	const Tint effective = EffectiveTint(s.tint[kTINT_RETICLES], s.themeRgb[0], s.themeRgb[1], s.themeRgb[2]);
-	for(int r = 0; r < kRETICLE_COUNT; ++r) if(name == kRETICLES[r])
-	{
-        if(!Carries(s.pack,r)&&InstalledReticle(name,out)) {Colour(out,effective);return true;}
-        if(!Source(s.pack, r, out)) return false;
-		Colour(out, effective);
-		return true;
-	}
-    if(!InstalledReticle(name,out))return false;
-    Colour(out,effective);return true;
+    out = Picture();
+    const State &s = Current();
+    if(!s.loaded) return false;
+    ResolvedReticleSource src;
+    if(!ResolveLiveReticle(s.pack, name, src)) return false;
+    const bool decoded = (src.kind == ReticleSourceKind::BuiltInPng)
+        ? Png(src.bytes, out)
+        : DecodeDds(src.bytes, out);
+    if(!decoded) { out = Picture(); return false; }
+    const Tint effective = EffectiveTint(s.tint[kTINT_RETICLES], s.themeRgb[0], s.themeRgb[1], s.themeRgb[2]);
+    Colour(out, effective);
+    return true;
+}
+
+bool ReticleSheetSourceSignature(const std::string& name, std::string& outSignature)
+{
+    outSignature.clear();
+    const State &s = Current();
+    if(!s.loaded) return false;
+    ResolvedReticleSource src;
+    if(!ResolveLiveReticle(s.pack, name, src)) return false;
+    const Tint effective = EffectiveTint(s.tint[kTINT_RETICLES], s.themeRgb[0], s.themeRgb[1], s.themeRgb[2]);
+    outSignature = FormatReticleSourceSignature(src, effective);
+    return !outSignature.empty();
 }
 
 void Update()

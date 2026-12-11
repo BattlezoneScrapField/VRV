@@ -556,6 +556,21 @@ private:
 	float TargetShieldFraction(Handle target) const;
 	void StartConstructorScout();
 	void UpdateConstructorScouts();
+	// T-1081 drivable constructors, APCs, bombers, artillery and service
+	// trucks (DrivableCraft.h): Pick Me Up row 8 and a driven rig's build list.
+	void RequestPickup(int TPS);
+	void ApplyPickup(int Team, Handle Craft, int TPS);
+	void ApplyRigBuild(int Team, Handle Rig, int Item, int TPS);
+	void RequestRepair(int TPS);
+	void ApplyRepair(int Team, Handle Rig, Handle Target, int TPS);
+	void RequestOwnRigRepair(int TPS);
+	// T-1082: Z upgrades and X demolishes a building from the driven rig.
+	void RequestOwnRigStructure(int Action, int TPS);
+	void ApplyRigStructure(int Team, Handle Rig, Handle Target, int Action, int TPS);
+	void UpdateDrivable(int TPS);
+	void PoseBuilders(int TPS);
+	void UpdateRigMenu(int TPS);
+	bool TransferDrivable(bool Loading, bool WithDemolitions = true, bool WithDuties = true);
 	bool TransferShields(bool Loading);
 	// Pocket service charges (PocketService.h, T-911, SRC-794; T-914,
 	// SRC-796): the player's pool, refilled at a friendly service pod with
@@ -680,6 +695,16 @@ private:
 	Handle m_FighterHeavyHandle[MAX_FIGHTERS]{};
 	bool m_FighterHeavyValue[MAX_FIGHTERS]{};
 	Handle m_ConstructorScoutOffer = 0;
+	Handle m_PickupOffer = 0;        // the craft the row 8 Pick Me Up sends
+	Handle m_RigMenuRig = 0;         // the driven rig whose build list is up
+	int m_RigMenuRefresh = 0;        // turn the list's text was last written
+	int m_RigMenuHeld = 0;           // digits held, polled (bit N = key N)
+	bool m_RigMenuLoaded = false;    // vrv_rigbuild.cfg ran in this mission
+	bool m_RigBuildMode[MAX_TEAMS] = {}; // the team's driven rig shows its list
+	unsigned char m_RigDeployWas[MAX_TEAMS] = {}; // last turn's deploy input/state
+	Handle m_RepairOffer = 0;        // the AI constructor the row 7 Repair sends
+	bool m_RigMenuOpen = false;      // C opened this machine's rig list
+	Handle m_DrivenWas[MAX_TEAMS] = {}; // the craft each team's player sat in last turn
 	Handle m_ConstructorScoutPending = 0;
 	Handle m_ConstructorScoutMenuRig = 0;
 	int m_ConstructorScoutMenuSlot = 0;

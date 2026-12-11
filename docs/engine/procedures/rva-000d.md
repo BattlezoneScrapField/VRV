@@ -93,7 +93,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd2601` | `GetAllGameObjectHandles` | 93 | SDK comment | [GetAllGameObjectHandles](../API-REFERENCE.md) |
 | `0xd265e` | `GetCurrentCommandWhere` | 46 | SDK comment | [GetCurrentCommandWhere](../API-REFERENCE.md) |
 | `0xd268c` | `GetLifeSpan` | 58 | SDK comment | [GetLifeSpan](../API-REFERENCE.md) |
-| `0xd26c6` | `TurnsToSeconds` | 34 | declaration only | [TurnsToSeconds](../API-REFERENCE.md) |
+| `0xd26c6` | `TurnsToSeconds` | 34 | explicit topic scope | [TurnsToSeconds](../API-REFERENCE.md); [T-480-0xd26c6-TurnsToSeconds; explicit](../../engine/T-480-0xd26c6-TurnsToSeconds.md) |
 | `0xd26e8` | `SecondsToTurns` | 35 | SDK comment | [SecondsToTurns](../API-REFERENCE.md) |
 | `0xd270b` | `SetInterpolablePosition` | 53 | explicit topic scope | [SetInterpolablePosition](../API-REFERENCE.md); [OBJECT-MOTION; explicit](../../engine/OBJECT-MOTION.md) |
 | `0xd2740` | `SetInterpolablePosition` | 123 | explicit topic scope | [SetInterpolablePosition](../API-REFERENCE.md); [OBJECT-MOTION; explicit](../../engine/OBJECT-MOTION.md) |
@@ -122,33 +122,33 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd2c09` | `HasPilot` | 27 | SDK comment | [HasPilot](../API-REFERENCE.md) |
 | `0xd2c24` | `GetTeamRelationship` | 45 | SDK comment | [GetTeamRelationship](../API-REFERENCE.md) |
 | `0xd2c51` | `GetNetworkListCount` | 12 | SDK comment | [GetNetworkListCount](../API-REFERENCE.md) |
-| `0xd2c5d` | `GetNetworkListItem` | 49 | declaration only | [GetNetworkListItem](../API-REFERENCE.md) |
+| `0xd2c5d` | `GetNetworkListItem` | 49 | explicit topic scope | [GetNetworkListItem](../API-REFERENCE.md); [T-469-0xd2c5d-GetNetworkListItem; explicit](../../engine/T-469-0xd2c5d-GetNetworkListItem.md) |
 | `0xd2c8e` | `SetCurLocalAmmo` | 70 | explicit topic scope | [SetCurLocalAmmo](../API-REFERENCE.md); [T-333-0xd2c8e-SetCurLocalAmmo; explicit](../../engine/T-333-0xd2c8e-SetCurLocalAmmo.md) |
 | `0xd2cd4` | `GetMaxLocalAmmo` | 65 | explicit topic scope | [GetMaxLocalAmmo](../API-REFERENCE.md); [T-333-0xd2cd4-GetMaxLocalAmmo; explicit](../../engine/T-333-0xd2cd4-GetMaxLocalAmmo.md) |
 | `0xd2d15` | `AddLocalAmmo` | 62 | explicit topic scope | [AddLocalAmmo](../API-REFERENCE.md); [T-333-0xd2d15-AddLocalAmmo; explicit](../../engine/T-333-0xd2d15-AddLocalAmmo.md) |
 | `0xd2d53` | `GetCurLocalAmmo` | 59 | SDK comment | [GetCurLocalAmmo](../API-REFERENCE.md) |
 | `0xd2d8e` | `SetTap` | 85 | SDK comment | [SetTap](../API-REFERENCE.md) |
 | `0xd2de3` | `GetTap` | 83 | SDK comment | [GetTap](../API-REFERENCE.md) |
-| `0xd2e36` | `SetLabel` | 37 | declaration only | [SetLabel](../API-REFERENCE.md) |
+| `0xd2e36` | `SetLabel` | 37 | explicit topic scope | [SetLabel](../API-REFERENCE.md); [T-467-0xd2e36-SetLabel; explicit](../../engine/T-467-0xd2e36-SetLabel.md) |
 | `0xd2e5b` | `GetLabel` | 57 | SDK comment | [GetLabel](../API-REFERENCE.md) |
 | `0xd2e94` | `IsNotDeadAndPilot2` | 83 | SDK comment | [IsNotDeadAndPilot2](../API-REFERENCE.md) |
 | `0xd2ee7` | `IsTeamAllied` | 47 | SDK comment | [IsTeamAllied](../API-REFERENCE.md) |
 | `0xd2f16` | `GetMapTRNFilename` | 72 | SDK comment | [GetMapTRNFilename](../API-REFERENCE.md) |
 | `0xd2f5e` | `GetTeamStratIndividualColor` | 144 | SDK comment | [GetTeamStratIndividualColor](../API-REFERENCE.md) |
 | `0xd2fee` | `SetMaxPower` | 36 | explicit topic scope | [SetMaxPower](../API-REFERENCE.md); [T-338-0xd2fee-SetMaxPower; explicit](../../engine/T-338-0xd2fee-SetMaxPower.md) |
-| `0xd3012` | `SetMaxScrap` | 40 | declaration only | [SetMaxScrap](../API-REFERENCE.md) |
+| `0xd3012` | `SetMaxScrap` | 40 | explicit topic scope | [SetMaxScrap](../API-REFERENCE.md); [T-476-0xd3012-SetMaxScrap; explicit](../../engine/T-476-0xd3012-SetMaxScrap.md) |
 | `0xd303a` | `AddMaxPower` | 40 | explicit topic scope | [AddMaxPower](../API-REFERENCE.md); [T-338-0xd303a-AddMaxPower; explicit](../../engine/T-338-0xd303a-AddMaxPower.md) |
 | `0xd3062` | `AddMaxScrap` | 43 | SDK comment | [AddMaxScrap](../API-REFERENCE.md) |
-| `0xd308d` | `GetMaxPower` | 35 | declaration only | [GetMaxPower](../API-REFERENCE.md) |
-| `0xd30b0` | `GetPower` | 35 | declaration only | [GetPower](../API-REFERENCE.md) |
-| `0xd30d3` | `SetPower` | 52 | declaration only | [SetPower](../API-REFERENCE.md) |
+| `0xd308d` | `GetMaxPower` | 35 | explicit topic scope | [GetMaxPower](../API-REFERENCE.md); [T-479-0xd308d-GetMaxPower; explicit](../../engine/T-479-0xd308d-GetMaxPower.md) |
+| `0xd30b0` | `GetPower` | 35 | explicit topic scope | [GetPower](../API-REFERENCE.md); [T-479-0xd30b0-GetPower; explicit](../../engine/T-479-0xd30b0-GetPower.md) |
+| `0xd30d3` | `SetPower` | 52 | explicit topic scope | [SetPower](../API-REFERENCE.md); [T-476-0xd30d3-SetPower; explicit](../../engine/T-476-0xd30d3-SetPower.md) |
 | `0xd3107` | `AddPower` | 54 | SDK comment | [AddPower](../API-REFERENCE.md) |
 | `0xd313d` | `SetTeamColors` | 24 | SDK comment | [SetTeamColors](../API-REFERENCE.md) |
 | `0xd3155` | `GetTeamColorsAreFFA` | 6 | SDK comment | [GetTeamColorsAreFFA](../API-REFERENCE.md) |
 | `0xd315b` | `SwapTeamStratColors` | 27 | SDK comment | [SwapTeamStratColors](../API-REFERENCE.md) |
-| `0xd3176` | `GetTeamStratColor` | 143 | declaration only | [GetTeamStratColor](../API-REFERENCE.md) |
+| `0xd3176` | `GetTeamStratColor` | 143 | explicit topic scope | [GetTeamStratColor](../API-REFERENCE.md); [T-469-0xd3176-GetTeamStratColor; explicit](../../engine/T-469-0xd3176-GetTeamStratColor.md) |
 | `0xd3205` | `GetFFATeamColor` | 182 | SDK comment | [GetFFATeamColor](../API-REFERENCE.md) |
-| `0xd32bb` | `SetTeamStratColors` | 166 | declaration only | [SetTeamStratColors](../API-REFERENCE.md) |
+| `0xd32bb` | `SetTeamStratColors` | 166 | explicit topic scope | [SetTeamStratColors](../API-REFERENCE.md); [T-467-0xd32bb-SetTeamStratColors; explicit](../../engine/T-467-0xd32bb-SetTeamStratColors.md) |
 | `0xd3361` | `SetFFATeamColors` | 63 | SDK comment | [SetFFATeamColors](../API-REFERENCE.md) |
 | `0xd33a0` | `AllowRandomTracks` | 13 | SDK comment | [AllowRandomTracks](../API-REFERENCE.md) |
 | `0xd33ad` | `SetPilotClass` | 54 | explicit topic scope | [SetPilotClass](../API-REFERENCE.md); [OBJECT-STATE; explicit](../../engine/OBJECT-STATE.md) |
@@ -157,9 +157,9 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd342d` | `GetOwner` | 42 | explicit topic scope | [GetOwner](../API-REFERENCE.md); [OBJECT-STATE; explicit](../../engine/OBJECT-STATE.md) |
 | `0xd3457` | `GetPathPoints` | 85 | SDK comment | [GetPathPoints](../API-REFERENCE.md) |
 | `0xd34ac` | `GetOutputPath` | 58 | SDK comment | [GetOutputPath](../API-REFERENCE.md) |
-| `0xd34e6` | `TerrainGetHeightAndNormal` | 37 | SDK comment | [TerrainGetHeightAndNormal](../API-REFERENCE.md) |
-| `0xd350b` | `TerrainIsWater` | 113 | SDK comment | [TerrainIsWater](../API-REFERENCE.md) |
-| `0xd357c` | `TerrainIsWater` | 115 | SDK comment | [TerrainIsWater](../API-REFERENCE.md) |
+| `0xd34e6` | `TerrainGetHeightAndNormal` | 37 | explicit topic scope | [TerrainGetHeightAndNormal](../API-REFERENCE.md); [T-472-0xd34e6-TerrainGetHeightAndNormal; explicit](../../engine/T-472-0xd34e6-TerrainGetHeightAndNormal.md) |
+| `0xd350b` | `TerrainIsWater` | 113 | explicit topic scope | [TerrainIsWater](../API-REFERENCE.md); [T-472-0xd350b-TerrainIsWater; explicit](../../engine/T-472-0xd350b-TerrainIsWater.md) |
+| `0xd357c` | `TerrainIsWater` | 115 | explicit topic scope | [TerrainIsWater](../API-REFERENCE.md); [T-472-0xd357c-TerrainIsWater; explicit](../../engine/T-472-0xd357c-TerrainIsWater.md) |
 | `0xd35ef` | `KickPlayer` | 88 | SDK comment | [KickPlayer](../API-REFERENCE.md) |
 | `0xd3647` | `SetAutoGroupUnits` | 13 | SDK comment | [SetAutoGroupUnits](../API-REFERENCE.md) |
 | `0xd3654` | `SetGravity` | 33 | SDK comment | [SetGravity](../API-REFERENCE.md) |
@@ -173,7 +173,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd3baa` | `SetRate` | 17 | SDK comment | [SetRate](../API-REFERENCE.md) |
 | `0xd3bbb` | `SetPan` | 17 | SDK comment | [SetPan](../API-REFERENCE.md) |
 | `0xd3bcc` | `SetVolume` | 20 | SDK comment | [SetVolume](../API-REFERENCE.md) |
-| `0xd3be0` | `ResumeAudio` | 25 | declaration only | [ResumeAudio](../API-REFERENCE.md) |
+| `0xd3be0` | `ResumeAudio` | 25 | explicit topic scope | [ResumeAudio](../API-REFERENCE.md); [T-475-0xd3be0-ResumeAudio; explicit](../../engine/T-475-0xd3be0-ResumeAudio.md) |
 | `0xd3bf9` | `PauseAudio` | 27 | SDK comment | [PauseAudio](../API-REFERENCE.md) |
 | `0xd3c14` | `StopAudio` | 12 | SDK comment | [StopAudio](../API-REFERENCE.md) |
 | `0xd3c20` | `IsAudioPlaying` | 37 | SDK comment | [IsAudioPlaying](../API-REFERENCE.md) |
@@ -226,7 +226,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd47e3` | `GetUserTarget` | 42 | SDK comment | [GetUserTarget](../API-REFERENCE.md) |
 | `0xd480d` | `CountPlayers` | 5 | SDK comment | [CountPlayers](../API-REFERENCE.md) |
 | `0xd4812` | `BuildEmptyCraftNear` | 183 | SDK comment | [BuildEmptyCraftNear](../API-REFERENCE.md) |
-| `0xd48c9` | `GetLastAlliedTeam` | 39 | declaration only | [GetLastAlliedTeam](../API-REFERENCE.md) |
+| `0xd48c9` | `GetLastAlliedTeam` | 39 | explicit topic scope | [GetLastAlliedTeam](../API-REFERENCE.md); [T-465-0xd48c9-GetLastAlliedTeam; explicit](../../engine/T-465-0xd48c9-GetLastAlliedTeam.md) |
 | `0xd48f0` | `GetFirstAlliedTeam` | 39 | SDK comment | [GetFirstAlliedTeam](../API-REFERENCE.md) |
 | `0xd4917` | `CountAllies` | 78 | SDK comment | [CountAllies](../API-REFERENCE.md) |
 | `0xd4965` | `WhichTeamGroup` | 39 | SDK comment | [WhichTeamGroup](../API-REFERENCE.md) |
@@ -235,10 +235,10 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd4b47` | `DoGameover` | 59 | SDK comment | [DoGameover](../API-REFERENCE.md) |
 | `0xd4b82` | `MakeInert` | 219 | SDK comment | [MakeInert](../API-REFERENCE.md) |
 | `0xd4c5d` | `SetRandomHeadingAngle` | 268 | SDK comment | [SetRandomHeadingAngle](../API-REFERENCE.md) |
-| `0xd4d69` | `portable_acos` | 24 | declaration only | [portable_acos](../API-REFERENCE.md) |
-| `0xd4d81` | `portable_asin` | 24 | declaration only | [portable_asin](../API-REFERENCE.md) |
-| `0xd4d99` | `portable_atan2` | 29 | declaration only | [portable_atan2](../API-REFERENCE.md) |
-| `0xd4db6` | `portable_cos` | 24 | declaration only | [portable_cos](../API-REFERENCE.md) |
+| `0xd4d69` | `portable_acos` | 24 | explicit topic scope | [portable_acos](../API-REFERENCE.md); [T-475-0xd4d69-portable_acos; explicit](../../engine/T-475-0xd4d69-portable_acos.md) |
+| `0xd4d81` | `portable_asin` | 24 | explicit topic scope | [portable_asin](../API-REFERENCE.md); [T-475-0xd4d81-portable_asin; explicit](../../engine/T-475-0xd4d81-portable_asin.md) |
+| `0xd4d99` | `portable_atan2` | 29 | explicit topic scope | [portable_atan2](../API-REFERENCE.md); [T-470-0xd4d99-portable_atan2; explicit](../../engine/T-470-0xd4d99-portable_atan2.md) |
+| `0xd4db6` | `portable_cos` | 24 | explicit topic scope | [portable_cos](../API-REFERENCE.md); [T-476-0xd4db6-portable_cos; explicit](../../engine/T-476-0xd4db6-portable_cos.md) |
 | `0xd4dce` | `portable_sin` | 24 | SDK comment | [portable_sin](../API-REFERENCE.md) |
 | `0xd4de6` | `TranslateString` | 17 | SDK comment | [TranslateString](../API-REFERENCE.md) |
 | `0xd4df7` | `SetMPTeamRace` | 21 | SDK comment | [SetMPTeamRace](../API-REFERENCE.md) |
@@ -249,13 +249,13 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd4ee4` | `NoteGameoverByScore` | 19 | SDK comment | [NoteGameoverByScore](../API-REFERENCE.md) |
 | `0xd4ef7` | `NoteGameoverByKillLimit` | 19 | SDK comment | [NoteGameoverByKillLimit](../API-REFERENCE.md) |
 | `0xd4f0a` | `NoteGameoverByTimelimit` | 15 | SDK comment | [NoteGameoverByTimelimit](../API-REFERENCE.md) |
-| `0xd4f19` | `StopSoundEffect` | 18 | declaration only | [StopSoundEffect](../API-REFERENCE.md) |
+| `0xd4f19` | `StopSoundEffect` | 18 | explicit topic scope | [StopSoundEffect](../API-REFERENCE.md); [T-481-0xd4f19-StopSoundEffect; explicit](../../engine/T-481-0xd4f19-StopSoundEffect.md) |
 | `0xd4f2b` | `FindSoundEffect` | 37 | explicit topic scope | [FindSoundEffect](../API-REFERENCE.md); [T-337-0xd4f2b-FindSoundEffect; explicit](../../engine/T-337-0xd4f2b-FindSoundEffect.md) |
 | `0xd4f50` | `StartSoundEffect` | 139 | explicit topic scope | [StartSoundEffect](../API-REFERENCE.md); [T-337-0xd4f50-StartSoundEffect; explicit](../../engine/T-337-0xd4f50-StartSoundEffect.md) |
-| `0xd4fdb` | `ClearTeamColor` | 21 | declaration only | [ClearTeamColor](../API-REFERENCE.md) |
-| `0xd4ff0` | `SetTeamColor` | 51 | declaration only | [SetTeamColor](../API-REFERENCE.md) |
-| `0xd5023` | `DefaultTeamColors` | 27 | declaration only | [DefaultTeamColors](../API-REFERENCE.md) |
-| `0xd503e` | `TeamplayTeamColors` | 97 | declaration only | [TeamplayTeamColors](../API-REFERENCE.md) |
+| `0xd4fdb` | `ClearTeamColor` | 21 | explicit topic scope | [ClearTeamColor](../API-REFERENCE.md); [T-480-0xd4fdb-ClearTeamColor; explicit](../../engine/T-480-0xd4fdb-ClearTeamColor.md) |
+| `0xd4ff0` | `SetTeamColor` | 51 | explicit topic scope | [SetTeamColor](../API-REFERENCE.md); [T-476-0xd4ff0-SetTeamColor; explicit](../../engine/T-476-0xd4ff0-SetTeamColor.md) |
+| `0xd5023` | `DefaultTeamColors` | 27 | explicit topic scope | [DefaultTeamColors](../API-REFERENCE.md); [T-465-0xd5023-DefaultTeamColors; explicit](../../engine/T-465-0xd5023-DefaultTeamColors.md) |
+| `0xd503e` | `TeamplayTeamColors` | 97 | explicit topic scope | [TeamplayTeamColors](../API-REFERENCE.md); [T-465-0xd503e-TeamplayTeamColors; explicit](../../engine/T-465-0xd503e-TeamplayTeamColors.md) |
 | `0xd509f` | `ClearTeamColors` | 18 | SDK comment | [ClearTeamColors](../API-REFERENCE.md) |
 | `0xd50b1` | `CalcCliffs` | 302 | explicit topic scope | [CalcCliffs](../API-REFERENCE.md); [T-338-0xd50b1-CalcCliffs; explicit](../../engine/T-338-0xd50b1-CalcCliffs.md) |
 | `0xd51df` | `CalcCliffs` | 336 | explicit topic scope | [CalcCliffs](../API-REFERENCE.md); [T-331-0xd51df-CalcCliffs; explicit](../../engine/T-331-0xd51df-CalcCliffs.md) |
@@ -263,7 +263,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd533e` | `FlagScore` | 306 | explicit topic scope | [FlagScore](../API-REFERENCE.md); [T-331-0xd533e-FlagScore; explicit](../../engine/T-331-0xd533e-FlagScore.md) |
 | `0xd5470` | `FlagRecover` | 200 | explicit topic scope | [FlagRecover](../API-REFERENCE.md); [T-331-0xd5470-FlagRecover; explicit](../../engine/T-331-0xd5470-FlagRecover.md) |
 | `0xd5538` | `FlagSteal` | 223 | explicit topic scope | [FlagSteal](../API-REFERENCE.md); [T-331-0xd5538-FlagSteal; explicit](../../engine/T-331-0xd5538-FlagSteal.md) |
-| `0xd5617` | `StopCheats` | 25 | machine contract | [leaf: sequence](../LEAF-CONTRACTS.md); [StopCheats](../API-REFERENCE.md) |
+| `0xd5617` | `StopCheats` | 25 | explicit topic scope | [StopCheats](../API-REFERENCE.md); [T-480-0xd5617-StopCheats; explicit](../../engine/T-480-0xd5617-StopCheats.md) |
 | `0xd5630` | `SetColorFade` | 31 | SDK comment | [SetColorFade](../API-REFERENCE.md) |
 | `0xd564f` | `CountThreats` | 221 | SDK comment | [CountThreats](../API-REFERENCE.md) |
 | `0xd572c` | `IsIdle` | 58 | SDK comment | [IsIdle](../API-REFERENCE.md) |
@@ -302,9 +302,9 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd5ba4` | `FUN_00eb5ba4` | 20 | explicit topic scope | [T-331-0xd5ba4-FUN_00eb5ba4; explicit](../../engine/T-331-0xd5ba4-FUN_00eb5ba4.md) |
 | `0xd5bb8` | `PrintConsoleMessage` | 12 | SDK comment | [PrintConsoleMessage](../API-REFERENCE.md) |
 | `0xd5bc4` | `GetLocalPlayerDPID` | 6 | explicit topic scope | [GetLocalPlayerDPID](../API-REFERENCE.md); [MISSION-STATE; explicit](../../engine/MISSION-STATE.md) |
-| `0xd5bca` | `GetLocalPlayerTeamNumber` | 11 | SDK comment | [GetLocalPlayerTeamNumber](../API-REFERENCE.md) |
+| `0xd5bca` | `GetLocalPlayerTeamNumber` | 11 | explicit topic scope | [GetLocalPlayerTeamNumber](../API-REFERENCE.md); [T-482-0xd5bca-GetLocalPlayerTeamNumber; explicit](../../engine/T-482-0xd5bca-GetLocalPlayerTeamNumber.md) |
 | `0xd5bd5` | `AddPilotByHandle` | 75 | SDK comment | [AddPilotByHandle](../API-REFERENCE.md) |
-| `0xd5c20` | `TerrainFindFloor` | 30 | SDK comment | [TerrainFindFloor](../API-REFERENCE.md) |
+| `0xd5c20` | `TerrainFindFloor` | 30 | explicit topic scope | [TerrainFindFloor](../API-REFERENCE.md); [T-472-0xd5c20-TerrainFindFloor; explicit](../../engine/T-472-0xd5c20-TerrainFindFloor.md) |
 | `0xd5c3e` | `ClearNoScrapFlagByHandle` | 27 | explicit topic scope | [ClearNoScrapFlagByHandle](../API-REFERENCE.md); [T-331-0xd5c3e-ClearNoScrapFlagByHandle; explicit](../../engine/T-331-0xd5c3e-ClearNoScrapFlagByHandle.md) |
 | `0xd5c59` | `SetNoScrapFlagByHandle` | 27 | SDK comment | [SetNoScrapFlagByHandle](../API-REFERENCE.md) |
 | `0xd5c74` | `SetAsUser` | 114 | SDK comment | [SetAsUser](../API-REFERENCE.md) |
@@ -333,15 +333,15 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd5fd6` | `GetSpawnpointHandle` | 12 | explicit topic scope | [GetSpawnpointHandle](../API-REFERENCE.md); [MISSION-STATE; explicit](../../engine/MISSION-STATE.md) |
 | `0xd5fe2` | `GetSpawnpoint` | 19 | SDK comment | [GetSpawnpoint](../API-REFERENCE.md) |
 | `0xd5ff5` | `GetSafestSpawnpoint` | 19 | SDK comment | [GetSafestSpawnpoint](../API-REFERENCE.md) |
-| `0xd6008` | `Write` | 37 | SDK comment | [Write](../API-REFERENCE.md) |
-| `0xd602d` | `Write` | 37 | SDK comment | [Write](../API-REFERENCE.md) |
-| `0xd6052` | `Write` | 33 | SDK comment | [Write](../API-REFERENCE.md) |
-| `0xd6073` | `Write` | 33 | SDK comment | [Write](../API-REFERENCE.md) |
-| `0xd6094` | `Read` | 40 | SDK comment | [Read](../API-REFERENCE.md) |
-| `0xd60bc` | `Read` | 40 | SDK comment | [Read](../API-REFERENCE.md) |
-| `0xd60e4` | `Read` | 33 | SDK comment | [Read](../API-REFERENCE.md) |
-| `0xd6105` | `Read` | 36 | SDK comment | [Read](../API-REFERENCE.md) |
-| `0xd6129` | `ConvertHandles` | 36 | declaration only | [ConvertHandles](../API-REFERENCE.md) |
+| `0xd6008` | `Write` | 37 | explicit topic scope | [Write](../API-REFERENCE.md); [T-467-0xd6008-Write; explicit](../../engine/T-467-0xd6008-Write.md) |
+| `0xd602d` | `Write` | 37 | explicit topic scope | [Write](../API-REFERENCE.md); [T-467-0xd602d-Write; explicit](../../engine/T-467-0xd602d-Write.md) |
+| `0xd6052` | `Write` | 33 | explicit topic scope | [Write](../API-REFERENCE.md); [T-469-0xd6052-Write; explicit](../../engine/T-469-0xd6052-Write.md) |
+| `0xd6073` | `Write` | 33 | explicit topic scope | [Write](../API-REFERENCE.md); [T-469-0xd6073-Write; explicit](../../engine/T-469-0xd6073-Write.md) |
+| `0xd6094` | `Read` | 40 | explicit topic scope | [Read](../API-REFERENCE.md); [T-479-0xd6094-Read; explicit](../../engine/T-479-0xd6094-Read.md) |
+| `0xd60bc` | `Read` | 40 | explicit topic scope | [Read](../API-REFERENCE.md); [T-479-0xd60bc-Read; explicit](../../engine/T-479-0xd60bc-Read.md) |
+| `0xd60e4` | `Read` | 33 | explicit topic scope | [Read](../API-REFERENCE.md); [T-480-0xd60e4-Read; explicit](../../engine/T-480-0xd60e4-Read.md) |
+| `0xd6105` | `Read` | 36 | explicit topic scope | [Read](../API-REFERENCE.md); [T-479-0xd6105-Read; explicit](../../engine/T-479-0xd6105-Read.md) |
+| `0xd6129` | `ConvertHandles` | 36 | explicit topic scope | [ConvertHandles](../API-REFERENCE.md); [T-470-0xd6129-ConvertHandles; explicit](../../engine/T-470-0xd6129-ConvertHandles.md) |
 | `0xd614d` | `StopEarthQuake` | 5 | SDK comment | [StopEarthQuake](../API-REFERENCE.md) |
 | `0xd6152` | `UpdateEarthQuake` | 14 | SDK comment | [UpdateEarthQuake](../API-REFERENCE.md) |
 | `0xd6160` | `StartEarthQuake` | 14 | SDK comment | [StartEarthQuake](../API-REFERENCE.md) |
@@ -351,11 +351,11 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd617e` | `StartCockpitTimerUp` | 55 | SDK comment | [StartCockpitTimerUp](../API-REFERENCE.md) |
 | `0xd61b5` | `StartCockpitTimer` | 24 | SDK comment | [StartCockpitTimer](../API-REFERENCE.md) |
 | `0xd61cd` | `IsInfo` | 45 | SDK comment | [IsInfo](../API-REFERENCE.md) |
-| `0xd61fa` | `FreeAiPath` | 18 | declaration only | [FreeAiPath](../API-REFERENCE.md) |
-| `0xd620c` | `FindAiPath` | 44 | declaration only | [FindAiPath](../API-REFERENCE.md) |
-| `0xd6238` | `CameraCancelled` | 120 | declaration only | [CameraCancelled](../API-REFERENCE.md) |
+| `0xd61fa` | `FreeAiPath` | 18 | explicit topic scope | [FreeAiPath](../API-REFERENCE.md); [T-481-0xd61fa-FreeAiPath; explicit](../../engine/T-481-0xd61fa-FreeAiPath.md) |
+| `0xd620c` | `FindAiPath` | 44 | explicit topic scope | [FindAiPath](../API-REFERENCE.md); [T-470-0xd620c-FindAiPath; explicit](../../engine/T-470-0xd620c-FindAiPath.md) |
+| `0xd6238` | `CameraCancelled` | 120 | explicit topic scope | [CameraCancelled](../API-REFERENCE.md); [T-470-0xd6238-CameraCancelled; explicit](../../engine/T-470-0xd6238-CameraCancelled.md) |
 | `0xd62b0` | `CameraObject` | 198 | explicit topic scope | [CameraObject](../API-REFERENCE.md); [T-333-0xd62b0-CameraObject; explicit](../../engine/T-333-0xd62b0-CameraObject.md) |
-| `0xd6376` | `PanDone` | 34 | declaration only | [PanDone](../API-REFERENCE.md) |
+| `0xd6376` | `PanDone` | 34 | explicit topic scope | [PanDone](../API-REFERENCE.md); [T-480-0xd6376-PanDone; explicit](../../engine/T-480-0xd6376-PanDone.md) |
 | `0xd6398` | `CameraPathDir` | 111 | explicit topic scope | [CameraPathDir](../API-REFERENCE.md); [T-338-0xd6398-CameraPathDir; explicit](../../engine/T-338-0xd6398-CameraPathDir.md) |
 | `0xd6407` | `CameraPath` | 223 | explicit topic scope | [CameraPath](../API-REFERENCE.md); [T-333-0xd6407-CameraPath; explicit](../../engine/T-333-0xd6407-CameraPath.md) |
 | `0xd64e6` | `FreeFinish` | 36 | explicit topic scope | [FreeFinish](../API-REFERENCE.md); [T-337-0xd64e6-FreeFinish; explicit](../../engine/T-337-0xd64e6-FreeFinish.md) |
@@ -396,7 +396,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd6e23` | `GetIn` | 152 | explicit topic scope | [GetIn](../API-REFERENCE.md); [T-331-0xd6e23-GetIn; explicit](../../engine/T-331-0xd6e23-GetIn.md) |
 | `0xd6ebb` | `Retreat` | 21 | SDK comment | [Retreat](../API-REFERENCE.md) |
 | `0xd6ed0` | `Retreat` | 21 | SDK comment | [Retreat](../API-REFERENCE.md) |
-| `0xd6ee5` | `Patrol` | 32 | SDK comment | [Patrol](../API-REFERENCE.md) |
+| `0xd6ee5` | `Patrol` | 32 | explicit topic scope | [Patrol](../API-REFERENCE.md); [T-469-0xd6ee5-Patrol; explicit](../../engine/T-469-0xd6ee5-Patrol.md) |
 | `0xd6f05` | `Stop` | 59 | explicit topic scope | [Stop](../API-REFERENCE.md); [T-333-0xd6f05-Stop; explicit](../../engine/T-333-0xd6f05-Stop.md) |
 | `0xd6f40` | `Defend2` | 62 | explicit topic scope | [Defend2](../API-REFERENCE.md); [T-333-0xd6f40-Defend2; explicit](../../engine/T-333-0xd6f40-Defend2.md) |
 | `0xd6f7e` | `Defend` | 59 | explicit topic scope | [Defend](../API-REFERENCE.md); [T-333-0xd6f7e-Defend; explicit](../../engine/T-333-0xd6f7e-Defend.md) |
@@ -459,8 +459,8 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xd8aec` | `GetRace` | 30 | SDK comment | [GetRace](../API-REFERENCE.md) |
 | `0xd8b0a` | `IsOdf` | 541 | legacy topic citation | [IsOdf](../API-REFERENCE.md); [ODF; legacy](../../engine/ODF.md) |
 | `0xd8d27` | `FUN_00eb8d27` | 2705 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
-| `0xd97b8` | `FUN_00eb97b8` | 240 | unresolved | — |
-| `0xd98f8` | `FUN_00eb98f8` | 21 | unresolved | — |
+| `0xd97b8` | `FUN_00eb97b8` | 240 | explicit topic scope | [T-492-0xd97b8-FUN_00eb97b8; explicit](../../engine/T-492-0xd97b8-FUN_00eb97b8.md) |
+| `0xd98f8` | `FUN_00eb98f8` | 21 | explicit topic scope | [T-521-0xd98f8-FUN_00eb98f8; explicit](../../engine/T-521-0xd98f8-FUN_00eb98f8.md) |
 | `0xd990d` | `SetGroup` | 51 | SDK comment | [SetGroup](../API-REFERENCE.md) |
 | `0xd9940` | `GetFirstEmptyGroup` | 125 | SDK comment | [GetFirstEmptyGroup](../API-REFERENCE.md) |
 | `0xd99bd` | `GetTeamplayRanges` | 57 | SDK comment | [GetTeamplayRanges](../API-REFERENCE.md) |
@@ -483,7 +483,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xda5a7` | `GetPosition` | 87 | explicit topic scope | [GetPosition](../API-REFERENCE.md); [OBJECT-MOTION; explicit](../../engine/OBJECT-MOTION.md) |
 | `0xda5fe` | `GetFront` | 82 | SDK comment | [GetFront](../API-REFERENCE.md) |
 | `0xda650` | `CameraReady` | 121 | explicit topic scope | [CameraReady](../API-REFERENCE.md); [CORE-VIEWMODE; explicit](../../engine/CORE-VIEWMODE.md) |
-| `0xda6c9` | `CameraFinish` | 58 | declaration only | [CameraFinish](../API-REFERENCE.md) |
+| `0xda6c9` | `CameraFinish` | 58 | explicit topic scope | [CameraFinish](../API-REFERENCE.md); [T-465-0xda6c9-CameraFinish; explicit](../../engine/T-465-0xda6c9-CameraFinish.md) |
 | `0xda703` | `ResetCameraPosition` | 5 | SDK comment | [ResetCameraPosition](../API-REFERENCE.md) |
 | `0xda708` | `CalcCRC` | 17 | SDK comment | [CalcCRC](../API-REFERENCE.md) |
 | `0xda719` | `GetCameraPosition` | 60 | legacy topic citation | [GetCameraPosition](../API-REFERENCE.md); [CORE-CAMERA; legacy](../../engine/CORE-CAMERA.md) |
@@ -499,7 +499,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xdaf34` | `FUN_00ebaf34` | 96 | explicit topic scope | [T-332-0xdaf34-FUN_00ebaf34; explicit](../../engine/T-332-0xdaf34-FUN_00ebaf34.md) |
 | `0xdb047` | `FUN_00ebb047` | 109 | explicit topic scope | [T-331-0xdb047-FUN_00ebb047; explicit](../../engine/T-331-0xdb047-FUN_00ebb047.md) |
 | `0xdb0b4` | `FUN_00ebb0b4` | 1225 | unresolved | — |
-| `0xdb57d` | `FUN_00ebb57d` | 124 | unresolved | — |
+| `0xdb57d` | `FUN_00ebb57d` | 124 | explicit topic scope | [T-529-0xdb57d-FUN_00ebb57d; explicit](../../engine/T-529-0xdb57d-FUN_00ebb57d.md) |
 | `0xdb5f9` | `FUN_00ebb5f9` | 139 | explicit topic scope | [T-336-0xdb5f9-FUN_00ebb5f9; explicit](../../engine/T-336-0xdb5f9-FUN_00ebb5f9.md) |
 | `0xdb684` | `~ExternalContextBase` | 69 | explicit topic scope | [T-338-0xdb684-_ExternalContextBase; explicit](../../engine/T-338-0xdb684-_ExternalContextBase.md) |
 | `0xdb6c9` | `FUN_00ebb6c9` | 14 | explicit topic scope | [T-338-0xdb6c9-FUN_00ebb6c9; explicit](../../engine/T-338-0xdb6c9-FUN_00ebb6c9.md) |
@@ -513,7 +513,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xdbe28` | `FUN_00ebbe28` | 50 | explicit topic scope | [T-338-0xdbe28-FUN_00ebbe28; explicit](../../engine/T-338-0xdbe28-FUN_00ebbe28.md) |
 | `0xdbef8` | `FUN_00ebbef8` | 109 | explicit topic scope | [T-331-0xdbef8-FUN_00ebbef8; explicit](../../engine/T-331-0xdbef8-FUN_00ebbef8.md) |
 | `0xdbf65` | `FUN_00ebbf65` | 972 | explicit topic scope | [T-331-0xdbf65-FUN_00ebbf65; explicit](../../engine/T-331-0xdbf65-FUN_00ebbf65.md) |
-| `0xdc331` | `FUN_00ebc331` | 124 | unresolved | — |
+| `0xdc331` | `FUN_00ebc331` | 124 | explicit topic scope | [T-530-0xdc331-FUN_00ebc331; explicit](../../engine/T-530-0xdc331-FUN_00ebc331.md) |
 | `0xdc3ad` | `FUN_00ebc3ad` | 139 | explicit topic scope | [T-336-0xdc3ad-FUN_00ebc3ad; explicit](../../engine/T-336-0xdc3ad-FUN_00ebc3ad.md) |
 | `0xdc438` | `~ExternalContextBase` | 69 | explicit topic scope | [T-338-0xdc438-_ExternalContextBase; explicit](../../engine/T-338-0xdc438-_ExternalContextBase.md) |
 | `0xdc47d` | `FUN_00ebc47d` | 14 | explicit topic scope | [T-338-0xdc47d-FUN_00ebc47d; explicit](../../engine/T-338-0xdc47d-FUN_00ebc47d.md) |
@@ -537,7 +537,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xdcee4` | `FUN_00ebcee4` | 73 | explicit topic scope | [T-292-0xdcee4-FUN_00ebcee4; explicit](../../engine/T-292-0xdcee4-FUN_00ebcee4.md) |
 | `0xdcf33` | `FUN_00ebcf33` | 61 | explicit topic scope | [T-308-0xdcf33-FUN_00ebcf33; explicit](../../engine/T-308-0xdcf33-FUN_00ebcf33.md) |
 | `0xdcf73` | `FUN_00ebcf73` | 184 | explicit topic scope | [T-332-0xdcf73-FUN_00ebcf73; explicit](../../engine/T-332-0xdcf73-FUN_00ebcf73.md) |
-| `0xdd02b` | `FUN_00ebd02b` | 57 | unresolved | — |
+| `0xdd02b` | `FUN_00ebd02b` | 57 | explicit topic scope | [T-527-0xdd02b-FUN_00ebd02b; explicit](../../engine/T-527-0xdd02b-FUN_00ebd02b.md) |
 | `0xdd064` | `FUN_00ebd064` | 345 | explicit topic scope | [T-336-0xdd064-FUN_00ebd064; explicit](../../engine/T-336-0xdd064-FUN_00ebd064.md) |
 | `0xdd1bd` | `FUN_00ebd1bd` | 75 | explicit topic scope | [T-332-0xdd1bd-FUN_00ebd1bd; explicit](../../engine/T-332-0xdd1bd-FUN_00ebd1bd.md) |
 | `0xdd208` | `FUN_00ebd208` | 32 | explicit topic scope | [T-332-0xdd208-FUN_00ebd208; explicit](../../engine/T-332-0xdd208-FUN_00ebd208.md) |
@@ -553,7 +553,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xdd428` | `FUN_00ebd428` | 53 | explicit topic scope | [T-308-0xdd428-FUN_00ebd428; explicit](../../engine/T-308-0xdd428-FUN_00ebd428.md) |
 | `0xdd45d` | `FUN_00ebd45d` | 775 | explicit topic scope | [T-231-0xdd45d-FUN_00ebd45d; explicit](../../engine/T-231-0xdd45d-FUN_00ebd45d.md) |
 | `0xdd764` | `FUN_00ebd764` | 23 | explicit topic scope | [T-337-0xdd764-FUN_00ebd764; explicit](../../engine/T-337-0xdd764-FUN_00ebd764.md) |
-| `0xdd786` | `FUN_00ebd786` | 14 | unresolved | — |
+| `0xdd786` | `FUN_00ebd786` | 14 | explicit topic scope | [T-519-0xdd786-FUN_00ebd786; explicit](../../engine/T-519-0xdd786-FUN_00ebd786.md) |
 | `0xdd79a` | `FUN_00ebd79a` | 45 | explicit topic scope | [T-308-0xdd79a-FUN_00ebd79a; explicit](../../engine/T-308-0xdd79a-FUN_00ebd79a.md) |
 | `0xdd7c7` | `FUN_00ebd7c7` | 669 | explicit topic scope | [T-231-0xdd7c7-FUN_00ebd7c7; explicit](../../engine/T-231-0xdd7c7-FUN_00ebd7c7.md) |
 | `0xdda64` | `FUN_00ebda64` | 67 | explicit topic scope | [T-332-0xdda64-FUN_00ebda64; explicit](../../engine/T-332-0xdda64-FUN_00ebda64.md) |
@@ -572,7 +572,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0xde3bd` | `FUN_00ebe3bd` | 888 | explicit topic scope | [T-231-0xde3bd-FUN_00ebe3bd; explicit](../../engine/T-231-0xde3bd-FUN_00ebe3bd.md) |
 | `0xde735` | `FUN_00ebe735` | 184 | explicit topic scope | [T-231-0xde735-FUN_00ebe735; explicit](../../engine/T-231-0xde735-FUN_00ebe735.md) |
 | `0xde7ed` | `FUN_00ebe7ed` | 40 | explicit topic scope | [T-292-0xde7ed-FUN_00ebe7ed; explicit](../../engine/T-292-0xde7ed-FUN_00ebe7ed.md) |
-| `0xde815` | `FUN_00ebe815` | 182 | unresolved | — |
+| `0xde815` | `FUN_00ebe815` | 182 | explicit topic scope | [T-533-0xde815-FUN_00ebe815; explicit](../../engine/T-533-0xde815-FUN_00ebe815.md) |
 | `0xde8cb` | `FUN_00ebe8cb` | 47 | explicit topic scope | [T-337-0xde8cb-FUN_00ebe8cb; explicit](../../engine/T-337-0xde8cb-FUN_00ebe8cb.md) |
 | `0xde8fa` | `~ExternalContextBase` | 69 | explicit topic scope | [T-337-0xde8fa-_ExternalContextBase; explicit](../../engine/T-337-0xde8fa-_ExternalContextBase.md) |
 | `0xde93f` | `FUN_00ebe93f` | 62 | explicit topic scope | [T-308-0xde93f-FUN_00ebe93f; explicit](../../engine/T-308-0xde93f-FUN_00ebe93f.md) |

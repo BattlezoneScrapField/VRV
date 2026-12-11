@@ -1,18 +1,21 @@
 #pragma once
-// Pure combat target priority classifier: Combat > NonCombat > Pilot.
+// Pure target priority classifier: Combat > Service > Building > Pilot.
 // Pilots (CLASS_ID_PERSON / IsPerson) are ALWAYS lowest priority, last in line.
 // Used by EngineTurretTarget.h (native turret, gun tower, and combat unit hooks)
-// and UnitDefense.cpp (StationFire) so turrets, towers, and combat units always
-// engage combat threats first, non-combat craft/buildings second, and pilots only
-// when no other enemy target is available.
+// and the DLL AI target pickers (ObjectScan.h, CpuTactics, UnitDefense) so
+// turrets, towers, and combat units always engage combat threats first, then
+// scavengers/constructors/service trucks, then buildings, and pilots only when
+// no other enemy target is available.
 #include <cstdint>
+#include <cstring>
 
 namespace vrv { namespace turretprio {
 
 enum class Tier : int {
     Combat = 0,     // Piloted combat vehicles, turrets, gun towers/spires, weapon mines, torpedoes
-    NonCombat = 1,  // Scavengers, constructors, service trucks, tugs, empty craft, buildings
-    Pilot = 2,      // Enemy pilots on foot or jetpacking (CLASS_ID_PERSON / IsPerson) — ALWAYS last
+    Service = 1,    // Scavengers, constructors, service trucks, tugs, empty craft, deployables
+    Building = 2,   // Static structures: factories, power plants, armories, silos, extractors
+    Pilot = 3,      // Enemy pilots on foot or jetpacking (CLASS_ID_PERSON / IsPerson) — ALWAYS last
 };
 
 // Verified 2.0.185 GameObjectClass FourCC signatures ([GameObjectClass + 0x20]).
@@ -63,19 +66,57 @@ inline bool IsNonCombatSupportFourcc(uint32_t fourcc) {
     }
 }
 
+// Same support taxonomy by class label, for the DLL-side target pickers that
+// read Get_GOClass strings instead of the engine's FourCC.
+inline bool IsSupportClassLabel(const char *cls) {
+    if(!cls || !cls[0]) return false;
+    static const char *const kSupport[] = {
+        "CLASS_SCAVENGER", "CLASS_SCAVENGERH",
+        "CLASS_CONSTRUCTIONRIG", "CLASS_CONSTRUCTIONRIGT",
+        "CLASS_SERVICE", "CLASS_SERVICEH",
+        "CLASS_TUG",
+        "CLASS_RECYCLERVEHICLE", "CLASS_RECYCLERVEHICLEH",
+        "CLASS_COMMVEHICLE", "CLASS_COMMVEHICLEH",
+        "CLASS_DEPLOYBUILDING", "CLASS_DEPLOYBUILDINGH",
+        "CLASS_DEPLOYABLE", "CLASS_TRACKEDDEPLOYABLE",
+    };
+    for(const char *name : kSupport)
+        if(std::strcmp(cls, name) == 0) return true;
+    return false;
+}
+
 inline Tier ClassifyTarget(uint32_t fourcc, uint32_t classId, bool isCraft, bool isBuilding,
     bool hasPilot, bool isPerson = false) {
-    (void)isBuilding;
     if(isPerson || classId == kClassIdPerson)
         return Tier::Pilot;
     if(fourcc == kFourccTurret || fourcc == kFourccWeaponMine || classId == kClassIdTorpedo)
         return Tier::Combat;
     if(isCraft) {
         if(!hasPilot || IsNonCombatSupportFourcc(fourcc))
-            return Tier::NonCombat;
+            return Tier::Service;
         return Tier::Combat;
     }
-    return Tier::NonCombat;
+    if(isBuilding)
+        return Tier::Building;
+    return Tier::Service;
+}
+
+// DLL-side classification: one object handle resolved to its class label, the
+// SDK's IsPerson/IsBuilding/HasPilot answers and the craft flag.
+inline Tier ClassifyClassLabel(const char *cls, bool isPerson, bool isBuilding, bool isCraft, bool hasPilot) {
+    if(isPerson || (cls && std::strcmp(cls, "CLASS_PERSON") == 0))
+        return Tier::Pilot;
+    // A gun tower/spire and a mobile turret are combat, whatever building flag
+    // the engine reports for the fixed one.
+    if(cls && (std::strcmp(cls, "CLASS_TURRET") == 0 || std::strcmp(cls, "CLASS_TURRETTANK") == 0))
+        return Tier::Combat;
+    if(IsSupportClassLabel(cls))
+        return Tier::Service;
+    if(isCraft)
+        return hasPilot ? Tier::Combat : Tier::Service;
+    if(isBuilding)
+        return Tier::Building;
+    return Tier::Service;
 }
 
 inline bool IsBetterCandidate(Tier candTier, float candDistSq, Tier bestTier, float bestDistSq, bool hasBest) {

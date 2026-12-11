@@ -17,14 +17,14 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2a02c8` `FUN_010802c8` — 257 B, 85 instructions; 5 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2a1819`, `0x2a0295`, `0x2a0863`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a03c9` `FUN_010803c9` — 39 B, 13 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2a03f0`, `0x2a1343`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a03f0` `FUN_010803f0` — 77 B, 34 instructions; 1 direct / 0 indirect calls; 6 conditional jumps, 1 return; no strings; calls `0x2a16eb`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2a043d` `FUN_0108043d` — 61 B, 31 instructions; 0 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a043d` `FUN_0108043d` — 61 B, 31 instructions; 0 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a047a` `FUN_0108047a` — 76 B, 29 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2a03c9`, `0x2a0cf7`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a04c6` `FUN_010804c6` — 36 B, 12 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2a03f0`, `0x2a139f`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a04ea` `FUN_010804ea` — 80 B, 30 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2a03c9`, `0x2a12bb`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a053a` `FUN_0108053a` — 406 B, 159 instructions; 24 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x2a047a`, `0x74575`, `0x2a04ea`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a06d0` `FUN_010806d0` — 58 B, 26 instructions; 2 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x2a13f4`, `0x2a141c`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a070a` `FUN_0108070a` — 55 B, 27 instructions; 1 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x2a13f4`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2a0741` `FUN_01080741` — 108 B, 50 instructions; 0 direct / 0 indirect calls; 6 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a0741` `FUN_01080741` — 108 B, 50 instructions; 0 direct / 0 indirect calls; 6 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a07ad` `FUN_010807ad` — 47 B, 21 instructions; 2 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x2a1609`, `0x2a16eb`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a07dc` `FUN_010807dc` — 56 B, 25 instructions; 2 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x2a16eb`, `0x2a1705`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a0814` `FUN_01080814` — 43 B, 20 instructions; 1 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x2a16eb`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -36,17 +36,17 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2a0cf7` `FUN_01080cf7` — 1,476 B, 561 instructions; 3 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x2a1343`, `0x2a139f`, `0x2a15ab`. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a12bb` `FUN_010812bb` — 136 B, 55 instructions; 3 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x48dea`, `0x2a1343`, `0x2a139f`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1343` `FUN_01081343` — 84 B, 38 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a139f` `FUN_0108139f` — 64 B, 29 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a139f` `FUN_0108139f` — 64 B, 29 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a13f4` `FUN_010813f4` — 40 B, 21 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a141c` `FUN_0108141c` — 113 B, 48 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a141c` `FUN_0108141c` — 113 B, 48 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1495` `FUN_01081495` — 147 B, 63 instructions; 1 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x74575`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1528` `FUN_01081528` — 131 B, 59 instructions; 1 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x74575`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a15ab` `FUN_010815ab` — 94 B, 44 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a1609` `FUN_01081609` — 68 B, 33 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a164d` `FUN_0108164d` — 26 B, 13 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a164d` `FUN_0108164d` — 26 B, 13 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1667` `FUN_01081667` — 27 B, 14 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1682` `FUN_01081682` — 32 B, 12 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a16a2` `FUN_010816a2` — 44 B, 20 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a16a2` `FUN_010816a2` — 44 B, 20 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a16ce` `FUN_010816ce` — 29 B, 12 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a16eb` `FUN_010816eb` — 26 B, 13 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a1705` `FUN_01081705` — 95 B, 43 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
@@ -68,17 +68,17 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2a1b73` `FUN_01081b73` — 44 B, 14 instructions; 1 direct / 1 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x73e60`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1ba5` `FUN_01081ba5` — 70 B, 23 instructions; 1 direct / 2 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x2a1afb`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1beb` `FUN_01081beb` — 127 B, 38 instructions; 2 direct / 3 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x73e60`, `0x2a1afb`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2a1c6a` `FUN_01081c6a` — 19 B, 8 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a1c6a` `FUN_01081c6a` — 19 B, 8 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1c7d` `FUN_01081c7d` — 224 B, 90 instructions; 0 direct / 7 indirect calls; 11 conditional jumps, 2 returns; strings `GetLogicalProcessorInformation`, `kernel32`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1d6a` `FUN_01081d6a` — 159 B, 68 instructions; 0 direct / 6 indirect calls; 9 conditional jumps, 1 return; strings `GetLogicalProcessorInformation`, `kernel32`. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a1e09` `FUN_01081e09` — 30 B, 11 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1e27` `FUN_01081e27` — 62 B, 31 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a1e73` `FUN_01081e73` — 977 B, 270 instructions; 27 direct / 12 indirect calls; 23 conditional jumps, 1 return; strings `opengl32.dll`, `dsound.dll`, `OpenProcessToken` (+3 more references); calls `0x2a236d`, `0x2a23d0`, `0x2a24ba` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2a2244` `FUN_01082244` — 94 B, 38 instructions; 3 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x72e8d`, `0x29a794`, `0x2a1927`. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a22a7` `FUN_010822a7` — 198 B, 69 instructions; 1 direct / 0 indirect calls; 7 conditional jumps, 1 return; no strings; calls `0x29dff2`. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a236d` `FUN_0108236d` — 66 B, 25 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a2244` `FUN_01082244` — 94 B, 38 instructions; 3 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x72e8d`, `0x29a794`, `0x2a1927`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0x2a22a7` `FUN_010822a7` — 198 B, 69 instructions; 1 direct / 0 indirect calls; 7 conditional jumps, 1 return; no strings; calls `0x29dff2`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0x2a236d` `FUN_0108236d` — 66 B, 25 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a23af` `FUN_010823af` — 33 B, 9 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a23d0` `FUN_010823d0` — 33 B, 9 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a23d0` `FUN_010823d0` — 33 B, 9 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a23f1` `FUN_010823f1` — 34 B, 9 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a2413` `FUN_01082413` — 167 B, 71 instructions; 3 direct / 2 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x74575`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a24ba` `FUN_010824ba` — 84 B, 27 instructions; 1 direct / 1 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -93,7 +93,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2a2aa9` `FUN_01082aa9` — 179 B, 80 instructions; 0 direct / 3 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a2c22` `FUN_01082c22` — 52 B, 17 instructions; 1 direct / 2 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x2a6e6b`. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a3f60` `FUN_01083f60` — 51 B, 21 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2a3f93` `FUN_01083f93` — 59 B, 25 instructions; 1 direct / 1 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x497f1`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a3f93` `FUN_01083f93` — 59 B, 25 instructions; 1 direct / 1 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x497f1`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a3fce` `FUN_01083fce` — 30 B, 9 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x9ed60`. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2a3fec` `FUN_01083fec` — 173 B, 68 instructions; 3 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x2a4099`, `0x2a7d6e`, `0x2af8f5`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a4099` `FUN_01084099` — 8,972 B, 2,406 instructions; 165 direct / 47 indirect calls; 156 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\rakpeer.cpp`; calls `0x478de`, `0x293952`, `0x478ee` (+45 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -123,7 +123,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2a7153` `FUN_01087153` — 89 B, 33 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x2922c8`, `0x292551`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a71ac` `FUN_010871ac` — 142 B, 54 instructions; 3 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0x49909`, `0x2922c8`, `0x292551`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a723a` `FUN_0108723a` — 266 B, 86 instructions; 9 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0x4984c`, `0x2a71ac`, `0x72e4c` (+4 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2a7344` `FUN_01087344` — 28 B, 11 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2922c8`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2a7344` `FUN_01087344` — 28 B, 11 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2922c8`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a7360` `FUN_01087360` — 48 B, 22 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x2a7d6e`, `0x2a96b4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a7390` `FUN_01087390` — 189 B, 62 instructions; 5 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x478ee`, `0x47956`, `0x72e4c` (+2 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2a744d` `FUN_0108744d` — 754 B, 205 instructions; 14 direct / 0 indirect calls; 20 conditional jumps, 1 return; no strings; calls `0x292469`, `0x292551`, `0x102b5` (+9 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -184,8 +184,8 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2abc35` `FUN_0108bc35` — 65 B, 30 instructions; 0 direct / 3 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2abc76` `FUN_0108bc76` — 131 B, 52 instructions; 3 direct / 2 indirect calls; 3 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\nattypedetectioncommon.cpp`; calls `0x2ac5a5`, `0x2ac5e1`, `0x2ac6bb`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2abcf9` `FUN_0108bcf9` — 133 B, 30 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x72e4c`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2abd7e` `FUN_0108bd7e` — 54 B, 17 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 7 returns; strings `Unknown`, `In Progress`, `Open` (+4 more references). Signal: no documentation signal. Semantics: unrecovered.
-- `0x2abdd6` `FUN_0108bdd6` — 60 B, 19 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 8 returns; strings `Unknown`, `Full cone`, `None` (+5 more references). Signal: no documentation signal. Semantics: unrecovered.
+- `0x2abd7e` `FUN_0108bd7e` — 54 B, 17 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 7 returns; strings `Unknown`, `In Progress`, `Open` (+4 more references). Signal: topic or comment cited. Semantics: unrecovered.
+- `0x2abdd6` `FUN_0108bdd6` — 60 B, 19 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 8 returns; strings `Unknown`, `Full cone`, `None` (+5 more references). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2abe32` `FUN_0108be32` — 140 B, 53 instructions; 2 direct / 2 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x338f20`, `0x339000`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2abef2` `FUN_0108bef2` — 115 B, 55 instructions; 0 direct / 0 indirect calls; 7 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2abf9e` `FUN_0108bf9e` — 52 B, 23 instructions; 2 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x2ac0b6`. Signal: no documentation signal. Semantics: unrecovered.
@@ -206,7 +206,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2ac44d` `FUN_0108c44d` — 182 B, 70 instructions; 1 direct / 4 indirect calls; 6 conditional jumps, 1 return; no strings; calls `0x47548`. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2ac508` `FUN_0108c508` — 123 B, 52 instructions; 2 direct / 2 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x72e4c`, `0x292572`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ac5a5` `FUN_0108c5a5` — 28 B, 10 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x72e5d`, `0x2abfdd`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2ac5e1` `FUN_0108c5e1` — 18 B, 8 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2ac5e1` `FUN_0108c5e1` — 18 B, 8 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ac5f3` `FUN_0108c5f3` — 200 B, 67 instructions; 7 direct / 3 indirect calls; 2 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\raknetsocket2.cpp`; calls `0x2abe32`, `0x339000`, `0x72e4c` (+2 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ac6bb` `FUN_0108c6bb` — 24 B, 7 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2abc35`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ac6ed` `FUN_0108c6ed` — 190 B, 82 instructions; 0 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
@@ -230,8 +230,8 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2ace48` `FUN_0108ce48` — 218 B, 76 instructions; 1 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0x2acf22`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2acf22` `FUN_0108cf22` — 36 B, 18 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2acf4f` `FUN_0108cf4f` — 25 B, 9 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2acf68` `FUN_0108cf68` — 130 B, 42 instructions; 1 direct / 2 indirect calls; 6 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\reliabilitylayer.cpp`; calls `0x4be8f`. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2acfea` `FUN_0108cfea` — 69 B, 22 instructions; 0 direct / 1 indirect calls; 2 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\reliabilitylayer.cpp`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2acf68` `FUN_0108cf68` — 130 B, 42 instructions; 1 direct / 2 indirect calls; 6 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\reliabilitylayer.cpp`; calls `0x4be8f`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0x2acfea` `FUN_0108cfea` — 69 B, 22 instructions; 0 direct / 1 indirect calls; 2 conditional jumps, 1 return; strings `e:\bigboat\bz2\source_3rdparty\raknet\source\reliabilitylayer.cpp`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ad041` `FUN_0108d041` — 68 B, 28 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x4bdd4`. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2ad085` `FUN_0108d085` — 40 B, 12 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x4b141`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ad0ad` `FUN_0108d0ad` — 136 B, 53 instructions; 4 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings; calls `0x4b020`, `0x4b108`, `0x4b141` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -240,8 +240,8 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2ad1ee` `FUN_0108d1ee` — 120 B, 47 instructions; 3 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0x4b0e1`, `0x2b10dd`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ad27a` `FUN_0108d27a` — 75 B, 23 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2ad2c5` `FUN_0108d2c5` — 76 B, 26 instructions; 0 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2ad311` `FUN_0108d311` — 17 B, 6 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x4b3f2`. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2ad322` `FUN_0108d322` — 49 B, 17 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x4b337`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2ad311` `FUN_0108d311` — 17 B, 6 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x4b3f2`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0x2ad322` `FUN_0108d322` — 49 B, 17 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x4b337`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ad353` `FUN_0108d353` — 159 B, 50 instructions; 4 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x4ab6c`, `0x4bba4`, `0x2acf4f` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ad3fd` `FUN_0108d3fd` — 16 B, 4 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2ad462`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2ad40d` `FUN_0108d40d` — 85 B, 25 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.

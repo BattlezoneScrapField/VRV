@@ -1,5 +1,6 @@
 #include "NativeMissionRouter.h"
 #include "../../src/shared/FrameAttribution.h"
+#include "../../src/shared/FrameGuard.h"
 #include "dll_base_impl.inc"
 #include "../../src/shared/CombatEvents.h"
 #include <iostream>

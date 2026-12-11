@@ -85,7 +85,7 @@ Direct call edges:
 | `0x28db8a` | `0x28cb6b` | FUN_0106cb6b | [AIP-IDLE-LOG-0x28cb6b.md](AIP-IDLE-LOG-0x28cb6b.md) |
 | `0x28dbaf` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
 | `0x28dbb9` | `0x28b2ed` | FUN_0106b2ed | — |
-| `0x28dbc8` | `0x28c515` | FUN_0106c515 | — |
+| `0x28dbc8` | `0x28c515` | FUN_0106c515 | [T-503-0x28c515-FUN_0106c515.md](T-503-0x28c515-FUN_0106c515.md) |
 | `0x28dc2d` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x28dc3f` | `0xa0d22` | FUN_00e80d22 | [OBJECT-MOTION.md](OBJECT-MOTION.md) |
 | `0x28dc86` | `0xabca` | FUN_00deabca | [T-335-0xabca-FUN_00deabca.md](T-335-0xabca-FUN_00deabca.md) |

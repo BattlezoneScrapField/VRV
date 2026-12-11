@@ -799,7 +799,7 @@ inline std::string ProjectShellOptions(const std::string& original,bool menuValu
     if(menuValues) own+="\r\nExec(\"vrv_menu_values.cfg\"); // VRV";
     own+="\r\nExec(\"vrv_shell_prefs.cfg\"); // VRV";
     text.insert(last,own);
-    std::vector<std::string> pages={"VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys"};
+    std::vector<std::string> pages={"VrvShellGraphic","VrvShellOrders","VrvShellHeal","VrvShellScreen","VrvShellJet","VrvShellKeys"};
     for(int pageIndex=1;pageIndex<vrv::hudtune::kPAGES;++pageIndex) pages.push_back("VrvShellPrefs"+std::to_string(pageIndex));
     for(const std::string event:{"Control::ActivateSelf","Control::DeactivateSelf","Play","Graphic","Sound","Load","Input","Back"}) {
         const std::regex pattern("OnEvent\\(\""+event+"\"\\)\\s*\\{");

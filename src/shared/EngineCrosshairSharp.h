@@ -38,8 +38,8 @@ constexpr DWORD BitmapTreeRootRva = 0x4786b8;
 constexpr DWORD BitmapTreeCountRva = 0x4786bc;
 
 constexpr int kMaxSprites = 1024;
-constexpr int kMaxSharpBmps = 64;
-constexpr int kMaxTreeWalkNodes = 64;
+constexpr int kMaxSharpBmps = 128;
+constexpr int kMaxTreeWalkNodes = 128;
 constexpr size_t kSpriteStride = 48;
 constexpr size_t kSpriteNameStride = 64;
 constexpr size_t kCursorBitmapOffset = 0x20;
@@ -140,6 +140,7 @@ class Adapter {
     inline static Adapter* owner_ = nullptr;
     // Fast-path asm state (accessed directly by SetMaterialThunk & FlushStatesExit fastGate
     // without FXSAVE/FXRSTOR or VirtualQuery on the 99.9% world-draw path).
+    inline static unsigned char hudSharpEnabled_ = 1;
     inline static unsigned char wantPoint_ = 0;
     inline static unsigned char flushGate_ = 0;
     inline static unsigned char* setMatTrampoline_ = nullptr;
@@ -159,6 +160,10 @@ class Adapter {
     inline static const void* cachedTree1Val_ = nullptr;
     inline static const void* sharpBmps_[kMaxSharpBmps] = {};
     inline static int sharpBmpCount_ = 0;
+    // P1-B02: 256-bit (32-byte) bloom bitmask keyed by (ptr >> 4) & 0xFF so
+    // SetMaterialThunk rejects >90% of 3D world materials in 4 x86 instructions
+    // with zero false negatives before touching sharpBmps_[].
+    inline static std::uint32_t sharpBloom_[8] = {};
 
     void ReleasePointSampler() {
         if(pointSampler_) {
@@ -181,6 +186,7 @@ class Adapter {
         probeFontBmpVal_ = nullptr;
         sharpBmpCount_ = 0;
         std::memset(sharpBmps_, 0, sizeof(sharpBmps_));
+        std::memset(sharpBloom_, 0, sizeof(sharpBloom_));
         std::memset(isSharpSprite_, 0, sizeof(isSharpSprite_));
     }
 
@@ -189,7 +195,11 @@ class Adapter {
         for(int k = 0; k < sharpBmpCount_; ++k) {
             if(sharpBmps_[k] == bmp) return;
         }
-        if(sharpBmpCount_ < kMaxSharpBmps) sharpBmps_[sharpBmpCount_++] = bmp;
+        if(sharpBmpCount_ < kMaxSharpBmps) {
+            sharpBmps_[sharpBmpCount_++] = bmp;
+            const auto bit = (reinterpret_cast<std::uintptr_t>(bmp) >> 4) & 0xFFu;
+            sharpBloom_[bit >> 5] |= (1u << (bit & 31u));
+        }
     }
 
     void CollectFontTree(DWORD treeRva) {
@@ -266,10 +276,13 @@ class Adapter {
             if(spriteOk && fontOk) return;
         }
         ResetCache();
+        const bool hudSharp = hudSharpEnabled_ != 0;
         for(int i = 0; i < count; ++i) {
             const char* name = reinterpret_cast<const char*>(
                 image_ + SpriteNamesRva + static_cast<size_t>(i) * kSpriteNameStride);
-            if(!IsSharpSpriteName(name, kSpriteNameStride)) continue;
+            const bool sharp = IsReticleName(name, kSpriteNameStride) ||
+                (hudSharp && IsHudSharpSpriteName(name, kSpriteNameStride));
+            if(!sharp) continue;
             isSharpSprite_[i] = true;
             const void* const* slot = reinterpret_cast<const void* const*>(
                 image_ + SpriteTabRva + static_cast<size_t>(i) * kSpriteStride);
@@ -282,10 +295,12 @@ class Adapter {
             }
             AddSharpBmp(bmp);
         }
-        CollectColorizeBitmaps();
-        CollectFontTree(FontTree0Rva);
-        CollectFontTree(FontTree1Rva);
-        CollectLoadbarFont();
+        if(hudSharp) {
+            CollectColorizeBitmaps();
+            CollectFontTree(FontTree0Rva);
+            CollectFontTree(FontTree1Rva);
+            CollectLoadbarFont();
+        }
         cachedSpriteLoopCount_ = count;
         cachedBitmapCount_ = bmpCount;
         cachedTree0Val_ = tree0;
@@ -300,8 +315,10 @@ class Adapter {
             const void* cursorBmp = *reinterpret_cast<const void* const*>(cur + kCursorBitmapOffset);
             if(cursorBmp && bmp == cursorBmp) return true;
         }
-        const void* mapRadarBmp = *reinterpret_cast<const void* const*>(image_ + MapRadarBmpRva);
-        if(mapRadarBmp && bmp == mapRadarBmp) return true;
+        if(hudSharpEnabled_) {
+            const void* mapRadarBmp = *reinterpret_cast<const void* const*>(image_ + MapRadarBmpRva);
+            if(mapRadarBmp && bmp == mapRadarBmp) return true;
+        }
         RefreshSharpCache();
         for(int i = 0; i < sharpBmpCount_; ++i) {
             if(sharpBmps_[i] == bmp) return true;
@@ -477,6 +494,21 @@ public:
         cachedCount_ = -1;
     }
 
+    void SetHudSharp(bool enabled) {
+        const unsigned char next = enabled ? 1 : 0;
+        if(hudSharpEnabled_ == next) return;
+        hudSharpEnabled_ = next;
+        InvalidateCache();
+    }
+
+    bool HudSharp() const {
+        return hudSharpEnabled_ != 0;
+    }
+
+    bool Active() const {
+        return active_;
+    }
+
     bool Install(HMODULE module) {
         auto* candidate = messages::VerifiedImage(module);
         if(!candidate || (owner_ && owner_ != this)) return false;
@@ -615,6 +647,8 @@ inline __declspec(naked) void Adapter::SetMaterialThunk() {
         cmp eax, dword ptr [edx + 20h]
         je use_point
     check_mapradar:
+        cmp byte ptr [hudSharpEnabled_], 0
+        je check_sharp
         mov edx, dword ptr [mapRadarBmpPtr_]
         test edx, edx
         jz check_sharp
@@ -624,6 +658,12 @@ inline __declspec(naked) void Adapter::SetMaterialThunk() {
         mov edx, dword ptr [sharpBmpCount_]
         test edx, edx
         jz clear_want
+        mov edx, eax
+        shr edx, 4
+        and edx, 0ffh
+        bt dword ptr [sharpBloom_], edx
+        jnc clear_want
+        mov edx, dword ptr [sharpBmpCount_]
     loop_sharp:
         dec edx
         cmp eax, dword ptr [sharpBmps_ + edx*4]

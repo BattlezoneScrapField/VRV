@@ -33,8 +33,8 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `BuildObject` | 308 | 0xd9d23 | 554 | yes | — |
 | `CalcCRC` | 317 | 0xda708 | 17 | yes | — |
 | `CalcCliffs` | 318 | 0xd51df | 336 | declaration only | T-331-0xd51df-CalcCliffs.md |
-| `CameraCancelled` | 320 | 0xd6238 | 120 | declaration only | — |
-| `CameraFinish` | 321 | 0xda6c9 | 58 | declaration only | — |
+| `CameraCancelled` | 320 | 0xd6238 | 120 | declaration only | T-470-0xd6238-CameraCancelled.md |
+| `CameraFinish` | 321 | 0xda6c9 | 58 | declaration only | T-465-0xda6c9-CameraFinish.md |
 | `CameraObject` | 322 | 0xd62b0 | 198 | declaration only | T-333-0xd62b0-CameraObject.md |
 | `CameraPath` | 323 | 0xd6407 | 223 | declaration only | T-333-0xd6407-CameraPath.md |
 | `CameraPathDir` | 324 | 0xd6398 | 111 | declaration only | T-338-0xd6398-CameraPathDir.md |
@@ -43,11 +43,11 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `ClearIdleAnims` | 344 | 0xd5790 | 40 | yes | — |
 | `ClearNoScrapFlagByHandle` | 345 | 0xd5c3e | 27 | declaration only | T-331-0xd5c3e-ClearNoScrapFlagByHandle.md |
 | `ClearObjectives` | 346 | 0xd58af | 5 | yes | — |
-| `ClearTeamColor` | 347 | 0xd4fdb | 21 | declaration only | — |
+| `ClearTeamColor` | 347 | 0xd4fdb | 21 | declaration only | T-480-0xd4fdb-ClearTeamColor.md |
 | `ClearTeamColors` | 348 | 0xd509f | 18 | yes | — |
 | `ClearThrust` | 349 | 0xd57e4 | 56 | yes | — |
 | `CloseODF` | 350 | 0xd3f8a | 12 | declaration only | ODF.md |
-| `ConvertHandles` | 351 | 0xd6129 | 36 | declaration only | — |
+| `ConvertHandles` | 351 | 0xd6129 | 36 | declaration only | T-470-0xd6129-ConvertHandles.md |
 | `CountAllies` | 352 | 0xd4917 | 78 | yes | — |
 | `CountPlayers` | 353 | 0xd480d | 5 | yes | — |
 | `CountThreats` | 354 | 0xd564f | 221 | yes | — |
@@ -55,7 +55,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `Damage` | 358 | 0xd25a1 | 96 | yes | — |
 | `DamageF` | 360 | 0xd7201 | 90 | yes | — |
 | `DefaultAllies` | 361 | 0xd87ca | 68 | yes | — |
-| `DefaultTeamColors` | 362 | 0xd5023 | 27 | declaration only | — |
+| `DefaultTeamColors` | 362 | 0xd5023 | 27 | declaration only | T-465-0xd5023-DefaultTeamColors.md |
 | `Defend` | 364 | 0xd6f7e | 59 | yes | T-333-0xd6f7e-Defend.md |
 | `Defend2` | 363 | 0xd6f40 | 62 | yes | T-333-0xd6f40-Defend2.md |
 | `Deploy` | 365 | 0xd5b31 | 42 | declaration only | T-338-0xd5b31-Deploy.md |
@@ -65,14 +65,14 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `Dropoff` | 370 | 0xd27bb | 94 | declaration only | T-338-0xd27bb-Dropoff.md |
 | `EjectPilot` | 379 | 0xd6c1c | 42 | yes | T-333-0xd6c1c-EjectPilot.md |
 | `EnableHighTPS` | 380 | 0xd424e | 38 | yes | — |
-| `FindAiPath` | 381 | 0xd620c | 44 | declaration only | — |
+| `FindAiPath` | 381 | 0xd620c | 44 | declaration only | T-470-0xd620c-FindAiPath.md |
 | `FindSoundEffect` | 382 | 0xd4f2b | 37 | declaration only | T-337-0xd4f2b-FindSoundEffect.md |
 | `FireAt` | 383 | 0xd7319 | 248 | yes | — |
 | `FlagRecover` | 384 | 0xd5470 | 200 | declaration only | T-331-0xd5470-FlagRecover.md |
 | `FlagScore` | 385 | 0xd533e | 306 | declaration only | T-331-0xd533e-FlagScore.md |
 | `FlagSteal` | 386 | 0xd5538 | 223 | declaration only | T-331-0xd5538-FlagSteal.md |
 | `Follow` | 387 | 0xd6fb9 | 62 | yes | T-333-0xd6fb9-Follow.md |
-| `FreeAiPath` | 388 | 0xd61fa | 18 | declaration only | — |
+| `FreeAiPath` | 388 | 0xd61fa | 18 | declaration only | T-481-0xd61fa-FreeAiPath.md |
 | `FreeCamera` | 389 | 0xd650a | 74 | declaration only | T-337-0xd650a-FreeCamera.md |
 | `FreeFinish` | 390 | 0xd64e6 | 36 | declaration only | T-337-0xd64e6-FreeFinish.md |
 | `GetActualScrapCost` | 391 | 0xd2b47 | 31 | yes | — |
@@ -123,12 +123,12 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `GetInstantType` | 441 | 0xd5aeb | 6 | declaration only | MISSION-STATE.md |
 | `GetKills` | 442 | 0xd5f26 | 29 | declaration only | MISSION-STATE.md |
 | `GetLabel` | 443 | 0xd2e5b | 57 | yes | — |
-| `GetLastAlliedTeam` | 444 | 0xd48c9 | 39 | declaration only | — |
+| `GetLastAlliedTeam` | 444 | 0xd48c9 | 39 | declaration only | T-465-0xd48c9-GetLastAlliedTeam.md |
 | `GetLastEnemyShot` | 445 | 0xd688a | 54 | yes | — |
 | `GetLastFriendShot` | 446 | 0xd6854 | 54 | yes | — |
 | `GetLifeSpan` | 447 | 0xd268c | 58 | yes | — |
 | `GetLocalPlayerDPID` | 448 | 0xd5bc4 | 6 | declaration only | MISSION-STATE.md |
-| `GetLocalPlayerTeamNumber` | 449 | 0xd5bca | 11 | yes | — |
+| `GetLocalPlayerTeamNumber` | 449 | 0xd5bca | 11 | yes | T-482-0xd5bca-GetLocalPlayerTeamNumber.md |
 | `GetLocalUserInspectHandle` | 450 | 0xd4248 | 6 | yes | — |
 | `GetLocalUserSelectHandle` | 451 | 0xd4242 | 6 | declaration only | MISSION-STATE.md |
 | `GetLookFront` | 452 | 0xd2073 | 154 | yes | — |
@@ -136,13 +136,13 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `GetMaxAmmo` | 454 | 0xd6954 | 79 | yes | OBJECT-STATE.md |
 | `GetMaxHealth` | 455 | 0xd6aa6 | 69 | yes | OBJECT-STATE.md |
 | `GetMaxLocalAmmo` | 456 | 0xd2cd4 | 65 | declaration only | T-333-0xd2cd4-GetMaxLocalAmmo.md |
-| `GetMaxPower` | 457 | 0xd308d | 35 | declaration only | — |
+| `GetMaxPower` | 457 | 0xd308d | 35 | declaration only | T-479-0xd308d-GetMaxPower.md |
 | `GetMissionFilename` | 458 | 0xd217a | 37 | yes | — |
 | `GetNearestEnemy` | 459 | 0xd39d8 | 432 | yes | — |
 | `GetNearestPerson` | 460 | 0xd375b | 350 | yes | — |
 | `GetNearestPowerup` | 461 | 0xd38b9 | 287 | yes | — |
 | `GetNetworkListCount` | 462 | 0xd2c51 | 12 | yes | — |
-| `GetNetworkListItem` | 463 | 0xd2c5d | 49 | declaration only | — |
+| `GetNetworkListItem` | 463 | 0xd2c5d | 49 | declaration only | T-469-0xd2c5d-GetNetworkListItem.md |
 | `GetODFBool` | 467 | 0xd404c | 31 | declaration only | ODF.md |
 | `GetODFChar` | 468 | 0xd406b | 66 | declaration only | ODF.md |
 | `GetODFColor` | 469 | 0xd400b | 31 | declaration only | ODF.md |
@@ -170,7 +170,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `GetPosition` | 494 | 0xd66de | 170 | yes | OBJECT-MOTION.md |
 | `GetPosition2` | 492 | 0xd6634 | 170 | yes | OBJECT-MOTION.md |
 | `GetPositionNear` | 497 | 0xda2a9 | 727 | yes | — |
-| `GetPower` | 498 | 0xd30b0 | 35 | declaration only | — |
+| `GetPower` | 498 | 0xd30b0 | 35 | declaration only | T-479-0xd30b0-GetPower.md |
 | `GetQueuedItem` | 499 | 0xd219f | 126 | declaration only | T-338-0xd219f-GetQueuedItem.md |
 | `GetRace` | 500 | 0xd8aec | 30 | yes | — |
 | `GetRaceOfTeam` | 501 | 0xd8ae0 | 12 | yes | — |
@@ -189,7 +189,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `GetTeamColorsAreFFA` | 519 | 0xd3155 | 6 | yes | — |
 | `GetTeamNum` | 520 | 0xd88b7 | 28 | yes | OBJECT-STATE.md |
 | `GetTeamRelationship` | 521 | 0xd2c24 | 45 | yes | — |
-| `GetTeamStratColor` | 522 | 0xd3176 | 143 | declaration only | — |
+| `GetTeamStratColor` | 522 | 0xd3176 | 143 | declaration only | T-469-0xd3176-GetTeamStratColor.md |
 | `GetTeamStratIndividualColor` | 523 | 0xd2f5e | 144 | yes | — |
 | `GetTeamplayRanges` | 524 | 0xd99bd | 57 | yes | — |
 | `GetUserTarget` | 525 | 0xd47e3 | 42 | yes | — |
@@ -205,18 +205,18 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `HopOut` | 541 | 0xd6bf2 | 42 | yes | — |
 | `HoppedOutOf` | 542 | 0xd6b4b | 74 | yes | — |
 | `IFace_Activate` | 545 | 0x9fa3f | 30 | yes | — |
-| `IFace_AddTextItem` | 546 | 0x9f890 | 35 | declaration only | — |
+| `IFace_AddTextItem` | 546 | 0x9f890 | 35 | declaration only | T-467-0x9f890-IFace_AddTextItem.md |
 | `IFace_ClearListBox` | 547 | 0x9f8b3 | 26 | yes | — |
 | `IFace_ConsoleCmd` | 548 | 0xd477c | 61 | yes | CONSOLE.md, SOURCES.md |
 | `IFace_CreateCommand` | 549 | 0x9f9fc | 37 | yes | SDK.md, SOURCES.md |
-| `IFace_CreateFloat` | 550 | 0x9f910 | 23 | declaration only | — |
+| `IFace_CreateFloat` | 550 | 0x9f910 | 23 | declaration only | T-475-0x9f910-IFace_CreateFloat.md |
 | `IFace_CreateInteger` | 551 | 0x9f979 | 23 | yes | — |
 | `IFace_CreateString` | 552 | 0x9f9e6 | 22 | yes | — |
 | `IFace_Deactivate` | 553 | 0x9fa21 | 30 | yes | — |
 | `IFace_EnterMenuMode` | 554 | 0x9fa69 | 12 | yes | — |
 | `IFace_Exec` | 555 | 0x9fb51 | 111 | yes | SOURCES.md |
 | `IFace_ExecScaled` | 556 | 0x9fa75 | 220 | yes | SDK.md, SOURCES.md |
-| `IFace_ExitMenuMode` | 557 | 0x9fa5d | 12 | declaration only | — |
+| `IFace_ExitMenuMode` | 557 | 0x9fa5d | 12 | declaration only | T-482-0x9fa5d-IFace_ExitMenuMode.md |
 | `IFace_GetFloat` | 558 | 0x9f8cd | 37 | declaration only | T-335-0x9f8cd-IFace_GetFloat.md |
 | `IFace_GetInteger` | 559 | 0x9f945 | 25 | declaration only | T-335-0x9f945-IFace_GetInteger.md |
 | `IFace_GetSelectedItem` | 560 | 0x9f847 | 73 | yes | — |
@@ -236,7 +236,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `IsAliveAndPilot2` | 578 | 0xd43bc | 83 | declaration only | T-338-0xd43bc-IsAliveAndPilot2.md |
 | `IsAlly` | 580 | 0xd8620 | 54 | yes | — |
 | `IsAround` | 581 | 0xd8a11 | 18 | yes | OBJECT-STATE.md |
-| `IsAudioMessageDone` | 582 | 0xef055 | 12 | declaration only | — |
+| `IsAudioMessageDone` | 582 | 0xef055 | 12 | declaration only | T-481-0xef055-IsAudioMessageDone.md |
 | `IsAudioPlaying` | 583 | 0xd3c20 | 37 | yes | — |
 | `IsBuilding` | 585 | 0xd24c2 | 30 | yes | — |
 | `IsBusy` | 586 | 0xd229d | 89 | yes | — |
@@ -265,7 +265,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `KickPlayer` | 613 | 0xd35ef | 88 | yes | — |
 | `KillPilot` | 614 | 0xd6bc4 | 46 | yes | — |
 | `LoadFile` | 615 | 0xd3e1e | 90 | yes | — |
-| `LoadJukeFile` | 616 | 0x1683ca | 12 | declaration only | — |
+| `LoadJukeFile` | 616 | 0x1683ca | 12 | declaration only | T-482-0x1683ca-LoadJukeFile.md |
 | `LoadObjects` | 617 | 0xd58b8 | 65 | declaration only | T-435-0xd58b8-LoadObjects.md |
 | `LogFloat` | 618 | 0xd593a | 1 | declaration only | MISSION-STATE.md |
 | `LookAt` | 619 | 0xd6ca3 | 79 | yes | T-333-0xd6ca3-LookAt.md |
@@ -283,8 +283,8 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `NoteGameoverByTimelimit` | 639 | 0xd4f0a | 15 | yes | — |
 | `NoteGameoverWithCustomMessage` | 640 | 0xd3f7e | 12 | yes | — |
 | `OpenODF` | 656 | 0xd3f96 | 14 | yes | BINARY-CARRIERS.md, ODF.md |
-| `PanDone` | 660 | 0xd6376 | 34 | declaration only | — |
-| `Patrol` | 661 | 0xd6ee5 | 32 | yes | — |
+| `PanDone` | 660 | 0xd6376 | 34 | declaration only | T-480-0xd6376-PanDone.md |
+| `Patrol` | 661 | 0xd6ee5 | 32 | yes | T-469-0xd6ee5-Patrol.md |
 | `PauseAnimation` | 662 | 0xd1fc1 | 43 | yes | — |
 | `PauseAudio` | 663 | 0xd3bf9 | 27 | yes | — |
 | `PetWatchdogThread` | 664 | 0xd2b40 | 7 | yes | — |
@@ -292,21 +292,21 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `PlayMove` | 666 | 0xb02fc | 67 | declaration only | MOVIE-PLAYMOVE-0xb02fc.md |
 | `PlayMovie` | 667 | 0xb01fe | 254 | declaration only | MOVIE-PLAYMOVIE-0xb01fe.md |
 | `PlayRecording` | 668 | 0xaeede | 476 | declaration only | T-337-0xaeede-PlayRecording.md |
-| `PlaybackVehicle` | 670 | 0xae928 | 156 | declaration only | — |
+| `PlaybackVehicle` | 670 | 0xae928 | 156 | declaration only | T-465-0xae928-PlaybackVehicle.md |
 | `PreloadAudioMessage` | 671 | 0xef061 | 26 | declaration only | T-338-0xef061-PreloadAudioMessage.md |
-| `PreloadMusicMessage` | 672 | 0x1683d6 | 26 | declaration only | — |
+| `PreloadMusicMessage` | 672 | 0x1683d6 | 26 | declaration only | T-475-0x1683d6-PreloadMusicMessage.md |
 | `PreloadODF` | 673 | 0xd5cf5 | 15 | yes | ODF.md |
 | `PrintConsoleMessage` | 674 | 0xd5bb8 | 12 | yes | — |
 | `PurgeAudioMessage` | 675 | 0xef07b | 25 | declaration only | T-338-0xef07b-PurgeAudioMessage.md |
 | `PurgeMusicMessage` | 676 | 0x1683f0 | 1 | declaration only | MISSION-STATE.md |
-| `Read` | 677 | 0xd6094 | 40 | declaration only | — |
+| `Read` | 677 | 0xd6094 | 40 | declaration only | T-479-0xd6094-Read.md |
 | `RemoveBirds` | 682 | 0xac515 | 146 | declaration only | T-338-0xac515-RemoveBirds.md |
 | `RemoveObject` | 683 | 0xd9a14 | 46 | yes | — |
 | `RemovePilotAI` | 684 | 0xd6b95 | 47 | yes | — |
 | `ResetCameraPosition` | 685 | 0xda703 | 5 | yes | — |
 | `ResetTeamSlot` | 686 | 0xd4206 | 60 | yes | — |
 | `ResumeAnimation` | 687 | 0xd1f99 | 40 | yes | — |
-| `ResumeAudio` | 688 | 0xd3be0 | 25 | declaration only | — |
+| `ResumeAudio` | 688 | 0xd3be0 | 25 | declaration only | T-475-0xd3be0-ResumeAudio.md |
 | `Retreat` | 689 | 0xd6ebb | 21 | yes | — |
 | `SaveObjects` | 693 | 0xd58f9 | 65 | yes | — |
 | `SecondsToTurns` | 694 | 0xd26e8 | 35 | yes | — |
@@ -334,15 +334,15 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `SetIndependence` | 719 | 0xd71a1 | 46 | yes | OBJECT-STATE.md |
 | `SetInterpolablePosition` | 720 | 0xd2740 | 123 | declaration only | OBJECT-MOTION.md |
 | `SetKills` | 722 | 0xd5ec9 | 32 | declaration only | MISSION-STATE.md |
-| `SetLabel` | 723 | 0xd2e36 | 37 | declaration only | — |
+| `SetLabel` | 723 | 0xd2e36 | 37 | declaration only | T-467-0xd2e36-SetLabel.md |
 | `SetLastCurrentPosition` | 724 | 0xd29d2 | 231 | yes | OBJECT-MOTION.md |
 | `SetLifespan` | 725 | 0xd3e81 | 54 | yes | — |
 | `SetMPTeamRace` | 726 | 0xd4df7 | 21 | yes | — |
 | `SetMaxAmmo` | 727 | 0xd6902 | 41 | yes | OBJECT-STATE.md |
 | `SetMaxHealth` | 728 | 0xd6a31 | 76 | yes | OBJECT-STATE.md |
 | `SetMaxPower` | 729 | 0xd2fee | 36 | declaration only | T-338-0xd2fee-SetMaxPower.md |
-| `SetMaxScrap` | 730 | 0xd3012 | 40 | declaration only | — |
-| `SetMusicIntensity` | 731 | 0x1683be | 12 | declaration only | — |
+| `SetMaxScrap` | 730 | 0xd3012 | 40 | declaration only | T-476-0xd3012-SetMaxScrap.md |
+| `SetMusicIntensity` | 731 | 0x1683be | 12 | declaration only | T-481-0x1683be-SetMusicIntensity.md |
 | `SetNoScrapFlagByHandle` | 732 | 0xd5c59 | 27 | yes | — |
 | `SetObjectiveName` | 733 | 0xd833c | 27 | declaration only | T-331-0xd833c-SetObjectiveName.md |
 | `SetObjectiveOff` | 734 | 0xd8357 | 26 | declaration only | T-331-0xd8357-SetObjectiveOff.md |
@@ -356,7 +356,7 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `SetPlan` | 742 | 0x2907cf | 667 | declaration only | FUN3D-PLANNERS.md, T-142-0x2907cf-SetPlan.md |
 | `SetPosition` | 743 | 0xd657e | 182 | yes | OBJECT-MOTION.md |
 | `SetPostTargetChangedCallback` | 745 | 0xd2ab9 | 20 | yes | MISSION-ABI.md |
-| `SetPower` | 746 | 0xd30d3 | 52 | declaration only | — |
+| `SetPower` | 746 | 0xd30d3 | 52 | declaration only | T-476-0xd30d3-SetPower.md |
 | `SetPreGetInCallback` | 747 | 0xd2ae2 | 21 | yes | MISSION-ABI.md |
 | `SetPreOrdnanceHitCallback` | 748 | 0xd2af7 | 21 | yes | MISSION-ABI.md |
 | `SetPrePickupPowerupCallback` | 749 | 0xd2acd | 21 | yes | MISSION-ABI.md |
@@ -369,11 +369,11 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `SetSkill` | 757 | 0xd5a35 | 27 | yes | OBJECT-STATE.md |
 | `SetTap` | 758 | 0xd2d8e | 85 | yes | — |
 | `SetTarget` | 759 | 0xd3408 | 37 | yes | — |
-| `SetTeamColor` | 760 | 0xd4ff0 | 51 | declaration only | — |
+| `SetTeamColor` | 760 | 0xd4ff0 | 51 | declaration only | T-476-0xd4ff0-SetTeamColor.md |
 | `SetTeamColors` | 761 | 0xd313d | 24 | yes | — |
 | `SetTeamNameForStat` | 762 | 0xd2356 | 15 | yes | — |
 | `SetTeamNum` | 763 | 0xd880e | 169 | yes | OBJECT-STATE.md |
-| `SetTeamStratColors` | 764 | 0xd32bb | 166 | declaration only | — |
+| `SetTeamStratColors` | 764 | 0xd32bb | 166 | declaration only | T-467-0xd32bb-SetTeamStratColors.md |
 | `SetTimerBox` | 765 | 0xd5fac | 17 | yes | — |
 | `SetUserTarget` | 767 | 0xd85ff | 33 | yes | — |
 | `SetVectorPosition` | 769 | 0xd8498 | 150 | yes | OBJECT-MOTION.md |
@@ -392,37 +392,37 @@ Every one of the 412 declared engine exports, its ordinal, RVA, measured span an
 | `StartSoundEffect` | 791 | 0xd4f50 | 139 | declaration only | T-337-0xd4f50-StartSoundEffect.md |
 | `Stop` | 792 | 0xd6f05 | 59 | yes | T-333-0xd6f05-Stop.md |
 | `StopAudio` | 793 | 0xd3c14 | 12 | yes | — |
-| `StopAudioMessage` | 794 | 0xef049 | 12 | declaration only | — |
-| `StopCheats` | 795 | 0xd5617 | 25 | declaration only | — |
+| `StopAudioMessage` | 794 | 0xef049 | 12 | declaration only | T-481-0xef049-StopAudioMessage.md |
+| `StopCheats` | 795 | 0xd5617 | 25 | declaration only | T-480-0xd5617-StopCheats.md |
 | `StopCockpitTimer` | 796 | 0xd6179 | 5 | yes | — |
 | `StopEarthQuake` | 797 | 0xd614d | 5 | yes | — |
 | `StopEmitter` | 798 | 0xd593b | 44 | declaration only | T-331-0xd593b-StopEmitter.md |
-| `StopMovie` | 799 | 0xaf301 | 55 | declaration only | — |
-| `StopSoundEffect` | 800 | 0xd4f19 | 18 | declaration only | — |
+| `StopMovie` | 799 | 0xaf301 | 55 | declaration only | T-470-0xaf301-StopMovie.md |
+| `StopSoundEffect` | 800 | 0xd4f19 | 18 | declaration only | T-481-0xd4f19-StopSoundEffect.md |
 | `SwapTeamStratColors` | 801 | 0xd315b | 27 | yes | — |
 | `TeamplayAllies` | 812 | 0xd8752 | 120 | yes | — |
-| `TeamplayTeamColors` | 813 | 0xd503e | 97 | declaration only | — |
-| `TerrainFindFloor` | 814 | 0xd5c20 | 30 | yes | — |
-| `TerrainGetHeightAndNormal` | 815 | 0xd34e6 | 37 | yes | — |
-| `TerrainIsWater` | 816 | 0xd357c | 115 | declaration only | — |
+| `TeamplayTeamColors` | 813 | 0xd503e | 97 | declaration only | T-465-0xd503e-TeamplayTeamColors.md |
+| `TerrainFindFloor` | 814 | 0xd5c20 | 30 | yes | T-472-0xd5c20-TerrainFindFloor.md |
+| `TerrainGetHeightAndNormal` | 815 | 0xd34e6 | 37 | yes | T-472-0xd34e6-TerrainGetHeightAndNormal.md |
+| `TerrainIsWater` | 816 | 0xd357c | 115 | declaration only | T-472-0xd357c-TerrainIsWater.md |
 | `TranslateString` | 818 | 0xd4de6 | 17 | yes | — |
-| `TurnsToSeconds` | 819 | 0xd26c6 | 34 | declaration only | — |
+| `TurnsToSeconds` | 819 | 0xd26c6 | 34 | declaration only | T-480-0xd26c6-TurnsToSeconds.md |
 | `UnAlly` | 820 | 0xd8656 | 126 | yes | — |
 | `UpdateEarthQuake` | 822 | 0xd6152 | 14 | yes | — |
 | `WantBotKillMessages` | 826 | 0xd4274 | 8 | yes | — |
 | `WhichTeamGroup` | 827 | 0xd4965 | 39 | yes | — |
 | `WhoFollowing` | 828 | 0xd3eb7 | 53 | yes | — |
 | `WhoIsTargeting` | 829 | 0xd23b5 | 114 | yes | — |
-| `Write` | 830 | 0xd6008 | 37 | declaration only | — |
-| `portable_acos` | 885 | 0xd4d69 | 24 | declaration only | — |
-| `portable_asin` | 886 | 0xd4d81 | 24 | declaration only | — |
-| `portable_atan2` | 887 | 0xd4d99 | 29 | declaration only | — |
-| `portable_cos` | 888 | 0xd4db6 | 24 | declaration only | — |
+| `Write` | 830 | 0xd6008 | 37 | declaration only | T-467-0xd6008-Write.md |
+| `portable_acos` | 885 | 0xd4d69 | 24 | declaration only | T-475-0xd4d69-portable_acos.md |
+| `portable_asin` | 886 | 0xd4d81 | 24 | declaration only | T-475-0xd4d81-portable_asin.md |
+| `portable_atan2` | 887 | 0xd4d99 | 29 | declaration only | T-470-0xd4d99-portable_atan2.md |
+| `portable_cos` | 888 | 0xd4db6 | 24 | declaration only | T-476-0xd4db6-portable_cos.md |
 | `portable_sin` | 889 | 0xd4dce | 24 | yes | — |
 
 
 412 names occupy 446 export rows because some names have more
-than one row. 295 rows carry a header comment; 47 rows are
+than one row. 295 rows carry a header comment; 0 rows are
 anchored by a declaration with no prose anywhere and are excluded from the described set.
 
 ## Not exported

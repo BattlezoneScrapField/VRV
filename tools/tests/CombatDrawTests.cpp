@@ -3,6 +3,8 @@
 #include "CombatVisualGeometry.h"
 #include "CombatDecalCache.h"
 #include "CombatBatch.h"
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -51,8 +53,8 @@ inline Point World(Point p,const Matrix& m,bool direction=false){
             p.x*m.right.y+p.y*m.up.y+p.z*m.front.y+(direction?0:m.posit.y),
             p.x*m.right.z+p.y*m.up.z+p.z*m.front.z+(direction?0:m.posit.z)};
 }
-struct SkinFrame {Handle handle=0;};
-inline SkinFrame ReadSkinFrame(Handle h){++skinReads;return {h};}
+struct SkinFrame {Handle handle=0;std::shared_ptr<int> shape;};
+inline SkinFrame ReadSkinFrame(Handle h){++skinReads;return {h,nullptr};}
 inline SkinFrame ReadSkinFrame(Handle h,meshpose::ReadableRegions&){return ReadSkinFrame(h);}
 inline bool SkinPoint(const Mark& mark,const SkinFrame& frame,Point& point,Point& normal){
     ++skinPoints;if(!objects.at(frame.handle).posed)return false;
@@ -60,6 +62,91 @@ inline bool SkinPoint(const Mark& mark,const SkinFrame& frame,Point& point,Point
 }
 inline int AtlasTexture(const char* name="vrv_holes.tga"){
     ++textures;return !strcmp(name,"vrv_holes.tga")?2:!strcmp(name,"vrv_mhole1.tga")?3:!strcmp(name,"vrv_mhole2.tga")?4:5;
+}
+inline int AtlasTextureFrame(meshpose::ReadableRegions&,const char* name="vrv_holes.tga"){return AtlasTexture(name);}
+inline std::mutex drawSubmitMutex;
+inline std::atomic<bool> telemetryEnabled{true};
+inline bool TelemetryEnabled() noexcept {return telemetryEnabled.load(std::memory_order_relaxed);}
+inline void SetTelemetryEnabled(bool enabled) noexcept {telemetryEnabled.store(enabled,std::memory_order_relaxed);}
+inline std::uint64_t NowUs() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+struct DrawTelemetry {
+    std::uint64_t mutexAcquires=0,mutexContended=0;
+    std::uint64_t mutexWaitUs=0,mutexHoldUs=0;
+    std::uint64_t textureBindUs=0,attachedTraverseUs=0,groundTraverseUs=0;
+    std::uint64_t skinPoseUs=0,geomEmitUs=0,nativeSubmitUs=0;
+    std::uint64_t attachedMarksVisited=0,groundMarksVisited=0;
+    std::uint64_t parentLookups=0,parentVisible=0,parentRejected=0,parentMarksSkipped=0;
+    std::uint64_t profileRejected=0,fadeRejected=0,rangeRejected=0,frustumRejected=0;
+    std::uint64_t skinPosesRead=0,skinPointsEval=0;
+    std::uint64_t medicScans=0,medicSpatialReuses=0;
+    std::uint64_t coherenceHits=0;
+    unsigned long drawThreadId=0,producerThreadId=0;
+    std::uint64_t producerWaitUs=0,producerContended=0;
+    void Reset(){*this={};}
+};
+inline DrawTelemetry drawTelemetry{};
+struct DrawFrameCounts {
+    std::uint64_t attachedMarksVisited=0,groundMarksVisited=0;
+    std::uint64_t parentLookups=0,parentVisible=0,parentRejected=0,parentMarksSkipped=0;
+    std::uint64_t profileRejected=0,fadeRejected=0,rangeRejected=0,frustumRejected=0;
+    std::uint64_t skinPosesRead=0,skinPointsEval=0;
+    std::uint64_t skinPoseUs=0,geomEmitUs=0;
+};
+struct ParentFrame {
+    std::uint64_t epoch=0;
+    int handle=0;
+    bool visible=false,rigidRead=false,skinRead=false,bodyRead=false;
+    float bound=0,distance=0;
+    Matrix body{};
+    SkinFrame skin;
+};
+struct ParentFrameTable {
+    static constexpr size_t kSize=256;
+    std::array<ParentFrame,kSize> slots{};
+    std::vector<ParentFrame> overflow;
+    std::uint64_t epoch=1;
+    void BeginFrame() {
+        ++epoch;
+        if(epoch==0){epoch=1;for(auto& s:slots)s.epoch=0;}
+        overflow.clear();
+    }
+    ParentFrame& FindOrCreate(int handle,bool& isNew) {
+        std::uint32_t h=static_cast<std::uint32_t>(handle);
+        h^=h>>16;h*=0x85ebca6bu;h^=h>>13;
+        const size_t mask=kSize-1;
+        size_t pos=h&mask;
+        for(size_t probe=0;probe<16;++probe) {
+            auto& slot=slots[pos];
+            if(slot.epoch!=epoch) {
+                slot.epoch=epoch;slot.handle=handle;
+                slot.visible=slot.rigidRead=slot.skinRead=slot.bodyRead=false;
+                slot.bound=slot.distance=0.f;slot.skin.shape.reset();
+                isNew=true;return slot;
+            }
+            if(slot.handle==handle){isNew=false;return slot;}
+            pos=(pos+1)&mask;
+        }
+        for(auto& s:overflow)if(s.handle==handle){isNew=false;return s;}
+        overflow.emplace_back();
+        auto& slot=overflow.back();
+        slot.epoch=epoch;slot.handle=handle;isNew=true;
+        return slot;
+    }
+};
+inline std::uint64_t ComputeDrawCoherenceKey(Point camera,float range,bool clipDecals,float maxLookScale,const DecalClip& clip) {
+    std::uint64_t h=14695981039346656037ULL;
+    const auto mix=[&](const void* data,size_t len){
+        const auto* p=static_cast<const unsigned char*>(data);
+        for(size_t i=0;i<len;++i){h^=p[i];h*=1099511628211ULL;}
+    };
+    mix(&camera,sizeof(camera));mix(&range,sizeof(range));
+    const unsigned char flags=static_cast<unsigned char>((clipDecals?1:0)|(clip.valid?2:0));
+    mix(&flags,1);mix(&maxLookScale,sizeof(maxLookScale));
+    if(clipDecals && clip.valid)mix(clip.planes,sizeof(clip.planes));
+    return h?h:1ULL;
 }
 inline float Focal(unsigned char*,Point){return mockFocal;}
 inline Point From(Axis p){return {p.x,p.y,p.z};}
@@ -75,8 +162,17 @@ static int vertexCount=0,indexCount=0,texture=0;static unsigned flags=0;
 struct Recorded {int texture;unsigned flags;Vertex vertex;};
 static std::vector<Recorded> geometry;
 static bool recordGeometry=true;
+static bool verifyUnlockedOnSubmit=false;
+static unsigned submitCallsWhileUnlocked=0;
 static unsigned char renderItem[0x140];
-static bool __fastcall Room(int v,int i){return v<=2048 && i<=3072;}
+static bool __fastcall Room(int v,int i){
+    if(verifyUnlockedOnSubmit) {
+        Check(vrv::combatvisuals::stateMutex.try_lock(),"P1-04: stateMutex MUST be unlocked before every native Room/VB/IB submission");
+        vrv::combatvisuals::stateMutex.unlock();
+        ++submitCallsWhileUnlocked;
+    }
+    return v<=2048 && i<=3072;
+}
 __declspec(naked) static Vertex* FakeVertices(){__asm {
     mov vertexCount,ecx
     mov eax,[esp+8]
@@ -210,7 +306,41 @@ int main(){
     state.numbers.Observe(1,100,100,10,{},true,1,state.settings);state.numbers.Resolve(1,90,1,state.settings);
     state.settings.holes=false;state.settings.numbers=false;ResetCounters();Draw();
     Check(!cameras && !textures && geometry.empty(),"disabled visuals skip native setup with retained marks and numbers");
+    // Audit IX P1-04: Verify ZERO native submissions ever occur while stateMutex is held,
+    // even when a single pass exceeds 65,532 vertices (1,200 grid decals * 16 quads * 4 verts = 76,800 verts)!
+    state.marks.Clear();state.numbers.Clear();groundGeometry.Clear();
+    state.settings=FromValues({});state.settings.holeDraw=4096;
+    atlasState=metalState=decalState=1;
+    for(int i=0;i<1200;++i){
+        Mark g;g.born=1;g.point={float((i%40)*2-40),0.f,10.f+float((i/40)*2)};
+        g.normal={0,1,0};g.radius=1.5f;g.seed=static_cast<unsigned>(i+1);g.decal=kSCORCH_MARK;g.grid=true;
+        Check(state.marks.Push(g,4096),"populate >65532-vertex grid decal pass");
+    }
+    verifyUnlockedOnSubmit=true;submitCallsWhileUnlocked=0;recordGeometry=false;
+    ResetCounters();Draw();
+    verifyUnlockedOnSubmit=false;recordGeometry=true;
+    Check(submitCallsWhileUnlocked>=37,"P1-04: >65532-vertex Draw submitted all 37+ native batches with stateMutex unlocked");
 #ifdef NDEBUG
+    // Audit IX P1-04: Measure Draw telemetry overhead with telemetry enabled vs disabled.
+    {
+        const auto measureTele=[](bool enabled){
+            SetTelemetryEnabled(enabled);
+            constexpr int frames=300;
+            const auto start=std::chrono::steady_clock::now();
+            for(int i=0;i<frames;++i)Draw();
+            return std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count()/frames;
+        };
+        recordGeometry=false;
+        double onTimes[3],offTimes[3];
+        for(int i=0;i<3;++i){
+            if(i%2){onTimes[i]=measureTele(true);offTimes[i]=measureTele(false);}
+            else{offTimes[i]=measureTele(false);onTimes[i]=measureTele(true);}
+        }
+        SetTelemetryEnabled(true);
+        std::sort(onTimes,onTimes+3);std::sort(offTimes,offTimes+3);
+        std::printf("CPU fixture Draw telemetry overhead (1200 warm terrain grids): disabled %.2f us/frame | enabled %.2f us/frame (delta %+.2f us)\n",
+            offTimes[1],onTimes[1],onTimes[1]-offTimes[1]);
+    }
     // Diagnostic CPU comparison, deliberately without a timing assertion.
     // Native API/renderer stand-ins are shared by both exact Draw bodies;
     // this is not an in-game renderer or FPS benchmark.

@@ -194,6 +194,10 @@ foreach ($d in $Dlls) {
 	$pdb = Join-Path $Build "$d.pdb"
 	if (Test-Path -LiteralPath $pdb) { Copy-Item -LiteralPath $pdb -Destination $Missions }
 }
+$prepDll = Join-Path $Build "VrvPrepare.dll"
+if (Test-Path -LiteralPath $prepDll -PathType Leaf) { Copy-Item -LiteralPath $prepDll -Destination $Missions }
+$manifestFile = Join-Path $Build "vrv-build-manifest.json"
+if (Test-Path -LiteralPath $manifestFile -PathType Leaf) { Copy-Item -LiteralPath $manifestFile -Destination $Missions }
 if (-not $KeepVsrLuaMission) {
 	Copy-Item -LiteralPath $luaMission -Destination $Missions
 }

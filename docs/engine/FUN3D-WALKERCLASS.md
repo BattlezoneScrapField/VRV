@@ -52,7 +52,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x18fdc4` | `0x739f5` | __EH_prolog3 | — |
 | `0x18fdd5` | `0x142e51` | FUN_00f22e51 | [FUN3D-CRAFTCLASS.md](FUN3D-CRAFTCLASS.md) |
-| `0x18fdea` | `0xe8fb` | FUN_00dee8fb | — |
+| `0x18fdea` | `0xe8fb` | FUN_00dee8fb | [T-507-0xe8fb-FUN_00dee8fb.md](T-507-0xe8fb-FUN_00dee8fb.md) |
 | `0x18fdfd` | `0x7458d` | memset | — |
 | `0x18fe1b` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x18fe3d` | `0x16aad6` | FUN_00f4aad6 | [ODF-ATOI-0x16aad6.md](ODF-ATOI-0x16aad6.md) |

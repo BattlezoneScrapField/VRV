@@ -40,12 +40,16 @@ struct HealthObservers {
     void (*begin)()=nullptr;
     void (*turn)()=nullptr;
     void (*end)()=nullptr;
+    void (*added)(int)=nullptr;
+    void (*resync)()=nullptr;
 };
 inline HealthObservers healthObservers;
 inline unsigned measureCalls=0;
 inline void Measure(int owner,int victim,long before,long maximum,float requested){++measureCalls;if(healthObservers.damage)healthObservers.damage(owner,victim,before,maximum,requested);}
 inline void MeasureKill(int victim){if(healthObservers.kill)healthObservers.kill(victim);}
 inline void MeasureForget(int victim){if(healthObservers.forget)healthObservers.forget(victim);}
+inline void MeasureAdd(int handle){if(healthObservers.added)healthObservers.added(handle);}
+inline void MeasureResync(){if(healthObservers.resync)healthObservers.resync();}
 using BailObserver=void (*)(int);
 inline BailObserver& BailHook(){static BailObserver observer=nullptr;return observer;}
 inline void Bail(int victim){if(BailHook())BailHook()(victim);}

@@ -519,6 +519,185 @@ int main() {
 
     Arm(false);
     TestPhase2SpatialDifferential();
-    std::printf("PASS: %d Wave 2 + Phase II WorldObjectIndex differential, spatial, isolation & call-reduction checks\n", gChecks);
+
+    // 7. Phase III: Separated Membership, Classification Revisions, Spatial Updates & Multi-Class Isolation
+    {
+        SimWorld sw;
+        sw.activeWorld = 0;
+        for (int i = 0; i < 1000; ++i) {
+            SimObject o{};
+            o.h = 100 + i;
+            o.craftOrPerson = (i < 250); // 250 craft/pilots, 750 static props/buildings
+            o.alive = true;
+            o.team = (i % 2) + 1;
+            o.x = static_cast<float>((i % 50) * 20);
+            o.z = static_cast<float>((i / 50) * 20);
+            std::snprintf(o.cls, sizeof(o.cls), o.craftOrPerson ? "ivtank" : "ibpgen");
+            sw.objects[0].push_back(o);
+        }
+        sw.RebuildLookup(0);
+        auto fetchW = [&](size_t &c, Handle *p) { return sw.Fetch(c, p); };
+        auto isCraft = [&](Handle h) { return sw.IsCraft(h); };
+        auto isNonCraft = [&](Handle h) { return !sw.IsCraft(h); };
+        auto getXZ = [&](Handle h, float &x, float &z) { float y = 0; return sw.GetPos(h, x, y, z); };
+
+        Arm(true);
+        BeginTurn(0);
+        TakeStats();
+        sw.ResetCounters();
+
+        // Turn 0: initial build (1 membership build, 1 classification build, 1 spatial build)
+        std::vector<Handle> cands;
+        QuerySpatialCandidates<Handle>(100.f, 100.f, 150.f, cands, fetchW, isCraft, getXZ);
+        Check(sw.isCraftCalls == 1000, "Phase III turn 0 classifies all 1000 handles once");
+
+        // Multi-class isolation: querying MendableNonPerson must NOT poison CraftOrPerson!
+        std::vector<Handle> bldCands;
+        QuerySpatialCandidates<Handle>(100.f, 100.f, 150.f, bldCands, fetchW, isNonCraft, getXZ, false, SpatialClass::MendableNonPerson);
+        Check(!bldCands.empty(), "Phase III MendableNonPerson lane returns buildings");
+        for (Handle h : bldCands) Check(!sw.Find(h)->craftOrPerson, "Phase III MendableNonPerson contains only non-craft");
+        std::vector<Handle> craftAgain;
+        QuerySpatialCandidates<Handle>(100.f, 100.f, 150.f, craftAgain, fetchW, isCraft, getXZ, false, SpatialClass::CraftOrPerson);
+        Check(craftAgain == cands, "Phase III CraftOrPerson lane completely unaffected by MendableNonPerson queries");
+
+        // Same-turn InvalidateSpatial refreshes moving craft positions while reusing
+        // the current turn's membership and named-lane classification!
+        const std::uint64_t craftCallsBefore = sw.isCraftCalls;
+        const std::uint64_t enumCallsBefore = sw.enumCalls;
+        sw.objects[0][0].x = 700.f;
+        sw.objects[0][0].z = 500.f;
+        InvalidateSpatial(0);
+        std::vector<Handle> moved;
+        QuerySpatialCandidates<Handle>(700.f, 500.f, 50.f, moved, fetchW, isCraft, getXZ);
+        Check(std::find(moved.begin(), moved.end(), sw.objects[0][0].h) != moved.end(),
+              "same-turn InvalidateSpatial refreshes moving craft positions");
+        const Stats stSpatial = TakeStats();
+        Check(stSpatial.classificationHits == 1 && sw.isCraftCalls == craftCallsBefore && sw.enumCalls == enumCallsBefore,
+              "same-turn InvalidateSpatial reuses same-turn membership and named-lane classification");
+
+        // Audit IX P0-02: Authoritative turn boundary (both BeginTurn and BeginTurnStable)
+        // conservatively refreshes membership and classification across turns so equal-count
+        // replacements, missed callbacks, enumeration-order changes, and predicate flips can
+        // never produce stale results.
+        sw.objects[0][0].x = 900.f;
+        BeginTurnStable(0, sw.objects[0].size());
+        QuerySpatialCandidates<Handle>(900.f, 500.f, 50.f, moved, fetchW, isCraft, getXZ);
+        const Stats stTurn = TakeStats();
+        Check(stTurn.builds == 1 && stTurn.classificationBuilds == 1 &&
+              std::find(moved.begin(), moved.end(), sw.objects[0][0].h) != moved.end(),
+              "Audit IX P0-02 BeginTurnStable conservatively refreshes authoritative membership and classification");
+        Arm(false);
+    }
+
+    // 8. Audit IX P0-02 Exact Reproducer & Adversarial Suite:
+    //    - Exact reproducer: predicate flip without count change + equal-count handle replacement
+    //    - Missed AddObject/DeleteObject callbacks with equal handle count
+    //    - Handle generation reuse with equal count
+    //    - Enumeration-order changes with identical handle set & count
+    //    - Mid-turn InvalidateClassification
+    //    - SpatialClass::Custom same-turn isolation (incompatible predicates must NOT share spatial index)
+    {
+        // 8a. Exact Audit IX P0-02 reproducer
+        Index idx;
+        idx.Arm(true);
+        idx.BeginTurn(0);
+
+        bool eligible = false;
+        int handle = 1;
+        std::vector<int> out;
+        auto fetch1 = [&](size_t &n, int *p) { n = 1; if (p) *p = handle; return true; };
+        auto pred1 = [&](int h) { return eligible && h == handle; };
+        auto pos1 = [](int, float &x, float &z) { x = z = 0.f; return true; };
+
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetch1, pred1, pos1);
+        Check(out.empty(), "P0-02 reproducer step 1: count=0");
+
+        eligible = true;
+        idx.BeginTurnStable(0, 1);
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetch1, pred1, pos1);
+        Check(out.size() == 1 && out[0] == 1, "P0-02 reproducer step 2: predicate flip visible after BeginTurnStable");
+
+        idx.BeginTurn(0);
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetch1, pred1, pos1);
+        Check(out.size() == 1 && out[0] == 1, "P0-02 reproducer step 3: count=1 handle=1");
+
+        handle = 2;
+        idx.BeginTurnStable(0, 1);
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetch1, pred1, pos1);
+        Check(out.size() == 1 && out[0] == 2, "P0-02 reproducer step 4: equal-count replacement visible after BeginTurnStable");
+
+        idx.BeginTurn(0);
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetch1, pred1, pos1);
+        Check(out.size() == 1 && out[0] == 2, "P0-02 reproducer step 5: count=1 handle=2");
+
+        // 8b. Mid-turn classification change via InvalidateClassification (e.g. SetMaxHealth 0 -> 100)
+        eligible = false;
+        idx.InvalidateClassification(0);
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetch1, pred1, pos1);
+        Check(out.empty(), "P0-02 mid-turn InvalidateClassification refreshes named-lane eligibility immediately");
+    }
+    {
+        // 8c. Handle generation reuse + enumeration-order change with identical count & preserveEnumOrder=true
+        Index idx;
+        idx.Arm(true);
+        std::vector<int> live = { 0x00100001, 0x00100002, 0x00100003 };
+        auto fetchM = [&](size_t &n, int *p) {
+            n = live.size();
+            if (p) for (size_t i = 0; i < n; ++i) p[i] = live[i];
+            return true;
+        };
+        auto allOk = [](int) { return true; };
+        auto posZero = [](int, float &x, float &z) { x = z = 0.f; return true; };
+
+        idx.BeginTurn(0);
+        std::vector<int> out;
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetchM, allOk, posZero, /*preserveEnumOrder=*/true);
+        Check(out == std::vector<int>({ 0x00100001, 0x00100002, 0x00100003 }), "initial enum order preserved");
+
+        // Same count (3), same masked IDs, new generation on slot 2 + reversed enum order, missed callbacks!
+        live = { 0x00100003, 0x00200002, 0x00100001 };
+        idx.BeginTurnStable(0, live.size());
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, out, fetchM, allOk, posZero, /*preserveEnumOrder=*/true);
+        Check(out == std::vector<int>({ 0x00100003, 0x00200002, 0x00100001 }),
+              "P0-02 generation reuse and enumeration-order change with equal count reflected immediately");
+    }
+    {
+        // 8d. SpatialClass::Custom same-turn isolation contract:
+        //     Two incompatible custom predicates within the SAME turn must NEVER share a cached
+        //     spatial index, must NOT poison CraftOrPerson or MendableNonPerson lanes, and still
+        //     reuse the current turn's handle snapshot.
+        Index idx;
+        idx.Arm(true);
+        std::vector<int> live = { 10, 11, 12, 13, 14, 15 };
+        int fetchCalls = 0;
+        auto fetchM = [&](size_t &n, int *p) {
+            ++fetchCalls;
+            n = live.size();
+            if (p) for (size_t i = 0; i < n; ++i) p[i] = live[i];
+            return true;
+        };
+        auto posZero = [](int, float &x, float &z) { x = z = 0.f; return true; };
+
+        idx.BeginTurn(0);
+        std::vector<int> craftOut, customEven, customOdd, customSmall, craftAfter;
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, craftOut, fetchM, [](int h) { return h >= 13; }, posZero, true, SpatialClass::CraftOrPerson);
+        Check(craftOut == std::vector<int>({ 13, 14, 15 }), "CraftOrPerson lane built");
+        const int fetchAfterCraft = fetchCalls;
+
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, customEven, fetchM, [](int h) { return (h % 2) == 0; }, posZero, true, SpatialClass::Custom);
+        Check(customEven == std::vector<int>({ 10, 12, 14 }), "Custom lane predicate A returns exact even handles");
+
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, customOdd, fetchM, [](int h) { return (h % 2) != 0; }, posZero, true, SpatialClass::Custom);
+        Check(customOdd == std::vector<int>({ 11, 13, 15 }), "Custom lane predicate B in SAME turn does NOT reuse predicate A spatial index");
+
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, customSmall, fetchM, [](int h) { return h == 10; }, posZero, true, SpatialClass::Custom);
+        Check(customSmall == std::vector<int>({ 10 }), "Custom lane predicate C in SAME turn returns exact singleton");
+
+        idx.QuerySpatialCandidates(0.f, 0.f, 20.f, craftAfter, fetchM, [](int h) { return h >= 13; }, posZero, true, SpatialClass::CraftOrPerson);
+        Check(craftAfter == craftOut, "CraftOrPerson lane remains isolated and intact after Custom queries");
+        Check(fetchCalls == fetchAfterCraft, "Custom queries reuse same-turn handle snapshot without redundant SDK enumerations");
+    }
+
+    std::printf("PASS: %d Wave 2 + Phase II + Audit IX WorldObjectIndex differential, adversarial, isolation & call-reduction checks\n", gChecks);
     return 0;
 }

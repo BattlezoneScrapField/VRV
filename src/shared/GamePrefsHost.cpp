@@ -6,6 +6,8 @@
 // exist only once its file has run (reading one before that ends the game),
 // so nothing reads them before a page first shows in a mission.
 #include <ScriptUtils.h>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -47,6 +49,16 @@ namespace vrv { namespace gameprefs {
 namespace {
 
 namespace fs = std::filesystem;
+
+// Audit X (P0-B01): stage timings for the settings panel. The owner's live log
+// measured 1,758 ms on the first Form page, so each stage of the build is
+// logged separately when a build is slow. This is instrumentation only; the
+// native IFace execution and the preview generation are timed apart.
+std::uint64_t NowUs()
+{
+	return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+		std::chrono::steady_clock::now().time_since_epoch()).count());
+}
 
 struct State
 {
@@ -563,6 +575,7 @@ void MakeRadarPreview(const State &s)
 	signature += "," + std::to_string(snap.cursorTint.mode) + "," + std::to_string(snap.cursorTint.hue) + "," + std::to_string(snap.cursorTint.saturation) + "," + std::to_string(snap.cursorTint.light);
 	signature += ";font=" + fontSummary;
 	if(p.session && p.signature == signature) return;
+	const std::uint64_t tStart = NowUs();
 	try {
 		const fs::path root = ProfileFile(L"Runtime");
 		if(root.empty() || !fs::is_directory(root)) return;
@@ -632,16 +645,29 @@ void MakeRadarPreview(const State &s)
 		}
 		const std::string panelName = "vrv_radar_panel_" + suffix + ".cfg";
 		blobs.push_back({ panelName, PanelCfg(lineName, spriteName, vrv::fonttool::OwnFont(), raceFiles) });
+		const std::uint64_t tRender = NowUs();
 		std::vector<std::string> names;
 		names.reserve(blobs.size());
 		for(const auto &b : blobs) names.push_back(b.first);
 		auto session = std::make_unique<runtime::RuntimeSession>(root, names);
 		for(const auto &b : blobs) if(!WriteAll(session->Path() / b.first, b.second)) return;
+		const std::uint64_t tWrite = NowUs();
 		const std::string stream = "vrv_radar_preview_" + suffix;
 		const std::string mount = "ConfigureFileSystem(){ConfigureStream(\"" + stream + "\"){AddDirRecurse(\"@mydocsdir\\Runtime\\" + session->Path().filename().string() + "\");AddStream(\"vrv_runtime\");}SetActiveStream(\"" + stream + "\");}";
 		session->RetainFiles();
 		if(!ExecRuntimeCfg(mount)) return;
+		const std::uint64_t tMount = NowUs();
 		if(p.session && ExecRuntimeCfg("ConfigureFileSystem(){DeleteStream(\"" + p.stream + "\");}")) p.session->RemoveFilesOnRelease();
+		const std::uint64_t tRelease = NowUs();
+		// A slider move rebuilds this preview; the split names the expensive
+		// half when the owner's 118-128 ms setting operations appear again.
+		if(tRelease - tStart >= 20000)
+			VrvLog("Radar preview: built in %llu ms (render %llu, write %llu, mount %llu, release %llu; %zu file(s))",
+				static_cast<unsigned long long>((tRelease - tStart) / 1000),
+				static_cast<unsigned long long>((tRender - tStart) / 1000),
+				static_cast<unsigned long long>((tWrite - tRender) / 1000),
+				static_cast<unsigned long long>((tMount - tWrite) / 1000),
+				static_cast<unsigned long long>((tRelease - tMount) / 1000), blobs.size());
 		p.session = std::move(session); p.stream = stream; p.lines = lineName; p.sprite = spriteName; p.panel = panelName; p.signature = signature;
 	} catch(const std::exception &e) { VrvLog("Radar colours preview: %s", e.what()); }
 }
@@ -988,9 +1014,12 @@ void ShowChildren(const State &s)
 bool Make(State &s, bool menuScaled)
 {
 	if(!DoesFileExist(kPANEL_FILE)) return false;
+	const std::uint64_t tStart = NowUs();
 	const Look raceLook = LookOf(s.mine, RacePicked(s.mine));
 	if(!ExecRuntimeCfg(SwatchGroups(s.groups, s.now, LookOf(s.mine), &raceLook))) return false;
+	const std::uint64_t tSwatches = NowUs();
 	MakeRadarPreview(s);
+	const std::uint64_t tPreview = NowUs();
 	auto &preview=RadarPreviewState();
 	// ExecRuntimeCfg owns a 4096-byte mount file. The full panel is already
 	// indexed in the preview session; execute that CFG by name instead. Only
@@ -999,6 +1028,7 @@ bool Make(State &s, bool menuScaled)
 	// (T-653). The preview's stream goes first; still not found, the plain panel.
 	const bool own=!preview.panel.empty() && ExecRuntimeCfg("ConfigureFileSystem(){SetActiveStream(\""+preview.stream+"\");}") &&
 		DoesFileExist(preview.panel.c_str());
+	const std::uint64_t tStream = NowUs();
 	if(!own && !preview.panel.empty()) { VrvLog("Radar colours preview: %s is not found; the plain panel",preview.panel.c_str()); preview.signature.clear(); }
 	if(!own && !DoesFileExist(kPANEL_FILE)) return false;
 	// Play (Ctrl+.) runs on the HUD scale domain (IFace_Exec); Escape menu runs
@@ -1007,6 +1037,17 @@ bool Make(State &s, bool menuScaled)
 	const char *cfg = own ? preview.panel.c_str() : kPANEL_FILE;
 	if(menuScaled) IFace_ExecScaled(cfg, true);
 	else IFace_Exec(cfg);
+	const std::uint64_t tExec = NowUs();
+	// The page's own first build is the one the owner saw as 1,758 ms. Split
+	// it so a slow one names the stage instead of the whole panel.
+	if(tExec - tStart >= 20000)
+		VrvLog("Settings panel: made in %llu ms (swatches %llu, preview %llu, stream %llu, native exec %llu, menu %d, cfg %s)",
+			static_cast<unsigned long long>((tExec - tStart) / 1000),
+			static_cast<unsigned long long>((tSwatches - tStart) / 1000),
+			static_cast<unsigned long long>((tPreview - tSwatches) / 1000),
+			static_cast<unsigned long long>((tStream - tPreview) / 1000),
+			static_cast<unsigned long long>((tExec - tStream) / 1000),
+			menuScaled ? 1 : 0, cfg);
 #ifdef VRV_TEST_HOOKS
 	VrvLog("TEST prefs panel: made from %s (menuScaled %d)", cfg, menuScaled ? 1 : 0);
 #endif
@@ -1031,15 +1072,23 @@ void Lit(const State &s) { if(s.line >= 0) IFace_SetInteger(kCELL_VAR, Code(s.li
 void Remake(State &s)
 {
 	if(!s.made || !Shown()) return;
+	const std::uint64_t tStart = NowUs();
 	// A window made again under its name is a new one in play: the old one
 	// stays drawn (page 1 over the others) unless it is hidden first.
 	IFace_Deactivate(kWINDOW);
 	if(!Make(s, s.menuScaled)) return;
+	const std::uint64_t tMade = NowUs();
 	IFace_Activate(kWINDOW);
 	IFace_SetInteger(hudtune::kPAGE_VAR, s.page);
 	Lit(s);
 	ShowChildren(s);
 	ShowValues(s);
+	const std::uint64_t tDone = NowUs();
+	if(tDone - tStart >= 20000)
+		VrvLog("Settings panel: remade in %llu ms (make %llu, rest %llu; page %d)",
+			static_cast<unsigned long long>((tDone - tStart) / 1000),
+			static_cast<unsigned long long>((tMade - tStart) / 1000),
+			static_cast<unsigned long long>((tDone - tMade) / 1000), s.page);
 }
 void SetStatus(const std::string &text) { if(Current().made) IFace_SetString(kSTATUS_VAR, vrv::iface::Fit(text).c_str()); }
 
@@ -1535,20 +1584,38 @@ bool ShowScaled(int page, bool menuScaled)
 	State &s = Current();
 	EndSlider(s);
 	if(page < 1 || page >= kPAGES) return false;
+	const std::uint64_t tStart = NowUs();
+	const bool built = !s.made;
 	if(s.made && s.menuScaled != menuScaled) {
 		IFace_Deactivate(kWINDOW);
 		s.made = false;
 	}
 	if(!s.made && !Make(s, menuScaled)) return false;
+	const std::uint64_t tMade = NowUs();
 	s.page = page;
     s.hotkeys = false;
 	IFace_Activate(kWINDOW);
 	IFace_SetInteger(hudtune::kPAGE_VAR, page);
 	Pick(s);
+	const std::uint64_t tPage = NowUs();
 	ShowChildren(s);
+	const std::uint64_t tChildren = NowUs();
 	ShowValues(s);
+	const std::uint64_t tValues = NowUs();
 	ShowPick(s);
+	const std::uint64_t tPick = NowUs();
 	if(s.menuScaled) IFace_SetInteger(kCELL_VAR, 0);
+	// The subsequent page switches in the owner's log were 118-128 ms; this
+	// line names what the switch itself spends once the panel exists.
+	if(tPick - tStart >= 20000)
+		VrvLog("Settings page %d: shown in %llu ms (make %llu, page vars %llu, children %llu, values %llu, pick %llu; built %d)",
+			page, static_cast<unsigned long long>((tPick - tStart) / 1000),
+			static_cast<unsigned long long>((tMade - tStart) / 1000),
+			static_cast<unsigned long long>((tPage - tMade) / 1000),
+			static_cast<unsigned long long>((tChildren - tPage) / 1000),
+			static_cast<unsigned long long>((tValues - tChildren) / 1000),
+			static_cast<unsigned long long>((tPick - tValues) / 1000),
+			built ? 1 : 0);
 	return true;
 }
 bool Show(int page) { return ShowScaled(page, false); }

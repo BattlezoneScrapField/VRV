@@ -9,6 +9,7 @@
 #include <limits>
 #include <mutex>
 #include <tuple>
+#include <type_traits>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -379,7 +380,7 @@ struct Mark {
     // by enumerating every object in the world each rendered frame.
     int parentHandle=0;
     int ParentHandle()const{return parent && (static_cast<unsigned>(parentHandle)&0xfffff)==parent?parentHandle:0;}
-    int cellPrev=-1,cellNext=-1,older=-1,newer=-1,attachedIndex=-1;bool active=false,metal=false,sparse=false;
+    int cellPrev=-1,cellNext=-1,older=-1,newer=-1,parentPrev=-1,parentNext=-1,parentGroup=-1,attachedPos=-1;bool active=false,metal=false,sparse=false;
     // T-832: 0 a bullet hole, else a ground decal (DecalKind); a wide one on
     // the terrain keeps the ground's heights under its 5 x 5 grid.
     unsigned char decal=0;bool grid=false;signed char lift[25]={};
@@ -393,20 +394,73 @@ struct Mark {
     // Actual single-hit HP loss backing hit-blood opacity/size scaling (< 0 when unscaled/other decals).
     float hitDamage=-1.f;
 };
-// Intrusive spatial and age lists: one allocation per live slot, O(1) age
-// eviction, and only occupied nearby cells visited for drawing. No entities.
+// Intrusive spatial, parent-grouped, hierarchical region and age lists:
+// - O(1) age eviction with deferred dirty-cell bounds recomputation (P1-A02)
+// - Generation-safe parent-grouped attached mark index with O(1) parent rejection
+//   and O(k) parent deletion (P1-A03)
+// - Conservative two-level 128 m region -> 32 m cell spatial index with exact
+//   nearest-cell ordering & tie-breaks and optional camera coherence (P1-A04)
 class Marks {
     using Cell=std::pair<int,int>;
+    static constexpr int kCellSize=32;
+    static constexpr int kRegionCells=4; // 4x4 cells = 128 m x 128 m regions
+    static constexpr int kRegionSize=kCellSize*kRegionCells;
     struct CellBucket {
+        int cx=0,cz=0;
+        int regionIdx=-1;
         int head=-1;
         int terrainCount=0;
         float minY=1e30f,maxY=-1e30f,maxRadius=0.f;
         bool hasGrid=false;
+        bool dirty=false;
+        bool active=false;
     };
+    struct RegionBucket {
+        int rx=0,rz=0;
+        int terrainCount=0;
+        float minY=1e30f,maxY=-1e30f,maxRadius=0.f;
+        bool hasGrid=false;
+        bool dirty=false;
+        std::uint16_t occupiedMask=0;
+        std::uint8_t cellCount=0;
+        int cellIdx[16]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    };
+    struct ParentGroup {
+        unsigned parent=0;
+        int parentHandle=0;
+        int head=-1,tail=-1,count=0;
+        int activePos=-1;
+        int sameMaskNext=-1;
+        float maxRadius=0.f;
+        bool active=false;
+        bool dirtyRadius=false;
+    };
+    struct AttachedRef {
+        int id=-1;
+        int group=-1;
+    };
+    struct GroupEval {
+        std::uint32_t epoch=0;
+        std::uint8_t accepted=0;
+    };
+    struct AcceptAllParents {};
     std::vector<Mark> slots_;
     std::vector<int> free_;
-    std::map<Cell,CellBucket> cells_;
-    std::vector<int> attached_;
+    std::vector<CellBucket> cellPool_;
+    std::vector<int> freeCells_;
+    std::vector<RegionBucket> regions_;
+    std::unordered_map<std::uint64_t,int> regionMap_;
+    std::vector<int> dirtyCells_;
+    std::vector<int> dirtyRegions_;
+    std::vector<ParentGroup> groups_;
+    std::vector<int> freeGroups_;
+    std::vector<int> activeGroups_;
+    std::unordered_map<unsigned,int> maskedHead_;
+    std::vector<int> dirtyGroups_;
+    std::vector<AttachedRef> attached_;
+    std::vector<int> dropScratch_;
+    mutable std::vector<GroupEval> groupEval_;
+    mutable std::uint32_t attachEpoch_=0;
     using DensityKey=std::tuple<int,int,int,int,int,int,int,int>;
     struct DensityHash {
         size_t operator()(const DensityKey& k)const noexcept {
@@ -419,11 +473,70 @@ class Marks {
     };
     std::unordered_map<DensityKey,int,DensityHash> density_;
     mutable std::vector<std::pair<float,int>> order_; // Nearby's per-frame scratch
-    int oldest_=-1,newest_=-1,count_=0;
+    mutable std::uint64_t cachedCoherenceKey_=0;
+    mutable std::uint64_t cachedSpatialEpoch_=0;
+    mutable unsigned cachedClippedTerrain_=0;
+    std::uint64_t spatialEpoch_=1;
+    mutable std::uint64_t boundsRecomputes_=0;
+    mutable std::uint64_t boundsVisitedMarks_=0;
+    mutable std::uint64_t regionRejects_=0;
+    mutable std::uint64_t cellRejects_=0;
+    mutable std::uint64_t parentRejects_=0;
+    mutable std::uint64_t coherenceHits_=0;
+    int oldest_=-1,newest_=-1,count_=0,attachedCount_=0;
+
     static Cell At(Point p){return {static_cast<int>(std::floor(p.x/32)),static_cast<int>(std::floor(p.z/32))};}
+    static int FloorDiv4(int v){return v>=0?(v>>2):-(((-v)+3)>>2);}
+    static std::uint64_t PackRegion(int rx,int rz){
+        return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(rx))<<32)|static_cast<std::uint32_t>(rz);
+    }
+    static int LocalCellSlot(int cx,int cz,int rx,int rz){
+        return (cz-rz*kRegionCells)*kRegionCells+(cx-rx*kRegionCells);
+    }
+    int FindCellIdx(int cx,int cz)const {
+        const int rx=FloorDiv4(cx),rz=FloorDiv4(cz);
+        const auto it=regionMap_.find(PackRegion(rx,rz));
+        if(it==regionMap_.end())return -1;
+        return regions_[it->second].cellIdx[LocalCellSlot(cx,cz,rx,rz)];
+    }
+    int GetOrCreateCellIdx(int cx,int cz) {
+        const int rx=FloorDiv4(cx),rz=FloorDiv4(cz);
+        const std::uint64_t rkey=PackRegion(rx,rz);
+        int rIdx=-1;
+        const auto it=regionMap_.find(rkey);
+        if(it!=regionMap_.end()) {
+            rIdx=it->second;
+        } else {
+            rIdx=static_cast<int>(regions_.size());
+            RegionBucket rb{};
+            rb.rx=rx;rb.rz=rz;
+            regions_.push_back(rb);
+            regionMap_.emplace(rkey,rIdx);
+        }
+        auto& rb=regions_[rIdx];
+        const int slot=LocalCellSlot(cx,cz,rx,rz);
+        int cIdx=rb.cellIdx[slot];
+        if(cIdx>=0)return cIdx;
+        if(freeCells_.empty()){cIdx=static_cast<int>(cellPool_.size());cellPool_.emplace_back();}
+        else{cIdx=freeCells_.back();freeCells_.pop_back();}
+        auto& c=cellPool_[cIdx];
+        c=CellBucket{};
+        c.cx=cx;c.cz=cz;c.regionIdx=rIdx;c.active=true;
+        rb.cellIdx[slot]=cIdx;
+        rb.occupiedMask=static_cast<std::uint16_t>(rb.occupiedMask|(1u<<slot));
+        ++rb.cellCount;
+        return cIdx;
+    }
+    void MarkRegionDirty(int rIdx) {
+        if(rIdx<0 || static_cast<size_t>(rIdx)>=regions_.size())return;
+        auto& rb=regions_[rIdx];
+        if(!rb.dirty){rb.dirty=true;dirtyRegions_.push_back(rIdx);}
+    }
     void RecomputeCellBounds(CellBucket& b)const {
+        ++boundsRecomputes_;
         b.terrainCount=0;b.minY=1e30f;b.maxY=-1e30f;b.maxRadius=0.f;b.hasGrid=false;
         for(int cur=b.head;cur>=0;cur=slots_[cur].cellNext){
+            ++boundsVisitedMarks_;
             const auto& m=slots_[cur];
             if(m.parent)continue;
             ++b.terrainCount;
@@ -432,6 +545,197 @@ class Marks {
             if(m.radius>b.maxRadius)b.maxRadius=m.radius;
             if(m.grid)b.hasGrid=true;
         }
+    }
+    void RecomputeRegionBounds(RegionBucket& rb)const {
+        rb.terrainCount=0;rb.minY=1e30f;rb.maxY=-1e30f;rb.maxRadius=0.f;rb.hasGrid=false;
+        std::uint16_t mask=rb.occupiedMask;
+        while(mask){
+            const std::uint16_t bit=static_cast<std::uint16_t>(mask&static_cast<std::uint16_t>(-static_cast<int>(mask)));
+            int slot=0;for(std::uint16_t t=bit;t>1;t>>=1)++slot;
+            mask=static_cast<std::uint16_t>(mask^bit);
+            const int cIdx=rb.cellIdx[slot];
+            if(cIdx<0)continue;
+            const auto& c=cellPool_[cIdx];
+            if(c.terrainCount<=0)continue;
+            rb.terrainCount+=c.terrainCount;
+            if(c.minY<rb.minY)rb.minY=c.minY;
+            if(c.maxY>rb.maxY)rb.maxY=c.maxY;
+            if(c.maxRadius>rb.maxRadius)rb.maxRadius=c.maxRadius;
+            if(c.hasGrid)rb.hasGrid=true;
+        }
+    }
+    void EraseRegionAt(int rIdx) {
+        const auto rkey=PackRegion(regions_[rIdx].rx,regions_[rIdx].rz);
+        regionMap_.erase(rkey);
+        const int last=static_cast<int>(regions_.size())-1;
+        if(rIdx!=last) {
+            regions_[rIdx]=regions_[last];
+            auto& moved=regions_[rIdx];
+            regionMap_[PackRegion(moved.rx,moved.rz)]=rIdx;
+            std::uint16_t mask=moved.occupiedMask;
+            while(mask){
+                const std::uint16_t bit=static_cast<std::uint16_t>(mask&static_cast<std::uint16_t>(-static_cast<int>(mask)));
+                int slot=0;for(std::uint16_t t=bit;t>1;t>>=1)++slot;
+                mask=static_cast<std::uint16_t>(mask^bit);
+                if(moved.cellIdx[slot]>=0)cellPool_[moved.cellIdx[slot]].regionIdx=rIdx;
+            }
+        }
+        regions_.pop_back();
+    }
+    void FlushDirty() {
+        for(int cIdx:dirtyCells_) {
+            if(cIdx<0 || static_cast<size_t>(cIdx)>=cellPool_.size())continue;
+            auto& c=cellPool_[cIdx];
+            if(!c.active || !c.dirty)continue;
+            c.dirty=false;
+            RecomputeCellBounds(c);
+            MarkRegionDirty(c.regionIdx);
+        }
+        dirtyCells_.clear();
+        if(!dirtyRegions_.empty()) {
+            // Recompute non-empty regions first, then erase empty ones from highest index down.
+            std::vector<int> emptyRegions;
+            for(int rIdx:dirtyRegions_) {
+                if(rIdx<0 || static_cast<size_t>(rIdx)>=regions_.size())continue;
+                auto& rb=regions_[rIdx];
+                if(!rb.dirty)continue;
+                rb.dirty=false;
+                if(rb.occupiedMask==0)emptyRegions.push_back(rIdx);
+                else RecomputeRegionBounds(rb);
+            }
+            dirtyRegions_.clear();
+            if(!emptyRegions.empty()) {
+                std::sort(emptyRegions.begin(),emptyRegions.end(),std::greater<int>());
+                for(int rIdx:emptyRegions) {
+                    if(rIdx>=0 && static_cast<size_t>(rIdx)<regions_.size() && regions_[rIdx].occupiedMask==0)
+                        EraseRegionAt(rIdx);
+                }
+            }
+        }
+        for(int gIdx:dirtyGroups_) {
+            if(gIdx<0 || static_cast<size_t>(gIdx)>=groups_.size())continue;
+            auto& g=groups_[gIdx];
+            if(!g.active || !g.dirtyRadius)continue;
+            g.dirtyRadius=false;
+            float maxR=0.f;
+            for(int cur=g.head;cur>=0;cur=slots_[cur].parentNext)
+                if(slots_[cur].radius>maxR)maxR=slots_[cur].radius;
+            g.maxRadius=maxR;
+        }
+        dirtyGroups_.clear();
+    }
+    int FindOrCreateParentGroup(unsigned parent,int parentHandle) {
+        const auto it=maskedHead_.find(parent);
+        if(it!=maskedHead_.end()) {
+            for(int cur=it->second;cur>=0;cur=groups_[cur].sameMaskNext)
+                if(groups_[cur].parentHandle==parentHandle)return cur;
+        }
+        int gIdx=-1;
+        if(freeGroups_.empty()){gIdx=static_cast<int>(groups_.size());groups_.emplace_back();}
+        else{gIdx=freeGroups_.back();freeGroups_.pop_back();}
+        auto& g=groups_[gIdx];
+        g=ParentGroup{};
+        g.parent=parent;
+        g.parentHandle=parentHandle;
+        g.active=true;
+        g.activePos=static_cast<int>(activeGroups_.size());
+        activeGroups_.push_back(gIdx);
+        g.sameMaskNext=(it!=maskedHead_.end())?it->second:-1;
+        maskedHead_[parent]=gIdx;
+        return gIdx;
+    }
+    void ReleaseParentGroup(int gIdx) {
+        auto& g=groups_[gIdx];
+        // Unlink from maskedHead_[g.parent]
+        const auto it=maskedHead_.find(g.parent);
+        if(it!=maskedHead_.end()) {
+            if(it->second==gIdx) {
+                if(g.sameMaskNext>=0)it->second=g.sameMaskNext;
+                else maskedHead_.erase(it);
+            } else {
+                for(int prev=it->second;prev>=0;prev=groups_[prev].sameMaskNext) {
+                    if(groups_[prev].sameMaskNext==gIdx){groups_[prev].sameMaskNext=g.sameMaskNext;break;}
+                }
+            }
+        }
+        // Swap-and-pop from activeGroups_
+        const int pos=g.activePos;
+        if(pos>=0 && static_cast<size_t>(pos)<activeGroups_.size()) {
+            const int lastIdx=activeGroups_.back();
+            activeGroups_[pos]=lastIdx;
+            groups_[lastIdx].activePos=pos;
+            activeGroups_.pop_back();
+        }
+        g.active=false;g.activePos=-1;g.sameMaskNext=-1;g.dirtyRadius=false;
+        freeGroups_.push_back(gIdx);
+    }
+    void RemoveUnlink(int id,bool deferBounds) {
+        if(id<0 || static_cast<size_t>(id)>=slots_.size() || !slots_[id].active)return;
+        auto& m=slots_[id];const auto cell=At(m.point);
+        if(m.sparse){const auto at=density_.find(DensityAt(m));if(at!=density_.end() && at->second==id)density_.erase(at);}
+        const int cIdx=FindCellIdx(cell.first,cell.second);
+        if(m.cellPrev>=0)slots_[m.cellPrev].cellNext=m.cellNext;
+        else if(cIdx>=0)cellPool_[cIdx].head=m.cellNext;
+        if(m.cellNext>=0)slots_[m.cellNext].cellPrev=m.cellPrev;
+        if(cIdx>=0) {
+            auto& b=cellPool_[cIdx];
+            const int rIdx=b.regionIdx;
+            if(b.head<0) {
+                auto& rb=regions_[rIdx];
+                const int slot=LocalCellSlot(b.cx,b.cz,rb.rx,rb.rz);
+                rb.cellIdx[slot]=-1;
+                rb.occupiedMask=static_cast<std::uint16_t>(rb.occupiedMask&~static_cast<std::uint16_t>(1u<<slot));
+                if(rb.cellCount>0)--rb.cellCount;
+                b.active=false;b.dirty=false;b.terrainCount=0;
+                freeCells_.push_back(cIdx);
+                MarkRegionDirty(rIdx);
+            } else if(!m.parent) {
+                --b.terrainCount;
+                const bool need=b.terrainCount<=0 || m.point.y<=b.minY || m.point.y>=b.maxY || m.radius>=b.maxRadius || m.grid;
+                if(need) {
+                    if(deferBounds) {
+                        if(!b.dirty){b.dirty=true;dirtyCells_.push_back(cIdx);}
+                    } else {
+                        RecomputeCellBounds(b);
+                        MarkRegionDirty(rIdx);
+                    }
+                } else {
+                    --regions_[rIdx].terrainCount;
+                }
+            }
+            ++spatialEpoch_;
+        }
+        if(m.older>=0)slots_[m.older].newer=m.newer;else oldest_=m.newer;
+        if(m.newer>=0)slots_[m.newer].older=m.older;else newest_=m.older;
+        if(m.parentGroup>=0) {
+            const int gIdx=m.parentGroup;
+            auto& g=groups_[gIdx];
+            if(m.parentPrev>=0)slots_[m.parentPrev].parentNext=m.parentNext;else g.head=m.parentNext;
+            if(m.parentNext>=0)slots_[m.parentNext].parentPrev=m.parentPrev;else g.tail=m.parentPrev;
+            m.parentPrev=m.parentNext=m.parentGroup=-1;
+            const int aPos=m.attachedPos;
+            if(aPos>=0 && static_cast<size_t>(aPos)<attached_.size()) {
+                const AttachedRef last=attached_.back();
+                attached_[aPos]=last;
+                slots_[last.id].attachedPos=aPos;
+                attached_.pop_back();
+            }
+            m.attachedPos=-1;
+            --g.count;--attachedCount_;
+            if(g.count<=0) {
+                ReleaseParentGroup(gIdx);
+            } else if(m.radius>=g.maxRadius) {
+                if(deferBounds) {
+                    if(!g.dirtyRadius){g.dirtyRadius=true;dirtyGroups_.push_back(gIdx);}
+                } else {
+                    float maxR=0.f;
+                    for(int cur=g.head;cur>=0;cur=slots_[cur].parentNext)
+                        if(slots_[cur].radius>maxR)maxR=slots_[cur].radius;
+                    g.maxRadius=maxR;
+                }
+            }
+        }
+        m.active=false;free_.push_back(id);--count_;
     }
     static DensityKey DensityAt(const Mark& m){
         const Point p=m.parent?m.localPoint:m.point,n=m.parent?m.localNormal:m.normal;
@@ -456,59 +760,117 @@ class Marks {
     }
 public:
     int Count()const{return count_;}
-    int Attached()const{return static_cast<int>(attached_.size());}
-    bool HasAttachments()const{return !attached_.empty();}
+    int Attached()const{return attachedCount_;}
+    bool HasAttachments()const{return attachedCount_>0;}
     size_t Allocated()const{return slots_.size();}
-    void Clear(){slots_.clear();free_.clear();cells_.clear();attached_.clear();density_.clear();order_.clear();oldest_=newest_=-1;count_=0;}
+    size_t RegionCount()const{return regions_.size();}
+    size_t ParentGroupCount()const{return activeGroups_.size();}
+    std::uint64_t SpatialEpoch()const{return spatialEpoch_;}
+    std::uint64_t BoundsRecomputes()const{return boundsRecomputes_;}
+    std::uint64_t BoundsVisitedMarks()const{return boundsVisitedMarks_;}
+    std::uint64_t RegionRejects()const{return regionRejects_;}
+    std::uint64_t CellRejects()const{return cellRejects_;}
+    std::uint64_t ParentRejects()const{return parentRejects_;}
+    std::uint64_t CoherenceHits()const{return coherenceHits_;}
+    unsigned LastCachedClippedTerrain()const{return cachedClippedTerrain_;}
+    void ResetStats()const{boundsRecomputes_=boundsVisitedMarks_=regionRejects_=cellRejects_=parentRejects_=coherenceHits_=0;}
+    void Clear(){
+        slots_.clear();free_.clear();
+        cellPool_.clear();freeCells_.clear();
+        regions_.clear();regionMap_.clear();
+        dirtyCells_.clear();dirtyRegions_.clear();
+        groups_.clear();freeGroups_.clear();activeGroups_.clear();maskedHead_.clear();dirtyGroups_.clear();
+        attached_.clear();dropScratch_.clear();groupEval_.clear();attachEpoch_=0;
+        density_.clear();order_.clear();
+        cachedCoherenceKey_=0;cachedSpatialEpoch_=0;cachedClippedTerrain_=0;
+        ++spatialEpoch_;
+        oldest_=newest_=-1;count_=0;attachedCount_=0;
+    }
     // A hull's holes go with the hull: once the engine deletes (or re-adds) the
-    // object, its marks would only be walked every frame for nothing (T-787).
+    // object, its marks are dropped directly from its parent group in O(k log k)
+    // while preserving exact legacy attached_ swap-and-pop order (P0-01/P1-A03).
     int DropParent(unsigned parent){
         if(!parent)return 0;
-        std::vector<int> gone;for(int id:attached_)if(slots_[id].parent==parent)gone.push_back(id);
-        for(int id:gone)Remove(id);
-        return static_cast<int>(gone.size());
+        const auto it=maskedHead_.find(parent);
+        if(it==maskedHead_.end())return 0;
+        dropScratch_.clear();
+        for(int gIdx=it->second;gIdx>=0;gIdx=groups_[gIdx].sameMaskNext) {
+            for(int id=groups_[gIdx].head;id>=0;id=slots_[id].parentNext)
+                dropScratch_.push_back(id);
+        }
+        if(dropScratch_.empty())return 0;
+        if(dropScratch_.size()>1) {
+            std::sort(dropScratch_.begin(),dropScratch_.end(),
+                [this](int a,int b){return slots_[a].attachedPos<slots_[b].attachedPos;});
+        }
+        const int dropped=static_cast<int>(dropScratch_.size());
+        for(int id:dropScratch_) RemoveUnlink(id,true);
+        dropScratch_.clear();
+        FlushDirty();
+        return dropped;
+    }
+    // Generation-safe parent drop: removes only marks matching the exact 32-bit handle,
+    // preserving exact legacy attached_ swap-and-pop order for surviving marks.
+    int DropParentHandle(int fullHandle){
+        if(!fullHandle)return 0;
+        const unsigned masked=static_cast<unsigned>(fullHandle)&0xfffffu;
+        const auto it=maskedHead_.find(masked);
+        if(it==maskedHead_.end())return 0;
+        int gIdx=-1;
+        for(int cur=it->second;cur>=0;cur=groups_[cur].sameMaskNext)
+            if(groups_[cur].parentHandle==fullHandle){gIdx=cur;break;}
+        if(gIdx<0)return 0;
+        dropScratch_.clear();
+        for(int id=groups_[gIdx].head;id>=0;id=slots_[id].parentNext)
+            dropScratch_.push_back(id);
+        if(dropScratch_.empty())return 0;
+        if(dropScratch_.size()>1) {
+            std::sort(dropScratch_.begin(),dropScratch_.end(),
+                [this](int a,int b){return slots_[a].attachedPos<slots_[b].attachedPos;});
+        }
+        const int dropped=static_cast<int>(dropScratch_.size());
+        for(int id:dropScratch_) RemoveUnlink(id,true);
+        dropScratch_.clear();
+        FlushDirty();
+        return dropped;
     }
     void Remove(int id){
-        if(id<0 || static_cast<size_t>(id)>=slots_.size() || !slots_[id].active)return;
-        auto& m=slots_[id];const auto cell=At(m.point);
-        if(m.sparse){const auto at=density_.find(DensityAt(m));if(at!=density_.end() && at->second==id)density_.erase(at);}
-        const auto at=cells_.find(cell);
-        if(m.cellPrev>=0)slots_[m.cellPrev].cellNext=m.cellNext;
-        else if(at!=cells_.end())at->second.head=m.cellNext;
-        if(m.cellNext>=0)slots_[m.cellNext].cellPrev=m.cellPrev;
-        if(at!=cells_.end()){
-            auto& b=at->second;
-            if(b.head<0)cells_.erase(at);
-            else if(!m.parent){
-                --b.terrainCount;
-                if(b.terrainCount<=0 || m.point.y<=b.minY || m.point.y>=b.maxY || m.radius>=b.maxRadius || m.grid)
-                    RecomputeCellBounds(b);
-            }
-        }
-        if(m.older>=0)slots_[m.older].newer=m.newer;else oldest_=m.newer;
-        if(m.newer>=0)slots_[m.newer].older=m.older;else newest_=m.older;
-        if(m.attachedIndex>=0){
-            const int last=attached_.back();
-            attached_[m.attachedIndex]=last;
-            slots_[last].attachedIndex=m.attachedIndex;
-            attached_.pop_back();
-            m.attachedIndex=-1;
-        }
-        m.active=false;free_.push_back(id);--count_;
+        RemoveUnlink(id,false);
+        if(!dirtyRegions_.empty())FlushDirty();
     }
-    void Expire(double now,float life){while(oldest_>=0 && now-slots_[oldest_].born>=life)Remove(oldest_);}
+    void Expire(double now,float life){
+        bool any=false;
+        while(oldest_>=0 && now-slots_[oldest_].born>=life){RemoveUnlink(oldest_,true);any=true;}
+        if(any)FlushDirty();
+    }
     bool Push(Mark mark,int capacity){
         if(capacity<1 || capacity>1048576 || !Finite(mark.point) || !Unit(mark.normal) ||
             !std::isfinite(mark.born) || mark.born<0 || !std::isfinite(mark.radius) || mark.radius<=0)return false;
         // Avoid float-to-int overflow in the spatial index on malformed input.
         if(std::fabs(mark.point.x)>1000000 || std::fabs(mark.point.z)>1000000)return false;
-        while(count_>=capacity)Remove(oldest_);
+        if(count_>=capacity) {
+            while(count_>=capacity)RemoveUnlink(oldest_,true);
+            FlushDirty();
+        }
         int id;
         if(free_.empty()){id=static_cast<int>(slots_.size());slots_.push_back({});}else{id=free_.back();free_.pop_back();}
-        const auto cell=At(mark.point);auto& bucket=cells_[cell];
+        const auto cell=At(mark.point);
+        const int cIdx=GetOrCreateCellIdx(cell.first,cell.second);
+        auto& bucket=cellPool_[cIdx];
         mark.cellPrev=-1;mark.cellNext=bucket.head;if(mark.cellNext>=0)slots_[mark.cellNext].cellPrev=id;
         mark.older=newest_;mark.newer=-1;mark.active=true;mark.sparse=false;
-        if(mark.parent){mark.attachedIndex=static_cast<int>(attached_.size());attached_.push_back(id);}else mark.attachedIndex=-1;
+        if(mark.parent) {
+            const int gIdx=FindOrCreateParentGroup(mark.parent,mark.ParentHandle());
+            auto& g=groups_[gIdx];
+            mark.parentPrev=g.tail;mark.parentNext=-1;mark.parentGroup=gIdx;
+            if(g.tail>=0)slots_[g.tail].parentNext=id;else g.head=id;
+            g.tail=id;++g.count;++attachedCount_;
+            if(mark.radius>g.maxRadius)g.maxRadius=mark.radius;
+            mark.attachedPos=static_cast<int>(attached_.size());
+            attached_.push_back({id,gIdx});
+        } else {
+            mark.parentPrev=mark.parentNext=mark.parentGroup=mark.attachedPos=-1;
+        }
         if(newest_>=0)slots_[newest_].newer=id;else oldest_=id;
         newest_=id;slots_[id]=mark;bucket.head=id;
         if(!mark.parent){
@@ -517,7 +879,14 @@ public:
             if(mark.point.y>bucket.maxY)bucket.maxY=mark.point.y;
             if(mark.radius>bucket.maxRadius)bucket.maxRadius=mark.radius;
             if(mark.grid)bucket.hasGrid=true;
+            auto& rb=regions_[bucket.regionIdx];
+            ++rb.terrainCount;
+            if(mark.point.y<rb.minY)rb.minY=mark.point.y;
+            if(mark.point.y>rb.maxY)rb.maxY=mark.point.y;
+            if(mark.radius>rb.maxRadius)rb.maxRadius=mark.radius;
+            if(mark.grid)rb.hasGrid=true;
         }
+        ++spatialEpoch_;
         ++count_;return true;
     }
     // Keep a battle scar rather than thousands of indistinguishable overlays.
@@ -546,9 +915,10 @@ public:
            std::fabs(mark.point.x)>1e6f || std::fabs(mark.point.z)>1e6f)return false;
         const auto baseCell=At(mark.point);
         for(int dx=-1;dx<=1;++dx)for(int dz=-1;dz<=1;++dz){
-            const auto cellIt=cells_.find({baseCell.first+dx,baseCell.second+dz});
-            if(cellIt==cells_.end())continue;
-            for(int id=cellIt->second.head;id>=0;id=slots_[id].cellNext){
+            const int cIdx=FindCellIdx(baseCell.first+dx,baseCell.second+dz);
+            if(cIdx<0)continue;
+            auto& bucket=cellPool_[cIdx];
+            for(int id=bucket.head;id>=0;id=slots_[id].cellNext){
                 const auto& old=slots_[id];
                 if(old.decal!=kHIT_BLOOD_MARK || old.parent!=mark.parent)continue;
                 const Point d=Add(mark.point,Scale(old.point,-1));
@@ -563,7 +933,15 @@ public:
                     }
                     if(mark.radius>merged.radius){
                         merged.radius=mark.radius;
-                        if(!merged.parent && merged.radius>cellIt->second.maxRadius)cellIt->second.maxRadius=merged.radius;
+                        if(!merged.parent) {
+                            if(merged.radius>bucket.maxRadius)bucket.maxRadius=merged.radius;
+                            auto& rb=regions_[bucket.regionIdx];
+                            if(merged.radius>rb.maxRadius)rb.maxRadius=merged.radius;
+                            ++spatialEpoch_;
+                        } else if(merged.parentGroup>=0) {
+                            auto& g=groups_[merged.parentGroup];
+                            if(merged.radius>g.maxRadius)g.maxRadius=merged.radius;
+                        }
                     }
                     return true;
                 }
@@ -571,35 +949,111 @@ public:
         }
         return PushSparse(mark,capacity);
     }
-    // Hull marks first: moving hulls may have left their birth cell, and the
-    // host resolves their current pose/visibility/range once per parent and
-    // frame. Then the occupied cells within range, nearest first, so a drawing
-    // budget that stops the walk leaves the farthest marks undrawn, never the
-    // ones in front of the player (the map order cut them anywhere, T-787).
-    template<class Visit,class CellAccept> void Nearby(Point camera,float range,Visit visit,CellAccept acceptCell)const {
-        for(int id:attached_)if(!visit(id,slots_[id]))return;
-        if(!Finite(camera) || !std::isfinite(range) || range<=0)return;
+    // Hull marks first in exact legacy attached_ visitation order (preserving
+    // swap-and-pop removal order and early-exit budget semantics) with lazy
+    // per-parent conservative rejection cached once per parent group; then
+    // occupied ground regions (128 m) -> cells (32 m) within range, nearest
+    // first with exact (distance, cell.head) tie-breaks.
+    template<class Visit,class CellAccept,class ParentAccept>
+    void Nearby(Point camera,float range,Visit visit,CellAccept acceptCell,ParentAccept acceptParent,std::uint64_t coherenceKey=0,bool* rejectParentFlag=nullptr)const {
+        if(!attached_.empty()) {
+            if constexpr (std::is_same<typename std::decay<ParentAccept>::type,AcceptAllParents>::value) {
+                for(const auto& ref:attached_)
+                    if(!visit(ref.id,slots_[ref.id]))return;
+            } else {
+                if(groupEval_.size()<groups_.size())groupEval_.resize(groups_.size());
+                if(++attachEpoch_==0) {
+                    attachEpoch_=1;
+                    for(auto& e:groupEval_)e.epoch=0;
+                }
+                const std::uint32_t epoch=attachEpoch_;
+                auto* eval=groupEval_.data();
+                for(const auto& ref:attached_) {
+                    auto& ge=eval[ref.group];
+                    if(ge.epoch!=epoch) {
+                        ge.epoch=epoch;
+                        const auto& g=groups_[ref.group];
+                        ge.accepted=acceptParent(g.parent,g.parentHandle,g.count,g.maxRadius)?1u:0u;
+                    }
+                    if(!ge.accepted) {
+                        ++parentRejects_;
+                        continue;
+                    }
+                    if(!visit(ref.id,slots_[ref.id]))return;
+                    if(rejectParentFlag && *rejectParentFlag) {
+                        ge.accepted=0u;
+                        *rejectParentFlag=false;
+                    }
+                }
+            }
+        }
+        if(!Finite(camera) || !std::isfinite(range) || range<=0 || regions_.empty())return;
         const float square=range*range;
-        order_.clear();
-        const auto consider=[&](const std::pair<const Cell,CellBucket>& cell){
-            const auto& b=cell.second;
-            if(b.terrainCount<=0)return;
-            const float x=static_cast<float>(cell.first.first*32),z=static_cast<float>(cell.first.second*32);
-            const float dx=(std::max)({x-camera.x,0.f,camera.x-(x+32)}),dz=(std::max)({z-camera.z,0.f,camera.z-(z+32)});
-            const float d=dx*dx+dz*dz;
-            if(d<=square && acceptCell(x,b.minY,z,x+32.f,b.maxY,z+32.f,b.maxRadius,b.hasGrid,b.terrainCount))
-                order_.emplace_back(d,b.head);
-        };
-        // Only the columns within range are looked up when that is fewer
-        // than all occupied cells (stored marks are within +-1e6 m).
-        const double columns=2*std::ceil(static_cast<double>(range)/32)+2;
-        if(std::fabs(camera.x)<=2e6f && std::fabs(camera.z)<=2e6f && range<=2e6f && columns<static_cast<double>(cells_.size())) {
-            const int x0=static_cast<int>(std::floor((camera.x-range)/32)),x1=static_cast<int>(std::floor((camera.x+range)/32));
-            const int z0=static_cast<int>(std::floor((camera.z-range)/32)),z1=static_cast<int>(std::floor((camera.z+range)/32));
-            for(int x=x0;x<=x1;++x)
-                for(auto at=cells_.lower_bound({x,z0});at!=cells_.end() && at->first.first==x && at->first.second<=z1;++at)consider(*at);
-        } else for(const auto& cell:cells_)consider(cell);
-        std::sort(order_.begin(),order_.end());
+        const bool coherent=(coherenceKey!=0 && coherenceKey==cachedCoherenceKey_ && spatialEpoch_==cachedSpatialEpoch_);
+        if(coherent) {
+            ++coherenceHits_;
+        } else {
+            order_.clear();
+            unsigned rejectedTerrain=0;
+            const auto considerRegion=[&](const RegionBucket& rb){
+                if(rb.terrainCount<=0)return;
+                const float rx0=static_cast<float>(rb.rx*kRegionSize),rz0=static_cast<float>(rb.rz*kRegionSize);
+                const float rdx=(std::max)({rx0-camera.x,0.f,camera.x-(rx0+kRegionSize)});
+                const float rdz=(std::max)({rz0-camera.z,0.f,camera.z-(rz0+kRegionSize)});
+                if(rdx*rdx+rdz*rdz>square)return;
+                if(rb.cellCount>1 && !acceptCell(rx0,rb.minY,rz0,rx0+kRegionSize,rb.maxY,rz0+kRegionSize,rb.maxRadius,rb.hasGrid,rb.terrainCount)) {
+                    regionRejects_+=static_cast<std::uint64_t>(rb.terrainCount);
+                    rejectedTerrain+=static_cast<unsigned>(rb.terrainCount);
+                    return;
+                }
+                std::uint16_t mask=rb.occupiedMask;
+                while(mask) {
+                    const std::uint16_t bit=static_cast<std::uint16_t>(mask&static_cast<std::uint16_t>(-static_cast<int>(mask)));
+                    int slot=0;for(std::uint16_t t=bit;t>1;t>>=1)++slot;
+                    mask=static_cast<std::uint16_t>(mask^bit);
+                    const int cIdx=rb.cellIdx[slot];
+                    if(cIdx<0)continue;
+                    const auto& b=cellPool_[cIdx];
+                    if(b.terrainCount<=0)continue;
+                    const float x=static_cast<float>(b.cx*kCellSize),z=static_cast<float>(b.cz*kCellSize);
+                    const float dx=(std::max)({x-camera.x,0.f,camera.x-(x+kCellSize)}),dz=(std::max)({z-camera.z,0.f,camera.z-(z+kCellSize)});
+                    const float d=dx*dx+dz*dz;
+                    if(d<=square) {
+                        if(acceptCell(x,b.minY,z,x+kCellSize,b.maxY,z+kCellSize,b.maxRadius,b.hasGrid,b.terrainCount))
+                            order_.emplace_back(d,b.head);
+                        else {
+                            cellRejects_+=static_cast<std::uint64_t>(b.terrainCount);
+                            rejectedTerrain+=static_cast<unsigned>(b.terrainCount);
+                        }
+                    }
+                }
+            };
+            if(std::fabs(camera.x)<=2e6f && std::fabs(camera.z)<=2e6f && range<=2e6f) {
+                const int rx0=FloorDiv4(static_cast<int>(std::floor((camera.x-range)/kCellSize)));
+                const int rx1=FloorDiv4(static_cast<int>(std::floor((camera.x+range)/kCellSize)));
+                const int rz0=FloorDiv4(static_cast<int>(std::floor((camera.z-range)/kCellSize)));
+                const int rz1=FloorDiv4(static_cast<int>(std::floor((camera.z+range)/kCellSize)));
+                const double boxRegions=static_cast<double>(rx1-rx0+1)*static_cast<double>(rz1-rz0+1);
+                if(boxRegions>0 && boxRegions*2.0<static_cast<double>(regions_.size())) {
+                    for(int rx=rx0;rx<=rx1;++rx)for(int rz=rz0;rz<=rz1;++rz) {
+                        const auto it=regionMap_.find(PackRegion(rx,rz));
+                        if(it!=regionMap_.end())considerRegion(regions_[it->second]);
+                    }
+                } else {
+                    for(const auto& rb:regions_)considerRegion(rb);
+                }
+            } else {
+                for(const auto& rb:regions_)considerRegion(rb);
+            }
+            if(order_.size()>1)std::sort(order_.begin(),order_.end());
+            if(coherenceKey!=0) {
+                cachedCoherenceKey_=coherenceKey;
+                cachedSpatialEpoch_=spatialEpoch_;
+                cachedClippedTerrain_=rejectedTerrain;
+            } else {
+                cachedCoherenceKey_=0;
+            }
+        }
         for(const auto& cell:order_)
             for(int id=cell.second;id>=0;id=slots_[id].cellNext){
                 const auto& m=slots_[id];
@@ -607,8 +1061,11 @@ public:
                 if(!m.parent && px*px+pz*pz<=square)if(!visit(id,m))return;
             }
     }
+    template<class Visit,class CellAccept> void Nearby(Point camera,float range,Visit visit,CellAccept acceptCell)const {
+        Nearby(camera,range,visit,acceptCell,AcceptAllParents{},0);
+    }
     template<class Visit> void Nearby(Point camera,float range,Visit visit)const {
-        Nearby(camera,range,visit,[](float,float,float,float,float,float,float,bool,int){return true;});
+        Nearby(camera,range,visit,[](float,float,float,float,float,float,float,bool,int){return true;},AcceptAllParents{},0);
     }
 };
 struct Number {Point point{};double born=0;long amount=0;bool healing=false;unsigned seed=0;int victim=0;bool stacked=false;};
@@ -871,7 +1328,7 @@ public:
         victimNotes_.erase(victim);
     }
 };
-struct State {Settings settings;Marks marks;Numbers numbers;AlliedBloodTracker alliedBlood;std::vector<std::string> impactNames;std::map<std::string,Blast> blasts;};
+struct State {Settings settings;std::uint64_t settingsRevision=1;Marks marks;Numbers numbers;AlliedBloodTracker alliedBlood;std::vector<std::string> impactNames;std::map<std::string,Blast> blasts;};
 inline bool HasDrawWork(const State& s){return (s.settings.holes && s.marks.Count()) || (s.settings.numbers && !s.numbers.Visible().empty());}
 inline State state;
 inline std::mutex stateMutex;
@@ -905,7 +1362,7 @@ inline bool(*skinMarkPoint)(const Mark& mark,int handle,Point& point)=nullptr;
 // with the decal atlas.
 inline unsigned scorchMarks=0,stompMarks=0,bloodMarks=0,decalShown=0,decalFrames=0;
 inline void SetValues(const std::map<std::string,float>& values){
-    std::lock_guard<std::mutex> lock(stateMutex);state.settings=FromValues(values);
+    std::lock_guard<std::mutex> lock(stateMutex);state.settings=FromValues(values);++state.settingsRevision;
     if(!state.settings.numbers)state.numbers.Clear();
     if(!state.settings.holes || !state.settings.bloodDrops)state.alliedBlood.Clear();
 }

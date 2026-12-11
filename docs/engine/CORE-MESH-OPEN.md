@@ -13,7 +13,7 @@ Both bodies are decoded in full and hashed. The header body is read down to its 
 cache body is read down to its rebuild gates. The readers they call stay uncontracted, and the page
 says so rather than describing code it did not measure.
 
-Core module after this page: `304/321` bound procedures cited, 17 still uncited.
+Core module after this page: `305/321` bound procedures cited, 16 still uncited.
 
 ## Contracts
 
@@ -59,15 +59,15 @@ Direct call edges:
 | `0x2ea92a` | `0x65126` | FUN_00e45126 | [T-335-0x65126-FUN_00e45126.md](T-335-0x65126-FUN_00e45126.md) |
 | `0x2ea95c` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
 | `0x2ea971` | `0x7458d` | memset | — |
-| `0x2ea983` | `0x651f3` | FUN_00e451f3 | — |
+| `0x2ea983` | `0x651f3` | FUN_00e451f3 | [T-476-0x651f3-FUN_00e451f3.md](T-476-0x651f3-FUN_00e451f3.md) |
 | `0x2ea98f` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2ea9a5` | `0x7458d` | memset | — |
 | `0x2ea9b3` | `0x51a81` | FUN_00e31a81 | [T-167-0x51a81-FUN_00e31a81.md](T-167-0x51a81-FUN_00e31a81.md) |
 | `0x2ea9d9` | `0x16406` | FUN_00df6406 | [T-165-0x16406-FUN_00df6406.md](T-165-0x16406-FUN_00df6406.md) |
 | `0x2ea9f2` | `0x512d0` | FUN_00e312d0 | [T-336-0x512d0-FUN_00e312d0.md](T-336-0x512d0-FUN_00e312d0.md) |
 | `0x2ea9fd` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
-| `0x2eaa2a` | `0x31e50` | FUN_00e11e50 | — |
-| `0x2eaa39` | `0x31e50` | FUN_00e11e50 | — |
+| `0x2eaa2a` | `0x31e50` | FUN_00e11e50 | [T-494-0x31e50-FUN_00e11e50.md](T-494-0x31e50-FUN_00e11e50.md) |
+| `0x2eaa39` | `0x31e50` | FUN_00e11e50 | [T-494-0x31e50-FUN_00e11e50.md](T-494-0x31e50-FUN_00e11e50.md) |
 | `0x2eaad8` | `0x72ea4` | free | — |
 | `0x2eaafb` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
 | `0x2eab0d` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
@@ -142,8 +142,8 @@ Direct call edges:
 | `0x2eae39` | `0x65126` | FUN_00e45126 | [T-335-0x65126-FUN_00e45126.md](T-335-0x65126-FUN_00e45126.md) |
 | `0x2eae46` | `0x65126` | FUN_00e45126 | [T-335-0x65126-FUN_00e45126.md](T-335-0x65126-FUN_00e45126.md) |
 | `0x2eaee8` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x2eaf04` | `0x651f3` | FUN_00e451f3 | — |
-| `0x2eaf15` | `0x651f3` | FUN_00e451f3 | — |
+| `0x2eaf04` | `0x651f3` | FUN_00e451f3 | [T-476-0x651f3-FUN_00e451f3.md](T-476-0x651f3-FUN_00e451f3.md) |
+| `0x2eaf15` | `0x651f3` | FUN_00e451f3 | [T-476-0x651f3-FUN_00e451f3.md](T-476-0x651f3-FUN_00e451f3.md) |
 | `0x2eaf30` | `0x2fc510` | FUN_010dc510 | [CORE-MESH-LOAD.md](CORE-MESH-LOAD.md) |
 | `0x2eaf7d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2eb005` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |

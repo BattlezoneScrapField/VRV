@@ -74,6 +74,8 @@ try {
     $null   = New-FakeSet $pDir 'v1'
     $null   = New-FakeSet $wDir 'v1'
     Write-Manifest $bDir $hashes $buildId
+    Write-Manifest $pDir $hashes $buildId
+    Write-Manifest $wDir $hashes $buildId
     $goodLog = Join-Path $base 'good.log'
     [IO.File]::WriteAllText($goodLog, "VRV provenance: version=0.4.9b build=$buildId rev=test1234 cfg=native arch=x86 module=$wDir\instant.dll sha256=$($hashes['instant.dll']) status=LOADED_BUILD_MATCH loaded=MATCH manifest=COMPLETE_6 deploy=COMPLETE_MATCH`r`n")
 
@@ -168,7 +170,19 @@ try {
         $fs.Dispose()
     }
 
-    Write-Host "PASS Verify-VrvDeploy PowerShell regression ($psChecks checks across 12 scenarios)"
+    # Case 13: Deployed target missing or stale vrv-build-manifest.json -> exit 4
+    $pNoMan = Join-Path $base 'pkg_no_manifest'
+    $null = New-FakeSet $pNoMan 'v1'
+    $r = Invoke-Verify @('-BuildDir', $bDir, '-PackageDir', $pNoMan, '-WorkshopDir', $wDir)
+    Assert-Case ($r.ExitCode -eq 4 -and $r.Output -match 'DEPLOY_MANIFEST_MISSING \[dist-package\]') '13a_deploy_missing_manifest' "exit=$($r.ExitCode) out=$($r.Output)"
+
+    $pStaleMan = Join-Path $base 'pkg_stale_manifest'
+    $null = New-FakeSet $pStaleMan 'v1'
+    Write-Manifest $pStaleMan $hashes '0.4.9b+native.old00000.20261205T000000Z'
+    $r = Invoke-Verify @('-BuildDir', $bDir, '-PackageDir', $pStaleMan, '-WorkshopDir', $wDir)
+    Assert-Case ($r.ExitCode -eq 4 -and $r.Output -match 'DEPLOY_MANIFEST_MISMATCH \[dist-package\]') '13b_deploy_stale_manifest' "exit=$($r.ExitCode) out=$($r.Output)"
+
+    Write-Host "PASS Verify-VrvDeploy PowerShell regression ($psChecks checks across 13 scenarios)"
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

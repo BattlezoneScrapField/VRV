@@ -12,7 +12,7 @@ a link-mesh resolver, a weight diagnostic gated by a global count, and the build
 calling the link resolver and the weight check.
 Each body's own failure literal is quoted; the record layout behind the fields stays open.
 
-Core module after this page: `304/321` bound procedures cited, 17 still uncited.
+Core module after this page: `305/321` bound procedures cited, 16 still uncited.
 
 ## Contracts
 

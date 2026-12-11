@@ -78,6 +78,91 @@ inline std::uint16_t* Indices(int count,int* base,int* handle) {
     }
     return result;
 }
+struct SubmitStats {
+    std::uint64_t drawCalls = 0;
+    std::uint64_t quadsSubmitted = 0;
+    std::uint64_t verticesSubmitted = 0;
+    std::uint64_t bytesCopied = 0;
+    std::uint64_t roomFailures = 0;
+    std::uint64_t vbAllocFailures = 0;
+    std::uint64_t ibAllocFailures = 0;
+    std::uint64_t itemAllocFailures = 0;
+    std::uint64_t largeSubmitFailures = 0;
+    std::uint64_t fallbackChunks = 0;
+    void Reset() { *this = {}; }
+};
+inline SubmitStats submitStats{};
+
+// P1-A05: Precomputed quad index pattern (up to 512 quads = 2048 vertices, 3072 indices).
+// Eliminates per-batch index generation loops and intermediate index arrays.
+inline const std::uint16_t* PrecomputedQuadIndices() {
+    static const std::array<std::uint16_t, 3072> kIndices = []() {
+        std::array<std::uint16_t, 3072> idx{};
+        for (int q = 0; q < 512; ++q) {
+            const std::uint16_t base = static_cast<std::uint16_t>(q * 4);
+            const int dst = q * 6;
+            idx[dst + 0] = base;
+            idx[dst + 1] = static_cast<std::uint16_t>(base + 1);
+            idx[dst + 2] = static_cast<std::uint16_t>(base + 2);
+            idx[dst + 3] = base;
+            idx[dst + 4] = static_cast<std::uint16_t>(base + 2);
+            idx[dst + 5] = static_cast<std::uint16_t>(base + 3);
+        }
+        return idx;
+    }();
+    return kIndices.data();
+}
+
+// P1-A05: Direct bounded quad buffer submission from caller-owned vertex slices
+// straight into native locked VB/IB via memcpy, eliminating intermediate Mesh copies
+// and per-batch index generation.
+inline bool SubmitQuads(const Vertex* srcVertices, int vertexCount, int texture, unsigned flags, SubmitStats* stats = &submitStats) {
+    if (!srcVertices || vertexCount < 4 || vertexCount > 2048 || (vertexCount & 3) != 0) return false;
+    const int indexCount = (vertexCount / 4) * 6;
+    if (!reinterpret_cast<bool(__fastcall*)(int,int)>(backend.room)(vertexCount, indexCount)) {
+        if (stats) ++stats->roomFailures;
+        return false;
+    }
+    int firstVertex = 0, vertexBuffer = 0, firstIndex = 0, indexBuffer = 0;
+    auto* vertices = Vertices(vertexCount, &firstVertex, &vertexBuffer);
+    if (!vertices || !vertexBuffer) {
+        if (stats) ++stats->vbAllocFailures;
+        return false;
+    }
+    const size_t vbBytes = static_cast<size_t>(vertexCount) * sizeof(Vertex);
+    std::memcpy(vertices, srcVertices, vbBytes);
+    reinterpret_cast<void(__fastcall*)(int)>(backend.unlockVertices)(vertexBuffer);
+    auto* indices = Indices(indexCount, &firstIndex, &indexBuffer);
+    if (!indices || !indexBuffer) {
+        if (stats) ++stats->ibAllocFailures;
+        return false;
+    }
+    const size_t ibBytes = static_cast<size_t>(indexCount) * sizeof(std::uint16_t);
+    std::memcpy(indices, PrecomputedQuadIndices(), ibBytes);
+    reinterpret_cast<void(__fastcall*)(int)>(backend.unlockIndices)(indexBuffer);
+    void* item = reinterpret_cast<void*(__stdcall*)(unsigned)>(backend.allocate)(0x140);
+    if (!item) {
+        if (stats) ++stats->itemAllocFailures;
+        return false;
+    }
+    item = reinterpret_cast<void*(__thiscall*)(void*)>(backend.construct)(item);
+    if (!item) {
+        if (stats) ++stats->itemAllocFailures;
+        return false;
+    }
+    reinterpret_cast<void(__thiscall*)(void*,int,int,unsigned,int)>(backend.material)(item, texture, 0, flags | 0xc29c, 1);
+    reinterpret_cast<void(__thiscall*)(void*,int,int,int,int,int,int,int)>(backend.draw)
+        (item, vertexBuffer, indexBuffer, firstVertex, vertexCount, vertexCount, firstIndex, indexCount / 3);
+    reinterpret_cast<void(__thiscall*)(void*)>(backend.finish)(item);
+    if (stats) {
+        ++stats->drawCalls;
+        stats->quadsSubmitted += static_cast<std::uint64_t>(vertexCount / 4);
+        stats->verticesSubmitted += static_cast<std::uint64_t>(vertexCount);
+        stats->bytesCopied += static_cast<std::uint64_t>(vbBytes + ibBytes);
+    }
+    return true;
+}
+
 template<size_t V,size_t I> inline bool Submit(const MeshStorage<V,I>& mesh,int texture,unsigned flags) {
     if(!reinterpret_cast<bool(__fastcall*)(int,int)>(backend.room)(mesh.vertexCount,mesh.indexCount)) return false;
     int firstVertex=0,vertexBuffer=0,firstIndex=0,indexBuffer=0;

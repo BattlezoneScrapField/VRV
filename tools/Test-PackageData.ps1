@@ -108,6 +108,24 @@ try {
 	$preview = Join-Path $work 'preview.dds'
 	Write-Fixture $preview 'DDS fixture preview'
 	$version = (Get-Content -LiteralPath (Join-Path $work 'VERSION') -Raw).Trim()
+	# Native packaging ships the build provenance manifest produced by
+	# build.cmd; the disposable fixture carries a matching one instead of a
+	# real build. Its hashes describe the fixture DLLs above.
+	$fixtureModules = [ordered]@{}
+	foreach ($dll in @('Strategy02', 'Instant', 'deathmatch01', 'mpinstant', 'StratCTF', 'VrvPrepare')) {
+		$fixtureModules[$dll.ToLower() + '.dll'] = (Get-FileHash -LiteralPath (Join-Path $work "build/native/$dll.dll") -Algorithm SHA256).Hash.ToLower()
+	}
+	$fixtureManifest = [ordered]@{
+		schema = 1
+		version = $version
+		buildId = "$version+native.fixture.20261207T000000Z"
+		gitRev = 'fixture'
+		config = 'native'
+		arch = 'x86'
+		timestamp = '2026-12-07T00:00:00Z'
+		modules = $fixtureModules
+	}
+	Write-Fixture (Join-Path $work 'build/native/vrv-build-manifest.json') ($fixtureManifest | ConvertTo-Json -Depth 4)
 	$cases = if ($Builder -eq 'all') { @('release', 'native') } else { @($Builder) }
 	foreach ($case in $cases) {
 		if ($case -eq 'release') {

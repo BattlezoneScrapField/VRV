@@ -20,6 +20,25 @@ struct Geometry {
         for(int n=0;n<4;++n){points.push_back(corners[n]);alphas.push_back(color[3]);uvs.push_back({uv[n][0],uv[n][1]});colors.push_back({color[0],color[1],color[2],color[3]});}
     }
 };
+struct BulkSink : Geometry {
+    unsigned bulkCalls=0;
+    float u=.5f,v=.25f;
+    template<class QuadT>
+    void AppendCachedQuads(const QuadT& firstQuad,const QuadT* extraQuads,unsigned count,bool textured,const float* color) {
+        ++bulkCalls;
+        const auto pushOne=[&](const QuadT& q){
+            for(int n=0;n<4;++n){
+                points.push_back(q.corners[n]);
+                alphas.push_back(color[3]);
+                uvs.push_back(textured?std::array<float,2>{q.uv[n][0],q.uv[n][1]}:std::array<float,2>{u,v});
+                colors.push_back({color[0],color[1],color[2],color[3]});
+            }
+        };
+        if(count==0)return;
+        pushOne(firstQuad);
+        if(count>1 && extraQuads)for(unsigned i=1;i<count;++i)pushOne(extraQuads[i-1]);
+    }
+};
 int main(){
     {
         StaticDecalCache cache(2);cache.BeginFrame();
@@ -750,6 +769,62 @@ int main(){
         Check(tracker.TryAcceptOrQueue(m,31,10,50,true,14.0,true,false)==AlliedBloodTracker::Defer,"harmless allied hit before remove");
         tracker.ResolveVictim(31,50,false,true,14.0,emit);
         Check(emitted.empty(),"removing an undamaged ally after a harmless allied hit invents no blood");
+    }
+    // P1-A05 & P1-A06: Bulk cached-geometry emission parity and settings-revision invariant table parity
+    {
+        StaticDecalCache bulkCache(8);bulkCache.BeginFrame();
+        Mark gm;gm.point={12,4,24};gm.normal={0,1,0};gm.radius=2.0f;gm.seed=91u;gm.decal=kSCORCH_MARK;gm.grid=true;
+        for(int i=0;i<25;++i)gm.lift[i]=static_cast<signed char>((i%5)-2);
+        const float col[4]={.1f,.2f,.3f,.75f};
+        Geometry refGeom;BulkSink bulkGeom;
+        Decal(refGeom,gm.point,gm.normal,gm.radius,col,gm.seed,gm.decal,gm.lift);
+        bulkCache.Emit(7,gm,col,bulkGeom);
+        Check(bulkGeom.bulkCalls==1 && refGeom.points.size()==bulkGeom.points.size() && refGeom.points.size()==64 &&
+            !std::memcmp(refGeom.points.data(),bulkGeom.points.data(),64*sizeof(Point)) &&
+            !std::memcmp(refGeom.uvs.data(),bulkGeom.uvs.data(),64*sizeof(refGeom.uvs[0])) &&
+            !std::memcmp(refGeom.colors.data(),bulkGeom.colors.data(),64*sizeof(refGeom.colors[0])),
+            "P1-A05 bulk cached-geometry emission matches direct Decal byte for byte");
+
+        // P1-A06: ResolvedDrawSettings exact parity across profiles, fades, ranges, and all blood color modes
+        const Settings s1=FromValues({{"holes.metalblend",2.f},{"holes.bloodteam",2.f},{"holes.bloodbright",135.f},
+            {"holes.bloodr",210.f},{"holes.bloodg",40.f},{"holes.bloodb",30.f},{"holes.pilotteam",1.f},
+            {"holes.pilotbright",85.f},{"holes.bloodref",250.f},{"holes.bloodminalpha",12.f}});
+        ResolvedDrawSettings resolved;
+        resolved.Sync(s1,1,true,true);
+        for(int p=0;p<vrv::decals::Profiles;++p) {
+            const auto& raw=ProfileOf(s1,static_cast<unsigned char>(p));
+            const auto& pre=resolved.profiles[p];
+            Check(raw.on==pre.on && pre.metalMode==MetalMode(ProfileBlend(raw,s1.metalBlend)),"P1-A06 profile on/blend parity");
+            for(double age:{-1.0,0.0,10.0,300.0,599.5,600.0,700.0}) {
+                Check(Fade(age,raw.life,raw.fade)==FadeFast(age,pre.life,pre.clampedFade,pre.holdEnd),"P1-A06 FadeFast bit-identical");
+            }
+            for(float distSq:{0.f,100.f,200000.f,300000.f,359999.f,360000.f}) {
+                Check(VisibilityFade(distSq,1500.f,800.f,raw.range)==
+                      VisibilityFadeFast(distSq,1500.f,800.f,pre.range,pre.rangeSq,pre.fastCut,pre.fastCutSq,pre.quarterRange),
+                      "P1-A06 VisibilityFadeFast bit-identical");
+            }
+        }
+        for(float dmg:{-1.f,0.f,25.f,125.f,250.f,900.f}) {
+            Check(Near(HitBloodOpacityFactor(dmg,s1),resolved.HitBloodOpacity(dmg)),"P1-A06 HitBloodOpacity parity");
+        }
+        const unsigned char races[]={'i','f','e','c','I','F',0,'z'};
+        const unsigned char customTeam[3]={40,180,250};
+        const unsigned char zeroTeam[3]={0,0,0};
+        for(int mode=0;mode<=2;++mode) {
+            Settings sm=s1;sm.bloodColorMode=mode;sm.pilotColorMode=mode;
+            resolved.Sync(sm,static_cast<std::uint64_t>(10+mode),true,true);
+            for(unsigned char race:races) {
+                for(int team:{0,1,7,15}) {
+                    for(const unsigned char* rgb:{customTeam,zeroTeam}) {
+                        float refC[4],optC[4];
+                        DecalColour(kHIT_BLOOD_MARK,.65f,refC,sm.bloodColorMode,team,rgb,sm.bloodBrightness,sm.bloodColor,race);
+                        ResolvedDrawSettings::ResolveBloodColour(resolved.hitBlood,.65f,static_cast<unsigned char>(team),rgb,race,optC);
+                        Check(Near(refC[0],optC[0]) && Near(refC[1],optC[1]) && Near(refC[2],optC[2]) && Near(refC[3],optC[3]),
+                              "P1-A06 ResolveBloodColour matches DecalColour across all modes/races/teams");
+                    }
+                }
+            }
+        }
     }
     std::printf("PASS: %d combat visual storage, measured-HP and independent-motion checks\n",checks);
 }

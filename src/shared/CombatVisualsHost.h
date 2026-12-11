@@ -17,6 +17,7 @@
 #include "MapUtils.h"
 #include "MortarLadder.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -48,14 +49,84 @@ inline int holderTurn=0;
 inline std::mutex shapeMutex;
 inline std::map<std::string,std::shared_ptr<const meshsurface::Shape>> shapes;
 inline std::set<std::string> wantedShapes;
-// Craft (not pilots) and their ODFs, listed twice a second; buildings too, for
-// their drawn ground pads (T-831), and pilots for hit-blood projection (T-946).
+// Craft (not pilots) and their ODFs, maintained incrementally on AddObject /
+// DeleteObject with bounded periodic reconciliation for morph/ODF/load (P1-A07).
 inline std::vector<std::pair<Handle,std::string>> bodies,grounds;
 inline std::vector<std::pair<Handle,std::shared_ptr<const meshsurface::Shape>>> padGrounds;
 inline std::unordered_map<Handle,std::shared_ptr<const meshsurface::Shape>> holderShapes;
 inline bool padGroundsDirty=true;
 inline std::vector<Handle> pilots;
+enum class BodyRole:unsigned char {None=0,Craft=1,Building=2,Pilot=3};
+struct BodyMembership {BodyRole role=BodyRole::None;size_t index=0;};
+inline std::unordered_map<Handle,BodyMembership> bodyMembership;
+inline bool bodiesNeedFullSync=true;
 inline int bodiesTurn=0;
+
+// P1-A01 & P1-A08 / Audit IX P1-04: Deep low-overhead Combat Visuals profiling
+// & strict lock-owned telemetry.
+// Lock hierarchy (strict total order, never reversed):
+//   drawSubmitMutex -> stateMutex -> shapeMutex
+// - drawSubmitMutex serializes Draw() (including post-stateMutex native D3D11
+//   submission and draw-counter updates) against End() / Begin() / Remove(),
+//   while allowing simulation producers (Impact / Forget / Turn / Damage) to
+//   acquire stateMutex without waiting on native VB/IB submission.
+// - shapeTelemetry is owned exclusively by shapeMutex.
+// - drawTelemetry's draw fields are owned by drawSubmitMutex (accumulated into
+//   stack-local counters during Nearby and committed once per frame); producer
+//   wait and medic fields are owned by stateMutex.
+inline std::mutex drawSubmitMutex;
+inline std::atomic<bool> telemetryEnabled{true};
+
+struct ShapeTelemetry {
+    std::uint64_t readShapesNativeUs=0,readShapesParseUs=0;
+    std::uint64_t listBodiesFullScans=0,listBodiesIncAdds=0,listBodiesIncRemovals=0,listBodiesReconciles=0;
+    void Reset(){*this={};}
+};
+inline ShapeTelemetry shapeTelemetry{};
+
+struct DrawTelemetry {
+    std::uint64_t mutexAcquires=0,mutexContended=0;
+    std::uint64_t mutexWaitUs=0,mutexHoldUs=0;
+    std::uint64_t textureBindUs=0,attachedTraverseUs=0,groundTraverseUs=0;
+    std::uint64_t skinPoseUs=0,geomEmitUs=0,nativeSubmitUs=0;
+    std::uint64_t attachedMarksVisited=0,groundMarksVisited=0;
+    std::uint64_t parentLookups=0,parentVisible=0,parentRejected=0,parentMarksSkipped=0;
+    std::uint64_t profileRejected=0,fadeRejected=0,rangeRejected=0,frustumRejected=0;
+    std::uint64_t skinPosesRead=0,skinPointsEval=0;
+    std::uint64_t medicScans=0,medicSpatialReuses=0;
+    std::uint64_t coherenceHits=0;
+    unsigned long drawThreadId=0;
+    unsigned long producerThreadId=0;
+    std::uint64_t producerWaitUs=0,producerContended=0;
+    void Reset(){*this={};}
+};
+inline DrawTelemetry drawTelemetry{};
+
+struct DrawFrameCounts {
+    std::uint64_t attachedMarksVisited=0,groundMarksVisited=0;
+    std::uint64_t parentLookups=0,parentVisible=0,parentRejected=0,parentMarksSkipped=0;
+    std::uint64_t profileRejected=0,fadeRejected=0,rangeRejected=0,frustumRejected=0;
+    std::uint64_t skinPosesRead=0,skinPointsEval=0;
+    std::uint64_t skinPoseUs=0,geomEmitUs=0;
+};
+
+inline bool TelemetryEnabled() noexcept {
+    return telemetryEnabled.load(std::memory_order_relaxed);
+}
+inline void SetTelemetryEnabled(bool enabled) noexcept {
+    telemetryEnabled.store(enabled, std::memory_order_relaxed);
+}
+
+inline std::uint64_t NowUs() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+inline void NoteProducerLockWait(std::uint64_t waitUs) {
+    // Caller holds stateMutex.
+    drawTelemetry.producerThreadId=GetCurrentThreadId();
+    drawTelemetry.producerWaitUs+=waitUs;
+    if(waitUs>=50)++drawTelemetry.producerContended;
+}
 // T-839: per ODF, where the blasts on its collision went; logged at the end of
 // the mission, so a building the owner sees without holes names the reason
 // (owner, gram 12.11.2026: "bullet holes do not stay on Power").
@@ -339,13 +410,92 @@ inline void Kill(int victim) {
     state.alliedBlood.ResolveVictim(victim,after,exists,alive,now,[](const Mark& m){FinalizeHitBlood(m);},state.settings.bloodCooldown);
     state.numbers.Resolve(victim,0,now,state.settings);
 }
+inline void UntrackObjectLocked(Handle h) {
+    const auto it=bodyMembership.find(h);
+    if(it==bodyMembership.end())return;
+    const BodyMembership entry=it->second;
+    bodyMembership.erase(it);
+    if(entry.role==BodyRole::Craft && entry.index<bodies.size()) {
+        const size_t last=bodies.size()-1;
+        if(entry.index!=last) {
+            bodies[entry.index]=std::move(bodies[last]);
+            bodyMembership[bodies[entry.index].first].index=entry.index;
+        }
+        bodies.pop_back();
+    } else if(entry.role==BodyRole::Building && entry.index<grounds.size()) {
+        const size_t last=grounds.size()-1;
+        if(entry.index!=last) {
+            grounds[entry.index]=std::move(grounds[last]);
+            bodyMembership[grounds[entry.index].first].index=entry.index;
+        }
+        grounds.pop_back();
+        padGroundsDirty=true;
+    } else if(entry.role==BodyRole::Pilot && entry.index<pilots.size()) {
+        const size_t last=pilots.size()-1;
+        if(entry.index!=last) {
+            pilots[entry.index]=pilots[last];
+            bodyMembership[pilots[entry.index]].index=entry.index;
+        }
+        pilots.pop_back();
+    }
+    ++shapeTelemetry.listBodiesIncRemovals;
+}
+inline std::string Kind(Handle h);
+inline void TrackObject(int handle) {
+    if(!started || GetCurWorld()!=0 || !handle)return;
+    const Handle h=static_cast<Handle>(handle);
+    if(!IsAround(h))return;
+    const bool person=IsPerson(h)!=0;
+    const bool craft=!person && IsCraftButNotPerson(h)!=0;
+    const bool building=!person && !craft && IsBuilding(h)!=0;
+    if(!person && !craft && !building)return;
+    if(person || craft)CacheIdentity(h);
+    std::string kind;
+    if(craft || building) {
+        kind=Kind(h);
+        if(kind.empty())return;
+    }
+    std::lock_guard<std::mutex> slock(shapeMutex);
+    const auto existing=bodyMembership.find(h);
+    if(existing!=bodyMembership.end()) {
+        if((person && existing->second.role==BodyRole::Pilot) ||
+           (craft && existing->second.role==BodyRole::Craft && bodies[existing->second.index].second==kind) ||
+           (building && existing->second.role==BodyRole::Building && grounds[existing->second.index].second==kind)) {
+            return;
+        }
+        UntrackObjectLocked(h);
+        holderShapes.erase(h);
+    }
+    if(person) {
+        bodyMembership.emplace(h,BodyMembership{BodyRole::Pilot,pilots.size()});
+        pilots.push_back(h);
+    } else if(craft) {
+        if(!shapes.count(kind))wantedShapes.insert(kind);
+        bodyMembership.emplace(h,BodyMembership{BodyRole::Craft,bodies.size()});
+        bodies.emplace_back(h,std::move(kind));
+    } else {
+        if(!shapes.count(kind))wantedShapes.insert(kind);
+        bodyMembership.emplace(h,BodyMembership{BodyRole::Building,grounds.size()});
+        grounds.emplace_back(h,std::move(kind));
+        padGroundsDirty=true;
+    }
+    ++shapeTelemetry.listBodiesIncAdds;
+}
+inline void ResyncBodies() {
+    std::lock_guard<std::mutex> slock(shapeMutex);
+    bodiesNeedFullSync=true;
+    padGroundsDirty=true;
+}
 inline void Forget(int victim) {
     if(GetCurWorld()!=0)return;
     if(victim && GetCurHealth(victim)<=0)Blood(victim);
     cachedIdentities.erase(victim);
-    {std::lock_guard<std::mutex> slock(shapeMutex);holderShapes.erase(victim);}
+    {std::lock_guard<std::mutex> slock(shapeMutex);holderShapes.erase(victim);UntrackObjectLocked(static_cast<Handle>(victim));}
     const double now=GetTime();
+    const bool prof=TelemetryEnabled();
+    const auto waitStart=prof?NowUs():0ULL;
     std::lock_guard<std::mutex> lock(stateMutex);
+    if(prof)NoteProducerLockWait(NowUs()-waitStart);
     state.alliedBlood.ResolveVictim(victim,0,false,false,now,[](const Mark& m){FinalizeHitBlood(m);},state.settings.bloodCooldown);
     state.numbers.Forget(victim);
     state.marks.DropParent(static_cast<unsigned>(victim)&0xfffff);holders.erase(static_cast<unsigned>(victim)&0xfffff);
@@ -377,13 +527,29 @@ inline bool IsMedic(Handle h) {
 inline float Apart(Handle a,Handle b){const auto p=GetPosition(a),q=GetPosition(b);return std::hypot(p.x-q.x,p.z-q.z);}
 inline void ListMedics() {
     medics.clear();mendable.clear();
+    ++drawTelemetry.medicScans;
     static std::vector<Handle> all;
     if(!vrv::worldindex::CopyHandles(all,[](size_t &c,Handle *p){return GetAllGameObjectHandles(c,p);}))return;
     for(Handle h:all)if(h && IsAround(h) && GetTeamNum(h)>0 && IsMedic(h))medics.push_back(h);
     if(medics.empty())return;
-    for(Handle h:all) {
-        if(!h || !IsAround(h) || GetMaxHealth(h)<=0 || IsPerson(h))continue;
-        for(Handle m:medics)if(m!=h && Apart(m,h)<=kMEND_LIST_RANGE){mendable.push_back(h);break;}
+    // P1-A07: Reuse WorldObjectIndex spatial candidate grid when active instead of
+    // scanning every world handle per medic (O(M * nearby) vs O(M * N)).
+    static std::vector<Handle> candidates;
+    std::set<Handle> seen;
+    for(Handle m:medics) {
+        const Vector mp=GetPosition(m);
+        candidates.clear();
+        const bool ok=vrv::worldindex::QuerySpatialCandidates(
+            mp.x,mp.z,kMEND_LIST_RANGE,candidates,
+            [](size_t &c,Handle *p){return GetAllGameObjectHandles(c,p);},
+            [](Handle h){return h && IsAround(h) && GetMaxHealth(h)>0 && !IsPerson(h);},
+            [](Handle h,float &x,float &z){const Vector p=GetPosition(h);x=p.x;z=p.z;return true;},
+            false,vrv::worldindex::SpatialClass::MendableNonPerson);
+        if(ok)++drawTelemetry.medicSpatialReuses;
+        for(Handle h:candidates) {
+            if(!h || h==m || !IsAround(h) || GetMaxHealth(h)<=0 || IsPerson(h))continue;
+            if(Apart(m,h)<=kMEND_LIST_RANGE && seen.insert(h).second)mendable.push_back(h);
+        }
     }
 }
 // Visual only: reads hull in world 0, changes nothing in the simulation.
@@ -417,20 +583,25 @@ inline std::string GameBytes(const std::string& name) {
     size_t n=0;if(!DoesFileExist(name.c_str()))return {};LoadFile(name.c_str(),nullptr,n);if(!n || n>64*1024*1024)return {};
     std::string out(n,'\0');if(!LoadFile(name.c_str(),&out[0],n))return {};out.resize(n);return out;
 }
-inline std::shared_ptr<const meshsurface::Shape> LoadShape(const std::string& kind,std::string& why) {
+inline std::shared_ptr<const meshsurface::Shape> LoadShape(const std::string& kind,std::string& why,std::uint64_t* outNativeUs=nullptr,std::uint64_t* outParseUs=nullptr) {
+    const bool prof=(outNativeUs || outParseUs) && TelemetryEnabled();
+    const auto t0=prof?NowUs():0ULL;
     char geometry[128]="",scale[32]="";
-    if(!GetODFStringInherited(kind.c_str(),"GameObjectClass","geometryName",geometry,sizeof(geometry))){why="no geometryName";return nullptr;}
+    if(!GetODFStringInherited(kind.c_str(),"GameObjectClass","geometryName",geometry,sizeof(geometry))){why="no geometryName";if(prof && outNativeUs)*outNativeUs+=NowUs()-t0;return nullptr;}
     float size=1;
     if(GetODFStringInherited(kind.c_str(),"GameObjectClass","geometryScale",scale,sizeof(scale))) {
         size=static_cast<float>(atof(scale));if(!(size>0) || !std::isfinite(size))size=1;
     }
     const std::string mesh=meshicon::Stem(geometry)+".msh";
     const std::string bytes=GameBytes(mesh);
+    const auto t1=prof?NowUs():0ULL;
+    if(prof && outNativeUs)*outNativeUs+=t1-t0;
     auto shape=std::make_shared<meshsurface::Shape>();
     if(bytes.empty()){why=mesh+" not found";return nullptr;}
-    if(!meshsurface::Read(bytes,size,*shape)){why=mesh+" has no still drawn surface";return nullptr;}
+    if(!meshsurface::Read(bytes,size,*shape)){if(prof && outParseUs)*outParseUs+=NowUs()-t1;why=mesh+" has no still drawn surface";return nullptr;}
     if(shape->skinned && !meshsurface::PrepareSkin(bytes,size,*shape))why=mesh+" skin weights do not bind to its drawn surface";
     if(!shape->skin && shape->unfolds && !shape->deployed)why=mesh+" unfolds (deploy animation) and its deployed pose is not known (a bone or no key on the last frame): holes only while folded";
+    if(prof && outParseUs)*outParseUs+=NowUs()-t1;
     return shape;
 }
 inline bool LoadRagdollSkin(const std::string& kind, meshskin::Model& skin) {
@@ -614,12 +785,15 @@ inline void ReadShapes() {
     {std::lock_guard<std::mutex> lock(shapeMutex);for(const auto& kind:wantedShapes){if(wanted.size()>=2)break;wanted.push_back(kind);}}
     for(const auto& kind:wanted) {
         const auto began=std::chrono::steady_clock::now();
-        std::string why;auto shape=LoadShape(kind,why);
+        std::string why;std::uint64_t nativeUs=0,parseUs=0;
+        auto shape=LoadShape(kind,why,&nativeUs,&parseUs);
         const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count();
         if(!why.empty() && missingLogged<24){++missingLogged;VrvLog("Combat visuals: %s carries no holes on its walls: %s",kind.c_str(),why.c_str());}
         else if(shape && shape->deployed && unfoldLogged<24){++unfoldLogged;VrvLog("Combat visuals: %s unfolds; its holes follow the deployed pose (%d nodes moved, %zu triangles)",
             kind.c_str(),shape->deployed->posed,shape->deployed->triangles.size());}
         std::lock_guard<std::mutex> lock(shapeMutex);
+        shapeTelemetry.readShapesNativeUs+=nativeUs;
+        shapeTelemetry.readShapesParseUs+=parseUs;
         wantedShapes.erase(kind);shapeMs+=ms;
         if(shape)++shapesRead;else ++shapesMissing;
         if(shape && (shape->pads || (shape->deployed && shape->deployed->pads)))padGroundsDirty=true;
@@ -637,32 +811,96 @@ inline void RebuildPadGroundsLocked() {
     }
     padGroundsDirty=false;
 }
-// Every craft's ODF, so its surface is read before the first round meets it.
+// P1-A07: Event-driven incremental membership with bounded periodic
+// reconciliation (covers morphing, deployment, class/ODF identity changes,
+// handle reuse, save/load, and world reset without scanning every handle twice
+// a second or allocating temporary vectors on unchanged worlds).
 inline void ListBodies() {
-    if(bodiesTurn++%10)return;
+    const bool forceFull=bodiesNeedFullSync;
+    const int turn=bodiesTurn++;
+    if(!forceFull && (turn%40)!=0) {
+        if(padGroundsDirty) {
+            std::lock_guard<std::mutex> lock(shapeMutex);
+            if(padGroundsDirty)RebuildPadGroundsLocked();
+        }
+        return;
+    }
     static std::vector<Handle> all;
     vrv::worldindex::CopyHandles(all,[](size_t &c,Handle *p){return GetAllGameObjectHandles(c,p);});
-    size_t count = all.size() <= 4096 ? all.size() : 0;
-    std::vector<std::pair<Handle,std::string>> found,standing;
-    std::vector<Handle> people;
+    const size_t count=all.size()<=4096?all.size():0;
+    if(forceFull) {
+        std::vector<std::pair<Handle,std::string>> found,standing;
+        std::vector<Handle> people;
+        std::unordered_map<Handle,BodyMembership> nextMap;
+        found.reserve(64);standing.reserve(64);people.reserve(32);nextMap.reserve(count/2+16);
+        for(size_t i=0;i<count && i<all.size();++i) {
+            const Handle h=all[i];if(!h || !IsAround(h))continue;
+            if(IsPerson(h)){CacheIdentity(h);nextMap.emplace(h,BodyMembership{BodyRole::Pilot,people.size()});people.push_back(h);continue;}
+            const bool craft=IsCraftButNotPerson(h)!=0;if(!craft && !IsBuilding(h))continue;
+            if(craft)CacheIdentity(h);
+            std::string kind=Kind(h);if(kind.empty())continue;
+            if(craft){nextMap.emplace(h,BodyMembership{BodyRole::Craft,found.size()});found.emplace_back(h,std::move(kind));}
+            else{nextMap.emplace(h,BodyMembership{BodyRole::Building,standing.size()});standing.emplace_back(h,std::move(kind));}
+        }
+        std::lock_guard<std::mutex> lock(shapeMutex);
+        ++shapeTelemetry.listBodiesFullScans;
+        for(const auto& body:found)if(!shapes.count(body.second))wantedShapes.insert(body.second);
+        for(const auto& body:standing)if(!shapes.count(body.second))wantedShapes.insert(body.second);
+        bodies=std::move(found);grounds=std::move(standing);pilots=std::move(people);
+        bodyMembership=std::move(nextMap);
+        bodiesNeedFullSync=false;
+        RebuildPadGroundsLocked();
+        return;
+    }
+    // Bounded periodic reconciliation (every 2 s): prune stale/removed handles and
+    // catch any morphed/ODF-changed or missed handles in place.
+    {
+        std::lock_guard<std::mutex> lock(shapeMutex);
+        ++shapeTelemetry.listBodiesReconciles;
+        for(size_t i=0;i<bodies.size();) {
+            const Handle h=bodies[i].first;
+            if(!IsAround(h) || !IsCraftButNotPerson(h)){holderShapes.erase(h);UntrackObjectLocked(h);continue;}
+            const std::string kind=Kind(h);
+            if(kind.empty()){holderShapes.erase(h);UntrackObjectLocked(h);continue;}
+            if(kind!=bodies[i].second) {
+                bodies[i].second=kind;holderShapes.erase(h);
+                if(!shapes.count(kind))wantedShapes.insert(kind);
+            }
+            ++i;
+        }
+        for(size_t i=0;i<grounds.size();) {
+            const Handle h=grounds[i].first;
+            if(!IsAround(h) || !IsBuilding(h)){holderShapes.erase(h);UntrackObjectLocked(h);continue;}
+            const std::string kind=Kind(h);
+            if(kind.empty()){holderShapes.erase(h);UntrackObjectLocked(h);continue;}
+            if(kind!=grounds[i].second) {
+                grounds[i].second=kind;holderShapes.erase(h);padGroundsDirty=true;
+                if(!shapes.count(kind))wantedShapes.insert(kind);
+            }
+            ++i;
+        }
+        for(size_t i=0;i<pilots.size();) {
+            const Handle h=pilots[i];
+            if(!IsAround(h) || !IsPerson(h)){UntrackObjectLocked(h);continue;}
+            ++i;
+        }
+    }
     for(size_t i=0;i<count && i<all.size();++i) {
-        const Handle h=all[i];if(!h || !IsAround(h))continue;
-        if(IsPerson(h)){CacheIdentity(h);people.push_back(h);continue;}
-        const bool craft=IsCraftButNotPerson(h);if(!craft && !IsBuilding(h))continue;
-        if(craft)CacheIdentity(h);
-        std::string kind=Kind(h);if(kind.empty())continue;
-        (craft?found:standing).emplace_back(h,std::move(kind));
+        const Handle h=all[i];
+        if(!h)continue;
+        bool known=false;
+        {std::lock_guard<std::mutex> lock(shapeMutex);known=bodyMembership.count(h)!=0;}
+        if(!known)TrackObject(static_cast<int>(h));
     }
     std::lock_guard<std::mutex> lock(shapeMutex);
-    for(const auto& body:found)if(!shapes.count(body.second))wantedShapes.insert(body.second);
-    for(const auto& body:standing)if(!shapes.count(body.second))wantedShapes.insert(body.second);
-    bodies=std::move(found);grounds=std::move(standing);pilots=std::move(people);
-    RebuildPadGroundsLocked();
+    if(padGroundsDirty)RebuildPadGroundsLocked();
 }
 // The sprite table's own loader (0x2c2310, cdecl: 0, 0, name, 0x5b, 1, 0;
 // sprite.stb's sheets go through it) finds a texture in the engine's cache
 // by name or reads <name>.dds; the object is usable while +0x90 is set.
-inline const unsigned char* cachedAtlasTextures[4]={};
+// Render-thread cache is thread_local, keyed by RenderLifecycleEpoch() (bumped
+// on mission start/end, hook removal, and DXGI swap-chain/device/occlusion
+// resets), and validates +0x90 via frameRegions before dereferencing (P1-04).
 inline int AtlasSlot(const char* name) {
     if(!name || !std::strcmp(name,"vrv_holes.tga"))return 0;
     if(!std::strcmp(name,"vrv_mhole1.tga"))return 1;
@@ -670,19 +908,40 @@ inline int AtlasSlot(const char* name) {
     if(!std::strcmp(name,"vrv_decals.tga"))return 3;
     return -1;
 }
-inline int AtlasTexture(const char* name="vrv_holes.tga") {
-    const int slot=AtlasSlot(name);
-    if(slot>=0 && cachedAtlasTextures[slot]) {
-        const auto* cached=cachedAtlasTextures[slot];
-        if(*reinterpret_cast<const int*>(cached+0x90))
-            return static_cast<int>(reinterpret_cast<std::uintptr_t>(cached));
-        cachedAtlasTextures[slot]=nullptr;
-    }
+inline int AtlasTextureDirect(const char* name="vrv_holes.tga") {
+    if(!image)return 0;
     const auto load=reinterpret_cast<void*(__cdecl*)(int,int,const char*,int,int,int)>(image+0x2c2310);
     const auto* texture=static_cast<const unsigned char*>(load(0,0,name,0x5b,1,0));
     if(!texture || !messages::Readable(texture+0x90,4) || !*reinterpret_cast<const int*>(texture+0x90))return 0;
-    if(slot>=0)cachedAtlasTextures[slot]=texture;
     return static_cast<int>(reinterpret_cast<std::uintptr_t>(texture));
+}
+inline int AtlasTextureFrame(meshpose::ReadableRegions& regions,const char* name="vrv_holes.tga") {
+    if(!image)return 0;
+    struct LocalAtlasCache {
+        unsigned long long epoch=0;
+        unsigned char* img=nullptr;
+        const unsigned char* slots[4]={};
+    };
+    static thread_local LocalAtlasCache cache;
+    const auto epoch=vrv::perf::RenderLifecycleEpoch();
+    if(cache.epoch!=epoch || cache.img!=image) {
+        cache={epoch,image,{}};
+    }
+    const int slot=AtlasSlot(name);
+    if(slot>=0 && cache.slots[slot]) {
+        const auto* cached=cache.slots[slot];
+        if(regions(cached+0x90,4) && *reinterpret_cast<const int*>(cached+0x90))
+            return static_cast<int>(reinterpret_cast<std::uintptr_t>(cached));
+        cache.slots[slot]=nullptr;
+    }
+    const auto load=reinterpret_cast<void*(__cdecl*)(int,int,const char*,int,int,int)>(image+0x2c2310);
+    const auto* texture=static_cast<const unsigned char*>(load(0,0,name,0x5b,1,0));
+    if(!texture || !regions(texture+0x90,4) || !*reinterpret_cast<const int*>(texture+0x90))return 0;
+    if(slot>=0)cache.slots[slot]=texture;
+    return static_cast<int>(reinterpret_cast<std::uintptr_t>(texture));
+}
+inline int AtlasTexture(const char* name="vrv_holes.tga") {
+    return AtlasTextureDirect(name);
 }
 // Read once a mission here, outside the frame; Draw then finds it in the
 // cache by name every frame, so it always holds the engine's current object.
@@ -746,7 +1005,10 @@ inline void Turn() {
     // Once a second while any class is unresolved: a pack loaded mid-mission
     // then gets its impacts captured (Hadean Particle Gun and the like).
     if(!pendingImpactNames.empty() && ++impactBindTurn>=5) { impactBindTurn=0; BindImpactClasses(false); }
+    const bool prof=TelemetryEnabled();
+    const auto turnWait0=prof?NowUs():0ULL;
     std::lock_guard<std::mutex> lock(stateMutex);
+    if(prof)NoteProducerLockWait(NowUs()-turnWait0);
     const double now=GetTime();
     state.numbers.Turn(now,state.settings,[](int h,long& hp){if(!IsAround(h))return false;hp=GetCurHealth(h);return true;});
     state.alliedBlood.Resolve(now,true,[](int h,long& hp,bool& alive){if(!IsAround(h)){alive=false;return false;}hp=GetCurHealth(h);alive=IsAlive(h);return true;},[](const Mark& m){FinalizeHitBlood(m);},state.settings.bloodCooldown);
@@ -757,7 +1019,12 @@ inline void Turn() {
 inline void End() {
     ragdoll::Reset();
     if(started) mortarladder::End();
+    // Strict lock order: drawSubmitMutex -> stateMutex -> shapeMutex.
+    // Guarantees no Draw() is inside post-unlock native submission or counter
+    // updates while End() logs totals, resets state, or clears texture epochs.
+    std::lock_guard<std::mutex> submitLock(drawSubmitMutex);
     std::lock_guard<std::mutex> lock(stateMutex);
+    vrv::perf::BumpRenderLifecycleEpoch();
     if(started)VrvLog("Combat visuals: capture budget: %llu accepted, %llu dense repeats and %llu excess burst events skipped before tracing",captureBudget.accepted,captureBudget.repeated,captureBudget.limited);
     captureBudget.Clear();
     if(started)VrvLog("Combat visuals: impact skin cache: %llu surfaces built, %llu reused; %zu entries, %zu bytes",skinSurfaces.builds,skinSurfaces.hits,skinSurfaces.Size(),skinSurfaces.Bytes());
@@ -774,8 +1041,38 @@ inline void End() {
     if(started)VrvLog("Combat visuals: %u offscreen ground decals skipped before geometry submission",clippedDecals);
     if(started)VrvLog("Combat visuals: terrain geometry cache: %llu built, %llu reused, %llu uncached; %zu slots, %zu geometry bytes",
         groundGeometry.builds,groundGeometry.hits,groundGeometry.bypassed,groundGeometry.Size(),groundGeometry.Bytes());
+    if(started)VrvLog("Combat visuals profile (ms): mutexWait=%.2f mutexHold=%.2f (acq=%llu cont=%llu drawTid=%lu prodTid=%lu prodWait=%.2f prodCont=%llu) texBind=%.2f attached=%.2f ground=%.2f skin=%.2f geomEmit=%.2f nativeSubmit=%.2f",
+        drawTelemetry.mutexWaitUs/1000.0,drawTelemetry.mutexHoldUs/1000.0,
+        static_cast<unsigned long long>(drawTelemetry.mutexAcquires),static_cast<unsigned long long>(drawTelemetry.mutexContended),
+        drawTelemetry.drawThreadId,drawTelemetry.producerThreadId,
+        drawTelemetry.producerWaitUs/1000.0,static_cast<unsigned long long>(drawTelemetry.producerContended),
+        drawTelemetry.textureBindUs/1000.0,drawTelemetry.attachedTraverseUs/1000.0,drawTelemetry.groundTraverseUs/1000.0,
+        drawTelemetry.skinPoseUs/1000.0,drawTelemetry.geomEmitUs/1000.0,drawTelemetry.nativeSubmitUs/1000.0);
+    if(started)VrvLog("Combat visuals counts: attVisited=%llu gndVisited=%llu parents(look=%llu vis=%llu rej=%llu skip=%llu) cull(prof=%llu fade=%llu rng=%llu frust=%llu regRej=%llu cellRej=%llu cohHits=%llu) skin(poses=%llu pts=%llu) bounds(recomp=%llu vis=%llu)",
+        static_cast<unsigned long long>(drawTelemetry.attachedMarksVisited),static_cast<unsigned long long>(drawTelemetry.groundMarksVisited),
+        static_cast<unsigned long long>(drawTelemetry.parentLookups),static_cast<unsigned long long>(drawTelemetry.parentVisible),
+        static_cast<unsigned long long>(drawTelemetry.parentRejected),static_cast<unsigned long long>(drawTelemetry.parentMarksSkipped),
+        static_cast<unsigned long long>(drawTelemetry.profileRejected),static_cast<unsigned long long>(drawTelemetry.fadeRejected),
+        static_cast<unsigned long long>(drawTelemetry.rangeRejected),static_cast<unsigned long long>(drawTelemetry.frustumRejected),
+        static_cast<unsigned long long>(state.marks.RegionRejects()),static_cast<unsigned long long>(state.marks.CellRejects()),
+        static_cast<unsigned long long>(state.marks.CoherenceHits()),
+        static_cast<unsigned long long>(drawTelemetry.skinPosesRead),static_cast<unsigned long long>(drawTelemetry.skinPointsEval),
+        static_cast<unsigned long long>(state.marks.BoundsRecomputes()),static_cast<unsigned long long>(state.marks.BoundsVisitedMarks()));
+    ShapeTelemetry shapeSnap{};
     {
         std::lock_guard<std::mutex> shapeLock(shapeMutex);
+        shapeSnap=shapeTelemetry;
+        shapeTelemetry.Reset();
+        if(started)VrvLog("Combat visuals submit: draws=%llu quads=%llu verts=%llu bytes=%llu fail(room=%llu vb=%llu ib=%llu item=%llu large=%llu fbChunks=%llu) discovery(full=%llu incAdd=%llu incRem=%llu rec=%llu shapeNative=%.1fms shapeParse=%.1fms medics=%llu spReuse=%llu)",
+            static_cast<unsigned long long>(marker::submitStats.drawCalls),static_cast<unsigned long long>(marker::submitStats.quadsSubmitted),
+            static_cast<unsigned long long>(marker::submitStats.verticesSubmitted),static_cast<unsigned long long>(marker::submitStats.bytesCopied),
+            static_cast<unsigned long long>(marker::submitStats.roomFailures),static_cast<unsigned long long>(marker::submitStats.vbAllocFailures),
+            static_cast<unsigned long long>(marker::submitStats.ibAllocFailures),static_cast<unsigned long long>(marker::submitStats.itemAllocFailures),
+            static_cast<unsigned long long>(marker::submitStats.largeSubmitFailures),static_cast<unsigned long long>(marker::submitStats.fallbackChunks),
+            static_cast<unsigned long long>(shapeSnap.listBodiesFullScans),static_cast<unsigned long long>(shapeSnap.listBodiesIncAdds),
+            static_cast<unsigned long long>(shapeSnap.listBodiesIncRemovals),static_cast<unsigned long long>(shapeSnap.listBodiesReconciles),
+            shapeSnap.readShapesNativeUs/1000.0,shapeSnap.readShapesParseUs/1000.0,
+            static_cast<unsigned long long>(drawTelemetry.medicScans),static_cast<unsigned long long>(drawTelemetry.medicSpatialReuses));
         if(started)VrvLog("Combat visuals: drawn surfaces of %u models read, %u without one, %.1f ms; %u holes on craft hulls, %u on drawn walls, "
             "%u blasts with no drawn wall behind the collision, %u before the model was read",shapesRead,shapesMissing,shapeMs,craftHoles,wallHoles,wallMisses,unreadHoles);
         if(started)VrvLog("Combat visuals: %u holes on building pads; refused %u over an edge or a moving part, %u on objects without a still drawn surface; "
@@ -792,19 +1089,20 @@ inline void End() {
                 order[i].second.c_str(),order[i].first,t.walls,t.pads,t.edges,t.noWall,t.noSurface,t.unread,t.hidden);
         }
         kindTally.clear();missingLogged=unfoldLogged=0;
-        shapes.clear();wantedShapes.clear();bodies.clear();grounds.clear();padGrounds.clear();holderShapes.clear();padGroundsDirty=true;pilots.clear();bodiesTurn=0;
+        shapes.clear();wantedShapes.clear();bodies.clear();grounds.clear();padGrounds.clear();holderShapes.clear();bodyMembership.clear();padGroundsDirty=true;bodiesNeedFullSync=true;pilots.clear();bodiesTurn=0;
         shapesRead=shapesMissing=craftHoles=wallHoles=wallMisses=unreadHoles=0;shapeMs=0;
         padHoles=edgeMisses=surfaceMisses=eyeCuts=0;
     }
-    std::memset(cachedAtlasTextures,0,sizeof(cachedAtlasTextures));
     cachedIdentities.clear();odfRaces.clear();
     healedMarks=healedObjects=0;holders.clear();holderTurn=0;
     drawFrames=0;drawMs=drawMaxMs=0;slowDrawAt=-1;atlasState=0;atlasFrames=0;
     metalState=0;metalFrames=metalCaptured=metalShown=0;skinHoles=skinUnposed=0;
     {std::lock_guard<std::mutex> skinLock(skinLogMutex);skinLoggedShapes.clear();}
     decalState=0;scorchMarks=stompMarks=bloodMarks=decalShown=decalFrames=clippedDecals=0;bloodSeen.clear();
-    started=false;state.marks.Clear();state.numbers.Clear();state.alliedBlood.Clear();impactClasses.clear();pendingImpactNames.clear();impactBindTurn=0;medics.clear();mendable.clear();medicsAt=-1;
+    started=false;state.marks.Clear();state.marks.ResetStats();state.numbers.Clear();state.alliedBlood.Clear();impactClasses.clear();pendingImpactNames.clear();impactBindTurn=0;medics.clear();mendable.clear();medicsAt=-1;
     groundGeometry.Clear();
+    drawTelemetry.Reset();
+    marker::submitStats.Reset();
 }
 inline void Begin() {
     if(GetCurWorld()!=0)return;
@@ -1220,7 +1518,10 @@ inline void __cdecl Impact(const engine185::Registers* registers) {
         else {scorch.grid=scorch.radius>kDECAL_FLAT && DecalLifts(scorch.point,scorch.normal,scorch.radius,scorch.seed,GroundHeight,scorch.lift);FlattenDecalGrid(scorch);}
     }
     const bool open=holder && IsDeployed(holder);
+    const bool prof=TelemetryEnabled();
+    const auto impactWait0=prof?NowUs():0ULL;
     std::lock_guard<std::mutex> lock(stateMutex);
+    if(prof)NoteProducerLockWait(NowUs()-impactWait0);
     // T-843: holes of the other pose (put on before it deployed or folded) go first.
     // T-852: a skin's holes follow its bones through any pose.
     const bool skin=mark.skinTriangle>=0;
@@ -1275,21 +1576,102 @@ inline float Focal(unsigned char* view,Point eye) {
     return std::isfinite(pixels) && pixels>0?pixels:0;
 }
 
+// P1-A03: Reusable epoch-stamped open-addressing parent frame cache (zero
+// per-frame heap allocations; O(1) epoch invalidation; preserves SkinFrame buffers).
+struct ParentFrame {
+    std::uint64_t epoch=0;
+    int handle=0;
+    bool visible=false,rigidRead=false,skinRead=false,bodyRead=false;
+    float bound=0,distance=0;
+    Matrix body{};
+    SkinFrame skin;
+};
+struct ParentFrameTable {
+    static constexpr size_t kSize=256; // power of two
+    std::array<ParentFrame,kSize> slots{};
+    std::vector<ParentFrame> overflow;
+    std::uint64_t epoch=1;
+    void BeginFrame() {
+        ++epoch;
+        if(epoch==0){epoch=1;for(auto& s:slots)s.epoch=0;}
+        overflow.clear();
+    }
+    ParentFrame& FindOrCreate(int handle,bool& isNew) {
+        std::uint32_t h=static_cast<std::uint32_t>(handle);
+        h^=h>>16;h*=0x85ebca6bu;h^=h>>13;
+        const size_t mask=kSize-1;
+        size_t pos=h&mask;
+        for(size_t probe=0;probe<16;++probe) {
+            auto& slot=slots[pos];
+            if(slot.epoch!=epoch) {
+                slot.epoch=epoch;slot.handle=handle;
+                slot.visible=slot.rigidRead=slot.skinRead=slot.bodyRead=false;
+                slot.bound=slot.distance=0.f;slot.skin.shape.reset();
+                isNew=true;return slot;
+            }
+            if(slot.handle==handle){isNew=false;return slot;}
+            pos=(pos+1)&mask;
+        }
+        for(auto& s:overflow)if(s.handle==handle){isNew=false;return s;}
+        overflow.emplace_back();
+        auto& slot=overflow.back();
+        slot.epoch=epoch;slot.handle=handle;isNew=true;
+        return slot;
+    }
+};
+
+inline std::uint64_t ComputeDrawCoherenceKey(Point camera,float range,bool clipDecals,float maxLookScale,const DecalClip& clip) {
+    std::uint64_t h=14695981039346656037ULL;
+    const auto mix=[&](const void* data,size_t len){
+        const auto* p=static_cast<const unsigned char*>(data);
+        for(size_t i=0;i<len;++i){h^=p[i];h*=1099511628211ULL;}
+    };
+    mix(&camera,sizeof(camera));
+    mix(&range,sizeof(range));
+    const unsigned char flags=static_cast<unsigned char>((clipDecals?1:0)|(clip.valid?2:0));
+    mix(&flags,1);
+    mix(&maxLookScale,sizeof(maxLookScale));
+    if(clipDecals && clip.valid)mix(clip.planes,sizeof(clip.planes));
+    return h?h:1ULL;
+}
+
 inline void __cdecl Draw() {
     if(!image || !started || !marker::markerImage || !marker::cameraPosition || !thirdperson::viewTransform)return;
-    // Empty/disabled visuals cost only the lock and these counters. In
-    // particular do not load textures, read cameras or clear eleven meshes.
-    std::lock_guard<std::mutex> lock(stateMutex);
-    if(!HasDrawWork(state))return;
+    // Strict lock order: drawSubmitMutex -> stateMutex -> shapeMutex.
+    // drawSubmitMutex protects post-unlock native submission and draw counters
+    // against End()/Begin()/Remove() without blocking simulation producers.
+    std::unique_lock<std::mutex> submitLock(drawSubmitMutex);
+    const bool prof=TelemetryEnabled();
+    const auto waitBeganUs=prof?NowUs():0ULL;
+    std::unique_lock<std::mutex> lock(stateMutex);
+    const auto lockAcquiredUs=prof?NowUs():0ULL;
+    if(prof) {
+        ++drawTelemetry.mutexAcquires;
+        const std::uint64_t waitUs=lockAcquiredUs-waitBeganUs;
+        drawTelemetry.mutexWaitUs+=waitUs;
+        if(waitUs>=50)++drawTelemetry.mutexContended;
+        drawTelemetry.drawThreadId=GetCurrentThreadId();
+    }
+    if(!started || !HasDrawWork(state)){
+        if(prof)drawTelemetry.mutexHoldUs+=NowUs()-lockAcquiredUs;
+        return;
+    }
     groundGeometry.BeginFrame();
     const auto began=std::chrono::steady_clock::now();
+    const auto texBeganUs=prof?NowUs():0ULL;
     // Share one frame-scoped readable-region cache across the sprite table,
-    // rigid hulls and skinned bone snapshots so Draw avoids per-hull VirtualQuery.
+    // atlas texture validity checks, rigid hulls and skinned bone snapshots.
     meshpose::ReadableRegions frameRegions;
     const int sprites=*reinterpret_cast<const int*>(image+0xa8b2ecc);
     if(marker::whiteSprite<0)marker::whiteSprite=reinterpret_cast<int(__fastcall*)(const char*)>(marker::backend.findSprite)("square.1");
-    if(marker::whiteSprite<0 || marker::whiteSprite>=sprites)return;
-    const auto* sprite=image+0xa8b5ed0+marker::whiteSprite*48;if(!frameRegions(sprite,48))return;
+    if(marker::whiteSprite<0 || marker::whiteSprite>=sprites){
+        if(prof)drawTelemetry.mutexHoldUs+=NowUs()-lockAcquiredUs;
+        return;
+    }
+    const auto* sprite=image+0xa8b5ed0+marker::whiteSprite*48;if(!frameRegions(sprite,48)){
+        if(prof)drawTelemetry.mutexHoldUs+=NowUs()-lockAcquiredUs;
+        return;
+    }
     Batch batch{*reinterpret_cast<const int*>(sprite),*reinterpret_cast<const unsigned*>(sprite+44),
         (*reinterpret_cast<const float*>(sprite+4)+*reinterpret_cast<const float*>(sprite+20))*.5f,
         (*reinterpret_cast<const float*>(sprite+12)+*reinterpret_cast<const float*>(sprite+28))*.5f};
@@ -1297,13 +1679,13 @@ inline void __cdecl Draw() {
     Batch multiply{batch.texture,MultiplyFlags(batch.flags),batch.u,batch.v};
     // T-826: textured holes from VRV's atlas, the same two passes; without
     // it the flat holes above.
-    const int atlas=atlasState>0?AtlasTexture():0;
+    const int atlas=atlasState>0?AtlasTextureFrame(frameRegions):0;
     Batch atlasMultiply{atlas,MultiplyFlags(batch.flags),0,0},atlasPlain{atlas,batch.flags,0,0};
     if(atlas)++atlasFrames;
     // T-833: metal holes, in the blend the player is trying; T-842: each
     // category's metal holes may have a blend of their own, one pass each.
     const auto& looks=state.settings;
-    const int metalOne=metalState>0 && looks.metal?AtlasTexture("vrv_mhole1.tga"):0,metalTwo=metalOne?AtlasTexture("vrv_mhole2.tga"):0;
+    const int metalOne=metalState>0 && looks.metal?AtlasTextureFrame(frameRegions,"vrv_mhole1.tga"):0,metalTwo=metalOne?AtlasTextureFrame(frameRegions,"vrv_mhole2.tga"):0;
     const bool metal=metalOne && metalTwo;
     Batch metalMultiply{metalOne,MultiplyFlags(batch.flags),0,0},metalPlain{metalOne,batch.flags,0,0};
     Batch metalPasses[]={{metalOne,0,0,0},{metalOne,0,0,0},{metalOne,0,0,0},{metalOne,0,0,0}};
@@ -1311,15 +1693,21 @@ inline void __cdecl Draw() {
     for(int mode=1;mode<kMETAL_BLENDS;++mode){metalPasses[mode-1].texture=MetalAtlas(mode)==2?metalTwo:metalOne;metalPasses[mode-1].flags=MetalFlags(batch.flags,mode);}
     if(metal)++metalFrames;
     // T-832: ground decals, before the holes so a hole lies on its scorch.
-    const int decals=decalState>0 && (looks.scorch || looks.blood || looks.bloodDrops)?AtlasTexture("vrv_decals.tga"):0;
+    const int decals=decalState>0 && (looks.scorch || looks.blood || looks.bloodDrops)?AtlasTextureFrame(frameRegions,"vrv_decals.tga"):0;
     Batch decalPass{decals,batch.flags,0,0};
     if(decals)++decalFrames;
+    if(prof)drawTelemetry.textureBindUs+=NowUs()-texBeganUs;
     Point camera{};marker::cameraPosition(camera);const double now=GetTime();
     const auto& s=state.settings;
+    // P1-A06: Sync precomputed settings-revision invariants (O(1) when unchanged).
+    static thread_local ResolvedDrawSettings resolved;
+    resolved.Sync(s,state.settingsRevision,metal,decals!=0);
     unsigned visited=0,shown=0;
     // One readable check of the view camera per frame, not one per mark.
     auto* view=thirdperson::ViewCamera();
     const DecalClip decalClip=view?DecalClip(reinterpret_cast<const float*>(view+0x1a0),reinterpret_cast<const float*>(view+0x160)):DecalClip{};
+    // Sample micro-stage clocks 1 in 16 frames only when telemetry is enabled.
+    const bool sampleMicro=prof && ((drawFrames&15u)==0);
     if(s.holes && state.marks.Count() && view) {
 #ifdef VRV_TEST_HOOKS
         const bool clipDecals=!testDrawAllDecals;
@@ -1331,21 +1719,12 @@ inline void __cdecl Draw() {
         // A hole under a pixel across cannot be seen; it would still cost a
         // projection and four quads (T-787). 0 = unknown: no such cut.
         const float focal=Focal(view,camera);
-        struct ParentFrame {bool read=false,visible=false,rigidRead=false,skinRead=false,bodyRead=false;float bound=0,distance=0;Matrix body;SkinFrame skin;};
-        // T-912: one entry per parent, reused across frames (the per-frame
-        // std::map allocated a node for every visible hull). A hull's pose,
-        // bounds and bones are re-read every frame; linear search is a few
-        // dozen integer compares in a fight.
-        static thread_local std::vector<std::pair<int,ParentFrame>> frames;
-        frames.clear();
-        if(frames.capacity()==0)frames.reserve(64);
-        const auto frameFor=[&](int h)->ParentFrame& {
-            for(auto& frame:frames)if(frame.first==h)return frame.second;
-            frames.emplace_back(h,ParentFrame{});return frames.back().second;
-        };
+        static thread_local ParentFrameTable parentTable;
+        parentTable.BeginFrame();
+        ParentFrame* activeParent=nullptr;
+        DrawFrameCounts fc{};
         int total=0;
-        float maxLookScale=1.f;
-        for(const auto& p:s.decal)if(std::isfinite(p.size) && p.size>maxLookScale)maxLookScale=p.size;
+        const float maxLookScale=resolved.maxLookScale;
         // T-831: from the cockpit the player's own hull is not drawn, so its
         // holes would hang before the eye.
         const unsigned own=thirdperson::Current()<0?static_cast<unsigned>(GetPlayerHandle())&0xfffff:0;
@@ -1358,46 +1737,104 @@ inline void __cdecl Draw() {
             }
             return true;
         };
+        // P0-01 / P1-A03: Fast pre-visit parent rejection for own hull and invalid
+        // handles; live-object visibility (HoleSurface / HolderBounds) runs lazily
+        // only after a mark's cheap profile/age check passes, then caches rejection
+        // in Marks's groupEval_ so all subsequent marks of that parent skip in O(1).
+        bool rejectParentFlag=false;
+        const auto acceptParent=[&](unsigned parent,int parentHandle,int count,float) {
+            if(own && parent==own){
+                ++fc.parentLookups;
+                eyeCuts+=static_cast<unsigned>(count);
+                ++fc.parentRejected;
+                fc.parentMarksSkipped+=static_cast<std::uint64_t>(count);
+                return false;
+            }
+            if(!parentHandle){
+                ++fc.parentLookups;
+                ++fc.parentRejected;
+                fc.parentMarksSkipped+=static_cast<std::uint64_t>(count);
+                return false;
+            }
+            return true;
+        };
+        const std::uint64_t coherenceKey=ComputeDrawCoherenceKey(camera,s.decalRange,clipDecals,maxLookScale,decalClip);
+        const std::uint64_t prevCohHits=state.marks.CoherenceHits();
+        const auto walkBeganUs=prof?NowUs():0ULL;
+        std::uint64_t groundPhaseStartUs=0;
+        bool inGroundPhase=false;
         state.marks.Nearby(camera,s.decalRange,[&](int id,const Mark& mark){
             ++visited;
+            if(mark.parent) {
+                ++fc.attachedMarksVisited;
+            } else {
+                if(!inGroundPhase){inGroundPhase=true;if(prof)groundPhaseStartUs=NowUs();}
+                ++fc.groundMarksVisited;
+            }
             if(own && mark.parent==own){++eyeCuts;return true;}
-            // Profile/age do not depend on the parent pose. Expired or disabled
-            // marks must not snapshot bones just to be discarded afterwards.
+            // P1-A06: Precomputed profile/blood invariants keyed by settingsRevision.
             const bool isPilotBlood=mark.decal==kBLOOD_MARK,isHitBlood=mark.decal==kHIT_BLOOD_MARK;
             const bool asMetal=metal && mark.metal;
-            const auto& look=ProfileOf(s,mark.decal || asMetal?mark.profile:PlainOf(mark.profile));
-            if(mark.decal && !decals)return true;
-            if(isPilotBlood?!s.blood:isHitBlood?!s.bloodDrops:(!look.on || (mark.decal && !s.scorch)))return true;
-            const float decalLife=isPilotBlood?s.pilotLife:isHitBlood?s.bloodLife:look.life;
-            const float decalFade=isPilotBlood?s.pilotFade:isHitBlood?s.bloodFade:look.fade;
-            const float decalRange=isPilotBlood?s.pilotRange:isHitBlood?s.bloodRange:look.range;
-            const float hitOpacity=isHitBlood?HitBloodOpacityFactor(mark.hitDamage,s):1.f;
-            const float baseAlpha=isPilotBlood?s.pilotAlpha:isHitBlood?s.bloodAlpha*hitOpacity:look.alpha;
-            float alpha=Fade(now-mark.born,decalLife,decalFade)*baseAlpha;
-            if(alpha<=.005f)return true;
+            const unsigned rawProf=static_cast<unsigned>(mark.profile)<static_cast<unsigned>(decals::Profiles)?mark.profile:static_cast<unsigned>(decals::Profiles-1);
+            const unsigned profIdx=(mark.decal || asMetal)?rawProf:resolved.plainMap[rawProf];
+            const auto& look=resolved.profiles[profIdx];
+            if(mark.decal && !decals){++fc.profileRejected;return true;}
+            float alpha=0.f,decalRange=0.f,decalRangeSq=0.f,decalFastCut=0.f,decalFastCutSq=0.f,decalQuarter=0.f;
+            if(isPilotBlood) {
+                const auto& b=resolved.pilotBlood;
+                if(!b.enabled){++fc.profileRejected;return true;}
+                alpha=FadeFast(now-mark.born,b.life,b.clampedFade,b.holdEnd)*b.alpha;
+                decalRange=b.range;decalRangeSq=b.rangeSq;decalFastCut=b.fastCut;decalFastCutSq=b.fastCutSq;decalQuarter=b.quarterRange;
+            } else if(isHitBlood) {
+                const auto& b=resolved.hitBlood;
+                if(!b.enabled){++fc.profileRejected;return true;}
+                alpha=FadeFast(now-mark.born,b.life,b.clampedFade,b.holdEnd)*(b.alpha*resolved.HitBloodOpacity(mark.hitDamage));
+                decalRange=b.range;decalRangeSq=b.rangeSq;decalFastCut=b.fastCut;decalFastCutSq=b.fastCutSq;decalQuarter=b.quarterRange;
+            } else {
+                if(!look.on || (mark.decal && !s.scorch)){++fc.profileRejected;return true;}
+                alpha=FadeFast(now-mark.born,look.life,look.clampedFade,look.holdEnd)*look.alpha;
+                decalRange=look.range;decalRangeSq=look.rangeSq;decalFastCut=look.fastCut;decalFastCutSq=look.fastCutSq;decalQuarter=look.quarterRange;
+            }
+            if(alpha<=.005f){++fc.fadeRejected;return true;}
             Point point=mark.point,normal=mark.normal;
             if(mark.parent) {
-                Handle h=mark.ParentHandle();if(!h)return true;
-                auto& frame=frameFor(static_cast<int>(h));
-                if(!frame.read){
-                    frame.read=true;
-                    frame.visible=HoleSurface(h) && IsAlive(h);
-                    if(frame.visible && (frame.bodyRead=HolderBounds(h,frame.body,frame.bound))){
-                        const Point center=From(frame.body.posit),delta=Add(center,Scale(camera,-1));frame.distance=std::sqrt(Dot(delta,delta));
-                        if(decalClip.Outside(center,frame.bound))frame.visible=false;
+                ParentFrame* framePtr=activeParent;
+                if(!framePtr || framePtr->handle!=mark.ParentHandle()) {
+                    Handle h=mark.ParentHandle();if(!h)return true;
+                    bool isNew=false;
+                    framePtr=&parentTable.FindOrCreate(static_cast<int>(h),isNew);
+                    if(isNew) {
+                        ++fc.parentLookups;
+                        framePtr->visible=HoleSurface(h) && IsAlive(h);
+                        if(framePtr->visible && (framePtr->bodyRead=HolderBounds(h,framePtr->body,framePtr->bound))){
+                            const Point center=From(framePtr->body.posit),delta=Add(center,Scale(camera,-1));
+                            framePtr->distance=std::sqrt(Dot(delta,delta));
+                            if(decalClip.Outside(center,framePtr->bound))framePtr->visible=false;
+                            else {
+                                const float nearest=(std::max)(0.f,framePtr->distance-framePtr->bound);
+                                if(nearest>s.decalRange)framePtr->visible=false;
+                            }
+                        }
+                        if(framePtr->visible)++fc.parentVisible;
+                        else ++fc.parentRejected;
                     }
+                    if(!framePtr->visible){rejectParentFlag=true;return true;}
+                    activeParent=framePtr;
                 }
-                // Cache refusal as well as success: a hidden/deleted hull with
-                // thousands of marks gets one visibility/liveness check.
-                if(!frame.visible)return true;
+                auto& frame=*framePtr;
+                const Handle h=static_cast<Handle>(frame.handle);
                 if(frame.bodyRead){
                     const float nearest=(std::max)(0.f,frame.distance-frame.bound);
                     const float diameter=2*mark.radius*(mark.decal?1.f:look.size)*focal;
-                    if(nearest>(mark.decal?decalRange:look.range) || (focal>0 && nearest>diameter))return true;
+                    if(nearest>decalRange || (focal>0 && nearest>diameter)){++fc.rangeRejected;return true;}
                 }
                 if(mark.skinTriangle>=0) {
-                    if(!frame.skinRead){frame.skin=ReadSkinFrame(h,frameRegions);frame.skinRead=true;}
-                    if(!SkinPoint(mark,frame.skin,point,normal)){++skinUnposed;return true;}
+                    const auto skinT0=sampleMicro?NowUs():0ULL;
+                    if(!frame.skinRead){frame.skin=ReadSkinFrame(h,frameRegions);frame.skinRead=true;++fc.skinPosesRead;}
+                    ++fc.skinPointsEval;
+                    const bool okSkin=SkinPoint(mark,frame.skin,point,normal);
+                    if(sampleMicro)fc.skinPoseUs+=(NowUs()-skinT0)*16ULL;
+                    if(!okSkin){++skinUnposed;return true;}
                 } else {
                     if(!frame.rigidRead) {
                         if(!frame.bodyRead)GetPosition(h,frame.body);
@@ -1410,37 +1847,42 @@ inline void __cdecl Draw() {
             }
             const Point delta=Add(point,Scale(camera,-1));Point pixel{};const float distance=Dot(delta,delta);
             if(mark.decal) {
-                // A ground decal: not cut at the eye (a pilot stands in his
-                // blood) nor by its centre's projection: a wide one shows in part.
-                // T-842: its category's settings; its size was applied when made.
                 const float wide=2*mark.radius*focal;
-                if(distance>decalRange*decalRange || (focal>0 && wide*wide<distance))return true;
-                alpha*=VisibilityFade(distance,wide,focal,decalRange);if(alpha<=.005f)return true;
-                if(Dot(normal,delta)>=0)return true;
+                if(distance>decalRangeSq || (focal>0 && wide*wide<distance)){++fc.rangeRejected;return true;}
+                alpha*=VisibilityFadeFast(distance,wide,focal,decalRange,decalRangeSq,decalFastCut,decalFastCutSq,decalQuarter);
+                if(alpha<=.005f){++fc.fadeRejected;return true;}
+                if(Dot(normal,delta)>=0){++fc.frustumRejected;return true;}
                 if(clipDecals && decalClip.Outside(point,DecalBound(mark.radius,mark.grid))) {
-                    ++clippedDecals;
-                    // Retain the old draw-budget walk and ordering: invisible
-                    // work must not change which later visible marks get drawn.
+                    ++clippedDecals;++fc.frustumRejected;
                     return ++total<s.holeDraw;
                 }
-                float colour[4];DecalColour(mark.decal,alpha,colour,isPilotBlood?s.pilotColorMode:s.bloodColorMode,mark.team,mark.teamRgb,isPilotBlood?s.pilotBrightness:s.bloodBrightness,isPilotBlood?s.pilotColor:s.bloodColor,mark.race);
-                // T-912: every parent-less mark's pose is fixed, grid or flat.
+                const auto emitT0=sampleMicro?NowUs():0ULL;
+                float colour[4];
+                if(isPilotBlood) ResolvedDrawSettings::ResolveBloodColour(resolved.pilotBlood,alpha,mark.team,mark.teamRgb,mark.race,colour);
+                else if(isHitBlood) ResolvedDrawSettings::ResolveBloodColour(resolved.hitBlood,alpha,mark.team,mark.teamRgb,mark.race,colour);
+                else {
+                    const float clampedA=std::isfinite(alpha)?(std::clamp)(alpha,0.f,1.f):0.f;
+                    colour[0]=0.f;colour[1]=0.f;colour[2]=0.f;
+                    colour[3]=clampedA*(mark.decal==kSTOMP_MARK?1.f:.9f);
+                }
                 if(!mark.parent)groundGeometry.Emit(id,mark,colour,decalPass);
                 else Decal(decalPass,point,normal,mark.radius,colour,mark.seed,mark.decal,mark.grid?mark.lift:nullptr);
+                if(sampleMicro)fc.geomEmitUs+=(NowUs()-emitT0)*16ULL;
                 ++decalPass.marks;++decalShown;++shown;
                 if(budgeted && clipDecals && shown>=256 && (shown&127)==0 &&
                     std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()>=6.0)return false;
                 return ++total<s.holeDraw;
             }
-            // T-842: its category's plain or metal holes' settings, live.
             const float radius=mark.radius*look.size,across=2*radius*focal;
-            if(distance>look.range*look.range || (focal>0 && across*across<distance))return true;
-            alpha*=VisibilityFade(distance,across,focal,look.range);if(alpha<=.005f)return true;
+            if(distance>look.rangeSq || (focal>0 && across*across<distance)){++fc.rangeRejected;return true;}
+            alpha*=VisibilityFadeFast(distance,across,focal,look.range,look.rangeSq,look.fastCut,look.fastCutSq,look.quarterRange);
+            if(alpha<=.005f){++fc.fadeRejected;return true;}
             if(AtEye(distance,radius)){++eyeCuts;return true;}
-            if(Dot(normal,delta)>=0 || (clipDecals && decalClip.Outside(point,radius*kATLAS_QUAD)) || !thirdperson::ProjectWith(view,point,pixel))return true;
+            if(Dot(normal,delta)>=0 || (clipDecals && decalClip.Outside(point,radius*kATLAS_QUAD)) || !thirdperson::ProjectWith(view,point,pixel)){++fc.frustumRejected;return true;}
+            const auto emitT0=sampleMicro?NowUs():0ULL;
             if(asMetal) {
                 ++metalShown;
-                const int metalMode=MetalMode(ProfileBlend(look,looks.metalBlend));
+                const int metalMode=look.metalMode;
                 if(metalMode==kMETAL_MULTIPLY) {
                     const HoleShade shade=AtlasShade(alpha,look.tint);
                     if(shade.multiply[3]>.001f){
@@ -1484,11 +1926,39 @@ inline void __cdecl Draw() {
                     if(shade.multiply[3]<=.001f)++batch.marks;
                 }
             }
+            if(sampleMicro)fc.geomEmitUs+=(NowUs()-emitT0)*16ULL;
             ++shown;
             if(budgeted && clipDecals && shown>=256 && (shown&127)==0 &&
                 std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count()>=6.0)return false;
             return ++total<s.holeDraw;
-        },acceptCell);
+        },acceptCell,acceptParent,coherenceKey,&rejectParentFlag);
+        const auto walkEndUs=prof?NowUs():0ULL;
+        if(state.marks.CoherenceHits()>prevCohHits) {
+            clippedDecals+=state.marks.LastCachedClippedTerrain();
+            if(prof)++drawTelemetry.coherenceHits;
+        }
+        if(prof) {
+            drawTelemetry.attachedMarksVisited+=fc.attachedMarksVisited;
+            drawTelemetry.groundMarksVisited+=fc.groundMarksVisited;
+            drawTelemetry.parentLookups+=fc.parentLookups;
+            drawTelemetry.parentVisible+=fc.parentVisible;
+            drawTelemetry.parentRejected+=fc.parentRejected;
+            drawTelemetry.parentMarksSkipped+=fc.parentMarksSkipped;
+            drawTelemetry.profileRejected+=fc.profileRejected;
+            drawTelemetry.fadeRejected+=fc.fadeRejected;
+            drawTelemetry.rangeRejected+=fc.rangeRejected;
+            drawTelemetry.frustumRejected+=fc.frustumRejected;
+            drawTelemetry.skinPosesRead+=fc.skinPosesRead;
+            drawTelemetry.skinPointsEval+=fc.skinPointsEval;
+            drawTelemetry.skinPoseUs+=fc.skinPoseUs;
+            drawTelemetry.geomEmitUs+=fc.geomEmitUs;
+            if(inGroundPhase) {
+                drawTelemetry.attachedTraverseUs+=groundPhaseStartUs-walkBeganUs;
+                drawTelemetry.groundTraverseUs+=walkEndUs-groundPhaseStartUs;
+            } else {
+                drawTelemetry.attachedTraverseUs+=walkEndUs-walkBeganUs;
+            }
+        }
     }
     if(s.numbers)for(const auto& number:state.numbers.Visible()) {
         const Point point=Animated(number,now,s),delta=Add(point,Scale(camera,-1));
@@ -1505,19 +1975,30 @@ inline void __cdecl Draw() {
         }
         ++batch.numbers;
     }
+    const int storedMarks=state.marks.Count(),attachedMarks=state.marks.Attached();
+    const size_t visibleNumbers=state.numbers.Visible().size();
+    // P1-A08 / P1-04: Release stateMutex before ANY native D3D11 VB/IB lock &
+    // submission (Batch never flushes early while stateMutex is held).
+    // drawSubmitMutex stays held through Flush & draw-counter commit so End() /
+    // Remove() can never race with native submission or counter resets.
+    if(prof)drawTelemetry.mutexHoldUs+=NowUs()-lockAcquiredUs;
+    lock.unlock();
+    const auto submitBeganUs=prof?NowUs():0ULL;
     decalPass.Flush();atlasMultiply.Flush();atlasPlain.Flush();metalMultiply.Flush();metalPlain.Flush();
     for(auto& pass:metalPasses)pass.Flush();
     multiply.Flush();batch.Flush();FlushCombined();
+    if(prof)drawTelemetry.nativeSubmitUs+=NowUs()-submitBeganUs;
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count();
     lastVisited=visited;
     ++drawFrames;drawMs+=ms;if(ms>drawMaxMs)drawMaxMs=ms;
     if(ms>=20 && (slowDrawAt<0 || now<slowDrawAt || now-slowDrawAt>=10)) {
         slowDrawAt=now;
         VrvLog("Combat visuals: slow frame, drawing took %.1f ms (%d holes stored, %d on hulls, %u visited, %u drawn, %zu numbers)",
-            ms,state.marks.Count(),state.marks.Attached(),visited,shown,state.numbers.Visible().size());
+            ms,storedMarks,attachedMarks,visited,shown,visibleNumbers);
     }
 }
 inline void __cdecl DrawFrame() {
+    vrv::perf::BumpRenderFrameEpoch();
     if(started) {
         marker::DrawGroundOrders();
         mortarladder::Draw();
@@ -1539,7 +2020,7 @@ inline bool Install(HMODULE module) {
     if(!explosionHook.Install(module,kImpactObserved,observed,sizeof(observed),&Impact))return false;
     constexpr unsigned char terrainGet[]={0x56,0x57,0x8b,0xf2,0x8b,0xf9,0xe8};
     directTerrain=messages::Readable(base+0x27254d,sizeof(terrainGet)) && !memcmp(base+0x27254d,terrainGet,sizeof(terrainGet));
-    image=base;combat::healthObservers={&Damage,&Kill,&Forget,&Begin,&Turn,&End};
+    image=base;combat::healthObservers={&Damage,&Kill,&Forget,&Begin,&Turn,&End,&TrackObject,&ResyncBodies};
     combat::DamageOutcomeHook()=&DamageOutcome;
     combat::BoundsQueryHook()=&QueryShapeBounds;
     liveSkin=meshpose::Compatible(module);skinMarkPoint=&SkinMarkPoint;

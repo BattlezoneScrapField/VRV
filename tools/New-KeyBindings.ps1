@@ -120,7 +120,9 @@ if ($nativePanel) {
 		@{ Key = 6; PosY = 211; Text = 'Build Empty Scout 20'; Suffix = 'Scout' },
 		@{ Key = 7; PosY = 228; Text = 'Defend'; Var = 'bool30'; Suffix = '' },
 		@{ Key = 7; PosY = 228; Text = 'Base medics'; Var = 'bool30'; Suffix = 'Medic' },
+		@{ Key = 7; PosY = 228; Text = 'Repair'; Suffix = 'Repair' },
 		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29'; Suffix = '' },
+		@{ Key = 8; PosY = 245; Text = 'Pick Me Up'; Suffix = 'Pickup' },
 		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23'; Suffix = '' })) {
 		$trigger = "script.vrv.tactical.key$($row.Key)"
 		# A button never handles Button::Press itself: every control in this

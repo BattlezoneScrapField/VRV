@@ -74,12 +74,12 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xf5af2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf5b12` | `0x126f9` | FUN_00df26f9 | — |
+| `0xf5b12` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
 | `0xf5b1d` | `0xf4cf6` | FUN_00ed4cf6 | — |
 | `0xf5b28` | `0xf6148` | FUN_00ed6148 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf5b6b` | `0x7458d` | memset | — |
 | `0xf5bb3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf5bc7` | `0x126f9` | FUN_00df26f9 | — |
+| `0xf5bc7` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
 | `0xf5bf0` | `0x7458d` | memset | — |
 | `0xf5bfa` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf5c19` | `0x72ea4` | free | — |
@@ -111,10 +111,10 @@ Direct call edges:
 | `0xf527c` | `0x32dc3c` | FUN_0110dc3c | — |
 | `0xf52d1` | `0x6515d` | FUN_00e4515d | [T-335-0x6515d-FUN_00e4515d.md](T-335-0x6515d-FUN_00e4515d.md) |
 | `0xf52ef` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
-| `0xf5304` | `0x651f3` | FUN_00e451f3 | — |
+| `0xf5304` | `0x651f3` | FUN_00e451f3 | [T-476-0x651f3-FUN_00e451f3.md](T-476-0x651f3-FUN_00e451f3.md) |
 | `0xf535f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf539c` | `0xf4f84` | FUN_00ed4f84 | — |
-| `0xf53bb` | `0x126f9` | FUN_00df26f9 | — |
+| `0xf53bb` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
 | `0xf53d6` | `0xf5ee3` | FUN_00ed5ee3 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf53e8` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 
@@ -169,9 +169,9 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0xf5c83` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf5ca8` | `0x126f9` | FUN_00df26f9 | — |
+| `0xf5ca8` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
 | `0xf5d14` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xf5d1e` | `0x126f9` | FUN_00df26f9 | — |
+| `0xf5d1e` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
 | `0xf5d41` | `0x7458d` | memset | — |
 | `0xf5d4f` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf5d68` | `0x72ea4` | free | — |
@@ -200,7 +200,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0xf5999` | `0x126f9` | FUN_00df26f9 | — |
+| `0xf5999` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
 | `0xf59a4` | `0xf6148` | FUN_00ed6148 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf59af` | `0x126df` | FUN_00df26df | [T-428-0x126df-FUN_00df26df.md](T-428-0x126df-FUN_00df26df.md) |
 | `0xf59d3` | `0xf40ea` | FUN_00ed40ea | — |

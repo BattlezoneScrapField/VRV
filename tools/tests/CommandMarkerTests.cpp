@@ -309,6 +309,20 @@ int main() {
         }
         vrv::combatvisuals::FlushCombined();
         Check(submissions-beforeOrder==3,"alternating multiply/plain/multiply materials keep all three native submissions in order");
+        // Audit IX P1-04: Batch must NEVER flush early during emission (even past 65,532 vertices),
+        // preserving zero native submissions under stateMutex and strict material pass order!
+        submittedGeometry.clear();
+        const int beforeLarge=submissions;
+        vrv::combatvisuals::Batch decalPass{0x1111,0,0,0},holePass{0x2222,1,0,0};
+        decalPass.QuadUV({0,0,0},{1,0,0},{1,1,0},{0,1,0},color,uv);
+        for(int q=0;q<17000;++q) {
+            const float x=static_cast<float>(q);
+            holePass.QuadUV({x,0,0},{x+1,0,0},{x+1,1,0},{x,1,0},color,uv);
+        }
+        Check(submissions==beforeLarge,"emitting >65532 vertices into Batch performs zero premature native submissions");
+        Check(decalPass.Flush() && holePass.Flush() && vrv::combatvisuals::FlushCombined(),"oversized deferred Batch flushes cleanly");
+        Check(submissions>beforeLarge+1,"deferred flush submits decalPass then all holePass slices");
+        Check(!submittedGeometry.empty() && submittedGeometry[0].x==0.f,"decalPass geometry still submits before >65532-vertex holePass");
         recordGeometry=false;nativeRoomLimit=2048;
     }
     std::printf("PASS: %d command marker checks.\n",checks);

@@ -112,40 +112,71 @@ int main() {
               "full 10-slot constructor rigs are never clobbered");
     }
 
-    // 3. TurretPriority: Combat (0) > NonCombat (1) > Pilot (2) — pilots ALWAYS lowest priority
+    // 3. TurretPriority: Combat (0) > Service (1) > Building (2) > Pilot (3) — pilots ALWAYS lowest priority
     {
         using namespace vrv::turretprio;
         Check(kClassIdTorpedo == 3u && kClassIdPerson == 5u,
               "Verified 2.0.185 class IDs: Torpedo=3, Person=5");
         Check(ClassifyTarget(0x57494e47u, 1u, true, false, true) == Tier::Combat, "Piloted Wingman is Combat");
-        Check(ClassifyTarget(0x57494e47u, 1u, true, false, false) == Tier::NonCombat, "Empty Wingman is NonCombat");
+        Check(ClassifyTarget(0x57494e47u, 1u, true, false, false) == Tier::Service, "Empty Wingman is Service");
         Check(ClassifyTarget(kFourccTurret, 8u, false, true, false) == Tier::Combat, "Gun Tower / Spire is Combat");
         Check(ClassifyTarget(kFourccWeaponMine, 7u, false, false, false) == Tier::Combat, "Weapon Mine is Combat");
         Check(ClassifyTarget(0u, kClassIdTorpedo, false, false, false) == Tier::Combat, "Torpedo (classId 3) is Combat");
         Check(ClassifyTarget(0u, kClassIdPerson, false, false, false) == Tier::Pilot, "Person by classId 5 is Pilot");
         Check(ClassifyTarget(0u, 0u, false, false, false, true) == Tier::Pilot, "Person by vtable IsPerson is Pilot");
-        Check(ClassifyTarget(kFourccScavenger, 1u, true, false, true) == Tier::NonCombat, "Scavenger is NonCombat");
-        Check(ClassifyTarget(kFourccConstructor, 1u, true, false, true) == Tier::NonCombat, "Constructor is NonCombat");
-        Check(ClassifyTarget(kFourccService, 1u, true, false, true) == Tier::NonCombat, "Service Truck is NonCombat");
-        Check(ClassifyTarget(kFourccRecyclerVeh, 1u, true, false, true) == Tier::NonCombat, "Recycler is NonCombat");
-        Check(ClassifyTarget(0x5047454eu, 8u, false, true, false) == Tier::NonCombat, "Building is NonCombat");
-        Check(IsBetterCandidate(Tier::Combat, 10000.0f, Tier::NonCombat, 100.0f, true),
-              "Combat outranks closer NonCombat");
+        Check(ClassifyTarget(kFourccScavenger, 1u, true, false, true) == Tier::Service, "Scavenger is Service");
+        Check(ClassifyTarget(kFourccConstructor, 1u, true, false, true) == Tier::Service, "Constructor is Service");
+        Check(ClassifyTarget(kFourccService, 1u, true, false, true) == Tier::Service, "Service Truck is Service");
+        Check(ClassifyTarget(kFourccRecyclerVeh, 1u, true, false, true) == Tier::Service, "Recycler is Service");
+        Check(ClassifyTarget(0x5047454eu, 8u, false, true, false) == Tier::Building, "Building is Building");
+        Check(IsBetterCandidate(Tier::Combat, 10000.0f, Tier::Service, 100.0f, true),
+              "Combat outranks closer Service");
+        Check(IsBetterCandidate(Tier::Service, 10000.0f, Tier::Building, 100.0f, true),
+              "Service outranks closer Building");
+        Check(IsBetterCandidate(Tier::Building, 10000.0f, Tier::Pilot, 100.0f, true),
+              "Building outranks closer Pilot");
         Check(IsBetterCandidate(Tier::Combat, 10000.0f, Tier::Pilot, 10.0f, true),
               "Combat outranks much closer Pilot");
-        Check(IsBetterCandidate(Tier::NonCombat, 10000.0f, Tier::Pilot, 10.0f, true),
-              "NonCombat outranks much closer Pilot");
-        Check(!IsBetterCandidate(Tier::Pilot, 10.0f, Tier::NonCombat, 10000.0f, true),
-              "Closer Pilot never outranks NonCombat");
+        Check(!IsBetterCandidate(Tier::Pilot, 10.0f, Tier::Building, 10000.0f, true),
+              "Closer Pilot never outranks Building");
         Check(!IsBetterCandidate(Tier::Pilot, 10.0f, Tier::Combat, 10000.0f, true),
               "Closer Pilot never outranks Combat");
-        Check(ShouldPreempt(Tier::NonCombat, Tier::Combat), "Combat target preempts NonCombat target");
+        Check(ShouldPreempt(Tier::Service, Tier::Combat), "Combat target preempts Service target");
+        Check(ShouldPreempt(Tier::Building, Tier::Combat), "Combat target preempts Building target");
         Check(ShouldPreempt(Tier::Pilot, Tier::Combat), "Combat target preempts Pilot target");
-        Check(ShouldPreempt(Tier::Pilot, Tier::NonCombat), "NonCombat target preempts Pilot target");
+        Check(ShouldPreempt(Tier::Building, Tier::Service), "Service target preempts Building target");
+        Check(ShouldPreempt(Tier::Pilot, Tier::Service), "Service target preempts Pilot target");
+        Check(ShouldPreempt(Tier::Pilot, Tier::Building), "Building target preempts Pilot target");
         Check(!ShouldPreempt(Tier::Combat, Tier::Combat), "Combat target is not preempted by another Combat target");
-        Check(!ShouldPreempt(Tier::Combat, Tier::NonCombat), "NonCombat never preempts Combat");
+        Check(!ShouldPreempt(Tier::Combat, Tier::Service), "Service never preempts Combat");
         Check(!ShouldPreempt(Tier::Combat, Tier::Pilot), "Pilot never preempts Combat");
-        Check(!ShouldPreempt(Tier::NonCombat, Tier::Pilot), "Pilot never preempts NonCombat");
+        Check(!ShouldPreempt(Tier::Service, Tier::Pilot), "Pilot never preempts Service");
+        Check(!ShouldPreempt(Tier::Service, Tier::Building), "Building never preempts Service");
+        // DLL-side class-label classifier used by the AI target pickers.
+        Check(ClassifyClassLabel("CLASS_SCAVENGER", false, false, true, true) == Tier::Service,
+              "Class label: scavenger is Service");
+        Check(ClassifyClassLabel("CLASS_SERVICEH", false, false, true, true) == Tier::Service,
+              "Class label: heavy service truck is Service");
+        Check(ClassifyClassLabel("CLASS_CONSTRUCTIONRIG", false, false, true, true) == Tier::Service,
+              "Class label: constructor is Service");
+        Check(ClassifyClassLabel("CLASS_TUG", false, false, true, true) == Tier::Service,
+              "Class label: tug is Service");
+        Check(ClassifyClassLabel("CLASS_ASSAULTTANK", false, false, true, true) == Tier::Combat,
+              "Class label: piloted assault tank is Combat");
+        Check(ClassifyClassLabel("CLASS_TURRET", false, true, false, false) == Tier::Combat,
+              "Class label: gun tower is Combat even with the building flag");
+        Check(ClassifyClassLabel("CLASS_TURRETTANK", false, false, true, true) == Tier::Combat,
+              "Class label: mobile turret is Combat");
+        Check(ClassifyClassLabel("CLASS_FACTORY", false, true, false, false) == Tier::Building,
+              "Class label: factory is Building");
+        Check(ClassifyClassLabel("CLASS_EXTRACTOR", false, true, false, false) == Tier::Building,
+              "Class label: extractor is Building");
+        Check(ClassifyClassLabel("CLASS_DEPLOYBUILDING", false, true, false, false) == Tier::Service,
+              "Class label: deploy building is Service");
+        Check(ClassifyClassLabel("CLASS_PERSON", true, false, false, false) == Tier::Pilot,
+              "Class label: pilot is Pilot");
+        Check(ClassifyClassLabel("CLASS_WINGMAN", false, false, true, false) == Tier::Service,
+              "Class label: empty combat craft is Service");
     }
 
     // 4. IdleAutoDefend: 5-minute safe idle triggers Defend, resets on enemy/move/combat

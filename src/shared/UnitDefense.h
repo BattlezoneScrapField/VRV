@@ -5,6 +5,24 @@
 #include "NativeOrderStream.h"
 #include <vector>
 
+// Audit X (P0-A01..A05): one planning batch shares the exact results of
+// terrain-only queries (height, flatness, line of travel, visibility, map
+// boundary) across every order issued in it. Terrain cannot change inside a
+// batch: construction flattening, mission-script edits and save/load happen
+// between turns. Nested scopes share the outermost batch; the cache is dropped
+// when the outermost scope ends. Declare one around a loop that issues several
+// Defend/Secure orders between turns; the order entry points declare their own.
+#define VRV_DEFENSE_PLAN_SCOPE 1
+
+class DefensePlanScope
+{
+public:
+	DefensePlanScope();
+	~DefensePlanScope();
+	DefensePlanScope(const DefensePlanScope &) = delete;
+	DefensePlanScope &operator=(const DefensePlanScope &) = delete;
+};
+
 // VRV's defend orders for a human player's units. The command panel is
 // built by the game: every command has a fixed line and a mission DLL
 // cannot add a line or a sub-menu, only relabel an existing command (ODF
@@ -149,6 +167,10 @@ public:
 	// the enemy craft (economy too), turret or gun tower of Team nearest to
 	// Where, anywhere on the map; 0 if none;
 	Handle NearestEnemy(int Team, const Vector &Where) const;
+	// The best enemy for an attack pick within Range: combat craft and gun
+	// towers first, then service craft, then buildings. Distance breaks a tie
+	// only inside a tier. 0 if none.
+	Handle PriorityTarget(int Team, const Vector &Where, float Range) const;
 	// an enemy recycler or factory within Range of Where;
 	bool NearEnemyBase(int Team, const Vector &Where, float Range) const;
 	// The nearest deployed enemy extractor/scavenger within Range of Where; 0
@@ -450,7 +472,27 @@ private:
 	int m_NumScavEntries;
 	Gun m_Gun[MAX_GUNS];
 	int m_NumGuns;
+	// Per-turn snapshot of the safety planner's threat eligibility (runtime
+	// only, never serialized). Scan() fills it from the same m_Foe/m_Gun
+	// arrays the planner already consumes; SecurePoolSafe and the danger
+	// queries use it only while m_ThreatSnapTurn == m_Turn and otherwise fall
+	// back to live native queries, so fixtures and direct calls keep their old
+	// behavior. Bit 1: a building, bit 2: powered.
+	unsigned char m_FoeSnap[MAX_FOES] = {};
+	float m_FoeReach[MAX_FOES] = {};
+	unsigned char m_GunSnap[MAX_GUNS] = {};
+	float m_GunReach[MAX_GUNS] = {};
+	unsigned char m_BaseSnapLive[2 * MAX_TEAMS] = {};
+	Handle m_BaseSnapHandle[2 * MAX_TEAMS] = {};
+	Vector m_BaseSnapPos[2 * MAX_TEAMS] = {};
+	float m_BaseSnapKeep[2 * MAX_TEAMS] = {};
+	unsigned char m_AlliedSnap[MAX_TEAMS][MAX_TEAMS] = {};
+	int m_ThreatSnapTurn = -1;
 	Soft m_Soft[MAX_SOFT];
+	// Target tier of each m_Soft entry (1 = service craft, 2 = building),
+	// rebuilt by Scan. Runtime only: never serialized, so the save record of
+	// Soft keeps its byte shape for old saves and MPI peers.
+	int m_SoftTier[MAX_SOFT] = {};
 	int m_NumSoft;
 	Pod m_Pod[MAX_PODS];
 	int m_NumPods;

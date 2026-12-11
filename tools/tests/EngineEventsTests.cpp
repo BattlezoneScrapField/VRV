@@ -1009,11 +1009,12 @@ int main() {
         vtbl[0xd8/4]=reinterpret_cast<void*>(&mocktarget::IsPowerup);
         vtbl[0x138/4]=reinterpret_cast<void*>(&mocktarget::IsVisible);
 
-        std::vector<unsigned char> clsUnit(0x3400,0),clsTank(0x3400,0),clsScav(0x3400,0),clsPilot(0x3400,0);
+        std::vector<unsigned char> clsUnit(0x3400,0),clsTank(0x3400,0),clsScav(0x3400,0),clsPilot(0x3400,0),clsBldg(0x3400,0);
         *reinterpret_cast<float*>(clsUnit.data()+0x32ac)=200.0f;
         *reinterpret_cast<uint32_t*>(clsTank.data()+0x20)=0x57494e47u; // 'WING'
         *reinterpret_cast<uint32_t*>(clsScav.data()+0x20)=vrv::turretprio::kFourccScavenger;
         *reinterpret_cast<uint32_t*>(clsPilot.data()+0x20)=0x50455253u; // 'PERS'
+        *reinterpret_cast<uint32_t*>(clsBldg.data()+0x20)=0x5047454eu; // 'PGEN' (factory)
 
         auto makeObj=[&](std::vector<unsigned char>& buf,uint32_t handle,int team,float x,uint32_t classId,
                          unsigned char* clsPtr,bool isCraft,bool isBldg,bool isPerson,bool hasPilot) {
@@ -1028,11 +1029,12 @@ int main() {
             *reinterpret_cast<uint16_t*>(buf.data()+0x4a0)=0xffffu;
             buf[0x500]=isCraft?1:0; buf[0x501]=isBldg?1:0; buf[0x502]=isPerson?1:0; buf[0x503]=hasPilot?1:0;
         };
-        std::vector<unsigned char> ally,enemyPilot,enemyScav,enemyTank;
+        std::vector<unsigned char> ally,enemyPilot,enemyScav,enemyTank,enemyBuild;
         makeObj(ally,      100,1,  0.0f,1u,clsUnit.data(), true, false,false,true);
         makeObj(enemyPilot,201,2, 20.0f,5u,clsPilot.data(),false,false,true, false);
         makeObj(enemyScav, 202,2, 90.0f,1u,clsScav.data(), true, false,false,true);
         makeObj(enemyTank, 203,2,140.0f,1u,clsTank.data(), true, false,false,true);
+        makeObj(enemyBuild,204,2, 30.0f,8u,clsBldg.data(),false,true, false,false);
 
         // 1. ThunkScanPriority: Combat (140m) > NonCombat (90m) > Pilot (20m), and lone Pilot falls back to stock.
         mw.objs[0]=ally.data(); mw.objs[1]=enemyPilot.data(); mw.objs[2]=enemyScav.data(); mw.objs[3]=enemyTank.data(); mw.count=4;
@@ -1076,6 +1078,32 @@ int main() {
             mov scanRes,eax
         }
         Check(scanRes==enemyPilot.data() && mw.stockNearestCalls==1,"ThunkScanPriority falls back to stock FindNearestEnemy when only a Pilot is in range");
+
+        // T-1079: the native hook order is Combat > Service > Building > Pilot.
+        // A building loses to a farther service craft, and outranks a pilot.
+        mw.objs[0]=ally.data(); mw.objs[1]=enemyPilot.data(); mw.objs[2]=enemyBuild.data(); mw.objs[3]=enemyScav.data(); mw.count=4;
+        rSq=40000.0f;
+        __asm {
+            push 0
+            push 0
+            lea edx,rSq
+            mov ecx,allyPtr
+            call scanThunk
+            add esp,8
+            mov scanRes,eax
+        }
+        Check(scanRes==enemyScav.data(),"ThunkScanPriority selects Service scavenger over a much closer Building");
+        mw.count=3; rSq=40000.0f; mw.stockNearestCalls=0; // ally, pilot (20m), building (30m)
+        __asm {
+            push 0
+            push 0
+            lea edx,rSq
+            mov ecx,allyPtr
+            call scanThunk
+            add esp,8
+            mov scanRes,eax
+        }
+        Check(scanRes==enemyBuild.data() && mw.stockNearestCalls==0,"ThunkScanPriority selects Building over a much closer Pilot without the stock fallback");
 
         // 2. ThunkWhoShotMeNoPilot: returns 0 for Pilot shooter, returns handle for Combat shooter.
         mw.objs[0]=ally.data(); mw.objs[1]=enemyPilot.data(); mw.objs[2]=enemyScav.data(); mw.objs[3]=enemyTank.data(); mw.count=4;

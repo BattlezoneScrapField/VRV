@@ -1,5 +1,6 @@
 #include "TerrainEscape.h"
 #include "WorldObjectIndex.h"
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -105,11 +106,13 @@ static bool TerrainIsWater(float x,float) { return terrain==12 && x>300.0f; }
 static Vector GroundNear(const Vector &v,float,float) { return v; }
 static void GetPosition(Handle h,Vector &v) {++positionReads;v=objects[h].pos; }
 static bool IsAround(Handle h) { return h>0 && h<4096 && objects[h].team!=0; }
-static bool IsAlive2(Handle h) { return IsAround(h); }
-static bool IsBuilding(Handle h) { return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")||!strcmp(objects[h].cls,"CLASS_ARMORY")); }
+static int aliveReads;
+static bool IsAlive2(Handle h) { ++aliveReads; return IsAround(h); }
+static int buildingReads, poweredReads, alliedReads, slotReads;
+static bool IsBuilding(Handle h) { ++buildingReads; return IsAround(h) && objects[h].cls && (!strcmp(objects[h].cls,"CLASS_BUILDING")||!strcmp(objects[h].cls,"CLASS_TURRET")||!strcmp(objects[h].cls,"CLASS_ARMORY")); }
 static bool IsCraftButNotPerson(Handle h) {return IsAround(h) && !IsBuilding(h) && (!objects[h].cls || (strcmp(objects[h].cls,"CLASS_DEPOSIT") && strcmp(objects[h].cls,"CLASS_SCRAP") && strcmp(objects[h].cls,"CLASS_PERSON")));}
 static bool IsPowerup(Handle h) {return objects[h].cls && (!strcmp(objects[h].cls,"CLASS_SCRAP") || !strncmp(objects[h].cls,"CLASS_POWERUP_",14));}
-static bool IsPowered(Handle h) { return IsBuilding(h) && !unpowered[h]; }
+static bool IsPowered(Handle h) { ++poweredReads; return IsBuilding(h) && !unpowered[h]; }
 static bool GetAllGameObjectHandles(size_t &count,Handle *out) {
     count=0; for(int h=1;h<4096;++h) if(IsAround(h)) { if(out) out[count]=h; ++count; }
     if(out&&reverseHandles)std::reverse(out,out+count);return true;
@@ -118,7 +121,7 @@ static bool IsPlayer(Handle) { return false; }
 static float CraftSpeed(Handle) { return 24.0f; }
 static bool IsHeavyCraft(const char *,float) { return false; }
 static int GetTeamNum(Handle h) { return objects[h].team; }
-static bool IsTeamAllied(int a,int b) { return a==b || (a==1 && b==3) || (a==3 && b==1); }
+static bool IsTeamAllied(int a,int b) { ++alliedReads; return a==b || (a==1 && b==3) || (a==3 && b==1); }
 static Handle playerOf[MAX_TEAMS];
 static Handle GetPlayerHandle(int t) { return t==1 ? 1 : playerOf[t]; }
 // Teamplay joins teams 1 and 2 into one allied block, the way a real mission
@@ -128,7 +131,7 @@ static bool IsTeamplayOn() { return teamplayOn; }
 static int GetFirstAlliedTeam(int t) { return (teamplayOn && t>=1 && t<=2) ? 1 : t; }
 static int GetLastAlliedTeam(int t) { return (teamplayOn && t>=1 && t<=2) ? 2 : t; }
 static int GetLocalPlayerTeamNumber() { return 1; }
-static Handle GetObjectByTeamSlot(int t,int s) { return bases[t][s]; }
+static Handle GetObjectByTeamSlot(int t,int s) { ++slotReads; return bases[t][s]; }
 static int GetCurrentCommand(Handle h) { return objects[h].cmd; }
 static Handle GetCurrentWho(Handle h) { return objects[h].who; }
 static Vector GetCurrentCommandWhere(Handle h) { return objects[h].where; }
@@ -184,27 +187,38 @@ static char objectNames[4096][65];
 static int nameWrites;
 static const char *GetObjectiveName(Handle h) { return objectNames[h]; }
 static void SetObjectiveName(Handle h,const char *n) { ++nameWrites;strncpy_s(objectNames[h],n,_TRUNCATE); }
-static void Goto(Handle h,const Vector &v,int) { if(!delayedGoto) { objects[h].cmd=CMD_GO; objects[h].where=v; objects[h].who=0; } }
-static void Stop(Handle h,int) { if(!delayedStop) { objects[h].cmd=CMD_NONE; objects[h].who=0; } }
-static void Attack(Handle h,Handle who,int) { objects[h].cmd=CMD_ATTACK; objects[h].who=who; }
+// Audit XI P0-08: canonical ordered trace of every native command emitted by
+// the fixture. %a prints the exact IEEE bits of each float, so two builds can
+// be compared byte-for-byte.
+#if defined(VRV_DEFENSE_TRACE)
+static void TraceCmd(const char *op, Handle h, const Vector *v = nullptr, Handle who = 0, int value = 0) {
+    if(v) std::printf("TRACE %s h=%d x=%a y=%a z=%a who=%d v=%d\n", op, h, (double)v->x, (double)v->y, (double)v->z, who, value);
+    else std::printf("TRACE %s h=%d who=%d v=%d\n", op, h, who, value);
+}
+#else
+static void TraceCmd(const char*, Handle, const Vector* = nullptr, Handle = 0, int = 0) {}
+#endif
+static void Goto(Handle h,const Vector &v,int) { if(!delayedGoto) { TraceCmd("goto",h,&v); objects[h].cmd=CMD_GO; objects[h].where=v; objects[h].who=0; } }
+static void Stop(Handle h,int) { if(!delayedStop) { TraceCmd("stop",h); objects[h].cmd=CMD_NONE; objects[h].who=0; } }
+static void Attack(Handle h,Handle who,int) { TraceCmd("attack",h,nullptr,who); objects[h].cmd=CMD_ATTACK; objects[h].who=who; }
 static int standFire=0;
 static Handle targetOf[4096];
 static Handle GetTarget(Handle h) {return targetOf[h];}
-static void FireAt(Handle h,Handle target,bool) {++standFire;targetOf[h]=target;}
+static void FireAt(Handle h,Handle target,bool) {TraceCmd("fireat",h,nullptr,target);++standFire;targetOf[h]=target;}
 struct VehicleControls {char fire=0;};
 static std::set<Handle> fireHeld;
 static void SetControls(Handle h,const VehicleControls&controls,unsigned long mask) {
-    if(mask==(1UL<<8) && !controls.fire)fireHeld.insert(h);
+    if(mask==(1UL<<8) && !controls.fire){TraceCmd("firehold",h);fireHeld.insert(h);}
 }
-static void Defend2(Handle h,Handle who,int) { objects[h].cmd=CMD_DEFEND; objects[h].who=who; }
+static void Defend2(Handle h,Handle who,int) { TraceCmd("defend",h,nullptr,who); objects[h].cmd=CMD_DEFEND; objects[h].who=who; }
 static bool selected[4096]; static bool network;
 static bool IsSelected(Handle h) { return h>0 && h<4096 && selected[h]; }
 static bool IsNetworkOn() { return network; }
-static void SetCommand(Handle h,int cmd,int) { objects[h].cmd=cmd; }
-static void SetCommand(Handle h,int cmd,int,Handle) { objects[h].cmd=cmd; }
-static void Deploy(Handle h) { objects[h].deployed=true; }
+static void SetCommand(Handle h,int cmd,int) { TraceCmd("setcommand",h,nullptr,0,cmd); objects[h].cmd=cmd; }
+static void SetCommand(Handle h,int cmd,int,Handle) { TraceCmd("setcommand",h,nullptr,0,cmd); objects[h].cmd=cmd; }
+static void Deploy(Handle h) { TraceCmd("deploy",h); objects[h].deployed=true; }
 static Vector GetVelocity(Handle h) { return objectVelocity[h]; }
-static void SetVelocity(Handle,const Vector&) { ++impulses; }
+static void SetVelocity(Handle h,const Vector&) { TraceCmd("velocity",h); ++impulses; }
 static float DistanceSquared3(const Vector&a,const Vector&b) { return (a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)+(a.z-b.z)*(a.z-b.z); }
 UnitDefense::UnitDefense() { InitDefenseFixture(*this); m_Turn=100; m_TPS=10; m_TurretSecureShare=100; }
 AiDispatch::AiDispatch() { memset(this,0,sizeof(*this)); }
@@ -212,6 +226,14 @@ AiDispatch::~AiDispatch() {vrv::hover::ForgetPrediction(this);}
 Handle AiDispatch::RandomScrap() { return 10; }
 void UnitDefense::Scan() {} // Tests seed the scan snapshot explicitly.
 struct ScanFixture : UnitDefense {void ScanNow();};
+// The differential harness also compiles this fixture against the git HEAD
+// UnitDefense, which has no per-turn threat snapshot. Only the current
+// implementation runs the snapshot-reuse check.
+template<class T> struct HasThreatSnapshot {
+    template<class U> static char probe(decltype(&U::m_ThreatSnapTurn)*);
+    template<class U> static long probe(...);
+    static constexpr bool value = sizeof(probe<T>(nullptr)) == 1;
+};
 
 static std::vector<unsigned char> saveBytes;
 static size_t saveCursor;
@@ -239,6 +261,7 @@ static void Reset(UnitDefense &d) {
     memset(unpowered,0,sizeof(unpowered));
     memset(selected,0,sizeof(selected)); network=false;
     memset(objects,0,sizeof(objects)); memset(bases,0,sizeof(bases)); terrain=impulses=0; memset(shotAt,0,sizeof(shotAt)); memset(shooterOf,0,sizeof(shooterOf)); nearestFoe=0; gameTime=100; lastMessage[0]='\0'; delayedStop=delayedGoto=false;
+    buildingReads=poweredReads=alliedReads=slotReads=0;
     for(auto& velocity:objectVelocity) velocity=Vector();
     edgePath.clear();sitePaths.clear();layoutFiles.clear();minX=minZ=-2500;maxX=maxZ=2500;
     d=UnitDefense(); static int turn=100; turn+=100; d.m_Turn=turn;
@@ -539,6 +562,22 @@ int main() {
             clear=clear && d.SecurePoolSafe(1,center,point,4,UnitDefense::SECURE_AGGRESSIVE,true);
         }
         Check(clear,"the whole perimeter patrol circle stays outside the hostile producer envelope");
+        // T-1080: the secure safety replay reads threat eligibility from the
+        // per-turn snapshot instead of native queries for every candidate.
+        Reset(d);
+        objects[1].cls="CLASS_WINGMAN"; objects[1].pos=Vector(0,0,0);
+        for(int i=0;i<24;++i) {
+            objects[100+i].team=2; objects[100+i].cls="CLASS_WINGMAN";
+            objects[100+i].pos=Vector(300.0f+3.0f*i,0,600.0f);
+        }
+        static_cast<ScanFixture&>(d).ScanNow();
+        const int b0=buildingReads,p0=poweredReads,a0=alliedReads,s0=slotReads;
+        for(int i=0;i<50;++i)
+            d.SecurePoolSafe(1,Vector(0,0,0),Vector(700.0f+7.0f*i,0,0),10,UnitDefense::SECURE_SIDE,false,false);
+        if constexpr(HasThreatSnapshot<UnitDefense>::value) {
+            const int eligibility=(buildingReads-b0)+(poweredReads-p0)+(alliedReads-a0)+(slotReads-s0);
+            Check(eligibility<=4,"50 safety replays reuse the per-turn threat snapshot instead of native eligibility reads");
+        }
         Reset(d);edgePath={-600,-600,600,-600,600,600,200,600,200,-200,-200,-200,-200,600,-600,600};
         const Vector left(-400,0,300),right(400,0,300);
         Check(DefenseArea().Inside(left)&&DefenseArea().Inside(right),"concave map regression starts and ends on playable ground");
@@ -1989,8 +2028,12 @@ int main() {
     {
         Reset(d);terrain=10;terrainCalls=0;d.m_NumTurrets=15;
         Handle squad[15];for(int n=0;n<15;++n) {squad[n]=200+n;objects[squad[n]].team=1;objects[squad[n]].cls="CLASS_TURRETTANK";d.m_Turret[n].h=squad[n];}
+        const auto planStart=std::chrono::steady_clock::now();
         d.StartSecureTurrets(1,squad,15,nullptr,0,UnitDefense::SECURE_AGGRESSIVE);
-        printf("Perimeter terrain probes: %d\n",terrainCalls);
+        const auto planUs=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-planStart).count();
+        printf("Perimeter terrain probes: %d (%lld us for the 15-turret order)\n",terrainCalls,
+            static_cast<long long>(planUs));
         Check(terrainCalls<300000,"a fifteen-turret valley order bounds terrain probes instead of nesting full route searches per candidate");
     }
     // Player Nav ownership, independent switches and near/far order. These
@@ -2837,6 +2880,99 @@ int main() {
         Check(targetOf[2] == 12 && d.m_Turret[0].fight == 12,
             "StationFire preempts NonCombat target when a Combat enemy enters range");
 
+        // T-1079 checks use the new PriorityTarget/m_SoftTier API and emit
+        // their own native commands; the differential trace runs compare the
+        // legacy and current sources line by line, so they stay out of it.
+#if !defined(VRV_DEFENSE_TRACE) && !defined(VRV_LEGACY_DEFENSE_SOURCE)
+        // T-1079: the requested order is combat > service > building > pilot.
+        // A locked pilot is preempted by a building too; a service craft is
+        // never downgraded to a building; a locked building yields to service.
+        objects[13].team = 2; objects[13].pos = Vector(0.0f, 0.0f, 60.0f); objects[13].cls = "CLASS_BUILDING";
+        targetOf[2] = 10; d.m_Turret[0].fight = 10; d.m_Turret[0].fightStarted = d.m_Turn;
+        d.m_NumFoes = 0; d.m_NumGuns = 0; d.m_NumSoft = 1;
+        d.m_Soft[0] = { 13, 2, objects[13].pos }; d.m_SoftTier[0] = 2;
+        d.StationFire(0, 10);
+        Check(targetOf[2] == 13 && d.m_Turret[0].fight == 13,
+            "StationFire preempts a locked pilot with a building (building outranks pilot)");
+        targetOf[2] = 11; d.m_Turret[0].fight = 11; d.m_Turret[0].fightStarted = d.m_Turn;
+        d.m_NumSoft = 2; d.m_Soft[0] = { 11, 2, objects[11].pos }; d.m_SoftTier[0] = 1;
+        d.m_Soft[1] = { 13, 2, objects[13].pos }; d.m_SoftTier[1] = 2;
+        d.StationFire(0, 10);
+        Check(targetOf[2] == 11 && d.m_Turret[0].fight == 11,
+            "StationFire keeps a service craft over a building (service outranks building)");
+        targetOf[2] = 13; d.m_Turret[0].fight = 13; d.m_Turret[0].fightStarted = d.m_Turn - 10 * 10;
+        d.m_NumSoft = 2; d.m_Soft[0] = { 11, 2, objects[11].pos }; d.m_SoftTier[0] = 1;
+        d.m_Soft[1] = { 13, 2, objects[13].pos }; d.m_SoftTier[1] = 2;
+        d.StationFire(0, 10);
+        Check(targetOf[2] == 11 && d.m_Turret[0].fight == 11,
+            "StationFire replaces a stale building target with a service craft");
+
+        // T-1079: PriorityTarget ranks combat > service > building; distance
+        // only breaks a tie inside one tier.
+        d.m_NumFoes = 1; d.m_Foe[0] = { 12, 2, Vector(300.0f, 0.0f, 0.0f), false };
+        d.m_NumGuns = 0; d.m_NumSoft = 2;
+        d.m_Soft[0] = { 11, 2, Vector(30.0f, 0.0f, 0.0f) }; d.m_SoftTier[0] = 1;
+        d.m_Soft[1] = { 13, 2, Vector(10.0f, 0.0f, 0.0f) }; d.m_SoftTier[1] = 2;
+        Check(d.PriorityTarget(1, Vector(0.0f, 0.0f, 0.0f), 500.0f) == 12,
+            "PriorityTarget takes combat over service and a closer building");
+        d.m_NumFoes = 0;
+        Check(d.PriorityTarget(1, Vector(0.0f, 0.0f, 0.0f), 500.0f) == 11,
+            "PriorityTarget takes service over a closer building");
+        d.m_NumSoft = 1; d.m_Soft[0] = { 13, 2, Vector(10.0f, 0.0f, 0.0f) }; d.m_SoftTier[0] = 2;
+        Check(d.PriorityTarget(1, Vector(0.0f, 0.0f, 0.0f), 500.0f) == 13,
+            "PriorityTarget falls through to the building");
+
+        // Restore the pre-existing scenario for the checks below.
+        d.m_NumFoes = 1; d.m_Foe[0] = { 12, 2, objects[12].pos, false };
+        d.m_NumGuns = 0; d.m_NumSoft = 1;
+        d.m_Soft[0] = { 11, 2, objects[11].pos }; d.m_SoftTier[0] = 1;
+#endif
+
+        // T-1080: a busy base's StationFire must not rescan every turret for
+        // every candidate. 48 in-range candidates and 48 other turrets used to
+        // cost one IsAlive2 read per (candidate, turret) pair; the pressure
+        // snapshot makes it one pass over the turrets. The differential trace
+        // runs compare command streams, so the measurement stays out of them.
+#if !defined(VRV_DEFENSE_TRACE)
+        {
+            for(int i = 0; i < 48; ++i) { objects[200+i].team = 1; objects[200+i].pos = Vector(-600.0f - 10.0f * i, 0.0f, 0.0f); }
+            objects[2].pos = Vector(0.0f, 0.0f, 0.0f); objects[2].deployed = true;
+            objects[2].weaponRange = 300.0f; objects[2].cmd = CMD_NONE;
+            targetOf[2] = 0;
+            d.m_NumTurrets = 48;
+            for(int i = 0; i < 48; ++i) {
+                d.m_Turret[(size_t)i].h = (i == 0) ? 2 : (200 + i);
+                d.m_Turret[(size_t)i].job = TURRET_ON_STATION;
+                d.m_Turret[(size_t)i].fight = (i == 0) ? 0 : 900;
+            }
+            d.m_Turret[0].fightStarted = d.m_Turn - 10 * 20;
+            d.m_NumFoes = 0; d.m_NumGuns = 0; d.m_NumSoft = 48;
+            for(int i = 0; i < 48; ++i) {
+                const float a = 6.2831853f * (float)i / 48.0f;
+                objects[300+i].team = 2;
+                objects[300+i].cls = "CLASS_SCAVENGER";
+                objects[300+i].pos = Vector(std::cos(a) * 140.0f, 0.0f, std::sin(a) * 140.0f);
+                d.m_Soft[(size_t)i] = { 300 + i, 2, objects[300+i].pos };
+            }
+            aliveReads = 0;
+            d.StationFire(0, 10);
+            const int reads = aliveReads;
+            Check(reads < 48 * 48 / 4,
+                "StationFire busy base: target pressure is a per-call snapshot, not a turret rescan per candidate");
+            Check(targetOf[2] != 0, "StationFire busy base still picks a target");
+            printf("StationFire busy base: %d alive reads (48 candidates, 48 turrets)\n", reads);
+        }
+#endif
+        // Restore the pilot-last scenario state.
+        d.m_NumTurrets = 1; d.m_Turret[0].h = 2; d.m_Turret[0].job = TURRET_ON_STATION;
+        d.m_Turret[0].fight = 12; d.m_Turret[0].fightStarted = d.m_Turn;
+        d.m_NumFoes = 1; d.m_Foe[0] = { 12, 2, objects[12].pos, false };
+        d.m_NumGuns = 0; d.m_NumSoft = 1;
+        d.m_Soft[0] = { 11, 2, objects[11].pos };
+#if !defined(VRV_LEGACY_DEFENSE_SOURCE)
+        d.m_SoftTier[0] = 1;
+#endif
+
         // 3. ClearMoveTarget demotes Preferred/current pilot below non-pilot enemies, falling back only if alone.
         objects[1].team = 1; objects[1].pos = Vector(0.0f, 0.0f, 0.0f); objects[1].cmd = CMD_GO; objects[1].weaponRange = 200.0f;
         targetOf[1] = 10;
@@ -2939,6 +3075,64 @@ int main() {
         Check(!DefenseTravelGround(BuildingExitStart(objects[2].pos, Vector(200, 0, 0), &objects[3].pos), Vector(200, 0, 0)),
             "real 80 m mesa cliff is still rejected by BuildingExitStart + DefenseTravelGround");
     }
+#if defined(VRV_DEFENSE_NO_PLAN_CACHE) || !defined(VRV_DEFENSE_PLAN_SCOPE)
+    // -NoPlanCache builds the same source with the planning cache inert,
+    // so repeated ground queries intentionally repeat their native probes.
+#else
+    // Audit XI P0-07(A): exact whole-result DefenseGround/CraftGround memo.
+    // Within one planning batch a repeated (From, Wanted) query must return the
+    // same exact point and make zero further native terrain probes; a verified
+    // failure is memoized the same way. Run at 1/5/15/50 repeats.
+    {
+        const int workloads[] = {1, 5, 15, 50};
+        for(int w = 0; w < 4; ++w) {
+            const int n = workloads[w];
+            Reset(d);
+            terrain = 0;
+            terrainCalls = 0;
+            {
+                DefensePlanScope scope;
+                Vector first[50], second[50];
+                bool ok1[50], ok2[50];
+                for(int i = 0; i < n; ++i) {
+                    const Vector from((float)(100 + i * 7), 0.0f, (float)(120 + i * 5));
+                    const Vector wanted((float)(-120 + i * 11), 0.0f, (float)(240 - i * 9));
+                    ok1[i] = UnitDefense::ReachableGround(from, wanted, first[i]);
+                }
+                const int firstPass = terrainCalls;
+                for(int i = 0; i < n; ++i) {
+                    const Vector from((float)(100 + i * 7), 0.0f, (float)(120 + i * 5));
+                    const Vector wanted((float)(-120 + i * 11), 0.0f, (float)(240 - i * 9));
+                    ok2[i] = UnitDefense::ReachableGround(from, wanted, second[i]);
+                }
+                const int secondPass = terrainCalls - firstPass;
+                for(int i = 0; i < n; ++i) {
+                    Check(ok1[i] == ok2[i], "ground memo preserves the success/failure result");
+                    Check(first[i].x == second[i].x && first[i].y == second[i].y && first[i].z == second[i].z,
+                        "ground memo returns the same exact point bit-for-bit");
+                }
+                Check(secondPass < (firstPass / 4), "repeated whole-result ground queries make far fewer native probes than the first pass");
+                printf("Ground memo N=%d: first pass %d probe(s), repeat %d (saved %d)\n", n, firstPass, secondPass, firstPass - secondPass);
+            }
+        }
+        Reset(d);
+        terrain = 0;
+    }
+#endif
+
+#if defined(VRV_DEFENSE_PLAN_SCOPE)
+    // Audit XI P1-09: a periodic retry check with no eligible request is not
+    // a refused placement decision.
+    {
+        Reset(d);
+        d.m_SecureRequests.clear();
+        const unsigned long long before = Totals().refused;
+        d.RetrySecure(10);
+        Check(Totals().refused == before, "no-eligible retry is not counted as a refused placement");
+        d.m_SecureRequests.clear();
+    }
+#endif
+
     TestHeavyMoveFire(d,view);
 	printf("%s: %d defense movement and Secure Pools checks, %d failures.\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

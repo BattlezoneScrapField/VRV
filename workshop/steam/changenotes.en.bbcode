@@ -1,3 +1,23 @@
+[h2]VRV 0.5.1 - drivable support craft, constructor upgrade, demolish & repair[/h2]
+[list]
+[*]Drivable support craft: every constructor, APC, bomber, Archer and service truck now takes a pilot and has Pick Me Up (VRV row 8 on constructors and service trucks, the native slot on the others). The craft drives to your pilot and you take the seat.
+[*]Constructor build menu from the seat: Deploy (or C) opens the build list; once the rig stands deployed, keys 1-0 build in front of it with the game's own construction effect (the beam from the arm for ISDF and Hadean, the rising chrome for Scion). Undeploying or leaving refunds the full price.
+[*]Upgrade and demolish from the seat: with the build list open, Z upgrades the building you aim at (or the nearest upgradable one in reach), X demolishes the one you aim at and returns its scrap value. The rig must stand deployed within 45 m.
+[*]Constructor repair: Repair row 7 for an AI constructor, C then F in your own. Fixes a damaged friendly building or gun tower for the share of its price its health lacks (a 50-scrap Gun Tower at 50% costs 25).
+[*]Constructors and service trucks carry a pilot. An empty APC, bomber or Archer lands instead of hanging in the air, a flying Pick Me Up sets down by the pilot, and the Archer's cockpit view is upright.
+[*]A service truck you drive repairs and rearms the friendly craft or building in its supply range that lacks the most, free, as its AI does. An APC you drive lets its soldiers out on Deploy.
+[*]Builds, pickups, repairs, upgrades and demolitions go through the VRV order stream for multiplayer and are saved with the game.
+[*]Less defense-planner hitching: a refused Secure Pools retry waits 30 s instead of 10 s, one per turn.
+[/list]
+
+[h2]VRV 0.5.0 - performance edition, audit X[/h2]
+[list]
+[*]Defense planning: exact terrain, flatness, travel, visibility and map-boundary results are shared inside one authoritative turn or order batch, with unchanged candidate order and chosen posts/routes. The 15-turret production fixture drops from 258,045 to 223,749 terrain probes with 1,508/1,508 decision checks unchanged.
+[*]Performance flight recorder: a bounded line every 10 s of foreground gameplay with successful presents, average FPS, P50/P95/P99/P99.9 frame times, 1% and 0.1% lows, min/max, long/background frame counts, turn rate, focus/Escape state, map and loaded build id; a second line averages attribution buckets. Background and 500 ms+ transition frames are excluded.
+[*]Memory telemetry once a minute: working set, private committed, virtual size/peak, largest free address range, pagefile and page faults.
+[*]Settings stage timings for the first panel build, page switches, remakes and radar previews. Live FPS acceptance is still pending.
+[/list]
+
 [h2]VRV 0.4.9b - pixel-sharp HUD, MapRadar, fonts & performance pipeline[/h2]
 [list]
 [*]Pixel-sharp HUD, MapRadar & fonts: single-mip POINT-filtered colorize*.dds sheets and D3D11 nearest-neighbor (POINT/CLAMP/MaxLOD=0) plus integer quad snapping for MapRadar terrain, reticles, cursor, radar/HUD sprites and engine UI fonts (leaving 3D world textures smoothly filtered).
@@ -37,27 +57,4 @@
 [*]In online Strategy, ST Capture and MPI, open Game > Hotkeys > Air Roll. Air Roll settings from the main menu carry into the match.
 [/list]
 
-[h2]VRV 0.4.7a - Smoother Air Roll[/h2]
-[list]
-[*]Short jumps stay below the Air Roll start height. Q and E bank gently as the craft rises above its hover cushion.
-[*]Hotkeys > Air Roll adds on/off switches for roll and gradual strength, plus sliders for start height, rise to full strength and smoothing time.
-[/list]
-
-[h2]VRV 0.4.7 - Air Roll, Mortar Bikes and loading[/h2]
-[list]
-[*]Shell options are prepared first. AI plans are processed in parallel with map preparation, and the loading screen stays animated while mission data is prepared.
-[*]CapsLock uses the Portable Service Pod. Hold Q or E to bank airborne hovercraft around their nose-to-tail axis. Change the bindings, roll speed, acceleration, angle, mode and leveling in Hotkeys > Air Roll.
-[*]Computer-controlled Mortar Bikes can pick their mortar, close into range and fire. The per-turn mine controller skips weapon-policy work for units without mine dispensers.
-[/list]
-
-[h2]VRV 0.4.6 - Skirmish startup performance hotfix[/h2]
-[list]
-[*]Preloads the starting recycler during map loading to reduce stalls at the start of a single-player skirmish.
-[*]Builds the initial killfeed after the selected reticle style is ready, avoiding a redundant HUD mount.
-[/list]
-
-[h2]VRV 0.4.5 - Untouchable buff, weapon-panel Service Pod, Experimental IA toggles & fixes[/h2]
-[list]
-[*]Untouchable +25% speed/agility buff & #3932FF bar, weapon-panel Service Pod row (2 charges + scrap fallback), Experimental (IA Only) Ragdoll & Tactical Radar toggles, mortar ladder fix, green build-zone placement fix, AutoBuild/Hadean fixes, Instant Action Random Map picker and upgraded Extractor aura.
-[/list]
 Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv

@@ -1,7 +1,7 @@
 #pragma once
 // Native BZCC 2.0.185 combat-first, pilot-last targeting hooks for turrets,
 // gun towers/spires, and all combat unit AI processes & tasks.
-// Enforces Combat (0) > NonCombat (1) > Pilot (2) across:
+// Enforces Combat (0) > Service (1) > Building (2) > Pilot (3) across:
 //   - All 8 FindNearestEnemy (0xa4a0e) scan call sites
 //   - GechProcess cone scan (0xc1993), AssaultTankProcess candidate list (0xaa2c5),
 //     and SAVProcess pilot hunter (0xd00e5)
@@ -265,7 +265,7 @@ inline float ComputeSitRangeSq(unsigned char *image, unsigned char *unit, bool u
 }
 
 inline turretprio::Tier ClassifyEntity(unsigned char *image, unsigned char *obj) {
-    if(!obj) return turretprio::Tier::NonCombat;
+    if(!obj) return turretprio::Tier::Service;
     const bool isPerson = CallVirtualBool0(obj, 0xd4);
     const uint32_t classId = *reinterpret_cast<const uint32_t *>(obj + 0x2ec);
     if(isPerson || classId == turretprio::kClassIdPerson)
@@ -279,9 +279,10 @@ inline turretprio::Tier ClassifyEntity(unsigned char *image, unsigned char *obj)
 }
 
 // Scans within *rangeSq for the highest-priority non-pilot enemy (Combat = 0,
-// then NonCombat = 1) passing the engine's exact FindNearestEnemy (0xa4a0e)
-// eligibility checks. Always skips Pilots (Tier 2) so StockFindNearestEnemy
-// only engages pilots when zero Combat and zero NonCombat enemies are in range.
+// then Service = 1, then Building = 2) passing the engine's exact
+// FindNearestEnemy (0xa4a0e) eligibility checks. Always skips Pilots (Tier 3)
+// so StockFindNearestEnemy only engages pilots when zero Combat, Service and
+// Building enemies are in range.
 inline unsigned char *FindPriorityEnemy(unsigned char *image, unsigned char *unit, float *rangeSq,
     uint32_t includeMines, uint32_t ignoreCloak, turretprio::Tier *outTier = nullptr,
     bool *outNeedsStockFallback = nullptr) {

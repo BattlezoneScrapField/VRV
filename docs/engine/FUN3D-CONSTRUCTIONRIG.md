@@ -112,19 +112,19 @@ Direct call edges:
 |---|---|---|---|
 | `0x139ee7` | `0x739f5` | __EH_prolog3 | — |
 | `0x139ef5` | `0x146ab1` | FUN_00f26ab1 | [T-326-0x146ab1-FUN_00f26ab1.md](T-326-0x146ab1-FUN_00f26ab1.md) |
-| `0x139f3f` | `0x211acd` | FUN_00ff1acd | — |
+| `0x139f3f` | `0x211acd` | FUN_00ff1acd | [T-521-0x211acd-FUN_00ff1acd.md](T-521-0x211acd-FUN_00ff1acd.md) |
 | `0x139f9d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x139faa` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x139fc8` | `0x1f3296` | FUN_00fd3296 | [T-335-0x1f3296-FUN_00fd3296.md](T-335-0x1f3296-FUN_00fd3296.md) |
 | `0x139fe1` | `0x1f3296` | FUN_00fd3296 | [T-335-0x1f3296-FUN_00fd3296.md](T-335-0x1f3296-FUN_00fd3296.md) |
-| `0x13a0b5` | `0x2b9ba0` | FUN_01099ba0 | — |
+| `0x13a0b5` | `0x2b9ba0` | FUN_01099ba0 | [T-486-0x2b9ba0-FUN_01099ba0.md](T-486-0x2b9ba0-FUN_01099ba0.md) |
 | `0x13a0c7` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x13a0e1` | `0x7458d` | memset | — |
-| `0x13a0f3` | `0x211b18` | FUN_00ff1b18 | — |
-| `0x13a15e` | `0x2b9ba0` | FUN_01099ba0 | — |
+| `0x13a0f3` | `0x211b18` | FUN_00ff1b18 | [T-493-0x211b18-FUN_00ff1b18.md](T-493-0x211b18-FUN_00ff1b18.md) |
+| `0x13a15e` | `0x2b9ba0` | FUN_01099ba0 | [T-486-0x2b9ba0-FUN_01099ba0.md](T-486-0x2b9ba0-FUN_01099ba0.md) |
 | `0x13a170` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x13a188` | `0x7458d` | memset | — |
-| `0x13a19b` | `0x211b18` | FUN_00ff1b18 | — |
+| `0x13a19b` | `0x211b18` | FUN_00ff1b18 | [T-493-0x211b18-FUN_00ff1b18.md](T-493-0x211b18-FUN_00ff1b18.md) |
 | `0x13a212` | `0x1a306` | FUN_00dfa306 | — |
 | `0x13a244` | `0x739be` | __EH_epilog3 | — |
 

@@ -1,6 +1,6 @@
 <# Executes production defense movement and Secure Pools decisions against terrain/combat fixtures. #>
 [CmdletBinding()]
-param([string]$SourceRoot, [switch]$LegacyCapacityOnly, [string]$DefenseSource, [string]$DirectorSource, [string]$DefenseHeader, [string]$AiSource)
+param([string]$SourceRoot, [switch]$LegacyCapacityOnly, [switch]$NoPlanCache, [string]$DefenseSource, [string]$DirectorSource, [string]$DefenseHeader, [string]$AiSource, [switch]$Trace, [string]$TraceOut)
 $ErrorActionPreference='Stop'
 $repo=if($SourceRoot) { (Resolve-Path -LiteralPath $SourceRoot).Path } else { Split-Path $PSScriptRoot -Parent }
 $vcvars=$env:VCVARS
@@ -74,6 +74,7 @@ try {
     if($source.Contains('bool UnitDefense::SecureRoute(')) { $impl+=Method $source 'bool UnitDefense::SecureRoute(' }
     if($source.Contains('bool UnitDefense::SecureStation(')) { $impl+=Method $source 'bool UnitDefense::SecureStation(' }
     $impl+=Method $source 'Handle UnitDefense::NearestEnemy('
+    if($source.Contains('Handle UnitDefense::PriorityTarget(')) { $impl+=Method $source 'Handle UnitDefense::PriorityTarget(' }
     $impl+=Method $source 'Handle UnitDefense::ThreatNear('
     if($source.Contains('Handle UnitDefense::SoftEnemyNear(')) { $impl+=Method $source 'Handle UnitDefense::SoftEnemyNear(' }
     if($source.Contains('bool UnitDefense::HoldTurretDefend(')) { $impl+=Method $source 'bool UnitDefense::HoldTurretDefend(' }
@@ -137,12 +138,27 @@ struct Vector { float x,y,z; Vector(float X=0,float Y=0,float Z=0):x(X),y(Y),z(Z
     $fixture=Join-Path $PSScriptRoot 'tests\DefenseTests.cpp'
     $runner=Join-Path $work 'build.cmd'
     $exe=Join-Path $work 'defense.exe'
-    $defines=if($LegacyCapacityOnly) { '/DVRV_LEGACY_CAPACITY_ONLY' } else { '' }
-    foreach($flags in @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG /fp:precise')) {
+    # -NoPlanCache builds the same source with the Audit X planning cache inert:
+    # the differential harness compares its ordered decisions and query counts.
+    $defineList=@()
+    if($LegacyCapacityOnly) { $defineList+='/DVRV_LEGACY_CAPACITY_ONLY' }
+    if($NoPlanCache) { $defineList+='/DVRV_DEFENSE_NO_PLAN_CACHE' }
+    if($Trace) { $defineList+='/DVRV_DEFENSE_TRACE' }
+    # A legacy -DefenseHeader lacks the newer API, so fixture checks that use
+    # it compile out (the differential run only compares ordered commands).
+    if($DefenseHeader) { $defineList+='/DVRV_LEGACY_DEFENSE_SOURCE' }
+    $defines=$defineList -join ' '
+    $flagSets=if($Trace) { @('/O2 /Oy- /MT /D NDEBUG /fp:precise') } else { @('/Od /MTd /D _DEBUG','/O2 /Oy- /MT /D NDEBUG /fp:precise') }
+    foreach($flags in $flagSets) {
         [IO.File]::WriteAllText($runner,"@echo off`r`ncall `"$vcvars`" >nul || exit /b 1`r`ncl /nologo /EHsc /W4 /std:c++17 $flags $defines /I`"$work`" /I`"$shared`" /Fe:`"$exe`" /Fo:`"$work\defense.obj`" `"$fixture`" /link /STACK:0x400000`r`n",[Text.Encoding]::ASCII)
         & $env:ComSpec /d /c $runner
         if($LASTEXITCODE) { throw "Defense fixture did not compile ($flags)." }
-        & $exe
+        if($Trace) {
+            if(-not $TraceOut) { throw '-Trace requires -TraceOut.' }
+            & $exe *> $TraceOut
+        } else {
+            & $exe
+        }
         if($LASTEXITCODE) { throw "Defense fixture failed ($flags)." }
     }
 } finally {

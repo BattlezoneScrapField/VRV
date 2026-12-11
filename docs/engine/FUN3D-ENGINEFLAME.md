@@ -50,11 +50,11 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x226da5` | `0x73a29` | __EH_prolog3_GS | — |
-| `0x226dba` | `0x3a883` | FUN_00e1a883 | — |
+| `0x226dba` | `0x3a883` | FUN_00e1a883 | [T-537-0x3a883-FUN_00e1a883.md](T-537-0x3a883-FUN_00e1a883.md) |
 | `0x226dcc` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x226de6` | `0x3b025` | FUN_00e1b025 | [T-337-0x3b025-FUN_00e1b025.md](T-337-0x3b025-FUN_00e1b025.md) |
 | `0x226df5` | `0x3b045` | FUN_00e1b045 | [T-330-0x3b045-FUN_00e1b045.md](T-330-0x3b045-FUN_00e1b045.md) |
-| `0x226dff` | `0x3a883` | FUN_00e1a883 | — |
+| `0x226dff` | `0x3a883` | FUN_00e1a883 | [T-537-0x3a883-FUN_00e1a883.md](T-537-0x3a883-FUN_00e1a883.md) |
 | `0x226e1b` | `0x2cd170` | FUN_010ad170 | [T-175-0x2cd170-FUN_010ad170.md](T-175-0x2cd170-FUN_010ad170.md) |
 | `0x226e28` | `0x2cd170` | FUN_010ad170 | [T-175-0x2cd170-FUN_010ad170.md](T-175-0x2cd170-FUN_010ad170.md) |
 | `0x226e66` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
@@ -123,11 +123,11 @@ Direct call edges:
 | `0x2274d7` | `0x3ad15` | FUN_00e1ad15 | [T-332-0x3ad15-FUN_00e1ad15.md](T-332-0x3ad15-FUN_00e1ad15.md) |
 | `0x227510` | `0x3a823` | FUN_00e1a823 | [T-331-0x3a823-FUN_00e1a823.md](T-331-0x3a823-FUN_00e1a823.md) |
 | `0x227557` | `0x72e9b` | FUN_00e52e9b | [T-375-0x72e9b-FUN_00e52e9b.md](T-375-0x72e9b-FUN_00e52e9b.md) |
-| `0x2275e0` | `0x3a883` | FUN_00e1a883 | — |
+| `0x2275e0` | `0x3a883` | FUN_00e1a883 | [T-537-0x3a883-FUN_00e1a883.md](T-537-0x3a883-FUN_00e1a883.md) |
 | `0x2275f2` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x22761a` | `0x3b025` | FUN_00e1b025 | [T-337-0x3b025-FUN_00e1b025.md](T-337-0x3b025-FUN_00e1b025.md) |
 | `0x22762c` | `0x3b045` | FUN_00e1b045 | [T-330-0x3b045-FUN_00e1b045.md](T-330-0x3b045-FUN_00e1b045.md) |
-| `0x227639` | `0x3a883` | FUN_00e1a883 | — |
+| `0x227639` | `0x3a883` | FUN_00e1a883 | [T-537-0x3a883-FUN_00e1a883.md](T-537-0x3a883-FUN_00e1a883.md) |
 | `0x227656` | `0x226d9e` | FUN_01006d9e | — |
 | `0x2276b3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x227765` | `0xb26e` | FUN_00deb26e | [CONTAINER-SIZED-DEALLOCATE-0xb26e.md](CONTAINER-SIZED-DEALLOCATE-0xb26e.md) |

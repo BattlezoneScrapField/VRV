@@ -402,6 +402,8 @@ int main(int argc, char** argv) {
     unsigned char fakeColorizeX2Bmp[16] = {};
     unsigned char fakeColorizeX3Bmp[16] = {};
     unsigned char fakeBzoneBmp[16] = {};
+    unsigned char fakeBlnkspotBmp[16] = {};
+    unsigned char fakeSightBmp[16] = {};
     unsigned char fakeFont0Bmp[16] = {};
     unsigned char fakeFont0ReloadedBmp[16] = {};
     unsigned char fakeFont1Bmp[16] = {};
@@ -415,7 +417,9 @@ int main(int argc, char** argv) {
 
     const int colorizeSpriteIdx = vrv::crosshair::kRETICLE_COUNT + 2;
     const int bzoneSpriteIdx = vrv::crosshair::kRETICLE_COUNT + 3;
-    const int spriteCount = vrv::crosshair::kRETICLE_COUNT + 4;
+    const int blnkspotSpriteIdx = vrv::crosshair::kRETICLE_COUNT + 4;
+    const int sightSpriteIdx = vrv::crosshair::kRETICLE_COUNT + 5;
+    const int spriteCount = vrv::crosshair::kRETICLE_COUNT + 6;
     *reinterpret_cast<int*>(image + SpriteCountRva) = spriteCount;
     for(int r = 0; r < vrv::crosshair::kRETICLE_COUNT; ++r) {
         *reinterpret_cast<void**>(image + SpriteTabRva + r * kSpriteStride) = fakeReticleBmps[r];
@@ -431,6 +435,10 @@ int main(int argc, char** argv) {
     memcpy(image + SpriteNamesRva + colorizeSpriteIdx * kSpriteNameStride, "colorize.tga", 13);
     *reinterpret_cast<void**>(image + SpriteTabRva + bzoneSpriteIdx * kSpriteStride) = fakeBzoneBmp;
     memcpy(image + SpriteNamesRva + bzoneSpriteIdx * kSpriteNameStride, "bzone.tga", 10);
+    *reinterpret_cast<void**>(image + SpriteTabRva + blnkspotSpriteIdx * kSpriteStride) = fakeBlnkspotBmp;
+    memcpy(image + SpriteNamesRva + blnkspotSpriteIdx * kSpriteNameStride, "blnkspot.tga", 13);
+    *reinterpret_cast<void**>(image + SpriteTabRva + sightSpriteIdx * kSpriteStride) = fakeSightBmp;
+    memcpy(image + SpriteNamesRva + sightSpriteIdx * kSpriteNameStride, "sight.tga", 10);
 
     // Populate synthetic engine font trees (0xa861870, 0xa861868), loadbar font (0x4aa0b8),
     // and global Bitmap BST (0x4786b8 / 0x4786bc) with IFace colorize_x2_0.
@@ -620,6 +628,8 @@ int main(int argc, char** argv) {
     {
         auto colorizeItem = makeItem(fakeColorizeBmp);
         auto bzoneItem = makeItem(fakeBzoneBmp);
+        auto blnkspotItem = makeItem(fakeBlnkspotBmp);
+        auto sightItem = makeItem(fakeSightBmp);
         auto colorizeX2Item = makeItem(fakeColorizeX2Bmp);
         auto font0Item = makeItem(fakeFont0Bmp);
         auto font1Item = makeItem(fakeFont1Bmp);
@@ -633,6 +643,10 @@ int main(int argc, char** argv) {
         Check(context.boundSlot0 == &linearSampler, "world material restores linear after colorize");
         runDraw(bzoneItem);
         checkBoundPoint("bzone bitmap text sprite binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(blnkspotItem);
+        checkBoundPoint("blnkspot radar sprite binds POINT/CLAMP/MaxLOD=0 sampler");
+        runDraw(sightItem);
+        checkBoundPoint("sight radar sprite binds POINT/CLAMP/MaxLOD=0 sampler");
         runDraw(colorizeX2Item);
         checkBoundPoint("IFace scaled colorize_x2_0 sheet binds POINT/CLAMP/MaxLOD=0 sampler");
         runDraw(font0Item);
@@ -698,6 +712,63 @@ int main(int argc, char** argv) {
         runDraw(mapRadarReloadedItem);
         Check(context.boundSlot0 == &linearSampler, "cleared MapRadar global restores linear safely");
         *reinterpret_cast<void**>(image + MapRadarBmpRva) = fakeMapRadarBmp;
+
+        // Runtime toggle: SetHudSharp(false) reverts MapRadar, HUD/radar sprites, IFace colorize*.dds,
+        // UI font atlases and HUD quad snapping back to native bilinear while keeping reticles & cursor sharp.
+        adapter.SetHudSharp(false);
+        Check(!adapter.HudSharp(), "SetHudSharp(false) disables HUD/MapRadar pixel-sharp mode");
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world stays linear after SetHudSharp(false)");
+        const unsigned offQueriesBefore = materialMemoryQueries;
+        runDraw(mapRadarItem);
+        Check(context.boundSlot0 == &linearSampler, "MapRadar reverts to native bilinear when hudSharp is OFF");
+        runDraw(colorizeItem);
+        Check(context.boundSlot0 == &linearSampler, "colorize sprite reverts to native bilinear when hudSharp is OFF");
+        runDraw(bzoneItem);
+        Check(context.boundSlot0 == &linearSampler, "bzone sprite reverts to native bilinear when hudSharp is OFF");
+        runDraw(blnkspotItem);
+        Check(context.boundSlot0 == &linearSampler, "blnkspot sprite reverts to native bilinear when hudSharp is OFF");
+        runDraw(sightItem);
+        Check(context.boundSlot0 == &linearSampler, "sight sprite reverts to native bilinear when hudSharp is OFF");
+        runDraw(colorizeX2Item);
+        Check(context.boundSlot0 == &linearSampler, "IFace colorize_x2_0 reverts to native bilinear when hudSharp is OFF");
+        runDraw(font0ReloadedItem);
+        Check(context.boundSlot0 == &linearSampler, "Font tree 0 reverts to native bilinear when hudSharp is OFF");
+        runDraw(font1SwappedItem);
+        Check(context.boundSlot0 == &linearSampler, "Font tree 1 reverts to native bilinear when hudSharp is OFF");
+        runDraw(loadbarFontItem);
+        Check(context.boundSlot0 == &linearSampler, "Loadbar font reverts to native bilinear when hudSharp is OFF");
+        Check(materialMemoryQueries == offQueriesBefore,
+              "bilinear-mode fast path issues zero VirtualQuery calls");
+        // Reticles and cursor remain pixel-sharp even when HUD/MapRadar pixel-sharp is OFF.
+        runDraw(reticleItem);
+        checkBoundPoint("cockpit reticle stays pixel-sharp when HUD/MapRadar pixel-sharp is OFF");
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world restores linear after reticle in OFF mode");
+        runDraw(cursorItem);
+        checkBoundPoint("mouse cursor stays pixel-sharp when HUD/MapRadar pixel-sharp is OFF");
+        runDraw(worldItem);
+        Check(context.boundSlot0 == &linearSampler, "world restores linear after cursor in OFF mode");
+        // HUD/radar quads stay fractional (no snap) when OFF, while reticle quads still snap.
+        runSnap(colorizeSpriteIdx, 142.37f, 219.63f, 156.37f, 233.63f, x0, y0, x1, y1);
+        Check(x0 == 142.37f && y0 == 219.63f && x1 == 156.37f && y1 == 233.63f,
+              "radar colorize quad stays fractional when HUD/MapRadar pixel-sharp is OFF");
+        runSnap(0, 512.37f, 384.63f, 544.37f, 416.63f, x0, y0, x1, y1);
+        Check(x0 == 512.0f && y0 == 385.0f && x1 == 544.0f && y1 == 417.0f,
+              "cockpit reticle quad still snaps when HUD/MapRadar pixel-sharp is OFF");
+
+        // Re-enabling SetHudSharp(true) immediately restores pixel-sharp MapRadar/HUD/fonts & quad snap.
+        adapter.SetHudSharp(true);
+        Check(adapter.HudSharp(), "SetHudSharp(true) re-enables HUD/MapRadar pixel-sharp mode");
+        runDraw(mapRadarItem);
+        checkBoundPoint("MapRadar immediately returns to POINT after SetHudSharp(true)");
+        runDraw(colorizeItem);
+        checkBoundPoint("colorize sprite immediately returns to POINT after SetHudSharp(true)");
+        runDraw(font0ReloadedItem);
+        checkBoundPoint("Font tree 0 immediately returns to POINT after SetHudSharp(true)");
+        runSnap(colorizeSpriteIdx, 142.37f, 219.63f, 156.37f, 233.63f, x0, y0, x1, y1);
+        Check(x0 == 142.0f && y0 == 220.0f && x1 == 156.0f && y1 == 234.0f,
+              "radar colorize quad snaps again immediately after SetHudSharp(true)");
     }
 
     // 10. Sprite table reload swaps Bitmap* -> cache refreshes automatically.

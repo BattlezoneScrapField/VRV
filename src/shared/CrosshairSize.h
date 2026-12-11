@@ -77,70 +77,106 @@ static inline void Bc3Alpha(const uint8_t *block, uint8_t (*pixels)[4])
 	for(int i = 0; i < 6; ++i) bits |= (uint64_t)block[2 + i] << (8 * i);
 	for(int i = 0; i < 16; ++i) pixels[i][3] = a[(bits >> (3 * i)) & 7];
 }
-// MaxSide: the first mip that fits it (T-647: a mesh's picture needs no 4K texture).
-static inline bool DecodeDds(const std::string &bytes, Picture &out, int MaxSide = 0)
+// Shared DDS header + payload bounds validator used by both DecodeDds and the
+// common reticle source resolver so source selection and decoding never diverge.
+struct DdsLayout
 {
-	out = Picture();
+	enum Kind { kNONE, kBC1, kBC3, kRGBA, kBGRA } kind = kNONE;
+	int w = 0, h = 0;
+	size_t dataOffset = 0;
+	bool srgb = false;
+	bool blocks = false;
+};
+
+static inline bool ParseDdsLayout(const std::string &bytes, DdsLayout &layout, int maxDim = 8192, int MaxSide = 0)
+{
+	layout = DdsLayout();
 	if(bytes.size() < 128 || memcmp(bytes.data(), "DDS ", 4)) return false;
 	uint32_t head[32];
 	memcpy(head, bytes.data(), 128);
 	int h = (int)head[3], w = (int)head[4];
 	const uint32_t flags = head[20], four = head[21], bitsPixel = head[22];
 	size_t at = 128;
-	enum { kNONE, kBC1, kBC3, kRGBA, kBGRA } kind = kNONE;
+	DdsLayout::Kind kind = DdsLayout::kNONE;
+	bool srgb = false;
 	if(flags & 4)
 	{
-		if(four == 0x31545844u) kind = kBC1; // DXT1
-		else if(four == 0x35545844u) kind = kBC3; // DXT5
+		if(four == 0x31545844u) kind = DdsLayout::kBC1; // DXT1
+		else if(four == 0x35545844u) kind = DdsLayout::kBC3; // DXT5
 		else if(four == 0x30315844u && bytes.size() >= 148) // DX10
 		{
 			uint32_t dxgi = 0;
 			memcpy(&dxgi, bytes.data() + 128, 4);
 			at = 148;
-			if(dxgi == 71 || dxgi == 72) kind = kBC1;
-			else if(dxgi == 77 || dxgi == 78) kind = kBC3;
-			else if(dxgi == 28 || dxgi == 29) kind = kRGBA;
-			else if(dxgi == 87 || dxgi == 91) kind = kBGRA;
-			out.srgb = dxgi == 72 || dxgi == 78 || dxgi == 29 || dxgi == 91;
+			if(dxgi == 71 || dxgi == 72) kind = DdsLayout::kBC1;
+			else if(dxgi == 77 || dxgi == 78) kind = DdsLayout::kBC3;
+			else if(dxgi == 28 || dxgi == 29) kind = DdsLayout::kRGBA;
+			else if(dxgi == 87 || dxgi == 91) kind = DdsLayout::kBGRA;
+			srgb = dxgi == 72 || dxgi == 78 || dxgi == 29 || dxgi == 91;
 		}
 	}
-	else if((flags & 0x40) && bitsPixel == 32) kind = head[23] == 0x000000FFu ? kRGBA : kBGRA;
-	if(kind == kNONE || w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
-	const bool blocks = kind == kBC1 || kind == kBC3;
+	else if((flags & 0x40) && bitsPixel == 32) kind = head[23] == 0x000000FFu ? DdsLayout::kRGBA : DdsLayout::kBGRA;
+	if(kind == DdsLayout::kNONE || w <= 0 || h <= 0 || w > maxDim || h > maxDim) return false;
+	const bool blocks = kind == DdsLayout::kBC1 || kind == DdsLayout::kBC3;
 	for(uint32_t mip = 1; MaxSide > 0 && mip < head[7] && (w > MaxSide || h > MaxSide) && w >= 8 && h >= 8; ++mip)
 	{
 		if(blocks && (w % 4 || h % 4)) return false;
-		const size_t level = blocks ? (size_t)(w / 4) * (h / 4) * (kind == kBC1 ? 8 : 16) : (size_t)w * h * 4;
+		const size_t level = blocks ? (size_t)(w / 4) * (h / 4) * (kind == DdsLayout::kBC1 ? 8 : 16) : (size_t)w * h * 4;
 		if(level > bytes.size() - at) return false;
 		at += level;
 		w /= 2;
 		h /= 2;
 	}
 	if(blocks && (w % 4 || h % 4)) return false;
-	const size_t need = blocks ? (size_t)(w / 4) * (h / 4) * (kind == kBC1 ? 8 : 16) : (size_t)w * h * 4;
+	const size_t need = blocks ? (size_t)(w / 4) * (h / 4) * (kind == DdsLayout::kBC1 ? 8 : 16) : (size_t)w * h * 4;
 	if(bytes.size() < at + need) return false;
+	layout.kind = kind;
+	layout.w = w;
+	layout.h = h;
+	layout.dataOffset = at;
+	layout.srgb = srgb;
+	layout.blocks = blocks;
+	return true;
+}
+
+static inline bool ValidateDds(const std::string &bytes, int maxDim = 8192, int MaxSide = 0)
+{
+	DdsLayout layout;
+	return ParseDdsLayout(bytes, layout, maxDim, MaxSide);
+}
+
+// MaxSide: the first mip that fits it (T-647: a mesh's picture needs no 4K texture).
+static inline bool DecodeDds(const std::string &bytes, Picture &out, int MaxSide = 0)
+{
+	out = Picture();
+	DdsLayout layout;
+	if(!ParseDdsLayout(bytes, layout, 8192, MaxSide)) return false;
+	const int w = layout.w, h = layout.h;
+	const bool blocks = layout.blocks;
+	const DdsLayout::Kind kind = layout.kind;
 	out.w = w;
 	out.h = h;
+	out.srgb = layout.srgb;
 	out.rgba.assign((size_t)w * h * 4, 0);
-	const uint8_t *data = (const uint8_t *)bytes.data() + at;
+	const uint8_t *data = (const uint8_t *)bytes.data() + layout.dataOffset;
 	if(!blocks)
 	{
 		for(size_t i = 0; i < (size_t)w * h; ++i)
 		{
 			const uint8_t *p = data + 4 * i;
 			uint8_t *q = &out.rgba[4 * i];
-			if(kind == kRGBA) memcpy(q, p, 4);
+			if(kind == DdsLayout::kRGBA) memcpy(q, p, 4);
 			else { q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; q[3] = p[3]; }
 		}
 		return true;
 	}
-	const size_t step = kind == kBC1 ? 8 : 16;
+	const size_t step = kind == DdsLayout::kBC1 ? 8 : 16;
 	for(int by = 0; by < h / 4; ++by)
 		for(int bx = 0; bx < w / 4; ++bx, data += step)
 		{
 			uint8_t pixels[16][4];
-			BcColours(data + (kind == kBC3 ? 8 : 0), kind == kBC3, pixels);
-			if(kind == kBC3) Bc3Alpha(data, pixels);
+			BcColours(data + (kind == DdsLayout::kBC3 ? 8 : 0), kind == DdsLayout::kBC3, pixels);
+			if(kind == DdsLayout::kBC3) Bc3Alpha(data, pixels);
 			for(int i = 0; i < 16; ++i)
 				memcpy(&out.rgba[(((size_t)by * 4 + i / 4) * w + bx * 4 + i % 4) * 4], pixels[i], 4);
 		}

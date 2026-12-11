@@ -479,7 +479,15 @@ void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCu
         if(!e.killer.known){e.killer=k.killer.id?AtSource(killer,0):Snapshot();if(!k.killer.id){e.killer.name="Environment";e.killer.craftIcon=s.icons.Find("craft.environment");}}
     }
     if(!network&&k.credit.id){const int h=GetPlayerHandle(k.credit.team);if(h&&IsPlayer(h))e.killer.name=Capture(h).name;}
-    DrawKind(e.victim);DrawKind(e.killer);
+    // T-1078: the first kill of a kind with no picture reads its mesh and
+    // rasterizes it (15-172 ms, measured). The frame guard's contract already
+    // lists a generated Killfeed icon among the work that never runs on a
+    // frame the game has lost, but this path bypassed it. Queue the kind as
+    // Object creation does and keep the generic glyph for this row: Prepare
+    // draws the picture on the first idle tick once the frames recover, and
+    // the row takes it with the next rebuild. Healthy frames are unchanged.
+    if(vrv::perf::Slow()) { MeetKind(victim); MeetKind(killer); }
+    else { DrawKind(e.victim); DrawKind(e.killer); }
     // The configuration has one control per icon: a kind new to it rebuilds it.
     if(s.icons.entries.size()!=s.builtIcons)s.dirty=true;
     const auto method=e.killer.weapon,reticle=e.killer.reticle,kind=e.victim.craft;
@@ -593,15 +601,39 @@ void ShowRow(size_t r,std::vector<std::string> want){auto&shown=S().shown[r];
 const Raster& SheetRaster(const std::string& sheet){State&s=S();
     const auto found=s.sheetRasters.find(sheet);if(found!=s.sheetRasters.end())return found->second;
     Raster raster;
+    // P0-05 / P1-06: Check dependency-verified disk cache BEFORE decoding PNGs via
+    // WIC or tinting pixels. Signature hashes raw compressed source bytes + settled
+    // tint so any pack, addon, or tint change invalidates deterministically while
+    // warm starts skip all 10 WIC decodes and 2.6M pixel tints.
+    vrv::prescache::DiskBundleCache diskCache;
+    std::string srcDepKey;
+    if(!s.folder.empty() && !s.warmStyle.empty()) {
+        diskCache.rootDir = s.folder / L"reticlecache-v1";
+        diskCache.maxSlots = 32;
+        std::string srcSig;
+        if(crosshair::ReticleSheetSourceSignature(sheet, srcSig) && !srcSig.empty()) {
+            srcDepKey = "kf-sheet-v4|" + s.warmStyle + "|" + sheet + "|" + srcSig;
+            std::map<std::string, std::string> cached;
+            if(diskCache.Load("sheets", srcDepKey, cached)) {
+                const auto itDds = cached.find("dds");
+                if(itDds != cached.end() && itDds->second.size() >= 128 && itDds->second.compare(0, 4, "DDS ") == 0) {
+                    uint32_t h = 0, w = 0;
+                    std::memcpy(&h, itDds->second.data() + 12, 4);
+                    std::memcpy(&w, itDds->second.data() + 16, 4);
+                    if(w > 0 && h > 0 && w <= 2048 && h <= 2048) {
+                        raster.w = static_cast<int>(w);
+                        raster.h = static_cast<int>(h);
+                        raster.bytes = std::move(itDds->second);
+                        return s.sheetRasters.emplace(sheet, std::move(raster)).first->second;
+                    }
+                }
+            }
+        }
+    }
     crosshair::Picture picture;
     if(crosshair::ReticleSheet(sheet,picture)&&picture.w>0&&picture.h>0&&picture.rgba.size()==static_cast<size_t>(picture.w)*picture.h*4){
-        // P1-06: Dependency-aware disk cache keyed on exact tinted source pixels
-        // so missing/changed pack sheets can never return stale textures.
-        vrv::prescache::DiskBundleCache diskCache;
-        std::string depKey;
-        if(!s.folder.empty() && !s.warmStyle.empty()) {
-            diskCache.rootDir = s.folder / L"reticlecache-v1";
-            diskCache.maxSlots = 32;
+        std::string depKey = srcDepKey;
+        if(depKey.empty() && !s.folder.empty() && !s.warmStyle.empty()) {
             depKey = "kf-sheet-v2|" + s.warmStyle + "|" + sheet + "|" +
                      std::to_string(picture.w) + "x" + std::to_string(picture.h) + "|" +
                      std::to_string(vrv::prescache::Fnv1a64(picture.rgba.data(), picture.rgba.size()));

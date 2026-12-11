@@ -56,7 +56,7 @@ Full Evidence IDs, addresses, provenance and limitations are in `NATIVE-EVIDENCE
 
 ## Coverage and open questions
 
-<!-- coverage-figures: procedures=14122 described=9769 anchored=9839 gap=4283 -->
+<!-- coverage-figures: procedures=14122 described=10591 anchored=10613 gap=3509 -->
 
 Semantic credit is reported separately from independently justified knowledge. The ledger's `reported_semantic` field preserves 1,186 historical acceptance declarations for audit; `verified_semantic` is currently **0** because historical reviews were authored by the same pipeline that declared them independent. Those records remain as research evidence, but they do not establish independent semantic acceptance until a separately produced, hash-bound reviewer execution attests the exact body and page.
 

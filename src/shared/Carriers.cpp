@@ -20,6 +20,15 @@ static float Distance(Handle a, Handle b)
 	return sqrtf(DistanceSquared3(pa, pb));
 }
 
+// Carrier waves follow the same ranking as the rest of the AI: combat first,
+// then service craft, then buildings, never a pilot while anything else lives.
+static Handle PriorityEnemyOf(Handle h, float Range)
+{
+	Vector pos(0, 0, 0);
+	GetPosition(h, pos);
+	return PriorityEnemyNear(GetTeamNum(h), pos, Range, h);
+}
+
 // How far from a carrier a drone may be to join it.
 static float Reach(float ControlRange, float DefendRange)
 {
@@ -198,10 +207,10 @@ void Carriers::UpdateCarrier(int c)
 
 	Handle target = GetTarget(carrier);
 	if((target == 0) || !IsAlive2(target) || (GetTeamNum(target) == 0) || IsTeamAllied(GetTeamNum(target), GetTeamNum(carrier)))
-		target = GetNearestEnemy(carrier, true, false, m_DefendRange[c]);
+		target = PriorityEnemyOf(carrier, m_DefendRange[c]);
 	else if(IsPerson(target))
 	{
-		const Handle nonPilot = GetNearestEnemy(carrier, true, false, m_DefendRange[c]);
+		const Handle nonPilot = PriorityEnemyOf(carrier, m_DefendRange[c]);
 		if(nonPilot != 0)
 			target = nonPilot;
 	}
@@ -257,7 +266,7 @@ void Carriers::UpdateDrone(int d)
 			return;
 		}
 		// Target gone: the next enemy near the drone, else back home.
-		target = GetNearestEnemy(drone, true, false, m_DefendRange[c]);
+		target = PriorityEnemyOf(drone, m_DefendRange[c]);
 		if(target != 0)
 		{
 			m_DroneTarget[d] = target;

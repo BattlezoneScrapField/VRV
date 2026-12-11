@@ -5,7 +5,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 
 | RVA | Inventory name | Span bytes | Evidence status | References |
 |---|---|---:|---|---|
-| `0x2e1328` | `FUN_010c1328` | 102 | unresolved | — |
+| `0x2e1328` | `FUN_010c1328` | 102 | explicit topic scope | [T-522-0x2e1328-FUN_010c1328; explicit](../../engine/T-522-0x2e1328-FUN_010c1328.md) |
 | `0x2e138e` | `FUN_010c138e` | 7119 | explicit topic scope | [GAP-CONTRACTS; explicit](../../engine/GAP-CONTRACTS.md) |
 | `0x2e2f5d` | `FUN_010c2f5d` | 644 | explicit topic scope | [CORE-MESH-READ-REST; explicit](../../engine/CORE-MESH-READ-REST.md); [CORE-MESHREAD; explicit](../../engine/CORE-MESHREAD.md) |
 | `0x2e31e2` | `FUN_010c31e2` | 1767 | explicit topic scope | [CORE-MESH-READ-REST; explicit](../../engine/CORE-MESH-READ-REST.md); [CORE-MESHREAD; explicit](../../engine/CORE-MESHREAD.md) |

@@ -1,4 +1,5 @@
 #include "CrosshairSize.h"
+#include "ReticleSourceResolver.h"
 #include <filesystem>
 #include <map>
 #include <cstdio>
@@ -20,6 +21,53 @@ static State& Current(){return state;}
 static fs::path Folder(){return fs::path("private-profile");}
 [[maybe_unused]] static std::string ReadAll(const fs::path&p){const auto found=profile.find(p.generic_string());return found==profile.end()?std::string():found->second;}
 static bool Source(int pack,int,Picture&out){++sourceReads;out=Image(10+pack);return true;}
+// Audit IX moved ReticleSheet onto ResolveLiveReticle; this fixture supplies
+// the same contract from its own vfs/profile tables. Built-in pack art is
+// carried as a marker and decoded by the Png stub below, exactly as the
+// production lossless path carries decoded item bytes.
+static bool Png(const std::string &bytes, Picture &out){if(bytes.size()!=10||bytes.compare(0,6,"FIXPNG")!=0)return false;int value=0;std::memcpy(&value,bytes.data()+6,4);out=Image(value);return true;}
+static bool ResolveLiveReticle(int pack,const std::string &name,ResolvedReticleSource &out)
+{
+    out=ResolvedReticleSource{};
+    pack=Clamp(pack);
+    const auto external=[&](std::string &bytes)->bool{
+        bytes.clear();
+        if(name.empty()||name.size()>8||name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=std::string::npos)return false;
+        const std::string file=name+".dds";
+        const auto found=vfs.find(file);
+        if(found==vfs.end())return false;
+        if(advertised&&advertised>kMAX_RETICLE_SOURCE_BYTES)return false;
+        bytes=found->second;
+        if(bytes.size()<128||bytes.size()>kMAX_RETICLE_SOURCE_BYTES)return false;
+        const auto own=profile.find((Folder()/file).generic_string());
+        if(own!=profile.end()&&own->second==bytes)return false;
+        if(!ValidateDds(bytes,2048))return false;
+        return true;
+    };
+    int stockIndex=-1;
+    for(int r=0;r<kRETICLE_COUNT;++r)if(name==kRETICLES[r]){stockIndex=r;break;}
+    if(stockIndex>=0&&Carries(pack,stockIndex))
+    {
+        Picture picture;
+        if(!Source(pack,stockIndex,picture))return false;
+        char marker[10]={'F','I','X','P','N','G'};
+        const int value=10+pack;
+        std::memcpy(marker+6,&value,4);
+        out.kind=ReticleSourceKind::BuiltInPng;
+        out.bytes.assign(marker,sizeof(marker));
+        out.stockIndex=stockIndex;
+        return true;
+    }
+    std::string bytes;
+    if(external(bytes)){out.kind=ReticleSourceKind::ExternalDds;out.bytes=std::move(bytes);out.stockIndex=stockIndex;return true;}
+    if(stockIndex<0)return false;
+    Picture picture;
+    if(!Source(pack,stockIndex,picture))return false;
+    out.kind=ReticleSourceKind::StockDds;
+    out.bytes=PictureDds(picture);
+    out.stockIndex=stockIndex;
+    return true;
+}
 #include "crosshair_source_impl.inc"
 }}
 int main(){Picture out;vfs["ir_cann.dds"]=PictureDds(Image(210));

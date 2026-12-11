@@ -101,6 +101,7 @@ if (-not $needBuild) {
     foreach ($dll in $dlls) {
         if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { $needBuild = $true; break }
     }
+    if (-not (Test-Path -LiteralPath (Join-Path $build 'vrv-build-manifest.json') -PathType Leaf)) { $needBuild = $true }
 }
 if (-not $needBuild) {
     $oldest = ($dlls | ForEach-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } | Measure-Object -Minimum).Minimum

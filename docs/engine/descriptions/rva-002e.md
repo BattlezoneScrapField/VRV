@@ -6,7 +6,7 @@ not authored coverage.
 69 entries, 57,814 span bytes, 15,211 decoded instructions.
 Each line states only what the bytes show; the inventory name is an analysis label, not a recovered symbol.
 
-- `0x2e1328` `FUN_010c1328` — 102 B, 31 instructions; 2 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `default`; calls `0x1c5a8`, `0x2f0af0`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2e1328` `FUN_010c1328` — 102 B, 31 instructions; 2 direct / 1 indirect calls; 1 conditional jump, 1 return; strings `default`; calls `0x1c5a8`, `0x2f0af0`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2e138e` `FUN_010c138e` — 7,119 B, 1,628 instructions; 31 direct / 10 indirect calls; 140 conditional jumps, 1 return; no strings; calls `0x7458d`, `0x7457b`, `0x333945` (+13 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2e2f5d` `FUN_010c2f5d` — 644 B, 196 instructions; 24 direct / 2 indirect calls; 12 conditional jumps, 1 return; strings `e:\bigboat\bz2\source\core\graphics\meshread.cpp`, `Sun May  5 20:43:10 2019`, `Can't create meshroot in %s`; calls `0x7458d`, `0x50740`, `0x525d9` (+20 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2e31e2` `FUN_010c31e2` — 1,767 B, 449 instructions; 35 direct / 41 indirect calls; 19 conditional jumps, 1 return; strings `e:\bigboat\bz2\source\core\graphics\meshread.cpp`, `Sun May  5 20:43:10 2019`, `Can't create meshroot in %s` (+2 more references); calls `0x15d77`, `0x7458d`, `0x32d6a8` (+27 more). Signal: topic or comment cited. Semantics: unrecovered.

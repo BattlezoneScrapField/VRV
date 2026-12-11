@@ -338,4 +338,165 @@ template<class Sink> inline void Glyph(Sink& batch,char glyph,Point point,Point 
         batch.Quad(a,Add(a,Scale(right,cell)),Add(a,Add(Scale(right,cell),Scale(up,-cell))),Add(a,Scale(up,-cell)),color);
     }
 }
+
+// P1-A06: Settings-revision-keyed precomputed per-profile and per-blood draw
+// invariants. Rebuilt only when settingsRevision or active atlases change;
+// eliminates millions of redundant range^2, clamp, blend-mode, and gamma-pow
+// computations per session while preserving exact IEEE-754 fade/colour parity.
+inline float FadeFast(double age,float life,float clampedFade,float holdEnd) {
+    if(!std::isfinite(age) || age<0 || age>=life || life<=0)return 0.f;
+    return (clampedFade<=0.f || age<=holdEnd)?1.f:static_cast<float>((life-age)/clampedFade);
+}
+inline float VisibilityFadeFast(float distanceSquared,float diameterPixelsTimesDistance,float focal,float range,float rangeSq,float fastCut,float fastCutSq,float quarterRange) {
+    if(!std::isfinite(distanceSquared) || distanceSquared<0 || range<=0)return 0.f;
+    if(distanceSquared>=rangeSq)return 0.f;
+    if(distanceSquared<=fastCutSq && (focal<=0 || (diameterPixelsTimesDistance>=0 && diameterPixelsTimesDistance*diameterPixelsTimesDistance>=9.f*distanceSquared)))return 1.f;
+    const float distance=std::sqrt(distanceSquared);if(distance>=range)return 0.f;
+    const auto smooth=[](float x){x=(std::clamp)(x,0.f,1.f);return x*x*(3-2*x);};
+    float fade=distance>fastCut?smooth((range-distance)/quarterRange):1.f;
+    if(focal>0 && distance>0)fade*=smooth((diameterPixelsTimesDistance/distance-1.f)*.5f);
+    return fade;
+}
+struct ResolvedDrawSettings {
+    struct ProfileEntry {
+        bool on=false;
+        float life=600.f,clampedFade=600.f,holdEnd=0.f;
+        float range=600.f,rangeSq=360000.f,fastCut=450.f,fastCutSq=202500.f,quarterRange=150.f;
+        float size=1.f,alpha=.8f,tint=1.f;
+        int metalMode=0;
+    };
+    struct BloodEntry {
+        bool enabled=false;
+        float life=600.f,clampedFade=600.f,holdEnd=0.f;
+        float range=600.f,rangeSq=360000.f,fastCut=450.f,fastCutSq=202500.f,quarterRange=150.f;
+        float alpha=.8f;
+        int colorMode=2;
+        float brightness=1.f;
+        float customTone[3]={};
+        float raceTone[4][3]={}; // 0:'i', 1:'f', 2:'e', 3:'c'
+        float teamTone[16][3]={};
+    };
+    std::uint64_t revision=0;
+    std::uint64_t contentSig=0;
+    bool hasMetal=false,hasDecals=false;
+    float maxLookScale=1.f;
+    // Hit-blood HP scaling invariants
+    float bloodRefHp=200.f,bloodMinAlpha=.08f;
+    ProfileEntry profiles[decals::Profiles];
+    // Lookup table mapping raw (profile, asMetal) -> resolved ProfileEntry index.
+    unsigned char plainMap[decals::Profiles]{};
+    BloodEntry pilotBlood;
+    BloodEntry hitBlood;
+
+    static int RaceSlot(unsigned char race) {
+        switch(race>='A'&&race<='Z'?race-'A'+'a':race) {
+        case 'i':return 0;
+        case 'f':return 1;
+        case 'e':return 2;
+        case 'c':return 3;
+        default:return -1;
+        }
+    }
+    static void FillRange(float range,float& outRange,float& outRangeSq,float& outFastCut,float& outFastCutSq,float& outQuarter) {
+        outRange=(std::isfinite(range) && range>0.f)?range:0.f;
+        outRangeSq=outRange*outRange;
+        outFastCut=outRange*.75f;
+        outFastCutSq=outFastCut*outFastCut;
+        outQuarter=outRange*.25f;
+    }
+    static void FillBlood(BloodEntry& b,bool enabled,float life,float fade,float range,float alpha,int colorMode,float brightness,const float customColor[3]) {
+        b.enabled=enabled;
+        b.life=life;
+        b.clampedFade=(std::clamp)(fade,0.f,life);
+        b.holdEnd=life-b.clampedFade;
+        FillRange(range,b.range,b.rangeSq,b.fastCut,b.fastCutSq,b.quarterRange);
+        b.alpha=alpha;
+        b.colorMode=colorMode;
+        b.brightness=std::isfinite(brightness)?(std::clamp)(brightness,0.f,4.f):1.f;
+        const float customLin[3]={LinearRgb(customColor[0]),LinearRgb(customColor[1]),LinearRgb(customColor[2])};
+        for(int c=0;c<3;++c)b.customTone[c]=(std::clamp)(customLin[c]*b.brightness,0.f,1.f);
+        const unsigned char races[4]={'i','f','e','c'};
+        for(int r=0;r<4;++r) {
+            const unsigned char* rgb=BloodRaceRgb(races[r]);
+            for(int c=0;c<3;++c)b.raceTone[r][c]=(std::clamp)(LinearByteRgb(rgb[c])*b.brightness,0.f,1.f);
+        }
+        for(int t=0;t<16;++t) {
+            for(int c=0;c<3;++c)b.teamTone[t][c]=(std::clamp)(LinearByteRgb(kBLOOD_TEAM_RGB[t][c])*.55f*b.brightness,0.f,1.f);
+        }
+    }
+    static std::uint64_t SettingsSignature(const Settings& s) noexcept {
+        std::uint64_t h=14695981039346656037ULL;
+        const auto mix=[&](const void* ptr,size_t len){
+            const auto* p=static_cast<const unsigned char*>(ptr);
+            for(size_t i=0;i<len;++i){h^=p[i];h*=1099511628211ULL;}
+        };
+        const auto mixBool=[&](bool v){const unsigned char b=v?1u:0u;mix(&b,1);};
+        mixBool(s.holes);mixBool(s.metal);mixBool(s.scorch);mixBool(s.blood);mixBool(s.bloodDrops);
+        mix(&s.metalBlend,sizeof(s.metalBlend));
+        mix(&s.bloodColorMode,sizeof(s.bloodColorMode));mix(&s.pilotColorMode,sizeof(s.pilotColorMode));
+        mix(&s.bloodAlpha,sizeof(s.bloodAlpha));mix(&s.bloodBrightness,sizeof(s.bloodBrightness));
+        mix(&s.bloodLife,sizeof(s.bloodLife));mix(&s.bloodFade,sizeof(s.bloodFade));mix(&s.bloodRange,sizeof(s.bloodRange));
+        mix(&s.bloodRefHp,sizeof(s.bloodRefHp));mix(&s.bloodMinAlpha,sizeof(s.bloodMinAlpha));
+        mix(s.bloodColor,sizeof(s.bloodColor));
+        mix(&s.pilotAlpha,sizeof(s.pilotAlpha));mix(&s.pilotBrightness,sizeof(s.pilotBrightness));
+        mix(&s.pilotLife,sizeof(s.pilotLife));mix(&s.pilotFade,sizeof(s.pilotFade));mix(&s.pilotRange,sizeof(s.pilotRange));
+        mix(s.pilotColor,sizeof(s.pilotColor));
+        for(int i=0;i<decals::Profiles;++i) {
+            const auto& p=s.decal[i];
+            mixBool(p.on);mix(&p.life,sizeof(p.life));mix(&p.fade,sizeof(p.fade));
+            mix(&p.range,sizeof(p.range));mix(&p.size,sizeof(p.size));mix(&p.alpha,sizeof(p.alpha));
+            mix(&p.tint,sizeof(p.tint));mix(&p.blend,sizeof(p.blend));
+        }
+        return h?h:1ULL;
+    }
+    void Sync(const Settings& s,std::uint64_t rev,bool metalActive,bool decalsActive) {
+        const std::uint64_t sig=SettingsSignature(s);
+        if(revision==rev && contentSig==sig && hasMetal==metalActive && hasDecals==decalsActive)return;
+        revision=rev;contentSig=sig;hasMetal=metalActive;hasDecals=decalsActive;
+        maxLookScale=1.f;
+        for(int i=0;i<decals::Profiles;++i) {
+            const auto& p=s.decal[i];
+            if(std::isfinite(p.size) && p.size>maxLookScale)maxLookScale=p.size;
+            auto& e=profiles[i];
+            e.on=p.on;
+            e.life=p.life;
+            e.clampedFade=(std::clamp)(p.fade,0.f,p.life);
+            e.holdEnd=p.life-e.clampedFade;
+            FillRange(p.range,e.range,e.rangeSq,e.fastCut,e.fastCutSq,e.quarterRange);
+            e.size=p.size;e.alpha=p.alpha;e.tint=p.tint;
+            e.metalMode=MetalMode(ProfileBlend(p,s.metalBlend));
+            plainMap[i]=PlainOf(static_cast<unsigned char>(i));
+        }
+        bloodRefHp=(std::isfinite(s.bloodRefHp) && s.bloodRefHp>0.f)?(std::clamp)(s.bloodRefHp,10.f,2000.f):200.f;
+        bloodMinAlpha=std::isfinite(s.bloodMinAlpha)?(std::clamp)(s.bloodMinAlpha,0.f,1.f):.08f;
+        FillBlood(pilotBlood,decalsActive && s.blood,s.pilotLife,s.pilotFade,s.pilotRange,s.pilotAlpha,s.pilotColorMode,s.pilotBrightness,s.pilotColor);
+        FillBlood(hitBlood,decalsActive && s.bloodDrops,s.bloodLife,s.bloodFade,s.bloodRange,s.bloodAlpha,s.bloodColorMode,s.bloodBrightness,s.bloodColor);
+    }
+    float HitBloodOpacity(float hitDamage)const {
+        if(!std::isfinite(hitDamage) || hitDamage<0.f)return 1.f;
+        const float ratio=(std::clamp)(hitDamage/bloodRefHp,0.f,1.f);
+        return bloodMinAlpha+(1.f-bloodMinAlpha)*ratio;
+    }
+    static void ResolveBloodColour(const BloodEntry& b,float alpha,unsigned char team,const unsigned char teamRgb[3],unsigned char race,float out[4]) {
+        alpha=std::isfinite(alpha)?(std::clamp)(alpha,0.f,1.f):0.f;
+        if(b.colorMode==2) {
+            const int rs=RaceSlot(race);
+            const float* src=(rs>=0)?b.raceTone[rs]:b.customTone;
+            out[0]=src[0];out[1]=src[1];out[2]=src[2];
+        } else if(b.colorMode==1) {
+            if(teamRgb && (teamRgb[0] || teamRgb[1] || teamRgb[2])) {
+                out[0]=(std::clamp)(LinearByteRgb(teamRgb[0])*.55f*b.brightness,0.f,1.f);
+                out[1]=(std::clamp)(LinearByteRgb(teamRgb[1])*.55f*b.brightness,0.f,1.f);
+                out[2]=(std::clamp)(LinearByteRgb(teamRgb[2])*.55f*b.brightness,0.f,1.f);
+            } else if(team>0 && team<16) {
+                out[0]=b.teamTone[team][0];out[1]=b.teamTone[team][1];out[2]=b.teamTone[team][2];
+            } else {
+                out[0]=b.customTone[0];out[1]=b.customTone[1];out[2]=b.customTone[2];
+            }
+        } else {
+            out[0]=b.customTone[0];out[1]=b.customTone[1];out[2]=b.customTone[2];
+        }
+        out[3]=alpha*.9f;
+    }
+};
 } }

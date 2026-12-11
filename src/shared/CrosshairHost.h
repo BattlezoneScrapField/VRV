@@ -34,6 +34,7 @@ bool RenderRaceReticlePreview(int pack, int size, const Tint &tint, const uint8_
 bool RenderRaceCursorPreview(int cursorSize, const Tint &tint, int cursorSource, const uint8_t themeRgb[3], Picture &out64);
 std::string ReticleStyle();
 bool ReticleSheet(const std::string& name,Picture& out);
+bool ReticleSheetSourceSignature(const std::string& name,std::string& outSignature);
 #ifdef VRV_TEST_HOOKS
 // Test builds: the crosshair scenario's step (CrosshairHost.cpp).
 void TestTick();

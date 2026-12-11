@@ -2,6 +2,8 @@
 // mission's object reader runs. Subscribed map and terrain files stay read only.
 #include <ScriptUtils.h>
 #include "EngineMessages.h"
+#include "EngineCrosshairSharp.h"
+#include "HudSharpPrefs.h"
 #include "EngineDyndataGuard.h"
 #include "MenuKeys.h"
 #include "LoadBar.h"
@@ -66,7 +68,37 @@ bool editorHostShown=false;
 std::unique_ptr<vrv::runtime::RuntimeSession> session;
 const char moduleAnchor=0;
 vrv::gameprefs::Groups menuPreviewGroups;
+bool shellHudSharpPrimed=false;
+int shellHudSharpSeen=1;
+void SyncShellGraphicUi() {
+    if(!IFace_IsActive("OptionPanel")) {
+        shellHudSharpPrimed=false;
+        if(IFace_IsActive("VrvShellGraphic")) IFace_Deactivate("|VrvShellGraphic");
+        return;
+    }
+    const bool wantGraphic=IFace_IsActive("EscapeGraphic") && !IFace_IsActive("EscapeGraphic2") && !IFace_IsActive("EscapePlay");
+    if((IFace_IsActive("VrvShellGraphic")!=0)!=wantGraphic) {
+        if(wantGraphic) IFace_Activate("|VrvShellGraphic");
+        else IFace_Deactivate("|VrvShellGraphic");
+    }
+    if(!shellHudSharpPrimed) {
+        const int saved=vrv::hudsharp::LoadFromFolder(vrv::profile::Folder()).enabled!=0?1:0;
+        IFace_SetInteger(vrv::hudsharp::kVAR,saved);
+        shellHudSharpSeen=saved;
+        shellHudSharpPrimed=true;
+        vrv::crosshairsharp::adapter.SetHudSharp(saved!=0);
+        return;
+    }
+    const int now=IFace_GetInteger(vrv::hudsharp::kVAR)!=0?1:0;
+    if(now!=shellHudSharpSeen) {
+        shellHudSharpSeen=now;
+        vrv::crosshairsharp::adapter.SetHudSharp(now!=0);
+        vrv::hudsharp::StoreToFolder(vrv::profile::Folder(),vrv::hudsharp::Settings{now});
+        VrvLog("HUD/MapRadar/Menu filter (shell): %s",now?"pixel-sharp (POINT + snap)":"bilinear (native)");
+    }
+}
 void PaintColourPreview() {
+    SyncShellGraphicUi();
     if(!vrv::menukeys::PreviewVisible())return;
     using namespace vrv::gameprefs;
     if(IFace_GetInteger(kMENU_MADE)!=MenuMark())return;
@@ -688,7 +720,13 @@ void DLLAPI Setup() {
      VrvLog("Parallel scrap green limit: %s",vrv::parallelscrap::InstallLimit(GetModuleHandleW(nullptr)));
      VrvLog("Build preview facing: %s",vrv::buildfacing::Install(GetModuleHandleW(nullptr)));
      VrvLog("Scout placement: %s",vrv::buildfacing::InstallScoutPlacement(GetModuleHandleW(nullptr)));
-     VrvLog("Green build zones: %s",vrv::buildfacing::InstallGreenBuildZones(GetModuleHandleW(nullptr)));}
+     VrvLog("Green build zones: %s",vrv::buildfacing::InstallGreenBuildZones(GetModuleHandleW(nullptr)));
+     {const bool hudSharp=vrv::hudsharp::LoadFromFolder(folder).enabled!=0;
+      vrv::crosshairsharp::adapter.SetHudSharp(hudSharp);
+      VrvLog("Crosshair/HUD/Menu sharp sampler (process-wide): %s",vrv::crosshairsharp::adapter.Install(GetModuleHandleW(nullptr))?
+          (hudSharp?"active (POINT/CLAMP/MaxLOD=0 + integer snap for reticles, cursor, MapRadar, HUD sprites & menu/UI fonts)"
+                   :"active (reticles/cursor sharp; MapRadar, HUD sprites & menu/UI fonts bilinear)")
+          :"unavailable (engine version/signature or patch conflict)");}}
     {
         const char* mission=GetMissionFilename();
         if(mission && !_stricmp(mission,"vrv_trip.bzn")) {trip=true;Trip();return;}
@@ -873,4 +911,16 @@ MisnExport* __cdecl GetMisnAPI(MisnImport* imports) {
     api.AddPlayer=AddPlayer;api.DeletePlayer=Player;api.PlayerEjected=Ejected;api.ObjectKilled=Killed;api.ObjectSniped=Killed;
     api.GetNextRandomVehicleODF=Vehicle;api.SetWorld=World;api.ProcessCommand=Command;api.SetRandomSeed=Command;
     return &api;
+}
+extern "C" __declspec(dllexport) int __cdecl VrvCrosshairSharpControl(int action, int value) {
+    if(action == 0) return vrv::crosshairsharp::adapter.Active() ? 1 : 0;
+    if(action == 1) {
+        const bool next = value != 0;
+        const bool changed = vrv::crosshairsharp::adapter.HudSharp() != next;
+        vrv::crosshairsharp::adapter.SetHudSharp(next);
+        shellHudSharpSeen = next ? 1 : 0;
+        return changed ? 1 : 0;
+    }
+    if(action == 2) return vrv::crosshairsharp::adapter.HudSharp() ? 1 : 0;
+    return 0;
 }

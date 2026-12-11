@@ -720,3 +720,355 @@ Do **not** launch `battlezone2.exe` or upload Workshop item `3820486276` without
      -ExpectedCandidateBuildId 0.4.9b+native.dc5cd69741ed-dirty.20261206T162450Z
    ```
 5. **Status discipline:** Until live owner-run A/B captures confirm `LOADED_BUILD_MATCH` + `ACCEPTANCE_VERIFIED` and resolve the customer 1–2 FPS episode, status stays strictly **`OFFLINE_VERIFIED`**, **`LIVE_UNVERIFIED`**, **`CUSTOMER_INCIDENT_OPEN`**.
+
+---
+
+## Recursive Audit IV Follow-Up — Live `0.4.9b` Defect Audit & Hardening (7 December 2026)
+
+**Verdict:** `OFFLINE_VERIFIED` | **`LIVE_UNVERIFIED`** (new build not yet launched) | **`CUSTOMER_INCIDENT_OPEN`**
+
+### Build Identity & Final Verified Native Artifacts (`Build-Latest.ps1 -SkipArt -ForceDll`)
+
+- **Version:** `0.4.9b`
+- **Build ID:** `0.4.9b+native.28ec6fc2773e-dirty.20261207T024330Z`
+- **Pre-build gates:** All 41 gates PASS (`build.cmd native` EXIT=0)
+- **Workshop package:** `dist/workshop/VRV` (`7,456` files, `515,402 KB`, `Test-Publishable.ps1 -Path` PASS), `dist/VRV.zip` SHA-256 `e48684400c070e8b2739097ed70462fa4cf41bbb57d5f7f3739c431ec423bc7c`
+- **Deploy verification (`Verify-VrvDeploy.ps1`):**
+  - `BUILD_PASS` (`build/native` 6/6 DLLs + manifest)
+  - `DEPLOY_PASS [dist-package]` (`dist/workshop/VRV/VRV/Missions` 6/6 DLLs + matching `vrv-build-manifest.json`)
+  - `DEPLOY_STALE [steam-workshop]` (`3820486276` intentionally untouched pending explicit owner sync/upload; strict `EXIT=4`, `-OptionalWorkshop` `EXIT=0`)
+  - `LOADED_BUILD_MISMATCH` (`EXIT=3`) verified on both historical `audit/VRV.log` (pre-0.4.9b, no provenance banner) and previous `0.4.9b` log (`20261206T231352Z`)
+
+| Module | SHA-256 |
+|---|---|
+| `Strategy02.dll` | `653b71b85def4c63ecdbcf3d36f55c75e72ba6639e8691d0cc209987892508ac` |
+| `Instant.dll` | `fe18113d22f5d9c624c20a6edfd8066671b8356058a4f66691c5b5355b9d19a5` |
+| `deathmatch01.dll` | `1f335c6cf52d2f2170d16c2870a4706e9e6a07aded8b39aaa11ab7b6532e5a0a` |
+| `mpinstant.dll` | `ee5aee9e690ee163150a25dee9ec513d893b80706f5a4f5c3333f962ffe05917` |
+| `StratCTF.dll` | `95e7ad4ae6568eaa483fc9e0f9599a8abb6e9f0ee2298c491dd8b08254fb5bf6` |
+| `VrvPrepare.dll` | `d7b04adc3210eea0f1cf51b009c98e74fe316151f71e7bc5bc3303ff592e8c37` |
+
+### Live-Proven Defects Found & Repaired in This Pass
+
+1. **P1-06 — Silent `ProjectionCache-v2` Publish Abort & 1.2–1.5 s `rootEnum` Bottleneck (`RuntimeProjectionCache.h`, `WorkshopBootstrap.cpp`, `RuntimeProjectionCacheTests.cpp`):**
+   - Inspection of owner's live `0.4.9b` runs (`01:57`, `03:36`, `LOADED_BUILD_MATCH`) proved `Runtime\ProjectionCache-v2` was never created on disk despite paying `1,176–1,493 ms` in `rootEnum` + `144 ms` in `srcHash` on every launch.
+   - Root cause: `detail::SafeLeafName()` only allowed `[a-zA-Z0-9_.-]`, rejecting real Workshop FE:R/VSR ODF names (`slamburst(not used).odf`, `xwormacar(unused).odf`, `xsalvocar(unused).odf`) that `RuntimeAi.h::SafeOdfName()` explicitly permits, returning `unsafe_filename_publish` before `create_directories(cacheRoot)` while `WorkshopBootstrap.cpp` logged nothing in the `else` branch.
+   - Repaired `SafeLeafName()` to align with `SafeOdfName()` (permitting safe interior spaces and parentheses while strictly rejecting `<>:"/\|?*`, `..`, control/non-ASCII bytes, leading/trailing spaces/dots, and reserved metadata names), added mandatory logging of exact cache bypass/publish-failure reasons, and replaced `std::filesystem::recursive_directory_iterator` + per-file `GetFileAttributesW`/`relative` in `FingerprintSourceRootsVerified` with an iterative `FindFirstFileExW(FindExInfoBasic | FIND_FIRST_EX_LARGE_FETCH)` walk.
+   - Real-roots Release x86 benchmark across all 11 installed roots (9 Workshop packs + `VRV` + `bz2r_res`): `rootEnum` dropped from `1,176–1,493 ms` (live `0.4.9b`) to **`110.7–125.0 ms`** (warm OS cache; `636.6 ms` cold OS cache; `223.4 ms` total across all 11 roots). `Test-RuntimeProjectionCache.ps1`: **254/254 PASS** (Debug + Release).
+2. **P0-05 — Warm Killfeed Reticle Cache Bypassing WIC Decode & CPU Tint (`CrosshairHost.h/.cpp`, `KillfeedHost.cpp`, `KillfeedHostTests.cpp`):**
+   - Live `0.4.9b` log still showed `Killfeed: prepared 10 reticle sheets, 10487240 bytes in 203 ms` because `SheetRaster()` decoded all 10 512×512 PNGs via WIC and CPU-tinted 2.6M pixels BEFORE checking `reticlecache-v1`.
+   - Added `crosshair::ReticleSheetSourceSignature()` hashing raw compressed PNG/DDS source bytes + settled tint without WIC decode; `SheetRaster()` checks `reticlecache-v1` (`kf-sheet-v3`) first and reads dimensions from the DDS header, performing **0** WIC decodes on warm mission starts while invalidating deterministically on any pack, addon, or tint change. `Test-Killfeed.ps1`: **31 + 8,102 + 30,036 PASS** (Debug + Release); `Test-CrosshairSource.ps1`: **13/13 PASS** (Debug + Release).
+3. **P0-02 / P0-03 / P1-04 — Per-Frame Telemetry Alignment, Focus State, & Occlusion Invalidation (`UnitOrders.cpp`, `FrameGuard.h`, `CaptureHost.h`, `EngineRigApproach.h`):**
+   - Fixed `Watch::Frame()` UI-tick off-by-one lag (`tick = us` instead of `lastTick`), moved `worldindex::TakeStats()` outside the `>= 250 ms` gate so `objIdx` is strictly per-frame, reset `Watch::Frame()` statics on mission transition via `vrv::perf::WatchEpoch()`, appended `focus=%d esc=%d` before `| excl(ms):` plus `cpu=`/`offThr=` when off-thread work is nonzero, and wrapped the rig-only body of `ResolveRigPlanDest` in `AttrScope(NativeBuilderPlanPath)`.
+   - Added `vrv::perf::InvalidatePresent()` invoked on failed/occluded/swap-chain-reset `Present` in `CaptureHost::AfterPresent()` so pre-occlusion Present intervals never override `FrameGuard` for up to 1 s. `Test-FrameGuard.ps1`: **36 PASS**; `Test-FrameAttribution.ps1`: **160 PASS** (Debug + Release).
+4. **P0-01 — Deployed Manifest Verification & Packaging Hardening (`Verify-VrvDeploy.ps1`, `New-WorkshopItem.ps1`, `Build-Latest.ps1`, `install.ps1`, `Test-BuildProvenance.ps1`):**
+   - `Verify-VrvDeploy.ps1` now verifies that `vrv-build-manifest.json` is present and matches SHA-256 in every deployed target (`DEPLOY_MANIFEST_MISSING`/`DEPLOY_MANIFEST_MISMATCH`); `New-WorkshopItem.ps1` and `Build-Latest.ps1` fail/rebuild if the manifest is missing; `install.ps1` copies `vrv-build-manifest.json` and `VrvPrepare.dll`. `Test-BuildProvenance.ps1`: **43 C++ checks (Debug + Release) + 16 PowerShell checks across 13 scenarios PASS**.
+5. **P1-07 — Resource Conflict Audit (Read-Only, Non-Destructive):**
+   - `addon\Splash\intro.dds` vs `addon\VRV Splash\intro.dds`: intentional dual-write by `SplashScreen.cpp` (T-377 backward compatibility); <0.1 ms startup warning, zero runtime lag.
+   - `addon\Missions\Instant\VRV Skirmish\mire_like1\*` vs `addon\VRV Maps\mire_like1\*`: accidental owner-map duplicate (5 files); zero gameplay lag, but `Missions\...` shadows `VRV Maps\...` — left untouched for owner review.
+   - `bz2r_res` duplicates (`dds_to_png.py`, `texconv.exe`, `desktop.ini`): non-game files in stock tree — left untouched, zero gameplay impact.
+   - Duplicate ODF labels (`xmagcar6_a.odf [puff]`, `xplbeac.odf`/`xplbowl.odf [ExplosionClass]`, `swarmer_c.odf [flame]`): inherited from BZ2 1.3 `data.pak` / stock ODFs when `BZ2 Effects` projects them; parsed once on load (<1 ms), zero per-frame lag.
+
+---
+
+## Recursive Audit IX — Parity Regressions, Readable Cache Lifetime & Combat Lock Hardening (`0.4.9b`)
+
+**Verdict:** `OFFLINE_VERIFIED` | **`LIVE_UNVERIFIED`** | **`CUSTOMER_INCIDENT_OPEN`**
+
+### Build Identity & Verified Native Artifacts (`build.cmd native` + `New-WorkshopRelease.ps1`)
+
+- **Version:** `0.4.9b`
+- **Build ID:** `0.4.9b+native.28ec6fc2773e-dirty.20261207T055456Z`
+- **Pre-build native gates:** All 45 gates PASS (`build.cmd native` EXIT=0, including newly wired `Test-CombatDraw.ps1`)
+- **Manifest:** `vrv/build/native/vrv-build-manifest.json` (6 x86 modules, packaged into `dist/workshop/VRV/VRV/Missions/vrv-build-manifest.json`)
+- **Workshop package:** `dist/workshop/VRV` (`7,456` files, `515,841 KB`, `Test-Publishable.ps1 -Path` PASS), `dist/VRV.zip` SHA-256 `abe34b04bc6a34db9c382938ccb9766a9c29d052a82fac1a51eecacb7dcaa15a`
+- **Deploy verification (`Verify-VrvDeploy.ps1 -OptionalWorkshop`):**
+  - `BUILD_PASS` (`build/native` 6/6 match)
+  - `DEPLOY_PASS [dist-package]` (`dist/workshop/VRV/VRV/Missions` 6/6 DLLs + manifest match)
+  - `DEPLOY_STALE [steam-workshop]` (`3820486276` intentionally untouched pending explicit owner authorization)
+  - `RUNTIME_UNVERIFIED` (game not launched; owner's desktop `battlezone2.exe` untouched)
+
+| Module | SHA-256 |
+|---|---|
+| `Strategy02.dll` | `fe9e692ce8dc177b3e3a6549aaa85b0a8eaba23001b128281418e69d88916578` |
+| `Instant.dll` | `0f54a5afe5222fd921dbbf07726c2e8b563eb1982a8712bbc145ce685db09242` |
+| `deathmatch01.dll` | `b9e08170d65c1f4e8ee501846ffb71574d078ba86fdf08756ad3efde79bc27b9` |
+| `mpinstant.dll` | `e2026a7ccddf4dc32c4c572cdf8c0b2793a309b5b1a22ef5ab1ef83c6070e647` |
+| `StratCTF.dll` | `32a20b4b0c5abcacebc4000f6181c9f86ab03bfd8b0dfeac5983f933856afb84` |
+| `VrvPrepare.dll` | `8851d05c44cd6f8da0ebacbb06a429cdc3734b12772f9af1bd5a6ca83370181e` |
+
+### Completed Audit IX Repairs & Verification Evidence
+
+1. **P0-01 — Attached Mark Global Order Regression (`src/shared/CombatVisuals.h`, `src/shared/CombatVisualsHost.h`, `src/shared/CombatVisualGeometry.h`, `tools/tests/CombatMarksBenchAndDiffTests.cpp`, `tools/tests/CombatDrawTests.cpp`):**
+   - Restored exact legacy `attached_` visitation order (compact `AttachedRef{id, group}` with exact swap-and-pop removal semantics) while retaining generation-safe parent groups (`DropParentHandle`), `O(k log k)` `DropParent` sorted by `attachedPos` for bit-for-bit swap-and-pop parity, reusable `ParentFrameTable`, and lazy epoch-stamped per-parent conservative rejection (`groupEval_`) that never consumes draw budget or evaluates unreached parents on early exit.
+   - Deferred live `HoleSurface`/`HolderBounds` checks in `CombatVisualsHost.h` until after cheap profile/fade checks pass, then cached rejections into `groupEval_` so expired/disabled profiles perform zero `HoleSurface` calls while hidden/dead/offscreen parents still skip all remaining marks in `O(1)`.
+   - Added content signature validation in `ResolvedDrawSettings::Sync` so direct `Settings` mutations never serve stale precomputed profile/blood entries.
+   - Upgraded `CombatMarksBenchAndDiffTests.cpp` (`VerifyExactFullParity`) to compare raw ordered sequences (never sorted sets) for both full walks and small fixed budgets (`1, 2, 5, 17, 64`), plus the exact Audit IX reproducer (`1 2 3` full / `1 2` 2-mark budget), swap-and-pop inversion before `DropParent`, generation reuse, slot reuse, repair, mixed ground+attached, overlapping transparent surfaces, and lazy `acceptParent` verification (**79,417** differential checks PASS).
+   - Fixed and wired `Test-CombatDraw.ps1` into `build.cmd` (**136,597** production `Draw()` checks PASS Debug + Release, proving byte-for-byte geometry parity against `LegacyDraw()` across all 7 mixed material/blend/tint/life styles).
+
+2. **P0-02 — World Index Stale Membership, Classification & Custom Lane Isolation (`src/shared/WorldObjectIndex.h`, `src/shared/DllBase.cpp`, `tools/tests/WorldObjectIndexTests.cpp`):**
+   - **Documented BZCC lifecycle guarantees:** `GetAllGameObjectHandles` (`0xd2601`) and `IsCraftOrPerson` (`0xd24e0`) engine internals are unrecovered in `docs/engine/procedures/rva-000d.md`; `GetAllGameObjectHandles(n, nullptr)` is documented in `API-REFERENCE.md` as an allocation hint rather than an exact membership count; and `MendableNonPerson` (`GetMaxHealth(h) > 0`) can change without `AddObject`/`DeleteObject`.
+   - Retained conservative authoritative per-turn refresh: `DllBase.cpp::Update()` calls `BeginTurn(curWorld)`, and `BeginTurnStable(world, liveHandleCount)` conservatively delegates to `BeginTurn(world)` so equal-count replacements, missed callbacks, generation reuse, enumeration-order changes, and cross-turn class-predicate flips can never poison authoritative simulation or MPI determinism. Within a turn, membership and named-lane (`CraftOrPerson`, `MendableNonPerson`) classification remain cached and synchronously invalidated on `OnObjectAdded`, `BeginDeleteObject`/`EndDeleteObject`, `InvalidateSpatial`, `InvalidateClassification`, and `InvalidateAll`.
+   - Fixed `SpatialClass::Custom` same-turn collision: `Custom` queries never mark `lane.spatialValid = true` and never reuse another caller's incompatible classification or spatial index within the same turn, while reusing the turn's handle snapshot and keeping named lanes isolated.
+   - Verified in `Test-WorldObjectIndex.ps1` (**759** checks PASS Debug + Release, including the exact Audit IX reproducer and adversarial tests) plus `Test-ObjectScan.ps1` (**229**), `Test-Defense.ps1` (**1,508**), `Test-HealAll.ps1` (**123**), `Test-Tactics.ps1` (**194** + **11**), `Test-Automation.ps1` (**1,116**), and `Test-EscapeMenu.ps1` (**4,402**).
+
+3. **P1-03 — Native Readable Memory Cache Lifetime (`src/shared/EngineFrameCapture.h`, `src/shared/EngineThirdPerson.h`, `src/shared/FrameGuard.h`, `src/shared/DllBase.cpp`):**
+   - Replaced `PresentationHooks`'s static `cachedStackBase_`/`cachedStackEnd_` with a stateless live per-thread `NT_TIB` (`NtCurrentTeb()`) stack-bounds check (`StackLimit <= addr && base - addr >= bytes`) falling back to `messages::Readable` outside the current thread's committed stack — preserving zero `VirtualQuery` syscalls per live `Present` while automatically handling thread identity, thread replacement, fibers, stack growth, guard pages, and hook removal/reinstallation.
+   - Replaced unsynchronized process-wide static `verifiedCam`/`verifiedHud` caches in `EngineThirdPerson.h` with `thread_local` caches keyed by `(ptr, image, RenderFrameEpoch())` (plus `renderFrame` for HUD), backed by atomic `RenderFrameEpoch()` / `RenderLifecycleEpoch()` in `FrameGuard.h` bumped on every rendered frame, `PresentSample`, `InvalidatePresent` (DXGI swap-chain change / device recreation / fullscreen / occlusion), `thirdperson::Install`/`Remove`, and mission `InitialSetup`/`Load`/`PostLoad`/`PostRun`.
+   - Verified in `Test-FrameGuard.ps1` (**39** checks), `Test-ThirdPersonView.ps1` (**7,112 / 7,112 / 7,115** checks), and `Test-VideoFrameExport.ps1` (**10,311** checks Debug + Release).
+
+4. **P1-04 & Native Rendering Accuracy (`src/shared/CombatBatch.h`, `src/shared/CombatVisualsHost.h`, `src/shared/EngineCommandMarker.h`, `tools/tests/CommandMarkerTests.cpp`, `tools/tests/CombatDrawTests.cpp`):**
+   - Eliminated premature `Batch::Flush()` inside `Batch::Quad`/`QuadUV`/`AppendCachedQuads` (`kMaxPassVerts = 4,194,304`, chunked submission in `Batch::Flush()`) so **zero** native D3D11 submissions can occur while `stateMutex` is held and material pass order is never disrupted even past `65,532` vertices.
+   - Enforced strict lock hierarchy (`drawSubmitMutex -> stateMutex -> shapeMutex`): `Draw()` holds `drawSubmitMutex` across post-`stateMutex`-unlock native submission and draw-counter commits (serializing cleanly against `End()`/`Begin()`/`Remove()` while leaving `stateMutex` free for simulation producers); moved producer discovery/shape counters into `shapeTelemetry` under already-held `shapeMutex`; replaced global `cachedAtlasTextures` with a render-thread `thread_local` cache keyed by `RenderLifecycleEpoch()` and validated via `frameRegions(cached + 0x90, 4)`; accumulated hot-loop counters in stack-local `DrawFrameCounts` with runtime `SetTelemetryEnabled(bool)`.
+   - Clarified `SubmitQuads` documentation as **intermediate-copy elimination** (eliminates intermediate `Mesh` copies and per-batch index generation while still `memcpy`-copying directly into locked native VB/IB allocations).
+   - Verified in `Test-CommandMarker.ps1` (**368,762** checks Debug + Release, including >65,532-vertex deferred `Batch` no-early-flush and material pass-order checks) and `Test-CombatDraw.ps1` (runtime `stateMutex.try_lock()` verified unlocked on all 37+ native submissions of a 76,800-vertex pass).
+
+### Reproducible MSVC x86 Release Benchmarks (`/O2 /Oy- /MT /DNDEBUG`, Isolated Offline Fixtures)
+
+These are controlled offline MSVC x86 Release microbenchmarks, **not** live game FPS measurements:
+
+- **Dense terrain-grid simultaneous expiration (`Test-CombatMarksBench.ps1`):**
+  - `N=100`: `0.021 ms -> 0.008 ms` (`2.6x`, `99 -> 0` recomputes)
+  - `N=1,000`: `1.588 ms -> 0.058 ms` (`27.5x`, `999 -> 0` recomputes)
+  - `N=10,000`: `164.191 ms -> 0.691 ms` (`237.6x`, `9,999 -> 0` recomputes)
+  - `N=100,000` OPT: `6.008 ms` (`0` recomputes)
+  - Mixed 50% (`N=10,000`, 5,000 survive): `123.325 ms -> 0.406 ms` (`303.8x`, `5,000 -> 1` recompute)
+- **Hierarchical 128 m Region -> 32 m Cell ground traversal (`16,384` marks, `600 m` range):**
+  - Moving camera: `162.8 us -> 108.4 us/frame` (`1.50x`; box tests `1,176 -> 565`)
+  - Coherent stationary camera: `40.7 us/frame` (`4.00x`)
+- **Parent visibility sweep (`0%`, `20%`, `50%`, `100%`, contiguous & interleaved, sparse `20x10` & dense `100x80`, budget `64`):**
+  - Against a trivial 1-compare mock predicate (`m.parent <= visLimit`), `groupEval_` epoch lookups add `0.2–10 us` overhead (`0.34x–1.18x` depending on visibility/budget; no universal microbenchmark parent-grouping speedup is claimed).
+  - In the realistic production `Draw()` fixture (`Test-CombatDraw.ps1`, `512` hull marks across `1,000` objects with `HoleSurface`/`HolderBounds`/`FadeFast`/geometry emission), median draw time drops from **`371.0 us -> 221.3 us/frame`** (`1.68x`) with **byte-for-byte identical geometry**.
+  - Warm terrain grid draw (`1,024` grids, `3,751,936` cache bytes): **`7,967.4 us -> 5,177.7 us/frame`** (`1.54x`).
+- **Memory & Telemetry overhead:**
+  - `sizeof(Mark) = 160 bytes`.
+  - Telemetry overhead (`1,200` warm terrain grids, `Test-CombatDraw.ps1` Release): disabled `4,984.12 us/frame` vs enabled `5,041.48 us/frame` (`+57.36 us` / `+1.15%`, attributable to 1-in-16 per-mark `NowUs()` micro-sampling).
+
+### Owner-Run Live Paired A/B Acceptance (Pending — `LIVE_UNVERIFIED`)
+
+Do **not** launch `battlezone2.exe` or publish Workshop item `3820486276` without owner authorization. Run paired baseline vs candidate (`0.4.9b+native.28ec6fc2773e-dirty.20261207T055456Z`, `-DllOverrideDir vrv\build\native`) captures on identical maps/settings covering sustained foreground FPS, 1%/0.1% lows, dense accumulated decals, moving damaged vehicles, large bases, long battles, Satellite view, and MPI determinism, then verify via `Verify-VrvDeploy.ps1 -OptionalWorkshop -RuntimeLog <VRV.log>` and `Compare-VrvLiveSessions.ps1 -Mode Acceptance`.
+
+## Recursive Audit X — defense planning snapshot, flight recorder & settings attribution (7 December 2026)
+
+### Evidence state
+
+The audit handoff (`SAIHANDOFF-VRV-0.5.0-PERFORMANCE-EDITION-2`, SRC-939) reports a
+46-record slow-frame log with twelve mission-attributed frames of 185.6–407.3 ms
+near Secure Pools / Defend Base, a 1,799 ms frame whose UI tick spent 1,758 ms in
+HudTuner while opening the Form page (button 40017), and 118–128 ms follow-up
+settings operations. Those live logs were not present in this workspace, so this
+record does not re-read them and makes no new live attribution. The numbers below
+come from the production fixture and the new instrumentation.
+
+### P0-A01/A02/A04 — exact planning snapshot cache
+
+`UnitDefense.cpp` now memoizes the terrain-only primitives it calls in nested
+search loops: `TerrainFindFloor` (`PlanFloor`), `IsFlatGround` (`PlanFlat`),
+`DefenseTravelGround`/`CraftTravelGround` whole-leg results, `TerrainView`,
+`DefenseArea::Inside` and `DefenseArea::LegInside`. Keys are the exact IEEE-754
+bits of every input coordinate; each cached value is exactly what the native
+query returned, so sampling coordinates, their order, the arithmetic and every
+floating-point comparison are unchanged. Tables are fixed-size and direct-mapped
+(no allocation): floor 8,192×16 B, flat 4,096, travel 1,024, view 1,024, area
+4,096, leg 1,024.
+
+Safety boundary: a batch is one authoritative turn or one player order batch
+between turns. The map cannot change inside it; construction flattening,
+mission-script terrain edits, save/load and map changes happen between batches.
+The outermost `DefensePlanScope` bumps an epoch (lazy invalidation), and
+`Init()`/`LoadTail()` invalidate explicitly. No terrain result survives a turn.
+`DefenseAreaData` is built once per batch and shared by transient queries instead
+of once per `DefenseArea()` temporary. `PlaceBaseTurret` now evaluates map
+bounds and enemy-base clearance, then obstacle/spacing, before flatness and
+travel sampling; these are AND-ed filters, so the accepted candidate set,
+ordering, score, chosen post/route, commands and RNG consumption are unchanged.
+
+### P0-A05 — differential defense benchmark
+
+`tools/Test-Defense.ps1 -NoPlanCache` compiles the same production source with
+`VRV_DEFENSE_NO_PLAN_CACHE` (cache inert) and runs the full fixture in Debug and
+Release. Both configurations pass **1,508 / 1,508** checks. The 15-turret valley
+Secure order on identical fixtures:
+
+| Configuration | Terrain probes | Fixture wall clock |
+| --- | ---: | ---: |
+| Legacy (`-NoPlanCache`) | 258,045 | noise-dominated |
+| Snapshot cache | 223,749 | noise-dominated |
+
+Reduction: **34,296 exact native queries (−13.3%)**. The fixture's
+`TerrainFindFloor` is a two-compare stub, so its wall clock is not a model of the
+native 535-byte height routine; no speedup is derived from it. The larger
+structural saving is that the map-boundary data and each repeated whole-leg /
+flatness / visibility query are evaluated once per batch rather than once per
+candidate.
+
+### P0-A03 / retry behavior
+
+`RetrySecure` keeps its exact 10 s simulation schedule and its behavior. Within
+one retry batch the shared snapshot removes repeated terrain work; no negative
+result is reused across turns, because no revision of mission-script or
+construction terrain changes is exposed to the DLL, so cross-turn reuse cannot
+be proven safe. This is the documented reason the persistent negative cache is
+not implemented.
+
+### P0-E01/P1-E02 (hardened by Audit XI P0-01..P0-03/P1-04/P1-05) — continuous flight recorder
+
+`vrv::performance::FrameWindow` (PerformanceCapture.h) records every successful
+Present interval on the render thread into 192 fixed bins plus one counted
+overflow bucket:
+
+- 0–32 ms: 0.5 ms bins; 32–128 ms: 2 ms; 128–384 ms: 8 ms; 384–1408 ms: 32 ms;
+  1408–3456 ms: 128 ms; above 3456 ms: one overflow bucket (never dropped).
+- Percentiles use the documented nearest-rank definition: the smallest observed
+  interval whose rank reaches `ceil(p/100 × N)`, at least 1. A percentile never
+  selects an empty lower bin; the containing bin's upper edge is reported
+  (conservative by at most one bin width, never false precision).
+- Every frame belongs to exactly one lifecycle class: foreground gameplay,
+  Escape, background/inactive, loading, explicit transition, or unknown. The
+  primary release metric is the INCLUSIVE foreground distribution: a 1 s
+  gameplay stall stays in foreground count/sum/max and FPS. A separately
+  labelled trimmed foreground set (`< 500 ms`) exists for diagnostics only.
+  Transitions are marked from explicit lifecycle evidence (Escape/focus/loading
+  change), never from frame duration.
+- `low1Fps`/`low01Fps` are percentile-equivalent frame rates (`1e6 / p99`,
+  `1e6 / p99.9`); `slow1AvgFps`/`slow01AvgFps` are a separately labelled
+  histogram estimate of the slowest 1%/0.1% mean interval.
+- Coherent snapshots: two window buffers with an atomic ownership flip, an
+  in-flight acknowledgement and a producer retry; every drained snapshot has a
+  consistent count/histogram/sum/min/max and no frame is lost or double
+  counted across rollover. The render path never blocks; `Take`/`Reset` wait
+  only on the 10 s / mission cadence.
+- The mission UI tick logs one `Perf window:` record per 10 s of WALL time with
+  the wall interval, per-class durations and present counts (fg/esc/bg/trans/
+  load/unknown), inclusive foreground FPS/percentiles/lows/slowest means,
+  min/max, long and trimmed counts, turns (TPS of foreground time and of wall),
+  attribution sample count, focus/Escape/world, map and `VRV_BUILD_ID_STR`.
+  `Perf UI-watch:` averages the exclusive attribution buckets over UI ticks and
+  is explicitly labelled as not joined to Present frames. Legacy `Perf 10s:`
+  logs remain readable by `Compare-VrvLiveSessions.ps1`.
+- Bounded stall flight recorder (P1-05): a fixed 64-entry ring of per-UI-tick
+  records (timestamp, frame/tick ms, lifecycle class, turns) plus the recent
+  defense-plan decision ring. On a stall of 500 ms or more one bounded
+  `Stall trace:` line is published through the async logger; the render path
+  allocates nothing and performs no I/O.
+- `Memory:` logs every 60 s using documented `K32GetProcessMemoryInfo` counters
+  (working set, private committed, pagefile, faults), the NtQuery virtual
+  size/peak, the largest free range over the real `lpMaximumApplicationAddress`
+  address space, and the measured `VirtualQuery` scan cost.
+
+### P0-B01/B02 — settings stage attribution
+
+`GamePrefsHost.cpp` now logs, when a build reaches 20 ms:
+`Settings panel: made in X ms (swatches A, preview B, stream C, native exec D)`,
+`Settings page N: shown in X ms (make, page vars, children, values, pick; built)`,
+`Settings panel: remade in X ms (make, rest)` and
+`Radar preview: built in X ms (render, write, mount, release; files)`.
+This is instrumentation only. It does not change the panel, the preview or any
+setting, and it deliberately claims no fix before the owner's next live log
+attributes the 1,758 ms stage.
+
+### Status
+
+`OFFLINE_VERIFIED`: 1,508/1,508 defense differential checks; native build of all
+six x86 modules; declared regression suite. `0.5.0_RELEASE_CANDIDATE`:
+versioned package. `LIVE_UNVERIFIED`: sustained foreground FPS, 1%/0.1% lows,
+the Form-page stall stage, Satellite entry, focus recovery and the original
+customer incident all require the owner's hardware and a verified deployed build.
+
+### Release candidate evidence (7 December 2026)
+
+- `build.cmd native` exit 0; six modules; `build/native/vrv-build-manifest.json`
+  `buildId=0.5.0+native.28ec6fc2773e-dirty.20261207T124451Z`.
+- `Test-TacticalOrders.ps1 -Jobs 6 -NoFailFast`: **146 of 146 scripts PASS**.
+- `Test-Defense.ps1` and `Test-Defense.ps1 -NoPlanCache`: **1,508/1,508**
+  checks each in Debug and Release.
+- Package `dist/VRV.zip`, 7,456 files, SHA-256
+  `806bf313c186a51d72ecb6adc560f85011a7c38309fccb515857263a6626b017`;
+  the packaged manifest is version `0.5.0` and all six packaged DLL hashes
+  match `build/native`. The active installation and the Workshop item were not
+  modified.
+
+## T-1078 — kill-path Killfeed icon generation on a lost frame (9 December 2026)
+
+The frame guard (T-1066/T-1073) promises that a generated Killfeed icon never
+runs on a frame the game has already lost, and the owner's captured session
+shows exactly what a generated icon costs: `Killfeed: fbrecy cache hit for
+fbrecy00.msh in 78 ms` followed by `Killfeed: mounted 2 files, 883652 bytes in
+78 ms (cfg)` — a first kill of a new building kind reads its mesh, rasterizes
+the 64×64 picture and rebuilds the whole layout on that kill. The audit trail
+records the same cost as 15-172 ms per kind.
+
+`KillfeedHost.cpp::OnKill` called `DrawKind` unconditionally, so the kill path
+bypassed the guard. With `vrv::perf::Slow()` armed the kill now queues the
+victim and killer through `MeetKind` — the same bounded, deduplicated
+`pendingKinds` queue `AddObject` already feeds — and keeps the generic
+building/craft glyph for the row. The existing idle-tick `Prepare` draws the
+picture on the first UI tick after recovery (one kind per tick, still gated by
+`Slow()`), and the row takes the picture with the next rebuild (`s.metAt`
+settle). With the guard not armed nothing changes: `DrawKind` still resolves
+the picture at the kill. No simulation, command, score or save state is
+touched.
+
+Offline evidence: `Test-Killfeed.ps1` PASS in Debug and Release —
+`KillfeedHostTests` 30,041 checks (was 30,036; 5 new), `KillfeedTests` 8,102,
+`KillfeedImageNative` 31 plus the 2,049-byte native body comparison. The new
+checks arm the guard through the same `vrv::perf::UpdateGuardFromMs` the UI
+tick calls and assert: the kill keeps the generic building; no mesh is read,
+no icon entry is created and no layout is mounted on the lost frame; after the
+guard releases the picture is drawn once on an idle tick and the rebuilt feed
+carries `vrv_kfm_ibpgen00.dds`; the guard is released for the rest of the
+run. `LIVE_UNVERIFIED`: the saving is only visible on a machine whose frames
+already exceed 200 ms; no live FPS claim is made.
+
+Release candidate: `build.cmd native` EXIT=0, six modules, buildId
+`0.5.0+native.28ec6fc2773e-dirty.20261210T095351Z`; declared suite 148/148 at
+`4c25c831af4e3e4f-20261210T092545629888Z`; package `dist/VRV.zip` 7,455 files
+sha256 `3e5b97c6a6548dbb8e0ece5eb996927d6bc01be06a83299a0bd340960aeca2dc`;
+`Verify-VrvDeploy.ps1 -OptionalWorkshop` BUILD_PASS + DEPLOY_PASS [dist-package].
+The installed Workshop item was not modified.
+
+## T-1080 — busy-scene 30 FPS drops: defense planning snapshots (11 December 2026)
+
+The owner's in-game log `VRV-20261211-020557-804` (quarry.bzn, build
+`0.5.0+native...095351Z`, many scavengers) shows the scene at `FPS 30.65` with
+`CPU 35.3:53.8 ms`. The 10-second flight recorder splits the 31.5-36.1 ms
+frame: VRV's own DLL turns, mission execute and hooks account for about 2 ms;
+the rest is the engine's render/simulation (unattributed) and cannot be changed
+from a mission DLL. The VRV-controlled spikes are the defense planning turns:
+
+- `turn max` 42-53 ms, matching the `Recent 18.59` minimum.
+- `Defense plan: RetrySecure` 30.2-49.1 ms (p95 30.2-41.8 ms) with 80-93k
+  threat checks per decision and 1 candidate/1 accepted, no terrain/spacing/
+  route/view rejects.
+
+Two per-call rescans caused it:
+
+1. `UnitDefense::StationFire` recomputed "how many friendly turrets already
+   fight this candidate" by rescanning every turret inside the per-candidate
+   loop (O(turrets x candidates x turrets) `IsAlive2`/team reads). A 2,048-slot
+   open-addressed per-call snapshot replaces it; 48 candidates and 48 turrets
+   drop from 2,352 to 143 `IsAlive2` reads.
+2. `SecurePoolSafe` replayed every pool candidate against every foe/gun and
+   base slot, reading `IsAround`, `IsAlive2`, `IsBuilding`, `IsPowered`,
+   `IsTeamAllied`, `LiveSlot` and `WeaponReach` per pair. `Scan()` now
+   publishes a per-turn snapshot (building/power flags, weapon reach, all base
+   slots with armed keep-out, 15x15 alliance matrix); the safety queries use
+   it, and liveness is deferred to the rare candidate that would veto a leg.
+
+The snapshot is runtime only and never serialized; `Init()` and load clear it.
+The differential harness proves the decisions are unchanged: `Test-DefenseDiff`
+matches all 1,703 ordered native commands (handles, order, IEEE floats), and
+`Test-Defense` passes 1,664 checks in Debug and Release. `DefenseTests` bounds
+the reuse: 50 safety replays with 24 hostile craft add at most 4 native
+eligibility reads.
+
+`LIVE_UNVERIFIED`: the owner's installed Workshop build was not modified; the
+next live run should show the `Defense plan` p95/max dropping from the
+30-49 ms range and the periodic 18-20 FPS dip disappearing. A sustained frame
+near 30 FPS after that is engine time, not VRV work.
+
+Offline evidence: `build.cmd native` EXIT=0, six modules, buildId
+`0.5.0+native.28ec6fc2773e-dirty.20261211T052016Z`; declared suite 148/148 at
+`4c25c831af4e3e4f-20261211T054205486949Z` (sha256 `e00ee933`);
+`Test-Defense` 1,664 checks in Debug and Release; `Test-DefenseDiff` 1,703
+ordered native commands identical to git HEAD.

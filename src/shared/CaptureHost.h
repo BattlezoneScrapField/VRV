@@ -61,7 +61,7 @@ private:
         const std::string text=(why?why:"Recording failed.")+(dropped_?" ("+std::to_string(dropped_)+" presented frame(s) dropped)":"");
         std::string peak;
         if(session_) {peak=" (GPU peak "+MiB(session_->GpuPeak())+" of "+MiB(session_->GpuLimit())+")";try{session_->Abort(text);}catch(...){}session_.reset();}
-        sources_.Enable(false);items_.Enable(false);
+        sources_.Enable(false);items_.Enable(false);presentation_.Enable(false);
         // P1-04: Keep presentation hook active for always-on lightweight Present telemetry.
         begun_=snapshotted_=sealed_=stopping_=false;start_.store(false);stop_.store(false);
         Set(CaptureState::Failed,text+peak);
@@ -170,14 +170,21 @@ private:
         const bool ok = (result == S_OK);
         const bool occluded = (result == DXGI_STATUS_OCCLUDED);
         if(performance_.End(ok, nullptr, nullptr, &tele, occluded)) {
+            if(tele.swapChanged) {
+                vrv::perf::InvalidatePresent();
+                if(report_) report_("Capture host: DXGI swap-chain change detected; Present telemetry cadence reset");
+            }
             if(tele.hasFrame) {
                 const unsigned clampedFrame = tele.frameUs > 600000000ull ? 600000000u : static_cast<unsigned>(tele.frameUs);
                 const unsigned clampedWait  = tele.presentUs > 600000000ull ? 600000000u : static_cast<unsigned>(tele.presentUs);
                 vrv::perf::PresentSample(clampedFrame, clampedWait, vrv::motion::Trace::Now());
             }
             vrv::perf::attribution.RecordDirect(vrv::perf::AttrBucket::DxgiPresentWait, tele.presentUs);
-        } else if(tele.swapChanged && report_) {
-            report_("Capture host: DXGI swap-chain change detected; Present telemetry cadence reset");
+        } else {
+            if(!ok || occluded || tele.swapChanged) vrv::perf::InvalidatePresent();
+            if(tele.swapChanged && report_) {
+                report_("Capture host: DXGI swap-chain change detected; Present telemetry cadence reset");
+            }
         }
         try{if(!session_)return;session_->AfterPresent(result);frames_=session_->Status().frames;
             if(begun_||snapshotted_)return;Set(CaptureState::Recording,"Recording the take in "+folder_+PlayerFrameText());}
@@ -246,7 +253,7 @@ public:
             if(session_->OwnerThread()==GetCurrentThreadId()){try{session_->Abort("The video host shut down before the take finished.");}catch(...){}session_.reset();}
             else {if(report_)report_("Capture host: an unfinished take cannot be finalized off its render thread; it stays incomplete.");session_.release();}
         }
-        sources_.Enable(false);items_.Enable(false);
+        sources_.Enable(false);items_.Enable(false);presentation_.Enable(false);
         sources_.Remove();presentation_.Remove();items_.Remove();
         installed_.store(false);begun_=snapshotted_=sealed_=stopping_=false;start_.store(false);stop_.store(false);
         Set(CaptureState::Idle,"Frames are not being recorded.");

@@ -1,5 +1,6 @@
 #include "ClassicWrecks.h"
 #include "DeathRagdoll.h"
+#include "FrameGuard.h"
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>

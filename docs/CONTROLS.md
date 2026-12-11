@@ -396,6 +396,41 @@ gone. If the extractor is built later or a friend stands in the line, it
 looks for another such place after 10 s, unless it is being shot at. Out of
 ammo it stays: the ammo comes back.
 
+## Drivable support craft (0.5.1)
+
+Constructors, APCs, bombers, Archers and service trucks take a pilot.
+
+- **Pick Me Up.** Bombers and Archers have it on the native panel. Constructors
+  and service trucks get it on VRV row **8** (on a constructor, only on the root
+  page, not inside Build). The craft drives to your pilot; within 14 m you take
+  the seat. It gives up after 150 s.
+- **Building from a constructor you drive.** Press **Deploy** (or **C**) to open
+  its build list. When the rig stands deployed, **1**-**0** build the item in
+  front of it. The scrap is paid at the start and refunded if the rig moves
+  away, undeploys or dies first. Deploy again to drive on; **C** closes the list.
+- **Repair.** On an AI constructor, row **7 Repair**. In your own, **C** then
+  **F**. The target is the damaged friendly building or gun tower you hold
+  with **T**, else the one you look at, else the nearest one. It costs the share
+  of the building's scrap price that its health lacks (a 50-scrap Gun Tower at
+  50% costs 25), paid up front. Health comes back over the building's build
+  time. Moving more than 55 m away, a new order or boarding the rig stops it and
+  refunds the unrepaired share.
+- **Upgrade and Demolish.** With the build list open on the constructor you
+  drive and the rig deployed within 45 m: **Z** upgrades the building you hold
+  (**T**), look at, or the nearest upgradable one (a Scion Kiln to a Forge) for
+  the new class's price; **X** demolishes the building or gun tower you hold or
+  look at, if its ODF allows it, and returns its scrap value. Undeploying or
+  driving off stops both; an unfinished upgrade refunds its price.
+- **Service truck you drive.** It services as its AI would, free: the friendly
+  craft or building within its supply range (about 20 m, buildings a little
+  further) that lacks the most hull (ammunition counts half), until it is full
+  or out of range, at the truck's supply rate (40 a second for the ISDF truck).
+  A message names the patient; the green refresh shows on it every 2 s.
+- **APC you drive.** **Deploy** sets it down and lets its soldiers out, as the
+  native APC does.
+- **Stepping out in the air.** An APC, bomber or Archer you leave sets down by
+  itself.
+
 ## APCs
 
 An APC never lands on a Go To. It flies to the point and wheels over it

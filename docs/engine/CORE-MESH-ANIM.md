@@ -11,7 +11,7 @@ The three key readers agree on a 512-key (`0x200`) cap and a 48-byte (`0x30`) ke
 literals say so. The two parsers are contracted at their call order and messages. The key record
 layout beyond its stride, the token grammar and the redundancy pass stay uncontracted.
 
-Core module after this page: `304/321` bound procedures cited, 17 still uncited.
+Core module after this page: `305/321` bound procedures cited, 16 still uncited.
 
 ## Contracts
 
@@ -161,9 +161,9 @@ Direct call edges:
 |---|---|---|---|
 | `0x2e73d1` | `0x73a29` | __EH_prolog3_GS | — |
 | `0x2e73e8` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
-| `0x2e740c` | `0x52408` | FUN_00e32408 | — |
-| `0x2e7428` | `0x52408` | FUN_00e32408 | — |
-| `0x2e7440` | `0x52408` | FUN_00e32408 | — |
+| `0x2e740c` | `0x52408` | FUN_00e32408 | [T-523-0x52408-FUN_00e32408.md](T-523-0x52408-FUN_00e32408.md) |
+| `0x2e7428` | `0x52408` | FUN_00e32408 | [T-523-0x52408-FUN_00e32408.md](T-523-0x52408-FUN_00e32408.md) |
+| `0x2e7440` | `0x52408` | FUN_00e32408 | [T-523-0x52408-FUN_00e32408.md](T-523-0x52408-FUN_00e32408.md) |
 | `0x2e7467` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
 | `0x2e746d` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
 | `0x2e747a` | `0x52692` | FUN_00e32692 | [T-167-0x52692-FUN_00e32692.md](T-167-0x52692-FUN_00e32692.md) |

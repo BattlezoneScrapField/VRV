@@ -1421,6 +1421,7 @@ bool PrepareWorkshopRuntimeData()
         std::map<std::string,vrv::projcache::VfsDep> trackedVfs;
         std::map<std::string,vrv::projcache::ExtDep> trackedExt;
         bool depTrackingComplete=cacheEnabled;
+        std::string depTrackingFailReason = cacheEnabled ? std::string() : std::string("cache_disabled");
         auto trackVfsBytes=[&](const std::string& rawName, bool exists, const std::string& rawBytes) {
             if(!depTrackingComplete || rawName.empty()) return;
             const std::string key=Lower(rawName);
@@ -1439,7 +1440,7 @@ bool PrepareWorkshopRuntimeData()
             const std::string key=Lower(rawName);
             if(trackedVfs.count(key)) return;
             const auto probe=vfsVerifier(rawName);
-            if(!probe.readable) { depTrackingComplete=false; return; }
+            if(!probe.readable) { depTrackingComplete=false; depTrackingFailReason="vfs_unreadable:"+rawName; return; }
             trackedVfs.emplace(key,vrv::projcache::VfsDep{rawName,probe.exists,probe.size,probe.sha256});
         };
         auto trackExtBytes=[&](const std::filesystem::path& extPath, const std::string& bytes) {
@@ -1464,6 +1465,7 @@ bool PrepareWorkshopRuntimeData()
                 trackedExt.emplace(key,vrv::projcache::ExtDep{key,true,sz,sha});
             } else {
                 depTrackingComplete=false;
+                depTrackingFailReason="ext_unreadable:"+key;
             }
         };
 
@@ -1542,6 +1544,7 @@ bool PrepareWorkshopRuntimeData()
             VrvLog("Native Armory empty scouts: %d race definition(s)",ProjectArmoryScouts(originals,projected));
             VrvLog("Native Constructor empty scouts: %d definition(s)",ProjectConstructorScouts(originals,projected));
             VrvLog("Native Constructor build lists: %d rig(s) wired with Empty Scout",ProjectConstructorBuildItems(originals,projected,readGame));
+            VrvLog("Drivable craft: %d constructor/APC/artillery/bomber/service definition(s) offer Pick Me Up",ProjectDrivable(originals,projected,readGame));
             VrvLog("Editor Camera Pods: %d visible, boardable race definition(s)",ProjectEditorCameraPods(originals,projected));
             VrvLog("Native wreck fire points from meshes: %d",ProjectWreckFire(projected,readWreck));
             lap("fire");
@@ -1642,6 +1645,7 @@ bool PrepareWorkshopRuntimeData()
                 vrv::bz2classic::Project(sourceOdfs,projected,bz2Resolved?&bz2Source:nullptr,bz2Resolved?&bz2Evidence:nullptr);
             } catch(const std::exception& error) {
                 depTrackingComplete=false;
+                depTrackingFailReason="bz2_project_exception";
                 VrvLog("BZ2 Effects: the game's own (%s)",error.what());
             }
             lap("bz2");
@@ -1867,11 +1871,12 @@ bool PrepareWorkshopRuntimeData()
                     trackExt(lit->path());
                 }
             }
-            if(lodEc) depTrackingComplete=false;
+            if(lodEc) { depTrackingComplete=false; depTrackingFailReason="lodcache_enum_failed"; }
         }
         if(classicFxActive && depTrackingComplete) {
             if(!bz2Resolved || !bz2Evidence.coverageComplete) {
                 depTrackingComplete=false;
+                depTrackingFailReason="bz2_coverage_incomplete";
                 VrvLog("Native runtime cache: BZ2 effective dependency coverage incomplete (%s); bypassing cache publish",
                     bz2Evidence.incompleteReason.empty()?"unresolved":bz2Evidence.incompleteReason.c_str());
             } else {
@@ -1905,6 +1910,11 @@ bool PrepareWorkshopRuntimeData()
                 cacheHit.missReason, published.writtenFiles, published.writtenBytes/1048576.0,
                 vfsDepList.size(), extDepList.size());
         } else {
+            const char* pubReason = (!cacheEnabled || !depTrackingComplete)
+                ? (depTrackingFailReason.empty() ? "dep_tracking_incomplete" : depTrackingFailReason.c_str())
+                : ((published.errorReason && published.errorReason[0]) ? published.errorReason : "unknown_publish_failure");
+            VrvLog("Native runtime cache: MISS (%s) -> publish bypassed/failed (%s); using ephemeral session",
+                cacheHit.missReason, pubReason);
             // Merge overlayFiles back into cacheableFiles by move (zero duplicate heap copy).
             for(auto& kv : overlayFiles) cacheableFiles.emplace(kv.first, std::move(kv.second));
             overlayFiles.clear();
@@ -2126,7 +2136,7 @@ void EnsureWorkshopRuntimeUi()
     LogInputBindings("after UI");
     // Every added row: a root loaded here reads as active but is not drawn
     // until an Activate call, and the panel activates only inactive rows.
-    for(const auto* name:{"VrvCommand4","VrvCommand5Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc","VrvCommand6Scout",
+    for(const auto* name:{"VrvCommand4","VrvCommand5Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc","VrvCommand6Scout","VrvCommand8Pickup","VrvCommand7Repair",
                          "VrvCommand7","VrvCommand7Medic","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn",
                          "VrvEscapeAces","VrvEscapeGraphic","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     if(DoesFileExist("vrv_satellite_button.cfg")) {

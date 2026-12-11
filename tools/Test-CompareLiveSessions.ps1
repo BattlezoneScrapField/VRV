@@ -217,6 +217,85 @@ try {
     $jAuto = $rNoCsvAuto.Text | ConvertFrom-Json
     Check ($jAuto.Verdict -eq 'DIAGNOSTIC_ONLY' -and $jAuto.ComparisonGrade -eq 'DIAGNOSTIC_ONLY') 'Auto mode without CSV emits DIAGNOSTIC_ONLY, never acceptance verdict'
 
+    # -------------------------------------------------------------------------
+    # 5. P1-C02: Focus, explicit esc=0/1 precedence, WindowTransition, negative/
+    #    unknown turns, and CPU-thread vs frame-wall exclusive separation
+    # -------------------------------------------------------------------------
+    # Historical logs without focus= MUST classify as UnknownFocus, never Foreground!
+    Check ($jHist.Candidate.SlowFrameLog.ByClassification.UnknownFocus.Count -eq 47) "historical log missing focus classifies all 47 as UnknownFocus (got $($jHist.Candidate.SlowFrameLog.ByClassification.UnknownFocus.Count))"
+    Check ($jHist.Candidate.SlowFrameLog.ByClassification.ForegroundGameplay.Count -eq 0) 'historical log never silently treats missing focus as ForegroundGameplay'
+    Check ($jHist.Candidate.SlowFrameLog.ByClassification.ForegroundEscape.Count -eq 0) 'historical log never silently treats missing focus as ForegroundEscape'
+
+    $p1c02Log = Join-Path $tmp 'p1c02-focus-esc.log'
+    @(
+        "VRV provenance: version=0.4.9b build=0.4.9b+native.abc-clean.20261207T024330Z rev=abc cfg=native arch=x86 module=C:\Games\Strategy02.dll sha256=0112bbd16a0328ec567a42207a8f6b8d5c1b6b508841a36db356bf7904d1fc61 status=LOADED_BUILD_MATCH loaded=LOADED_MODULE_MATCH manifest=MANIFEST_VALID deploy=DEPLOY_MATCH"
+        "VRV 0.4.9b: mission DLL active"
+        # 1) ForegroundGameplay (focus=1 esc=0) + cpu/offThr separation
+        "Frame: 260 ms, 4 turn(s), the DLL's own 5 ms in 4 call(s) (max 2 ms), the UI tick 2 ms, world 0, 120 object(s), objIdx hit=100 build=1 inv=1, focus=1 esc=0 | excl(ms): dll=5.0 msn=1.0 nav=0.5 rig=0.0 prep=1.2 hook=0.3 vfs=0.0 presWait=2.0 unattr=250.0 ovlp=0.0 cpu=18.5 offThr=4.2"
+        # 2) Explicit esc=1 overrides inferred Gameplay -> ForegroundEscape!
+        "Frame: 310 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 1 ms, world 0, 120 object(s), objIdx hit=10 build=0 inv=0, focus=1 esc=1 | excl(ms): dll=0.0 msn=0.0 nav=0.0 rig=0.0 prep=0.0 hook=0.0 vfs=0.0 presWait=1.0 unattr=309.0 ovlp=0.0"
+        # 3) Explicit focus flip 1 -> 0 -> WindowTransition! (also negative turn count)
+        "Frame: 420 ms, -1 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 1 ms, world 0, 120 object(s), objIdx hit=0 build=0 inv=0, focus=0 esc=1 | excl(ms): dll=0.0 msn=0.0 nav=0.0 rig=0.0 prep=0.0 hook=0.0 vfs=0.0 presWait=1.0 unattr=419.0 ovlp=0.0"
+        # 4) Steady BackgroundInactive (focus=0 esc=1, no flip) + unknown turn count
+        "Frame: 500 ms, unknown turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 1 ms, world 0, 120 object(s), objIdx hit=0 build=0 inv=0, focus=0 esc=1 | excl(ms): dll=0.0 msn=0.0 nav=0.0 rig=0.0 prep=0.0 hook=0.0 vfs=0.0 presWait=1.0 unattr=499.0 ovlp=0.0"
+        # 5) Explicit occlusion/transition log line followed by frame -> WindowTransition + explicit esc=0 overrides inferred Escape
+        "Escape: enter (landing 1, tab 0, custom -1, entered 1)"
+        "Present occluded invalidation (DXGI_STATUS_OCCLUDED)"
+        "Frame: 390 ms, 0 turn(s), the DLL's own 0 ms in 0 call(s) (max 0 ms), the UI tick 1 ms, world 0, 120 object(s), objIdx hit=5 build=0 inv=0, focus=1 esc=0 | excl(ms): dll=0.0 msn=0.0 nav=0.0 rig=0.0 prep=0.0 hook=0.0 vfs=0.0 presWait=5.0 unattr=385.0 ovlp=0.0"
+        # 6) Missing focus on a legacy-style row -> UnknownFocus (never foreground!)
+        "Frame: 275 ms, 2 turn(s), the DLL's own 2 ms in 2 call(s) (max 1 ms), the UI tick 1 ms, world 0, 120 object(s)"
+    ) | Set-Content -LiteralPath $p1c02Log -Encoding UTF8
+
+    $rC02 = Invoke-Compare @('-CandidateLog', $p1c02Log, '-Json')
+    Check ($rC02.ExitCode -eq 0) "P1-C02 log exits 0 (got $($rC02.ExitCode): $($rC02.Text))"
+    $jC02 = $rC02.Text | ConvertFrom-Json
+    $sfC02 = $jC02.Candidate.SlowFrameLog
+    Check ($sfC02.Total.Count -eq 6) "P1-C02 total=6 (got $($sfC02.Total.Count))"
+    Check ($sfC02.ByClassification.ForegroundGameplay.Count -eq 1) "P1-C02 ForegroundGameplay=1 (got $($sfC02.ByClassification.ForegroundGameplay.Count))"
+    Check ($sfC02.ByClassification.ForegroundEscape.Count -eq 1) "P1-C02 ForegroundEscape=1 (got $($sfC02.ByClassification.ForegroundEscape.Count))"
+    Check ($sfC02.ByClassification.BackgroundInactive.Count -eq 1) "P1-C02 BackgroundInactive=1 (got $($sfC02.ByClassification.BackgroundInactive.Count))"
+    Check ($sfC02.ByClassification.WindowTransition.Count -eq 2) "P1-C02 WindowTransition=2 (got $($sfC02.ByClassification.WindowTransition.Count))"
+    Check ($sfC02.ByClassification.UnknownFocus.Count -eq 1) "P1-C02 UnknownFocus=1 (got $($sfC02.ByClassification.UnknownFocus.Count))"
+    # Explicit esc=0 on row 5 overrode Escape: enter -> row 1 (esc=0) + row 5 (esc=0) = 2 Gameplay; rows 2,3,4 (esc=1) + row 6 (inferred Escape) = 4 Escape
+    Check ($sfC02.ByState.Gameplay.Count -eq 2) "P1-C02 explicit esc=0 overrides inferred Escape (Gameplay=2, got $($sfC02.ByState.Gameplay.Count))"
+    Check ($sfC02.ByState.Escape.Count -eq 4) "P1-C02 explicit esc=1 overrides inferred Gameplay (Escape=4, got $($sfC02.ByState.Escape.Count))"
+    Check ($sfC02.NegativeTurn.Count -eq 1) "P1-C02 negative turn count parsed (got $($sfC02.NegativeTurn.Count))"
+    Check ($sfC02.UnknownTurn.Count -eq 1) "P1-C02 unknown turn count parsed (got $($sfC02.UnknownTurn.Count))"
+    Check ($null -eq $sfC02.AttributionExclMs.cpu -and $null -eq $sfC02.AttributionExclMs.offThr) 'P1-C02 cpu/offThr excluded from frame-wall AttributionExclMs'
+    Check ($sfC02.AttributionCpuMs.cpu.MedianMs -eq 18.5 -and $sfC02.AttributionCpuMs.offThr.MedianMs -eq 4.2) 'P1-C02 cpu and offThr captured separately in AttributionCpuMs'
+    Check ($sfC02.ThresholdFilteredOnly -eq $true -and $null -eq $jC02.Candidate.Csv.Fps) 'P1-C02 never infers overall FPS from threshold-filtered slow-frame records'
+
+    # -------------------------------------------------------------------------
+    # 5. Audit XI P1-04: new Perf window records are consumed and validated;
+    #    legacy Perf 10s records stay readable; structurally invalid new
+    #    records are rejected instead of being reported as an FPS verdict.
+    # -------------------------------------------------------------------------
+    $perfLog = Join-Path $tmp 'perf-window.log'
+    @(
+        "Perf window: wall 10.00s (fg 7.00s esc 1.50s bg 0.50s trans 0.40s load 0.20s unknown 0.00s), presents fg 210 esc 30 bg 12 trans 3 load 2 unknown 0, fg fps 30.0, p50 33.3, p95 55.0, p99 66.7, p99.9 100.0 ms, 1% low 15.0 fps, 0.1% low 10.0 fps, slowest 1% mean 80.0 ms (12.5 fps), slowest 0.1% mean 100.0 ms (10.0 fps), fg min 25.0 max 120.0 ms, long 0 (>=500ms included), trimmed fg 210 (<500ms only), turns 300 (42.9 tps of fg time, 30.0 tps of wall), attr samples 210, focus 1 esc 0, world 0, map wireless.bzn, build 0.5.0+test"
+        "Perf 10s: 200 present(s), 28.6 fps (28.6 present/s), p50 35.0, p95 60.0, p99 70.0, p99.9 90.0 ms, 1% low 14.3 fps, 0.1% low 11.1 fps, min 25.0, max 90.0 ms, long 0, bg 4, turns 280 (40.0 tps), focus 1 esc 0, world 0, map wireless.bzn, build 0.5.0+test"
+    ) | Set-Content -LiteralPath $perfLog -Encoding UTF8
+    $rPerf = Invoke-Compare @('-CandidateLog', $perfLog, '-Json')
+    Check ($rPerf.ExitCode -eq 0) "Perf window log exits 0 (got $($rPerf.ExitCode): $($rPerf.Text))"
+    $jPerf = $rPerf.Text | ConvertFrom-Json
+    Check ($jPerf.Candidate.PerfWindows.Count -eq 2) "Perf window records parsed (got $($jPerf.Candidate.PerfWindows.Count))"
+    Check ($jPerf.Candidate.PerfWindows[0].Legacy -eq $false) 'new Perf window record is not legacy'
+    Check ($jPerf.Candidate.PerfWindows[0].FgPresents -eq 210 -and $jPerf.Candidate.PerfWindows[0].FgFps -eq 30.0) 'new Perf foreground count/fps parsed'
+    Check ($jPerf.Candidate.PerfWindows[0].P99Ms -eq 66.7) 'new Perf p99 parsed'
+    Check ($jPerf.Candidate.PerfWindows[0].EscS -eq 1.5 -and $jPerf.Candidate.PerfWindows[0].EscPresents -eq 30) 'new Perf per-class data parsed'
+    Check ($jPerf.Candidate.PerfWindows[1].Legacy -eq $true -and $jPerf.Candidate.PerfWindows[1].FgFps -eq 28.6) 'legacy Perf 10s record still readable'
+    Check ($jPerf.Candidate.PerfProblems.Count -eq 0) "valid Perf records have no problems (got $($jPerf.Candidate.PerfProblems -join ','))"
+
+    $badPerfLog = Join-Path $tmp 'perf-window-bad.log'
+    @(
+        "Perf window: wall 10.00s (fg 0.00s esc 0.00s bg 0.00s trans 0.00s load 0.00s unknown 0.00s), presents fg 0 esc 0 bg 0 trans 0 load 0 unknown 0, fg fps 60.0, p50 33.3, p95 55.0, p99 66.7, p99.9 100.0 ms"
+    ) | Set-Content -LiteralPath $badPerfLog -Encoding UTF8
+    $rBadPerf = Invoke-Compare @('-CandidateLog', $badPerfLog, '-Json')
+    Check ($rBadPerf.ExitCode -eq 2) "invalid Perf window record rejects the capture (got $($rBadPerf.ExitCode))"
+    $jBadPerf = $rBadPerf.Text | ConvertFrom-Json
+    Check ($jBadPerf.Verdict -eq 'REJECTED_MALFORMED') 'invalid Perf window verdict is REJECTED_MALFORMED'
+    Check (@($jBadPerf.Candidate.PerfProblems).Count -gt 0) 'invalid Perf window problems are reported'
+
     Write-Host "PASS Test-CompareLiveSessions ($($script:checks) checks)"
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

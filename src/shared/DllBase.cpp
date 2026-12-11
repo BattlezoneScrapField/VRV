@@ -22,6 +22,7 @@
 #include "MotionProbe.h"
 #include "FrameGuard.h"
 #include "FrameAttribution.h"
+#include "PerformanceCapture.h"
 #include "BuildProvenance.h"
 #include "SyncTrace.h"
 #include "EngineChecksumTrace.h"
@@ -37,6 +38,7 @@
 #include "EngineRetreatBoost.h"
 #include "EngineLaserRocket.h"
 #include "EngineCrosshairSharp.h"
+#include "HudSharpPrefs.h"
 #include "EngineRuntimeBoost.h"
 #include "EngineThirdPerson.h"
 #include "EngineExhaust.h"
@@ -78,8 +80,12 @@ unsigned long commandContextCRC[8]={};
 const char* commandContextNames[8]={"control.command.item~.trigger","control.command.item1.trigger",
 	"control.command.item2.trigger","control.command.item3.trigger","control.command.item4.trigger",
 	"control.command.item5.trigger","control.command.cancel","control.command.action.trigger"};
+unsigned long rigDigitCRC[10]={};
 bool NativeCommandInput(unsigned long crc)
 {
+	// T-1081: a driven constructor's build list owns the digits while it is up.
+	if(vrv::input::RigMenuArmed())
+		for(int d=0;d<10;++d) if(crc==rigDigitCRC[d]) {vrv::input::RigMenuKeys()|=1<<d;return true;}
 	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
 		// Capture a published recycler/medic row before native dispatch retires the menu.
 		// An unlisted 4/5 keeps the original Hold/member/submenu/production behavior.
@@ -107,6 +113,10 @@ bool NativeCommandInput(unsigned long crc)
 void PrepareNativeCommands()
 {
 	for(int i=0;i<8;++i) commandContextCRC[i]=CalcCRC(commandContextNames[i]);
+	for(int d=0;d<10;++d) {
+		char name[64];sprintf_s(name,"control.command.item%d.trigger",d);
+		rigDigitCRC[d]=CalcCRC(name);
+	}
 	for(int i=0;i<7;++i) {
 		char name[64];sprintf_s(name,"control.command.item%d.trigger",commandKeys[i]);
 		commandCRC[i]=CalcCRC(name);
@@ -251,10 +261,39 @@ void PrepareLaserRocket()
 	VrvLog("Laser rocket adapter: %s",vrv::laserrocket::Install(GetModuleHandleW(nullptr))?
 		"active":"unavailable (engine version/signature or patch conflict)");
 }
+using CrosshairSharpControlFn = int (__cdecl *)(int action, int value);
+static CrosshairSharpControlFn s_HostCrosshairSharp = nullptr;
+
 void PrepareCrosshairSharp()
 {
+	const bool hudSharp = vrv::hudsharp::LoadFromFolder(vrv::profile::Folder()).enabled != 0;
+	s_HostCrosshairSharp = nullptr;
+	if(HMODULE prep = GetModuleHandleW(L"VrvPrepare.dll")) {
+		if(auto fn = reinterpret_cast<CrosshairSharpControlFn>(GetProcAddress(prep, "VrvCrosshairSharpControl"))) {
+			if(fn(0, 0) != 0) {
+				s_HostCrosshairSharp = fn;
+				fn(1, hudSharp ? 1 : 0);
+				vrv::hudsharp::LiveSink() = [](bool enabled) {
+					if(s_HostCrosshairSharp && s_HostCrosshairSharp(1, enabled ? 1 : 0) != 0)
+						VrvLog("HUD/MapRadar/Menu filter: %s", enabled ? "pixel-sharp (POINT + snap)" : "bilinear (native)");
+				};
+				VrvLog("Crosshair/HUD sharp sampler: active via VrvPrepare (%s)",
+					hudSharp ? "POINT/CLAMP/MaxLOD=0 + integer snap for reticles, cursor, MapRadar, radar/HUD sprites and menu/UI fonts"
+					         : "reticles/cursor sharp; MapRadar, radar/HUD sprites and menu/UI fonts bilinear");
+				return;
+			}
+		}
+	}
+	vrv::crosshairsharp::adapter.SetHudSharp(hudSharp);
+	vrv::hudsharp::LiveSink() = [](bool enabled) {
+		const bool changed = vrv::crosshairsharp::adapter.HudSharp() != enabled;
+		vrv::crosshairsharp::adapter.SetHudSharp(enabled);
+		if(changed) VrvLog("HUD/MapRadar/Menu filter: %s", enabled ? "pixel-sharp (POINT + snap)" : "bilinear (native)");
+	};
 	VrvLog("Crosshair/HUD sharp sampler: %s",vrv::crosshairsharp::adapter.Install(GetModuleHandleW(nullptr))?
-		"active (POINT/CLAMP/MaxLOD=0 + integer snap for reticles, cursor, MapRadar, radar/HUD sprites and fonts)":"unavailable (engine version/signature or patch conflict)");
+		(hudSharp ? "active (POINT/CLAMP/MaxLOD=0 + integer snap for reticles, cursor, MapRadar, radar/HUD sprites and fonts)"
+		          : "active (reticles/cursor sharp; MapRadar, radar/HUD sprites and fonts bilinear)")
+		:"unavailable (engine version/signature or patch conflict)");
 }
 void PrepareRuntimeBoost()
 {
@@ -736,6 +775,10 @@ void DLLAPI InitialSetup(void)
 	VrvLog("Public 2.0.185 event adapters: active");
 #endif
 	if(!PreparePilotSteering())return;
+	// Audit XI P1-04: mission setup/load frames are Loading, never gameplay.
+	vrv::perf::SetLoading(true);
+	vrv::performance::frameWindow.SetState(vrv::performance::FrameWindow::FrameClass::Loading);
+	vrv::performance::frameWindow.MarkTransition(3);
 	missionStart.Begin();
 	if(vrv::defaults::Apply()) VrvLog("New-user defaults: ready");
 	const ULONGLONG entered=missionStart.Enter("engine");
@@ -752,6 +795,7 @@ void DLLAPI InitialSetup(void)
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
 	vrv::satrts::InvalidateRouteCache();
+	vrv::perf::BumpRenderLifecycleEpoch();
 	vrv::worldindex::Arm(true);
 	VrvLogSetAsync(true);
 	LogModuleProvenance();
@@ -827,6 +871,7 @@ bool DLLAPI Load(bool misnSave)
 	PrepareNativeOrderStream();
 	vrv::satrts::InstallHooks();
 	vrv::satrts::InvalidateRouteCache();
+	vrv::perf::BumpRenderLifecycleEpoch();
 	vrv::worldindex::Arm(true);
 	VrvLogSetAsync(true);
 	LogModuleProvenance();
@@ -865,7 +910,13 @@ bool DLLAPI PostLoad(bool misnSave)
 	const bool loaded=Mission->PostLoad(misnSave);
 	if(loaded) {
 		vrv::satrts::InvalidateRouteCache();
+		vrv::perf::BumpRenderLifecycleEpoch();
 		vrv::worldindex::InvalidateAll();
+		vrv::combat::MeasureResync();
+		// Loading ended: the UI tick classifies the first gameplay frames, and
+		// the few straddling the boundary are explicit transition frames.
+		vrv::perf::SetLoading(false);
+		vrv::performance::frameWindow.MarkTransition(3);
 	}
 	missionStart.Leave("postload",entered);
 	return loaded;
@@ -876,6 +927,7 @@ void DLLAPI AddObject(Handle h)
 	vrv::perf::AttrScope attrScope(vrv::perf::AttrBucket::HookOutsideUpdate);
 	const ULONGLONG entered=GetTickCount64();
 	vrv::worldindex::OnObjectAdded(GetCurWorld());
+	if(GetCurWorld()==0) vrv::combat::MeasureAdd(h);
 	vrv::objects::Lifecycle("add",h);
 	if(GetCurWorld()==0 && IsAround(h) && IsBuilding(h)) {
 		const Vector pos=GetPosition(h);
@@ -998,7 +1050,8 @@ void DLLAPI Update(void)
 	// DllUpdate from MissionExecute and inner nav/rig/render-prep scopes cleanly.
 	vrv::perf::AttrScope dllAttrScope(vrv::perf::AttrBucket::DllUpdate);
 	const std::uint64_t entered = vrv::motion::Trace::Now();
-	vrv::worldindex::BeginTurn(GetCurWorld());
+	const int curWorld = GetCurWorld();
+	vrv::worldindex::BeginTurn(curWorld);
 	missionStart.FirstTurn();
 	if(GetCurWorld() == 0)
 	{
@@ -1051,7 +1104,12 @@ void DLLAPI PostRun(void)
 	vrv::satrts::RemoveHooks();
 	vrv::hopaim::Clear(s_HopAim);
 	if(!vrv::laserrocket::Remove()) VrvLog("Laser rocket adapter: restore unavailable");
-	if(!vrv::crosshairsharp::adapter.Remove()) VrvLog("Crosshair sharp sampler: restore unavailable");
+	vrv::hudsharp::LiveSink() = nullptr;
+	if(s_HostCrosshairSharp) {
+		s_HostCrosshairSharp = nullptr;
+	} else {
+		if(!vrv::crosshairsharp::adapter.Remove()) VrvLog("Crosshair sharp sampler: restore unavailable");
+	}
 	vrv::perf::runtimeBoost.Stop();
 	vrv::checksum::Shutdown();
 	vrv::objects::Shutdown();
