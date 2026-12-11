@@ -4438,6 +4438,17 @@ static inline void VrvTestSeatFire(int Turn,int TPS)
     if(inApc && at>=20*TPS && at<20*TPS+3) press(apc,true,false);
     if(inApc && ((at>=32*TPS && at<32*TPS+3) || (at>=37*TPS && at<37*TPS+3))) press(apc,false,true);
     if(inApc && ((at>=44*TPS && at<44*TPS+3) || (at>=48*TPS && at<48*TPS+3))) press(apc,true,false);
+    // The squad out in the field goes through the save tail and back (HNU6, as
+    // a save or a late joiner reads it); the recall at 48 s must still work.
+    if(apc && at==46*TPS) {
+        std::vector<int> a,b;size_t cur=0;
+        const bool saved=vrv::drivable::TransferState(false,[&a](int* p,int n){a.insert(a.end(),p,p+n);return true;});
+        const bool loaded=vrv::drivable::TransferState(true,[&a,&cur](int* p,int n){if(n<0||cur+(size_t)n>a.size())return false;for(int k=0;k<n;++k)p[k]=a[cur+k];cur+=(size_t)n;return true;});
+        const bool resaved=vrv::drivable::TransferState(false,[&b](int* p,int n){b.insert(b.end(),p,p+n);return true;});
+        const vrv::drivable::Squad* s=vrv::drivable::SquadOf(apc);
+        VrvLog("TEST seatfire: state round trip saved %d loaded %d (%u of %u ints) resaved %d same %d squad aboard %d out %d",
+            saved?1:0,loaded?1:0,(unsigned)cur,(unsigned)a.size(),resaved?1:0,(a==b)?1:0,s?s->aboard:-1,s?s->out:-1);
+    }
     if(apc && at>8*TPS && at<=54*TPS && at%TPS==0) {
         size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
         int soldiers=0,pilots=0;float nearest=-1.0f;
