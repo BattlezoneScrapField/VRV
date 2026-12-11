@@ -57,9 +57,35 @@
     `(r*(k+1))/tps - (r*k)/tps` hull and ammo (r = `supplyRate`, else
     `healthRate`/`ammoRate`; k = turn mod tps) until it is full or 6 m past
     the range. Terms are cached per ODF.
+  - Seat triggers (T-1083, `SampleTriggers`, `TakePress`, `DeployedLately`):
+    `UnitOrders::Execute` samples `GetControls(player).fire` of a player in an
+    APC or bomber every turn in world 0, before the `kCHECK_TURNS` gate; an
+    edge is one press, a new seat waits for release, a press within 0.4 s
+    (`GetTime`) of the last is the same click; the APC's `deploy` control time
+    is kept for 2 s.
+  - APC squads (`Squad`, `TrackSquad`, `SquadClick`, `ReleaseSquad`,
+    `RecallSquad`, `UpdateSquads`): `[APCClass] soldierType`, `soldierCount`
+    (≤ 16), `SoldierAltitude`, `maxUndeployTime`, `CanReloadAtRecycler`.
+    Release builds the soldiers on a fixed 16-direction ring (no trig) 13 m
+    out; recall `Retreat`s them, re-sent every 3 s, and boards each within
+    8 m across and 10 m up; after `maxUndeployTime` all within 150 m board.
+    `NoteNewPerson` (AddObject, world 0) queues persons; one of the APC's
+    `soldierType` within 40 m is removed when the player pressed Deploy in
+    the last 2 s, or the empty APC is in a VRV landing or pickup. A driven
+    APC's ammunition is held at 0 (`InternalSoldiersAreAmmo`) and restored to
+    full on hand-over to an AI crew when soldiers are aboard. Recycler
+    replacement: one per 3 s, APC landed within 60 m.
+  - Driven bomber (`BombTermsOf`, `DropBomb`, `UpdateBombLoads`):
+    `[BomberClass] bombName`, `reloadTime`; drop needs full ammunition, not
+    deployed, 20 m up; `BuildObject(bombName)` 6 m below the hull, ammo 0.
+    Landed within 40 m of `GetObjectByTeamSlot(team, DLL_TEAM_SLOT_BOMBERBAY)`
+    the ammunition returns in `reloadTime`, integer-exact per update.
+  - `ScrapRestoreHost.h` `MaxAmmoOf` is 0 for `CLASS_BOMBER` and `CLASS_APC`:
+    the pocket service and the scrap bonus leave their ammunition alone.
   - `TransferState`/`ConvertAll`/`Reset` for the HNU4/HNU5 save tail; HNU6
     (`kTAIL_TAG41`, T-1083) adds each team's truck, patient, next scan and
-    totals after the demolitions.
+    totals after the demolitions, then the APC squads (count, then per squad
+    apc, team, aboard, recall, refill, out and 16 soldier handles).
 - **`UnitOrders::PoseBuilders`** poses the rig's `cons` animation every turn
   of a build or repair (`SetAnimation` + `SetAnimationFrame`, about 15 frames
   a second): the walker controller turns back to idle within a second

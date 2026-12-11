@@ -4371,6 +4371,128 @@ static inline void VrvTestDriveDuty(int Turn,int TPS)
     }
 }
 
+// T-1083: fire in the seat of an APC and of a bomber (owner: the pilots did
+// not get back in, the deploys spat out more of them; the bomber drops its
+// bomb on a click; the APC's soldiers go out and come back on a click).
+//  6 s an APC 16 m ahead; 7 s its crew steps out (taken away at 7.5 s);
+//  8 s the player sits in it. 10 s fire: the squad goes out (VRV). 12 s the
+//  soldiers are sent 45 m off. 20 s fire: called back, they walk in.
+//  32 s deploy (lift off), 37 s deploy (land): the engine's releases stay
+//  aboard (no soldier from Deploy). 44 s fire: out; 48 s fire: called back
+//  from 13 m, aboard by 54 s. 54 s the player steps
+//  out; 55 s a Bomb Bay and a bomber; 56 s its crew out, 57 s the player
+//  in (it hovers); 70 s fire: the bomb; 74 s fire: not loaded;
+//  76 s the bomber is put 20 m from the bay, 78 s deploy (land); to 98 s the
+//  load comes back. A press is 3 turns, as a short click can be. Every
+//  second: soldiers around the APC by kind, the squad, the bomber's height
+//  and ammunition, the bomb.
+static inline void VrvTestSeatFire(int Turn,int TPS)
+{
+    static int first=-1;static Handle apc=0,bomber=0,bay=0,bomb=0;static int bombSeen=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto ahead=[&](float d,float side) {
+        Matrix pose;GetPosition(me,pose);
+        const float x=pose.posit.x+pose.front.x*d+pose.front.z*side,z=pose.posit.z+pose.front.z*d-pose.front.x*side;
+        return Vector(x,TerrainFindFloor(x,z)+1.0f,z);
+    };
+    // The press is sampled at once: the engine's own input refills the
+    // player's controls before the next turn's sample.
+    const auto press=[](Handle c,bool fire,bool deploy) {
+        using Sdk=std::remove_cv_t<std::remove_reference_t<typename VrvSecondArg<decltype(&SetControls)>::type>>;
+        Sdk v{};v.fire=fire?1:0;v.deploy=deploy?1:0;SetControls(c,v,(fire?CTRL_FIRE:0)|(deploy?CTRL_DEPLOY:0));
+        vrv::drivable::SampleTriggers();
+    };
+    const auto crewAway=[&](Handle craft) {
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);int gone=0;
+        if(n && GetAllGameObjectHandles(n,all.data()))
+            for(size_t i=0;i<n;++i) if(all[i] && all[i]!=me && IsPerson(all[i]) && GetTeamNum(all[i])==team && vrv::drivable::FlatDistance(all[i],craft)<60.0f) {RemoveObject(all[i]);++gone;}
+        VrvLog("TEST seatfire: %d crew taken away, pilot aboard %d",gone,HasPilot(craft)?1:0);
+    };
+    const auto seat=[&](Handle craft,const char* what) {
+        if(IsPerson(me)) {Matrix m;GetPosition(craft,m);m.posit.x+=m.right.x*7.0f;m.posit.z+=m.right.z*7.0f;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+1.0f;SetPosition(me,m);}
+        const bool ok=vrv::drivable::Board(team,craft);
+        VrvLog("TEST seatfire: board %s %d: %d, player %d",what,craft,ok?1:0,GetPlayerHandle(team));
+    };
+    if(at==6*TPS) {
+        if(!IsPerson(me)) HopOut(me);
+        SetMaxScrap(team,1000);SetScrap(team,500);
+        for(const char* name:{"ivapc_vsr","ivapc"}) if(!apc && DoesODFExist(name)) apc=BuildObject(name,team,ahead(16.0f,0.0f));
+        char cfg[64]="",kind[32]="",count[16]="";if(apc)GetObjInfo(apc,Get_CFG,cfg);
+        GetODFStringInherited(cfg,"APCClass","soldierType",kind,sizeof(kind));GetODFStringInherited(cfg,"APCClass","soldierCount",count,sizeof(count));
+        VrvLog("TEST seatfire: apc %d (%s soldierType %s soldierCount %s)",apc,cfg,kind[0]?kind:"-",count[0]?count:"-");
+    }
+    if(!apc) {if(at==7*TPS)VrvLog("TEST seatfire: no APC");}
+    if(apc && at==7*TPS) HopOut(apc);
+    if(apc && at==7*TPS+TPS/2) crewAway(apc);
+    if(apc && at==8*TPS) seat(apc,"apc");
+    const bool inApc=apc && GetPlayerHandle(team)==apc;
+    if(inApc && at>=10*TPS && at<10*TPS+3) press(apc,true,false);
+    if(apc && at==12*TPS) {
+        const vrv::drivable::Squad* s=vrv::drivable::SquadOf(apc);
+        const Vector off=ahead(45.0f,0.0f);
+        for(int k=0;s && k<s->out;++k) Goto(s->soldier[k],off,1);
+        VrvLog("TEST seatfire: %d soldiers sent 45 m off",s?s->out:-1);
+    }
+    if(inApc && at>=20*TPS && at<20*TPS+3) press(apc,true,false);
+    if(inApc && ((at>=32*TPS && at<32*TPS+3) || (at>=37*TPS && at<37*TPS+3))) press(apc,false,true);
+    if(inApc && ((at>=44*TPS && at<44*TPS+3) || (at>=48*TPS && at<48*TPS+3))) press(apc,true,false);
+    if(apc && at>8*TPS && at<=54*TPS && at%TPS==0) {
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
+        int soldiers=0,pilots=0;float nearest=-1.0f;
+        if(n && GetAllGameObjectHandles(n,all.data()))
+            for(size_t i=0;i<n;++i) {
+                const Handle h=all[i];
+                if(!h || h==GetPlayerHandle(team) || !IsPerson(h) || GetTeamNum(h)!=team || vrv::drivable::FlatDistance(h,apc)>200.0f) continue;
+                char c[64]="";GetObjInfo(h,Get_CFG,c);
+                if(strstr(c,"sold")) {++soldiers;const float d=vrv::drivable::FlatDistance(h,apc);if(nearest<0.0f||d<nearest)nearest=d;} else ++pilots;
+            }
+        const vrv::drivable::Squad* s=vrv::drivable::SquadOf(apc);
+        VrvLog("TEST seatfire: apc t %d: user %d soldiers %d (nearest %.1f m) pilots %d squad aboard %d out %d recall %d deployed %d deploying %d agl %.1f fire %d ammo %ld/%ld",
+            at/TPS,inApc?1:0,soldiers,nearest,pilots,s?s->aboard:-1,s?s->out:-1,s?s->recall:-1,IsDeployed(apc)?1:0,IsDeploying(apc)?1:0,
+            vrv::drivable::HeightOf(apc),inApc?(int)GetControls(apc).fire:-1,GetCurAmmo(apc),GetMaxAmmo(apc));
+    }
+    if(apc && at==54*TPS && GetPlayerHandle(team)==apc) {HopOut(apc);VrvLog("TEST seatfire: player leaves the APC");}
+    if(at==55*TPS) {
+        for(const char* name:{"ibbomb_vsr","ibbomb"}) if(!bay && DoesODFExist(name)) bay=BuildObject(name,team,ahead(24.0f,-26.0f));
+        for(const char* name:{"ivbomb_vsr","ivbomb"}) if(!bomber && DoesODFExist(name)) bomber=BuildObject(name,team,ahead(24.0f,0.0f));
+        char cfg[64]="",bombName[48]="",reload[16]="";if(bomber)GetObjInfo(bomber,Get_CFG,cfg);
+        GetODFStringInherited(cfg,"BomberClass","bombName",bombName,sizeof(bombName));GetODFStringInherited(cfg,"BomberClass","reloadTime",reload,sizeof(reload));
+        VrvLog("TEST seatfire: bomber %d (%s bombName %s reloadTime %s) bay %d slot %d ammo %ld/%ld",bomber,cfg,bombName[0]?bombName:"-",reload[0]?reload:"-",
+            bay,GetObjectByTeamSlot(team,DLL_TEAM_SLOT_BOMBERBAY),bomber?GetCurAmmo(bomber):-1L,bomber?GetMaxAmmo(bomber):-1L);
+    }
+    if(bomber && at==56*TPS) HopOut(bomber);
+    if(bomber && at==56*TPS+TPS/2) crewAway(bomber);
+    if(bomber && at==57*TPS) seat(bomber,"bomber");
+    const bool inBomber=bomber && GetPlayerHandle(team)==bomber;
+    // The empty bomber hovers at its flight altitude (probe seatfire-2), so
+    // Deploy is needed only to land it.
+    if(inBomber && ((at>=70*TPS && at<70*TPS+3) || (at>=74*TPS && at<74*TPS+3))) press(bomber,true,false);
+    if(inBomber && bay && at==76*TPS) {
+        Matrix m;GetPosition(bomber,m);const Vector b=GetPosition(bay);const float agl=(std::max)(30.0f,vrv::drivable::HeightOf(bomber));
+        m.posit.x=b.x+20.0f;m.posit.z=b.z;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+agl;SetPosition(bomber,m);
+        VrvLog("TEST seatfire: bomber put by the bay (%.1f m), agl %.1f",vrv::drivable::FlatDistance(bomber,bay),vrv::drivable::HeightOf(bomber));
+    }
+    if(inBomber && at>=78*TPS && at<78*TPS+3) press(bomber,false,true);
+    if(!bomb && bomber && at>70*TPS) {
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
+        if(n && GetAllGameObjectHandles(n,all.data()))
+            for(size_t i=0;i<n;++i) {char c[64]="";if(all[i] && GetObjInfo(all[i],Get_CFG,c) && strstr(c,"wrck") && !strstr(c,"vrv_wreck")) {bomb=all[i];VrvLog("TEST seatfire: bomb %d (%s) agl %.1f",bomb,c,vrv::drivable::HeightOf(bomb));break;}}
+    }
+    if(bomb && !IsAround(bomb) && !bombSeen) {bombSeen=1;VrvLog("TEST seatfire: bomb %d gone at %d s",bomb,at/TPS);}
+    if(bomb && IsAround(bomb) && at%(TPS/2>0?TPS/2:1)==0) VrvLog("TEST seatfire: bomb %d agl %.1f",bomb,vrv::drivable::HeightOf(bomb));
+    if(bomber && at>57*TPS && at<=98*TPS && at%TPS==0)
+        VrvLog("TEST seatfire: bomber t %d: user %d agl %.1f ammo %ld/%ld deployed %d deploying %d bay %.1f m fire %d",at/TPS,inBomber?1:0,
+            vrv::drivable::HeightOf(bomber),GetCurAmmo(bomber),GetMaxAmmo(bomber),IsDeployed(bomber)?1:0,IsDeploying(bomber)?1:0,
+            bay?vrv::drivable::FlatDistance(bomber,bay):-1.0f,inBomber?(int)GetControls(bomber).fire:-1);
+    if(at==99*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST seatfire: done");
+    }
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
@@ -4378,6 +4500,9 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		size_t size = 0;
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "drivable") && !IsNetworkOn() && TPS>0) {
 			VrvTestDrivable(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "seatfire") && !IsNetworkOn() && TPS>0) {
+			VrvTestSeatFire(Turn,TPS);return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "driveduty") && !IsNetworkOn() && TPS>0) {
 			VrvTestDriveDuty(Turn,TPS);return;

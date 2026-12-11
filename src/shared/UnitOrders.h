@@ -569,6 +569,7 @@ private:
 	void ApplyRigStructure(int Team, Handle Rig, Handle Target, int Action, int TPS);
 	void UpdateDrivable(int TPS);
 	void PoseBuilders(int TPS);
+	void UpdateSeatFire(int TPS);
 	void UpdateRigMenu(int TPS);
 	bool TransferDrivable(bool Loading, bool WithDemolitions = true, bool WithDuties = true);
 	bool TransferShields(bool Loading);
@@ -705,6 +706,7 @@ private:
 	Handle m_RepairOffer = 0;        // the AI constructor the row 7 Repair sends
 	bool m_RigMenuOpen = false;      // C opened this machine's rig list
 	Handle m_DrivenWas[MAX_TEAMS] = {}; // the craft each team's player sat in last turn
+	Handle m_SeatHint = 0; // the seat this machine's player was told about (APC, bomber)
 	Handle m_ConstructorScoutPending = 0;
 	Handle m_ConstructorScoutMenuRig = 0;
 	int m_ConstructorScoutMenuSlot = 0;

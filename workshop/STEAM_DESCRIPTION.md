@@ -28,7 +28,7 @@ VRV - Vacuum Recycler Variant 0.5.1
 ## Short description
 
 ```
-VRV 0.5.1 makes the support craft drivable: constructors, APCs, bombers, Archers and service trucks take a pilot and have Pick Me Up. Build, upgrade (Z), demolish (X) and repair from the constructor seat with the game's own construction effect; a service truck you drive services nearby friendly units, an APC drops its soldiers on Deploy. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
+VRV 0.5.1 makes the support craft drivable: constructors, APCs, bombers, Archers and service trucks take a pilot and have Pick Me Up. Build, upgrade (Z), demolish (X) and repair from the constructor seat with the game's own construction effect; a service truck you drive services nearby friendly units, an APC sends and recalls its soldiers on a click, a bomber drops its bomb on a click. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
 ## Description
 
@@ -55,7 +55,7 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [*]Drivable support craft: every constructor, APC, bomber, Archer and service truck takes a pilot and has Pick Me Up. Empty flying craft set down when you step out.
 [*]Constructor from the seat: Deploy (or C) opens the build list, keys 1-0 build in front of the deployed rig with the game's own construction effect; Z upgrades, X demolishes the building you aim at.
 [*]Constructor repair: row 7 Repair for an AI rig, C then F in your own. Price = the share of the building's cost its health lacks (50-scrap Gun Tower at 50% = 25).
-[*]A service truck you drive services nearby friendly craft and buildings, free; an APC you drive drops its soldiers on Deploy.
+[*]A service truck you drive services nearby friendly craft and buildings, free. In an APC you drive, a click sends the soldiers out and the next click calls them back; in a bomber, a click drops the bomb (reload at your Bomb Bay).
 [*]MP-safe order stream and saves for all of it; less Secure Pools retry hitching.
 [/list]
 
@@ -154,7 +154,9 @@ release is published.
 [*]Upgrade and demolish from the seat: with the build list open, Z upgrades the building you aim at (or the nearest upgradable one in reach), X demolishes the one you aim at and returns its scrap value. The rig must stand deployed within 45 m.
 [*]Constructor repair: Repair row 7 for an AI constructor, C then F in your own. Fixes a damaged friendly building or gun tower for the share of its price its health lacks (a 50-scrap Gun Tower at 50% costs 25).
 [*]Constructors and service trucks carry a pilot. An empty APC, bomber or Archer lands instead of hanging in the air, a flying Pick Me Up sets down by the pilot, and the Archer's cockpit view is upright.
-[*]A service truck you drive repairs and rearms the friendly craft or building in its supply range that lacks the most, free, as its AI does. An APC you drive lets its soldiers out on Deploy.
+[*]A service truck you drive repairs and rearms the friendly craft or building in its supply range that lacks the most, free, as its AI does.
+[*]APC: a click in the seat sends the soldiers out, the next calls them back; Deploy only lands and lifts off (it spat out a new squad on every press). The Recycler replaces lost soldiers.
+[*]Bomber: a click drops the bomb from 20 m up; land by your Bomb Bay to reload. The pocket service no longer refills bomber or APC ammo.
 [*]Builds, pickups, repairs, upgrades and demolitions go through the VRV order stream for multiplayer and are saved with the game.
 [*]Less defense-planner hitching: a refused Secure Pools retry waits 30 s instead of 10 s, one per turn.
 [/list]
@@ -198,12 +200,6 @@ release is published.
 [*]Constructor Build Empty Scout (20 scrap): works on stock/VSR constructors without "Impossible!" errors.
 [*]AutoBuild & scavengers: fixes 15 s open-menu CMD_DONE deadlocks, accepts rally points as idle, adds queue timeout recovery, avoids spawn-tick duplicate scavengers, and keeps scavengers #2+ claiming free pools automatically.
 [*]Balance & performance: active magnet mines (activated MFF / MITS stage 2) keep stock 10.5-15 s timers instead of 10 min; heavy-battle bullet-hole draw time capped to ~6 ms/frame; pre-warmed VSR/Hadean killfeed icons eliminate mid-match UI stutters; fixed corrupted animated loading logo.
-[/list]
-
-[h2]VRV 0.4.7b - Air Roll menu and multiplayer[/h2]
-[list]
-[*]Air Roll has a clear heading in both Options menus.
-[*]In online Strategy, ST Capture and MPI, open Game > Hotkeys > Air Roll. Air Roll settings from the main menu carry into the match.
 [/list]
 
 Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv

@@ -73,8 +73,23 @@ MPI UNVERIFIED**.
   service refresh shows on it every 2 s. The choice comes from the
   synchronized world only and runs in world 0 on every machine; the patients
   are saved in the new HNU6 save tail (HNU5 and HNU4 saves still load).
-- **APC from the seat.** Deploy on an APC you drive sets it down and lets its
-  soldiers out natively (probe: 3 of 4 `issold` within 2 s); nothing to add.
+- **APC soldiers on a click** (`DrivableCraft.h` squads). With a player in the
+  seat the APC's own process does not run: every Deploy spat out a new full
+  squad and none came back. Now fire (a click) in the APC you drive sends its
+  soldiers out in a ring 13 m around it, and the next click calls them back:
+  they walk to the APC and get in; after the APC's `maxUndeployTime` (20 s)
+  the ones within 150 m get in at once. Deploy only lands and lifts off: the
+  squad the engine releases on it stays aboard. Soldiers lost are replaced at
+  your Recycler (one every 3 s while the landed APC stands within 60 m). The
+  squads are saved in the HNU6 save tail.
+- **Bomber drops its bomb on a click.** The bomber has no weapon of its own
+  (`weaponMask 00000`): fire in the bomber you drive now drops its bomb (the
+  ODF's `bombName`, the Day Wrecker) from 20 m up or higher. The bomber's
+  ammunition is its load: after the drop it is empty until you land within
+  40 m of your Bomb Bay, which reloads it in the bomber's `reloadTime` (10 s).
+  The pocket service and the scrap bonus no longer refill a bomber's or an
+  APC's ammunition (the auto pocket had reloaded the bomb a second after the
+  drop).
 - **Empty craft lands.** An APC, bomber or Archer its pilot leaves in the air
   now sets down instead of hanging where it was: VSR flies them and "deployed"
   is their landed state, so the empty craft is deployed. Any empty one left in

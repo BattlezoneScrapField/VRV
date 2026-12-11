@@ -23,6 +23,10 @@
 //    then F for the player's own rig), under the engine's construction effect.
 //  - An APC, bomber or Archer its pilot leaves comes down to the ground; one
 //    sent for its player (Pick Me Up) lands near the pilot.
+//  - Fire in an APC releases its soldiers and calls them back; VRV keeps the
+//    squad, so a landing never releases more of them (T-1083).
+//  - Fire in a bomber drops its bomb; the Bomb Bay reloads it (T-1083).
+//  - The service truck a player drives services as its AI would (T-1083).
 // Lockstep: every change of game state runs in world 0 from synchronized
 // input (the craft's native controls and deploy state, the VRV order stream),
 // in the same order on every machine; UnitOrders saves the jobs (HNU4 tail).
@@ -80,6 +84,7 @@ inline float SpaceDistance(Handle a, Handle b)
 // AI process: T-1081 probe v5, an APC after its crew bailed out), and
 // constructors and service trucks need one (RuntimeFx.h ProjectDrivable).
 inline bool Intact(Handle h) { return h && IsAround(h) && GetCurHealth(h) > 0; }
+inline void KeepSquad(Handle apc); // below, with the APC squads: a landing VRV makes keeps the soldiers aboard
 
 // ---------------------------------------------------------------- boarding
 static const float kBOARD_RANGE = 14.0f;   // hull centre to pilot, across
@@ -156,6 +161,7 @@ inline bool StartPickup(int team, Handle craft, int turn, int tps)
 	job.craft = craft;
 	job.until = turn + kPICKUP_SECONDS * tps;
 	list.push_back(job);
+	if(KindOf(craft) == APC) KeepSquad(craft);
 	return true;
 }
 
@@ -1175,6 +1181,11 @@ static const int kLAND_SECONDS = 30;
 static const int kLAND_TRIES = 3;            // Deploy again if it did not take
 struct Landing { Handle craft = 0; int until = 0; int check = 0; float was = 0.0f; int step = 0; };
 inline std::vector<Landing> &Landings() { static std::vector<Landing> list; return list; }
+inline bool InLanding(Handle craft)
+{
+	for(const auto &l : Landings()) if(l.craft == craft) return true;
+	return false;
+}
 
 inline bool NeedsLanding(Kind kind) { return IsFlyer(kind); }
 
@@ -1184,6 +1195,7 @@ inline void StartLanding(Handle craft, int turn, int tps)
 	for(auto &l : Landings()) if(l.craft == craft) return;
 	if(Landings().size() >= 32) return;
 	Landings().push_back(Landing{ craft, turn + kLAND_SECONDS * tps, turn, HeightOf(craft), 0 });
+	if(KindOf(craft) == APC) KeepSquad(craft);
 }
 
 // Landed(craft, height, deploys) reports each craft that set down or gave up;
@@ -1381,6 +1393,394 @@ inline void UpdateDrivenService(int turn, int tps, int every, Served served)
 }
 inline Handle DrivenPatient(int team) { return team > 0 && team < MAX_TEAMS ? Duties()[team].patient : 0; }
 
+// ---------------------------------------------------------- seat triggers
+// T-1083: an APC and a bomber carry no weapon (the APC's fire does nothing,
+// probe driveduty-2; the bomber's weaponMask is 00000), so fire in their seat
+// is VRV's: the APC's soldiers go out or come back, the bomber drops its
+// bomb. UnitOrders samples the synchronized controls every turn (a click can
+// be shorter than kCHECK_TURNS) and handles the presses in UpdateDrivable.
+// A new seat waits for the trigger to be let go, and a press within
+// kTRIGGER_GAP of the last one is the same click (probe seatfire-1: a click
+// read twice released the soldiers and called them back at once). World 0.
+// The APC's Deploy is sampled too: the engine's own release of the squad
+// follows it (kDEPLOY_RELEASE).
+static const double kTRIGGER_GAP = 0.4;
+static const double kDEPLOY_RELEASE = 2.0;
+struct Trigger { Handle craft = 0; unsigned char held = 1, pressed = 0; double last = -1.0, deployAt = -1.0; };
+inline Trigger *Triggers() { static Trigger trigger[MAX_TEAMS]; return trigger; }
+inline void SampleTriggers()
+{
+	if(GetCurWorld() != 0) return;
+	const double now = GetTime();
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		Trigger &t = Triggers()[team];
+		const Handle me = GetPlayerHandle(team);
+		if(me != t.craft) { t.craft = me; t.held = 1; t.pressed = 0; t.deployAt = -1.0; }
+		if(!me) continue;
+		const Kind kind = KindOf(me);
+		if(kind != APC && kind != BOMBER) continue;
+		const auto controls = GetControls(me);
+		if(kind == APC && controls.deploy) t.deployAt = now;
+		const bool fire = controls.fire != 0;
+		if(fire && !t.held && (t.last < 0.0 || now - t.last >= kTRIGGER_GAP || now < t.last)) { t.pressed = 1; t.last = now; }
+		t.held = fire ? 1 : 0;
+	}
+}
+inline bool TakePress(int team)
+{
+	if(team <= 0 || team >= MAX_TEAMS) return false;
+	Trigger &t = Triggers()[team];
+	const bool pressed = t.pressed != 0;
+	t.pressed = 0;
+	return pressed;
+}
+inline bool DeployedLately(int team, Handle craft)
+{
+	if(team <= 0 || team >= MAX_TEAMS) return false;
+	const Trigger &t = Triggers()[team];
+	const double now = GetTime();
+	return t.craft == craft && t.deployAt >= 0.0 && now >= t.deployAt && now - t.deployAt <= kDEPLOY_RELEASE;
+}
+
+// ---------------------------------------------------------------- APC squad
+// T-1083 (owner: the pilots did not get back in, and the deploys spat out
+// more and more of them). An APC's soldiers belong to its AI process
+// (APCProcess): it releases them on landing and waits for them before it
+// lifts off. With a player in the seat that process does not run: every
+// Deploy releases a full squad again (probe driveduty-5: 4 soldiers each
+// time, ammo still 1/1) and none comes back. VRV keeps the squad of each APC
+// a player drives, calls for a pickup or that VRV lands:
+//  - fire (a click) releases the soldiers aboard in a ring around the APC, no
+//    higher than its SoldierAltitude; the next click calls them back: they
+//    run to the APC and board within kSQUAD_BOARD of it; after its
+//    maxUndeployTime the ones within kSQUAD_PULL board at once, as the native
+//    APC pulls in its stragglers;
+//  - Deploy only lands and lifts off: the squad the engine releases on the
+//    player's Deploy (or on one VRV gives to land an empty APC) stays aboard,
+//    it is taken back at once, and the APC's ammunition (its soldiers) is
+//    held at 0 while a player drives it;
+//  - soldiers lost are replaced by the team's Recycler, one every
+//    kSQUAD_REFILL seconds while the APC stands by it (CanReloadAtRecycler).
+// An AI crew in the APC takes the squad back to its own process. World 0;
+// UnitOrders saves the squads (HNU6).
+static const int kMAX_SQUADS = 16;
+static const int kSQUAD_MAX = 16;            // soldierCount is at most 16 (ODF.md)
+static const float kSQUAD_RING = 13.0f;      // released soldiers stand this far out
+static const float kSQUAD_BOARD = 8.0f;      // a soldier called back boards this close (walks there first)
+static const float kSQUAD_BOARD_HEIGHT = 10.0f;
+static const float kSQUAD_PULL = 150.0f;     // after maxUndeployTime these board at once
+static const float kSQUAD_ADOPT = 40.0f;     // a new soldier this close belongs to the APC
+static const float kSQUAD_RELOAD = 60.0f;    // APC to its Recycler, to replenish
+static const int kSQUAD_REFILL = 3;          // seconds a soldier
+static const int kMAX_NEWBORNS = 64;
+
+struct SquadTerms { char soldier[48] = ""; int count = 0; float altitude = 50.0f, recall = 20.0f; bool recycler = true; };
+inline SquadTerms SquadTermsOf(Handle apc)
+{
+	struct Cached { char cfg[64]; SquadTerms terms; };
+	static std::vector<Cached> cache;
+	char cfg[64] = "";
+	if(!apc || !GetObjInfo(apc, Get_CFG, cfg) || !cfg[0]) return SquadTerms{};
+	for(const auto &c : cache) if(!_stricmp(c.cfg, cfg)) return c.terms;
+	SquadTerms t;
+	char v[48] = "";
+	if(GetODFStringInherited(cfg, "APCClass", "soldierType", v, sizeof(v))) strcpy_s(t.soldier, v);
+	t.count = 1; // ODF.md default
+	if(GetODFStringInherited(cfg, "APCClass", "soldierCount", v, sizeof(v))) t.count = atoi(v);
+	t.count = (std::max)(0, (std::min)(t.count, kSQUAD_MAX));
+	const auto number = [&cfg, &v](const char *key, float &out)
+	{
+		if(GetODFStringInherited(cfg, "APCClass", key, v, sizeof(v)))
+		{
+			const float f = static_cast<float>(atof(v));
+			if(std::isfinite(f) && f > 0.0f) out = f;
+		}
+	};
+	number("SoldierAltitude", t.altitude);
+	number("maxUndeployTime", t.recall);
+	if(GetODFStringInherited(cfg, "APCClass", "CanReloadAtRecycler", v, sizeof(v)))
+		t.recycler = !(v[0] == '0' || v[0] == 'f' || v[0] == 'F');
+	if(cache.size() < 32) { Cached c{}; strcpy_s(c.cfg, cfg); c.terms = t; cache.push_back(c); }
+	return t;
+}
+
+struct Squad
+{
+	Handle apc = 0;
+	int team = 0;
+	int aboard = 0;
+	int recall = 0;   // turn the soldiers were called back (0: not called)
+	int refill = 0;   // turn the next soldier joins at the Recycler (0: none due)
+	int out = 0;      // soldiers released, in soldier[]
+	Handle soldier[kSQUAD_MAX] = {};
+};
+inline std::vector<Squad> &Squads() { static std::vector<Squad> list; return list; }
+inline std::vector<Handle> &Newborns() { static std::vector<Handle> list; return list; }
+inline bool &SquadSpawning() { static bool on = false; return on; }
+inline Squad *FindSquad(Handle apc)
+{
+	for(auto &s : Squads()) if(s.apc == apc) return &s;
+	return nullptr;
+}
+// The APC's squad, kept from now on (full when it is new).
+inline Squad *TrackSquad(Handle apc)
+{
+	if(Squad *s = FindSquad(apc)) return s;
+	if(!Intact(apc) || KindOf(apc) != APC || static_cast<int>(Squads().size()) >= kMAX_SQUADS) return nullptr;
+	const SquadTerms terms = SquadTermsOf(apc);
+	if(!terms.soldier[0] || terms.count <= 0) return nullptr;
+	Squad s;
+	s.apc = apc; s.team = GetTeamNum(apc); s.aboard = terms.count;
+	Squads().push_back(s);
+	return &Squads().back();
+}
+inline void KeepSquad(Handle apc) { TrackSquad(apc); }
+// UnitOrders::AddObject, world 0: a person that may be an APC's soldier.
+inline void NoteNewPerson(Handle h)
+{
+	if(!h || SquadSpawning() || Squads().empty() || static_cast<int>(Newborns().size()) >= kMAX_NEWBORNS) return;
+	if(IsPerson(h)) Newborns().push_back(h);
+}
+
+enum SquadEvent { SQ_NONE = 0, SQ_OUT, SQ_RECALL, SQ_ABOARD, SQ_EMPTY, SQ_REFILLED, SQ_JOINED, SQ_TAKEN_BACK, SQ_DROPPED };
+struct SquadNote { int team; Handle apc; SquadEvent event; int aboard, out; };
+
+// Sixteen directions round a circle: the release ring with no trigonometry,
+// so every machine places the soldiers alike.
+static const float kRING[16][2] = {
+	{ 1.0f, 0.0f }, { 0.92388f, 0.38268f }, { 0.70711f, 0.70711f }, { 0.38268f, 0.92388f },
+	{ 0.0f, 1.0f }, { -0.38268f, 0.92388f }, { -0.70711f, 0.70711f }, { -0.92388f, 0.38268f },
+	{ -1.0f, 0.0f }, { -0.92388f, -0.38268f }, { -0.70711f, -0.70711f }, { -0.38268f, -0.92388f },
+	{ 0.0f, -1.0f }, { 0.38268f, -0.92388f }, { 0.70711f, -0.70711f }, { 0.92388f, -0.38268f } };
+
+inline int ReleaseSquad(Squad &s, const SquadTerms &terms)
+{
+	const Vector at = GetPosition(s.apc);
+	const int n = (std::min)(s.aboard, kSQUAD_MAX - s.out);
+	int made = 0;
+	SquadSpawning() = true;
+	for(int i = 0; i < n; ++i)
+	{
+		const float *dir = kRING[(i * 16 / n) % 16];
+		const float x = at.x + dir[0] * kSQUAD_RING, z = at.z + dir[1] * kSQUAD_RING;
+		const float floor = TerrainFindFloor(x, z);
+		const float y = (std::max)(floor + 1.0f, (std::min)(at.y - 3.0f, floor + terms.altitude));
+		const Handle h = BuildObject(terms.soldier, s.team, Vector(x, y, z));
+		if(!h) continue;
+		s.soldier[s.out++] = h;
+		++made;
+	}
+	SquadSpawning() = false;
+	s.aboard -= made;
+	s.recall = 0;
+	return made;
+}
+inline int RecallSquad(Squad &s, int turn)
+{
+	s.recall = turn ? turn : 1;
+	for(int i = 0; i < s.out; ++i) Retreat(s.soldier[i], s.apc, 1);
+	return s.out;
+}
+inline bool SoldierAtApc(Handle apc, Handle soldier)
+{
+	const Vector a = GetPosition(apc), b = GetPosition(soldier);
+	return std::hypot(a.x - b.x, a.z - b.z) <= kSQUAD_BOARD && std::fabs(a.y - b.y) <= kSQUAD_BOARD_HEIGHT;
+}
+
+// The player's click in the APC it drives. World 0.
+template<class Report>
+inline void SquadClick(int team, Handle apc, int turn, Report report)
+{
+	Squad *s = TrackSquad(apc);
+	if(!s) return;
+	if(s->out > 0)
+	{
+		const int n = RecallSquad(*s, turn);
+		report(SquadNote{ team, apc, SQ_RECALL, s->aboard, n });
+	}
+	else if(s->aboard <= 0) report(SquadNote{ team, apc, SQ_EMPTY, 0, 0 });
+	else
+	{
+		const int n = ReleaseSquad(*s, SquadTermsOf(apc));
+		report(SquadNote{ team, apc, SQ_OUT, s->aboard, n });
+	}
+}
+
+// World 0, every `every` turns: soldiers the engine released, soldiers lost,
+// soldiers coming back, the Recycler's replacements.
+template<class Report>
+inline void UpdateSquads(int turn, int tps, int every, Report report)
+{
+	if(tps <= 0 || every <= 0) return;
+	auto &list = Squads();
+	auto &born = Newborns();
+	for(const Handle h : born)
+	{
+		if(!h || !IsAround(h) || !IsPerson(h)) continue;
+		char cfg[64] = "";
+		if(!GetObjInfo(h, Get_CFG, cfg) || !cfg[0]) continue;
+		const int team = GetTeamNum(h);
+		Squad *owner = nullptr;
+		float best = kSQUAD_ADOPT;
+		for(auto &s : list)
+		{
+			if(s.team != team || !Intact(s.apc) || _stricmp(SquadTermsOf(s.apc).soldier, cfg)) continue;
+			const float d = SpaceDistance(h, s.apc);
+			if(d <= best) { best = d; owner = &s; }
+		}
+		if(!owner) continue;
+		// The engine releases a squad on the player's Deploy, landing or lifting
+		// off, and on a Deploy VRV gives an empty APC it lands (probe
+		// seatfire-2: 4 more at each press). Fire is the squad's control, so
+		// those stay aboard. Any other soldier (a Barracks', a Recycler's) is
+		// left alone.
+		const bool driven = GetPlayerHandle(owner->team) == owner->apc;
+		const bool engines = driven ? DeployedLately(owner->team, owner->apc) : (FindPickup(owner->apc) || InLanding(owner->apc));
+		if(!engines) continue;
+		RemoveObject(h);
+		report(SquadNote{ owner->team, owner->apc, SQ_TAKEN_BACK, owner->aboard, owner->out });
+	}
+	born.clear();
+	for(size_t i = 0; i < list.size();)
+	{
+		Squad &s = list[i];
+		if(!Intact(s.apc) || GetTeamNum(s.apc) != s.team || (HasPilot(s.apc) && !IsPlayer(s.apc) && !FindPickup(s.apc)))
+		{
+			// The AI crew's own process takes the soldiers aboard as its ammunition.
+			if(Intact(s.apc) && GetTeamNum(s.apc) == s.team) SetCurAmmo(s.apc, s.aboard > 0 ? GetMaxAmmo(s.apc) : 0);
+			report(SquadNote{ s.team, s.apc, SQ_DROPPED, s.aboard, s.out });
+			list.erase(list.begin() + i);
+			continue;
+		}
+		// Empty ammunition keeps the engine from releasing a squad of its own.
+		if(GetPlayerHandle(s.team) == s.apc && GetCurAmmo(s.apc) != 0) SetCurAmmo(s.apc, 0);
+		int kept = 0;
+		for(int k = 0; k < s.out; ++k)
+		{
+			const Handle h = s.soldier[k];
+			if(h && IsAround(h) && GetCurHealth(h) > 0 && GetTeamNum(h) == s.team) s.soldier[kept++] = h;
+		}
+		for(int k = kept; k < s.out; ++k) s.soldier[k] = 0;
+		s.out = kept;
+		const SquadTerms terms = SquadTermsOf(s.apc);
+		if(s.recall)
+		{
+			const bool late = turn - s.recall >= static_cast<int>(terms.recall * static_cast<float>(tps));
+			for(int k = 0; k < s.out;)
+			{
+				const Handle h = s.soldier[k];
+				if(SoldierAtApc(s.apc, h) || (late && FlatDistance(s.apc, h) <= kSQUAD_PULL))
+				{
+					RemoveObject(h);
+					++s.aboard;
+					s.soldier[k] = s.soldier[--s.out];
+					s.soldier[s.out] = 0;
+				}
+				else ++k;
+			}
+			if(!s.out || late)
+			{
+				s.recall = 0;
+				report(SquadNote{ s.team, s.apc, SQ_ABOARD, s.aboard, s.out });
+			}
+			else if(turn > s.recall && (turn - s.recall) % (3 * tps) < every)
+				for(int k = 0; k < s.out; ++k) Retreat(s.soldier[k], s.apc, 1); // the APC may have moved
+		}
+		if(terms.recycler && !s.recall && s.aboard + s.out < terms.count && HeightOf(s.apc) <= kFLYER_LANDED)
+		{
+			const Handle recycler = GetObjectByTeamSlot(s.team, DLL_TEAM_SLOT_RECYCLER);
+			if(recycler && Intact(recycler) && FlatDistance(s.apc, recycler) <= kSQUAD_RELOAD)
+			{
+				if(!s.refill) s.refill = turn + kSQUAD_REFILL * tps;
+				else if(turn >= s.refill)
+				{
+					++s.aboard;
+					s.refill = s.aboard + s.out < terms.count ? turn + kSQUAD_REFILL * tps : 0;
+					if(!s.refill) report(SquadNote{ s.team, s.apc, SQ_REFILLED, s.aboard, s.out });
+				}
+			}
+			else s.refill = 0;
+		}
+		else s.refill = 0;
+		++i;
+	}
+}
+inline const Squad *SquadOf(Handle apc) { return FindSquad(apc); }
+
+// ------------------------------------------------------------ driven bomber
+// The bomber drops its bomb from its AI process (BomberProcess: an attack
+// order, then a reload at the Bomb Bay); a player in the seat had no way to
+// drop one (weaponMask 00000). Fire drops the bomber's [BomberClass]
+// bombName (the Day Wrecker: a power-up that falls and blows up where it
+// lands) under the bomber when it flies at least kBOMB_MIN_HEIGHT up and its
+// ammunition is full: that is the load, and the drop empties it. Landed
+// within kBOMB_BAY_REACH of its team's Bomb Bay the load comes back in the
+// bomber's reloadTime, as for the AI; ammunition pods and service trucks load
+// it too, the pocket service and the scrap bonus never do (ScrapRestoreHost.h
+// MaxAmmoOf). World 0.
+static const float kBOMB_MIN_HEIGHT = 20.0f;
+static const float kBOMB_DROP = 6.0f;        // below the hull centre
+static const float kBOMB_BAY_REACH = 40.0f;
+struct BombTerms { char bomb[48] = "apwrck"; float reload = 5.0f; };
+inline BombTerms BombTermsOf(Handle bomber)
+{
+	struct Cached { char cfg[64]; BombTerms terms; };
+	static std::vector<Cached> cache;
+	char cfg[64] = "";
+	if(!bomber || !GetObjInfo(bomber, Get_CFG, cfg) || !cfg[0]) return BombTerms{};
+	for(const auto &c : cache) if(!_stricmp(c.cfg, cfg)) return c.terms;
+	BombTerms t;
+	char v[48] = "";
+	if(GetODFStringInherited(cfg, "BomberClass", "bombName", v, sizeof(v)) && v[0]) strcpy_s(t.bomb, v);
+	if(GetODFStringInherited(cfg, "BomberClass", "reloadTime", v, sizeof(v)))
+	{
+		const float f = static_cast<float>(atof(v));
+		if(std::isfinite(f) && f > 0.0f) t.reload = f;
+	}
+	if(cache.size() < 32) { Cached c{}; strcpy_s(c.cfg, cfg); c.terms = t; cache.push_back(c); }
+	return t;
+}
+enum BombResult { BOMB_AWAY = 0, BOMB_NOT_LOADED, BOMB_LOW, BOMB_FAILED };
+inline BombResult DropBomb(int team, Handle bomber, Handle *made)
+{
+	if(made) *made = 0;
+	if(!Intact(bomber) || KindOf(bomber) != BOMBER) return BOMB_FAILED;
+	const long ammo = GetCurAmmo(bomber), full = GetMaxAmmo(bomber);
+	if(full > 0 && ammo < full) return BOMB_NOT_LOADED;
+	if(IsDeployed(bomber) || IsDeploying(bomber) || HeightOf(bomber) < kBOMB_MIN_HEIGHT) return BOMB_LOW;
+	const BombTerms terms = BombTermsOf(bomber);
+	Vector at = GetPosition(bomber);
+	at.y -= kBOMB_DROP;
+	const Handle bomb = DoesODFExist(terms.bomb) ? BuildObject(terms.bomb, team, at) : 0;
+	if(!bomb) return BOMB_FAILED;
+	if(full > 0) SetCurAmmo(bomber, 0);
+	if(made) *made = bomb;
+	return BOMB_AWAY;
+}
+// World 0, every `every` turns. Loaded(team, bomber) when the load is back.
+template<class Loaded>
+inline void UpdateBombLoads(int turn, int tps, int every, Loaded loaded)
+{
+	if(tps <= 0 || every <= 0) return;
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		const Handle me = GetPlayerHandle(team);
+		if(!me || KindOf(me) != BOMBER || HeightOf(me) > kFLYER_LANDED) continue;
+		const long ammo = GetCurAmmo(me), full = GetMaxAmmo(me);
+		if(full <= 0 || ammo >= full) continue;
+		const Handle bay = GetObjectByTeamSlot(team, DLL_TEAM_SLOT_BOMBERBAY);
+		if(!bay || !Intact(bay) || FlatDistance(me, bay) > kBOMB_BAY_REACH) continue;
+		// The whole load in reloadTime: points owed since the last call, without loss.
+		const long long span = static_cast<long long>(BombTermsOf(me).reload * static_cast<float>(tps) + 0.5f);
+		const long long den = span > 0 ? span : 1, now = turn > 0 ? turn : 0, was = turn - every > 0 ? turn - every : 0;
+		const long owed = static_cast<long>((static_cast<long long>(full) * now) / den - (static_cast<long long>(full) * was) / den);
+		const long add = (std::min)(owed, full - ammo);
+		if(add > 0) SetCurAmmo(me, ammo + add);
+		if(ammo + (add > 0 ? add : 0) >= full) loaded(team, me);
+	}
+}
+
 // ----------------------------------------------------------------- saving
 // Handles are converted by the caller after a load (ConvertHandles).
 // withDemolitions: the HNU5 save tail carries the demolitions last (HNU4 not);
@@ -1468,7 +1868,7 @@ inline bool TransferState(bool loading, Transfer transfer, bool withDemolitions 
 	}
 	if(!withDuties)
 	{
-		if(loading) for(int t = 0; t < MAX_TEAMS; ++t) Duties()[t] = Duty{};
+		if(loading) { for(int t = 0; t < MAX_TEAMS; ++t) Duties()[t] = Duty{}; Squads().clear(); Newborns().clear(); }
 		return true;
 	}
 	for(int t = 1; t < MAX_TEAMS; ++t)
@@ -1483,6 +1883,23 @@ inline bool TransferState(bool loading, Transfer transfer, bool withDemolitions 
 			d.healed = ints[3]; d.armed = ints[4];
 		}
 	}
+	// HNU6 also carries the APC squads: 6 ints and kSQUAD_MAX soldiers each.
+	int squads = static_cast<int>(Squads().size());
+	if(!transfer(&squads, 1) || squads < 0 || squads > kMAX_SQUADS) return false;
+	if(loading) { Squads().assign(squads, Squad{}); Newborns().clear(); }
+	for(auto &s : Squads())
+	{
+		int ints[6 + kSQUAD_MAX] = { static_cast<int>(s.apc), s.team, s.aboard, s.recall, s.refill, s.out };
+		for(int k = 0; k < kSQUAD_MAX; ++k) ints[6 + k] = static_cast<int>(s.soldier[k]);
+		if(!transfer(ints, 6 + kSQUAD_MAX)) return false;
+		if(loading)
+		{
+			if(ints[1] <= 0 || ints[1] >= MAX_TEAMS || ints[2] < 0 || ints[2] > kSQUAD_MAX || ints[5] < 0 || ints[5] > kSQUAD_MAX) return false;
+			s.apc = static_cast<Handle>(ints[0]); s.team = ints[1]; s.aboard = ints[2];
+			s.recall = ints[3]; s.refill = ints[4]; s.out = ints[5];
+			for(int k = 0; k < kSQUAD_MAX; ++k) s.soldier[k] = k < s.out ? static_cast<Handle>(ints[6 + k]) : 0;
+		}
+	}
 	return true;
 }
 template<class Convert>
@@ -1493,11 +1910,13 @@ inline void ConvertAll(Convert convert)
 	for(auto &job : Repairs()) { convert(job.rig); convert(job.target); }
 	for(auto &job : Demolitions()) { convert(job.rig); convert(job.target); }
 	for(int t = 1; t < MAX_TEAMS; ++t) { convert(Duties()[t].truck); convert(Duties()[t].patient); }
+	for(auto &s : Squads()) { convert(s.apc); for(int k = 0; k < s.out; ++k) convert(s.soldier[k]); }
 }
 inline void Reset()
 {
 	Pickups().clear(); Jobs().clear(); Repairs().clear(); Demolitions().clear(); Landings().clear(); SweepPending() = true;
-	for(int t = 0; t < MAX_TEAMS; ++t) Duties()[t] = Duty{};
+	for(int t = 0; t < MAX_TEAMS; ++t) { Duties()[t] = Duty{}; Triggers()[t] = Trigger{}; }
+	Squads().clear(); Newborns().clear();
 }
 
 } }

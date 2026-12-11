@@ -36,7 +36,18 @@ namespace vrv
 		inline long HealthOf(Handle h) { return GetCurHealth(h); }
 		inline long MaxHealthOf(Handle h) { return GetMaxHealth(h); }
 		inline long AmmoOf(Handle h) { return GetCurAmmo(h); }
-		inline long MaxAmmoOf(Handle h) { return GetMaxAmmo(h); }
+		// T-1083: a bomber's ammunition is its bomb load, which the Bomb Bay
+		// gives back, and an APC's is its soldiers (InternalSoldiersAreAmmo),
+		// which VRV keeps (DrivableCraft.h); the pocket and the scrap bonus never
+		// refill either (probe seatfire-1: the auto pocket reloaded a bomb 1 s
+		// after the drop).
+		inline long MaxAmmoOf(Handle h)
+		{
+			char cls[64] = "";
+			if(GetObjInfo(h, Get_GOClass, cls) && (!_stricmp(cls, "CLASS_BOMBER") || !_stricmp(cls, "CLASS_APC")))
+				return 0;
+			return GetMaxAmmo(h);
+		}
 
 		inline bool MissingOf(Handle h)
 		{

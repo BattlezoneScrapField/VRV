@@ -426,8 +426,13 @@ Constructors, APCs, bombers, Archers and service trucks take a pilot.
   further) that lacks the most hull (ammunition counts half), until it is full
   or out of range, at the truck's supply rate (40 a second for the ISDF truck).
   A message names the patient; the green refresh shows on it every 2 s.
-- **APC you drive.** **Deploy** sets it down and lets its soldiers out, as the
-  native APC does.
+- **APC you drive.** **Fire** (a click) sends its soldiers out around it;
+  **fire** again calls them back: they walk to the APC and get in (after
+  20 s the ones within 150 m get in at once). **Deploy** only sets it down
+  and lifts it off. Lost soldiers come back at your Recycler, one every 3 s
+  while the APC stands landed by it.
+- **Bomber you drive.** **Fire** drops its bomb, from 20 m up or higher. The
+  load comes back when you land within 40 m of your Bomb Bay (10 s).
 - **Stepping out in the air.** An APC, bomber or Archer you leave sets down by
   itself.
 

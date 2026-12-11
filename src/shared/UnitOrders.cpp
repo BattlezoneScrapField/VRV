@@ -1867,6 +1867,8 @@ void UnitOrders::AddObject(Handle h, const char *ObjClass)
 	const bool emptyScout=m_TurnCounter>0 && GetCurWorld()==0 && IsFighterClass(ObjClass) && !IsPlayer(h) &&
 		GetObjInfo(h, Get_CFG, scoutCfg) && vrv::constructorscout::IsAlias(scoutCfg);
 	if(emptyScout) m_ConstructorScoutDeliveries.push_back(h);
+	// T-1083: a soldier the engine releases from an APC whose squad VRV keeps.
+	if(m_TurnCounter > 0 && GetCurWorld() == 0) vrv::drivable::NoteNewPerson(h);
 	m_Defense.AddObject(h, ObjClass);
 	// A craft a human team built: it gets its job soon (StartNewUnits). The
 	// starting force comes from the start-up sweep (QueueStartingUnit).
@@ -4769,6 +4771,9 @@ void UnitOrders::Execute(int TPS)
 	}
 
 	vrv::motion::trace.Timed(vrv::motion::Phase::OrdersInput,timingWorld,m_TurnCounter,inputTiming);
+	// T-1083: fire in an APC's or a bomber's seat, sampled every turn (a click
+	// can be shorter than kCHECK_TURNS); UpdateDrivable handles the press.
+	if(m_ReactiveGoto && GetCurWorld() == 0) vrv::drivable::SampleTriggers();
 	if((++m_TurnCounter % kCHECK_TURNS) != 0)
 	{
 		// T-1003: Walkers and Treaded repositioning must aim/fire every tick, not
@@ -5614,6 +5619,7 @@ void UnitOrders::UpdateDrivable(int TPS)
 	if((m_TurnCounter % (2 * TPS)) >= TPS && (m_TurnCounter % (2 * TPS)) < TPS + kCHECK_TURNS)
 		for(int team = 1; team < MAX_TEAMS; ++team)
 			if(const Handle patient = DrivenPatient(team)) vrv::servicefx::Emit(patient);
+	UpdateSeatFire(TPS);
 	UpdateJobs(m_TurnCounter, [local](const JobNote &note)
 	{
 		VrvLog("Rig build: team %d rig %d event %d odf %s building %d", note.team, note.rig, static_cast<int>(note.event), note.odf, note.building);
@@ -5630,6 +5636,77 @@ void UnitOrders::UpdateDrivable(int TPS)
 		ShowVrvMessage(text);
 	});
 	PoseBuilders(TPS);
+}
+
+// T-1083: fire in an APC's seat sends its soldiers out and calls them back;
+// in a bomber's seat it drops the bomb (DrivableCraft.h). The press comes
+// from the craft's synchronized controls (SampleTriggers), so every machine
+// applies it in world 0; the messages are this machine's.
+void UnitOrders::UpdateSeatFire(int TPS)
+{
+	if(GetCurWorld() != 0 || TPS <= 0) return;
+	using namespace vrv::drivable;
+	const int local = GetLocalPlayerTeamNumber();
+	const auto squadNote = [local](const SquadNote &note)
+	{
+		VrvLog("APC squad: team %d apc %d event %d aboard %d out %d", note.team, note.apc, static_cast<int>(note.event), note.aboard, note.out);
+		if(note.team != local || GetPlayerHandle(local) != note.apc) return;
+		char text[128] = "";
+		switch(note.event)
+		{
+		case SQ_OUT: sprintf_s(text, "%d soldiers out. Fire again to call them back.", note.out); break;
+		case SQ_EMPTY: strcpy_s(text, "No soldiers aboard: replenish them at your Recycler."); break;
+		case SQ_RECALL: sprintf_s(text, "Soldiers called back: %d returning.", note.out); break;
+		case SQ_ABOARD:
+			if(note.out > 0) sprintf_s(text, "%d soldiers aboard; %d too far to come back.", note.aboard, note.out);
+			else sprintf_s(text, "All soldiers aboard (%d).", note.aboard);
+			break;
+		case SQ_REFILLED: sprintf_s(text, "Squad replenished: %d soldiers aboard.", note.aboard); break;
+		default: break;
+		}
+		if(text[0]) ShowVrvMessage(text);
+	};
+	UpdateSquads(m_TurnCounter, TPS, kCHECK_TURNS, squadNote);
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		const Handle me = GetPlayerHandle(team);
+		const Kind kind = me ? KindOf(me) : NONE;
+		if(kind == APC) TrackSquad(me);
+		// This machine's player learns the trigger when taking the seat.
+		if(team == local && me != m_SeatHint)
+		{
+			m_SeatHint = me;
+			const Squad *squad = kind == APC ? FindSquad(me) : nullptr;
+			char text[160] = "";
+			if(squad) sprintf_s(text, "APC: fire sends the soldiers out, fire again calls them back (%d aboard, %d out).", squad->aboard, squad->out);
+			else if(kind == BOMBER) strcpy_s(text, "Bomber: fire drops the bomb from the air; land by your Bomb Bay to reload.");
+			if(text[0]) ShowVrvMessage(text);
+		}
+		if(!TakePress(team)) continue;
+		if(kind == APC) SquadClick(team, me, m_TurnCounter, squadNote);
+		else if(kind == BOMBER)
+		{
+			Handle bomb = 0;
+			const BombResult result = DropBomb(team, me, &bomb);
+			VrvLog("Bomber: team %d bomber %d result %d bomb %d height %.1f ammo %ld/%ld", team, me, static_cast<int>(result), bomb,
+				HeightOf(me), GetCurAmmo(me), GetMaxAmmo(me));
+			if(team != local) continue;
+			char text[128] = "";
+			switch(result)
+			{
+			case BOMB_AWAY: strcpy_s(text, "Bomb away."); break;
+			case BOMB_NOT_LOADED: strcpy_s(text, "Bomb not loaded: land by your Bomb Bay to reload."); break;
+			case BOMB_LOW: sprintf_s(text, "Too low to drop the bomb: climb above %.0f m.", kBOMB_MIN_HEIGHT); break;
+			default: strcpy_s(text, "The bomb could not be dropped."); break;
+			}
+			ShowVrvMessage(text);
+		}
+	}
+	UpdateBombLoads(m_TurnCounter, TPS, kCHECK_TURNS, [local](int team, Handle bomber)
+	{
+		VrvLog("Bomber: team %d bomber %d loaded at the Bomb Bay", team, bomber);
+		if(team == local) ShowVrvMessage("Bomb loaded.");
+	});
 }
 
 // T-1081: the rig works while it builds or repairs. The engine draws the
