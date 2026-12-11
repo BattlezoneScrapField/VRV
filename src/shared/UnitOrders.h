@@ -707,6 +707,7 @@ private:
 	bool m_RigMenuOpen = false;      // C opened this machine's rig list
 	Handle m_DrivenWas[MAX_TEAMS] = {}; // the craft each team's player sat in last turn
 	Handle m_SeatHint = 0; // the seat this machine's player was told about (APC, bomber)
+	bool m_BayWarned = false; // this machine's bomber pilot was told the Bomb Bay is failing
 	Handle m_ConstructorScoutPending = 0;
 	Handle m_ConstructorScoutMenuRig = 0;
 	int m_ConstructorScoutMenuSlot = 0;

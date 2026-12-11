@@ -4504,11 +4504,72 @@ static inline void VrvTestSeatFire(int Turn,int TPS)
     }
 }
 
+// T-1083: the Bomb Bay dies under a bomber the player drives (the engine
+// destroys a bomber that has no bay: FACTS T-1082). 6 s a Bomb Bay and a
+// bomber; 7 s its crew out, 8 s the player in (it hovers); 11 s the bay is
+// brought to 20 % (VRV warns the pilot once); 14 s it is destroyed. Every
+// half second to 30 s: the bomber, the player's craft, its kind and health,
+// the bay slot.
+static inline void VrvTestBayDeath(int Turn,int TPS)
+{
+    static int first=-1;static Handle bomber=0,bay=0,pilot=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);
+    const auto ahead=[&](float d,float side) {
+        Matrix pose;GetPosition(me,pose);
+        const float x=pose.posit.x+pose.front.x*d+pose.front.z*side,z=pose.posit.z+pose.front.z*d-pose.front.x*side;
+        return Vector(x,TerrainFindFloor(x,z)+1.0f,z);
+    };
+    if(at==6*TPS && me) {
+        if(!IsPerson(me)) HopOut(me);
+        for(const char* name:{"ibbomb_vsr","ibbomb"}) if(!bay && DoesODFExist(name)) bay=BuildObject(name,team,ahead(24.0f,-26.0f));
+        for(const char* name:{"ivbomb_vsr","ivbomb"}) if(!bomber && DoesODFExist(name)) bomber=BuildObject(name,team,ahead(24.0f,0.0f));
+        VrvLog("TEST baydeath: bomber %d bay %d slot %d",bomber,bay,GetObjectByTeamSlot(team,DLL_TEAM_SLOT_BOMBERBAY));
+    }
+    if(!bomber) return;
+    if(at==7*TPS) HopOut(bomber);
+    if(at==7*TPS+TPS/2) {
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);int gone=0;
+        if(n && GetAllGameObjectHandles(n,all.data()))
+            for(size_t i=0;i<n;++i) if(all[i] && all[i]!=me && IsPerson(all[i]) && GetTeamNum(all[i])==team && vrv::drivable::FlatDistance(all[i],bomber)<60.0f) {RemoveObject(all[i]);++gone;}
+        VrvLog("TEST baydeath: %d crew taken away",gone);
+    }
+    if(at==8*TPS && me) {
+        pilot=me;
+        if(IsPerson(me)) {Matrix m;GetPosition(bomber,m);m.posit.x+=m.right.x*7.0f;m.posit.z+=m.right.z*7.0f;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+1.0f;SetPosition(me,m);}
+        const bool ok=vrv::drivable::Board(team,bomber);
+        VrvLog("TEST baydeath: board bomber %d: %d, player %d",bomber,ok?1:0,GetPlayerHandle(team));
+    }
+    if(at==11*TPS && bay && IsAround(bay)) {
+        SetCurHealth(bay,GetMaxHealth(bay)/5);
+        VrvLog("TEST baydeath: bay %d at %ld/%ld",bay,GetCurHealth(bay),GetMaxHealth(bay));
+    }
+    if(at==14*TPS && bay && IsAround(bay)) {
+        VrvLog("TEST baydeath: bay %d destroyed (health %ld)",bay,GetCurHealth(bay));
+        Damage(bay,10*GetMaxHealth(bay)+1);
+    }
+    if(at>8*TPS && at<=30*TPS && at%(TPS/2>0?TPS/2:1)==0) {
+        char cfg[64]="";if(me)GetObjInfo(me,Get_CFG,cfg);
+        VrvLog("TEST baydeath: t %.1f: bomber %d around %d health %ld agl %.1f player %d (%s person %d health %ld) bay around %d slot %d",
+            (float)at/(float)TPS,bomber,IsAround(bomber)?1:0,IsAround(bomber)?GetCurHealth(bomber):-1L,IsAround(bomber)?vrv::drivable::HeightOf(bomber):-1.0f,
+            me,cfg[0]?cfg:"-",me&&IsPerson(me)?1:0,me?GetCurHealth(me):-1L,bay&&IsAround(bay)?1:0,GetObjectByTeamSlot(team,DLL_TEAM_SLOT_BOMBERBAY));
+    }
+    if(at==31*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST baydeath: done");
+    }
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
 	{
 		char which[32] = "";
 		size_t size = 0;
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "baydeath") && !IsNetworkOn() && TPS>0) {
+			VrvTestBayDeath(Turn,TPS);return;
+		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "drivable") && !IsNetworkOn() && TPS>0) {
 			VrvTestDrivable(Turn,TPS);return;
 		}

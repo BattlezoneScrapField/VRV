@@ -432,7 +432,9 @@ Constructors, APCs, bombers, Archers and service trucks take a pilot.
   and lifts it off. Lost soldiers come back at your Recycler, one every 3 s
   while the APC stands landed by it.
 - **Bomber you drive.** **Fire** drops its bomb, from 20 m up or higher. The
-  load comes back when you land within 40 m of your Bomb Bay (10 s).
+  load comes back when you land within 40 m of your Bomb Bay (10 s). If the
+  Bomb Bay dies, the bomber dies with it and you come out as a pilot; a
+  message warns you when the bay is down to 25 %.
 - **Stepping out in the air.** An APC, bomber or Archer you leave sets down by
   itself.
 

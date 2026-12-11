@@ -80,6 +80,10 @@
     deployed, 20 m up; `BuildObject(bombName)` 6 m below the hull, ammo 0.
     Landed within 40 m of `GetObjectByTeamSlot(team, DLL_TEAM_SLOT_BOMBERBAY)`
     the ammunition returns in `reloadTime`, integer-exact per update.
+    `UnitOrders::UpdateSeatFire` warns this machine's bomber pilot once when
+    the team's Bomb Bay is at 25 % or less (`m_BayWarned`, reset above 50 %):
+    the engine destroys the bomber with its bay, the player ejecting
+    (probe baydeath-2).
   - `ScrapRestoreHost.h` `MaxAmmoOf` is 0 for `CLASS_BOMBER` and `CLASS_APC`:
     the pocket service and the scrap bonus leave their ammunition alone.
   - `TransferState`/`ConvertAll`/`Reset` for the HNU4/HNU5 save tail; HNU6

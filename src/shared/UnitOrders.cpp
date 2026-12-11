@@ -5679,8 +5679,24 @@ void UnitOrders::UpdateSeatFire(int TPS)
 			const Squad *squad = kind == APC ? FindSquad(me) : nullptr;
 			char text[160] = "";
 			if(squad) sprintf_s(text, "APC: fire sends the soldiers out, fire again calls them back (%d aboard, %d out).", squad->aboard, squad->out);
-			else if(kind == BOMBER) strcpy_s(text, "Bomber: fire drops the bomb from the air; land by your Bomb Bay to reload.");
+			else if(kind == BOMBER) strcpy_s(text, "Bomber: fire drops the bomb from the air; land by your Bomb Bay to reload. It falls with the Bay.");
 			if(text[0]) ShowVrvMessage(text);
+		}
+		// The engine destroys a bomber the moment its Bomb Bay dies, the player
+		// coming out as a pilot (probe baydeath-1); a failing bay is announced.
+		if(team == local)
+		{
+			const Handle bay = kind == BOMBER ? GetObjectByTeamSlot(team, DLL_TEAM_SLOT_BOMBERBAY) : 0;
+			const long hull = bay ? GetMaxHealth(bay) : 0, left = bay ? GetCurHealth(bay) : 0;
+			if(hull <= 0 || left * 2 > hull) m_BayWarned = false;
+			else if(left * 4 <= hull && !m_BayWarned)
+			{
+				m_BayWarned = true;
+				char text[128] = "";
+				sprintf_s(text, "Bomb Bay at %ld%%: if it falls, this bomber goes down with it.", left * 100 / hull);
+				VrvLog("Bomber: team %d bomber %d warned, Bomb Bay %d at %ld/%ld", team, me, bay, left, hull);
+				ShowVrvMessage(text);
+			}
 		}
 		if(!TakePress(team)) continue;
 		if(kind == APC) SquadClick(team, me, m_TurnCounter, squadNote);

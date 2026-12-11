@@ -89,7 +89,8 @@ MPI UNVERIFIED**.
   40 m of your Bomb Bay, which reloads it in the bomber's `reloadTime` (10 s).
   The pocket service and the scrap bonus no longer refill a bomber's or an
   APC's ammunition (the auto pocket had reloaded the bomb a second after the
-  drop).
+  drop). The bomber still goes down with its Bomb Bay (the engine's rule, you
+  come out as a pilot); you are warned once when the bay falls to 25 %.
 - **Empty craft lands.** An APC, bomber or Archer its pilot leaves in the air
   now sets down instead of hanging where it was: VSR flies them and "deployed"
   is their landed state, so the empty craft is deployed. Any empty one left in
