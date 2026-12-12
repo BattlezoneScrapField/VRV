@@ -32,6 +32,12 @@ MPI UNVERIFIED**.
   up to 22.6 m from the asked spot. VRV allowed 16 m and answered about one order
   in five with "No room to build here" on free flat ground; it now asks the
   engine where the building would land before paying, and checks that place.
+  Buildings never grow into each other or over the rig: a building takes whole
+  32 m squares (a Kiln four of them), and VRV takes the nearest place ahead
+  where all of its squares are empty, the same rule as the red outline in the
+  commander's view. Before, two Kilns could stand 32 m apart, half inside one
+  another, with the rig inside both. A row of the list you cannot order now is
+  grey, as in the game's command panel; "(locked)" behind the name is gone.
   Undeploying or leaving the site cancels the build and the full price comes
   back (the engine itself returns only the scrap value; VRV pays the rest).
   A tracked rig the engine call does not cover builds the VRV

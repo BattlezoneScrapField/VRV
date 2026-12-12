@@ -123,6 +123,7 @@
 #include "CombatVisuals.h"
 #include "PilotRetreat.h"
 #include "DrivableCraft.h"
+#include "EngineRowState.h"
 #pragma push_macro("near")
 #pragma push_macro("far")
 #include "EngineApiProfile.h"
@@ -4279,13 +4280,17 @@ static inline void VrvTestRigStructure(int Turn,int TPS)
 // T-1085: the build list follows Deploy and a finished building packs the
 // driven rig up. 6 s an ISDF constructor, 8 s the player in, 9 s Deploy; once
 // it stands, key 1 (DrivableCraft.h Start, 600 scrap); the building finished,
-// the rig must pack up untouched; 4 s later Deploy, 3 s after it stands Deploy
-// again (the player's own). Twice a second: the deploy state, the job, the
-// number of buildings. The list's own lines ("Rig build: list shown/hidden")
-// come from UnitOrders. done.txt 4 s after the second packing up, or at 90 s.
+// the rig must pack up untouched; 4 s later Deploy and a second building, which
+// must take another square and pack the rig up again; then Deploy, a third, and
+// Deploy while it is half built: the job drops, the price comes back. No two
+// buildings may share a square and the rig stands outside them (T-1086). Twice
+// a second: the deploy state, the job, the number of buildings. The list's own
+// lines ("Rig build: list shown/hidden") come from UnitOrders. VRV_RIG: another
+// constructor, VRV_RIG_ITEM: another key than 1,
+// VRV_RIG_SCRAP=1: loose scrap and a tank ahead. done.txt 6 s after the last packing up, or at 90 s.
 static inline void VrvTestRigPack(int Turn,int TPS)
 {
-    static int first=-1,ordered=0,packed=0,again=0,own=0,over=0;static Handle rig=0;
+    static int first=-1,ordered=0,packed=0,again=0,packed2=0,third=0,own=0,over=0,before=0;static Handle rig=0;static float siteX=0,siteZ=0;
     if(first<0)first=Turn;
     const int at=Turn-first,team=GetLocalPlayerTeamNumber();
     const Handle me=GetPlayerHandle(team);if(!me)return;
@@ -4300,6 +4305,11 @@ static inline void VrvTestRigPack(int Turn,int TPS)
         SetMaxScrap(team,1000);SetScrap(team,600);
         char asked[64]="";size_t askedSize=0;getenv_s(&askedSize,asked,sizeof(asked),"VRV_RIG"); // another race's rig
         for(const char* name:{static_cast<const char*>(asked),"ivcons_vsr","ivcons"}) if(!rig && name[0] && DoesODFExist(name)) rig=BuildObject(name,team,Vector(x,TerrainFindFloor(x,z)+1.0f,z));
+        char lay[8]="";size_t laySize=0;getenv_s(&laySize,lay,sizeof(lay),"VRV_RIG_SCRAP");
+        if(lay[0]=='1') {
+            for(int n=0;n<9;++n) {const float sx=x+(n%3-1)*26.0f,sz=z+34.0f+(n/3)*22.0f;BuildObject("npscr1",0,Vector(sx,TerrainFindFloor(sx,sz)+1.0f,sz));}
+            for(const char* name:{"ivtank_vsr","ivtank"}) if(DoesODFExist(name)) {const float sz=z+50.0f;const Handle t=BuildObject(name,team,Vector(x,TerrainFindFloor(x,sz)+1.0f,sz));VrvLog("TEST rigpack: scrap and tank %d laid ahead",t);break;}
+        }
         char cfg[64]="";if(rig) GetObjInfo(rig,Get_CFG,cfg);VrvLog("TEST rigpack: rig %d %s native %d",rig,cfg,vrv::rigbuild::Available(static_cast<int>(rig))?1:0);
     }
     if(!rig) return;
@@ -4310,33 +4320,132 @@ static inline void VrvTestRigPack(int Turn,int TPS)
     }
     if(at<9*TPS) return;
     if(at==9*TPS) {press(&SetControls,rig);VrvLog("TEST rigpack: t %.1f Deploy pressed",(float)at/(float)TPS);}
+    // T-1086: the squares the engine registered for what stands here (GameObject+0x160, read only).
+    using vrv::buildsite::Squares;
+    struct Standing {Handle h;Squares s;char cfg[64];};
+    const float metres=vrv::rigbuild::SquareSize()/vrv::buildsite::kSTEP;
+    const auto standing=[&]() {
+        std::vector<Standing> list;auto* image=vrv::rigbuild::Image();
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
+        if(image && n && GetAllGameObjectHandles(n,all.data())) for(size_t i=0;i<n;++i) {
+            if(!all[i] || !IsBuilding(all[i])) continue;
+            const auto* object=vrv::rigbuild::Object(image,static_cast<int>(all[i]));const Squares* kept=nullptr;
+            if(!object || !vrv::buildprogress::Read(object,0x160,kept) || !kept) continue;
+            Standing one{all[i],*kept,""};GetObjInfo(all[i],Get_CFG,one.cfg);list.push_back(one);
+        }
+        return list;
+    };
+    const auto pairs=[&](const char* when) {
+        const auto list=standing();int bad=0;Matrix m;GetPosition(rig,m);
+        for(size_t i=0;i<list.size();++i) {
+            const float gap=vrv::buildsite::Gap(list[i].s,metres*vrv::buildsite::kSTEP,m.posit.x,m.posit.z);
+            VrvLog("TEST rigpack: %s: %s squares x %.0f..%.0f z %.0f..%.0f, rig %.1f m off",when,list[i].cfg,list[i].s.x0*metres,list[i].s.x1*metres,list[i].s.z0*metres,list[i].s.z1*metres,gap);
+            // A Kiln brings its own lung, a Forge likewise: that one stands on its squares.
+            for(size_t j=i+1;j<list.size();++j) if(vrv::buildsite::Overlap(list[i].s,list[j].s) && !strstr(list[i].cfg,"lung") && !strstr(list[j].cfg,"lung")) {++bad;VrvLog("TEST rigpack: OVERLAP %s and %s",list[i].cfg,list[j].cfg);}
+            if(gap<=0.0f) {++bad;VrvLog("TEST rigpack: OVERLAP rig inside %s",list[i].cfg);}
+        }
+        VrvLog("TEST rigpack: %s: %d buildings with squares, overlaps %d",when,static_cast<int>(list.size()),bad);
+    };
+    // What the engine keeps on the squares around: units and loose scrap must not be there,
+    // or a parked tank would turn a site down (VRV_RIG_SCRAP lays scrap and a tank ahead).
+    const auto kept=[&]() {
+        auto* image=vrv::rigbuild::Image();if(!image)return;
+        struct List {const unsigned char* const* begin;const unsigned char* const* end;};
+        const auto square=reinterpret_cast<const List* (__fastcall*)(int,int)>(image+0xe09d);
+        const Vector at=GetPosition(rig);const int step=vrv::buildsite::kSTEP,cx=static_cast<int>(std::floor(at.x/(metres*step))),cz=static_cast<int>(std::floor(at.z/(metres*step)));
+        for(int z=cz-1;z<=cz+3;++z) for(int x=cx-3;x<=cx+3;++x) {
+            const List* list=square(x*step,z*step);char names[200]="";
+            if(!vrv::messages::Readable(list,sizeof(List)) || list->begin==list->end) continue;
+            for(const auto* o=list->begin;o!=list->end && strlen(names)<130;++o) {
+                const unsigned char* cls=nullptr;char name[48]="?";
+                if(vrv::messages::Readable(o,4) && vrv::buildprogress::Read(*o,0x478,cls) && cls) {char n[48]{};if(vrv::buildprogress::Read(cls,0x28,n)){n[47]=0;strcpy_s(name,n);}}
+                strcat_s(names," ");strcat_s(names,name);
+            }
+            VrvLog("TEST rigpack: square (%.0f, %.0f) keeps%s",x*step*metres,z*step*metres,names);
+        }
+    };
+    // Every item the rig offers: where it would go now and what that would cover.
+    const auto sweep=[&]() {
+        vrv::drivable::Offer offers[vrv::drivable::kITEMS];vrv::drivable::Offers(rig,team,offers);const auto list=standing();
+        for(int i=0;i<vrv::drivable::kITEMS;++i) {
+            if(!offers[i].listed) continue;
+            Vector site,front;Squares s;float got[3]={0,0,0};int bad=0;
+            if(!vrv::drivable::FindSite(rig,offers[i].odf,site,front)) {VrvLog("TEST rigpack: sweep %s: no room",offers[i].odf);continue;}
+            const float ask[3]={site.x,site.y,site.z},facing[3]={front.x,0.0f,front.z};
+            const bool ok=vrv::rigbuild::Preview(static_cast<int>(rig),offers[i].odf,ask,facing,got,&s);
+            for(const auto& one:list) if(vrv::buildsite::Overlap(one.s,s)) ++bad;
+            VrvLog("TEST rigpack: sweep %s: preview %d at (%.0f, %.0f) squares x %.0f..%.0f z %.0f..%.0f, rig %.1f m off, overlaps %d",offers[i].odf,ok?1:0,got[0],got[2],
+                s.x0*metres,s.x1*metres,s.z0*metres,s.z1*metres,vrv::buildsite::Gap(s,metres*vrv::buildsite::kSTEP,GetPosition(rig).x,GetPosition(rig).z),bad);
+        }
+    };
+    // A refused order: what stands near.
+    const auto why=[&]() {
+        Matrix m;GetPosition(rig,m);VrvLog("TEST rigpack: no room: rig at (%.1f, %.1f) front (%.2f, %.2f)",m.posit.x,m.posit.z,m.front.x,m.front.z);
+        size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
+        if(n && GetAllGameObjectHandles(n,all.data())) for(size_t i=0;i<n;++i) if(all[i] && vrv::drivable::FlatDistance(all[i],rig)<100.0f) {
+            char cfg[64]="",cls[64]="";GetObjInfo(all[i],Get_CFG,cfg);GetObjInfo(all[i],Get_GOClass,cls);const Vector p=GetPosition(all[i]);
+            VrvLog("TEST rigpack: near %s %s at %.1f m (%.0f, %.0f) team %d craft %d building %d",cfg,cls,vrv::drivable::FlatDistance(all[i],rig),p.x,p.z,GetTeamNum(all[i]),
+                IsCraftButNotPerson(all[i])?1:0,IsBuilding(all[i])?1:0);
+        }
+    };
+    static int key=0;
+    if(!key) {char asked[16]="";size_t n=0;getenv_s(&n,asked,sizeof(asked),"VRV_RIG_ITEM");key=asked[0]?atoi(asked):1;if(key<1||key>vrv::drivable::kITEMS)key=1;}
     const bool down=IsDeployed(rig);
+    // T-1087, VRV_RIG_LIST=1: only the list on screen: what each slot is and which
+    // colours its row has (flags & 0xf: 0 usual, 4 disabled), pictures, done.
+    static int look=0;static char list[8]="?";
+    if(list[0]=='?') {size_t n=0;list[0]=0;getenv_s(&n,list,sizeof(list),"VRV_RIG_LIST");}
+    if(list[0]=='1') {
+        if(down && !look) look=at;
+        const auto signal=[](const char* name) {
+            char dir[260]="";size_t size=0;FILE* file=nullptr;
+            if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,name)==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        };
+        if(look && at==look+2*TPS) {
+            vrv::drivable::Offer offers[vrv::drivable::kITEMS];vrv::drivable::Offers(rig,team,offers);auto* image=vrv::rowstate::Image();
+            const auto state=[&](const char* row) {
+                char text[96]="";
+                for(const char* part:vrv::rowstate::Parts) {const auto* flags=image?vrv::rowstate::FlagsOf(image,row,part):nullptr;char one[16];sprintf_s(one," %d",flags?static_cast<int>(*flags&0xf):-1);strcat_s(text,one);}
+                VrvLog("TEST rigpack: list row %s colours%s",row,text);
+            };
+            for(int i=0;i<vrv::drivable::kITEMS;++i) {
+                char row[40];sprintf_s(row,"VrvRigBuild.Item%d",(i+1)%10);
+                VrvLog("TEST rigpack: list slot %d %s listed %d unlocked %d shown %d",i+1,offers[i].odf,offers[i].listed?1:0,offers[i].unlocked?1:0,IFace_IsActive(row)?1:0);state(row);
+            }
+            for(const char* row:{"VrvRigBuild.Repair","VrvRigBuild.Upgrade","VrvRigBuild.Demolish"}) state(row);
+            signal("\\shot.txt");
+        }
+        if((look && at==look+20*TPS) || at==60*TPS) {signal("\\done.txt");VrvLog("TEST rigpack: done");}
+        return;
+    }
     if(down && !ordered) {
         ordered=at;vrv::drivable::RigJob job;
-        const int r=static_cast<int>(vrv::drivable::Start(team,rig,1,Turn,TPS,&job));
-        VrvLog("TEST rigpack: t %.1f deployed; key 1 result %d %s paid %d %.1f s, scrap %d",(float)at/(float)TPS,r,job.odf,job.cost,job.seconds,GetScrap(team));
+        const int r=static_cast<int>(vrv::drivable::Start(team,rig,key,Turn,TPS,&job));
+        VrvLog("TEST rigpack: t %.1f deployed; key result %d %s paid %d %.1f s, scrap %d",(float)at/(float)TPS,r,job.odf,job.cost,job.seconds,GetScrap(team));
         const auto& ask=vrv::rigbuild::LastAttempt();
+        siteX=job.siteX;siteZ=job.siteZ;
         VrvLog("TEST rigpack: asked (%.2f, %.2f, %.2f) got (%.2f, %.2f, %.2f) class kept %d",ask.asked[0],ask.asked[1],ask.asked[2],ask.got[0],ask.got[1],ask.got[2],ask.kept);
-        if(r!=0) {
-            Vector site,front;const bool found=vrv::drivable::FindSite(rig,"ibpgen_vsr",site,front);Matrix m;GetPosition(rig,m);
-            VrvLog("TEST rigpack: site found %d; rig at (%.0f, %.0f) front (%.2f, %.2f)",found?1:0,m.posit.x,m.posit.z,m.front.x,m.front.z);
-            const float yaw=std::atan2(m.front.x,m.front.z);
-            for(float d:{24.0f,30.0f,36.0f,18.0f}) for(float b:{0.0f,-0.35f,0.35f,-0.7f,0.7f}) {
-                const float x=m.posit.x+std::sin(yaw+b)*d,z=m.posit.z+std::cos(yaw+b)*d;
-                VrvLog("TEST rigpack: site %.0f m %.2f rad delta %.2f",d,b,BuildingFootprintDelta(x,z,8.0f));
-            }
-            size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
-            if(n && GetAllGameObjectHandles(n,all.data())) for(size_t i=0;i<n;++i) if(all[i] && vrv::drivable::FlatDistance(all[i],rig)<55.0f) {
-                char cfg[64]="",cls[64]="";GetObjInfo(all[i],Get_CFG,cfg);GetObjInfo(all[i],Get_GOClass,cls);const Vector p=GetPosition(all[i]);
-                VrvLog("TEST rigpack: near %s %s at %.1f m (%.0f, %.0f) team %d craft %d",cfg,cls,vrv::drivable::FlatDistance(all[i],rig),p.x,p.z,GetTeamNum(all[i]),IsCraftButNotPerson(all[i])?1:0);
-            }
-        }
+        if(r!=0) why();
     }
     const bool folded=!down && !IsDeploying(rig) && !IsUnDeploying(rig);
-    if(ordered && at>ordered+TPS && folded && !packed) {packed=at;VrvLog("TEST rigpack: t %.1f packed up by itself",(float)at/(float)TPS);}
+    if(ordered && at>ordered+TPS && folded && !packed) {packed=at;VrvLog("TEST rigpack: t %.1f packed up by itself",(float)at/(float)TPS);pairs("first");kept();}
     if(packed && at==packed+4*TPS) {press(&SetControls,rig);VrvLog("TEST rigpack: t %.1f Deploy pressed again",(float)at/(float)TPS);}
     if(packed && down && !again) again=at;
-    if(again && at==again+3*TPS) {own=at;press(&SetControls,rig);VrvLog("TEST rigpack: t %.1f Deploy pressed to pack up",(float)at/(float)TPS);}
+    // A second building beside the first: another square, then it packs up again.
+    const auto order=[&](const char* what) {
+        vrv::drivable::RigJob job;const int r=static_cast<int>(vrv::drivable::Start(team,rig,key,Turn,TPS,&job));
+        VrvLog("TEST rigpack: t %.1f %s building result %d at (%.0f, %.0f), %.1f m from the first, paid %d, scrap %d",(float)at/(float)TPS,what,r,job.siteX,job.siteZ,
+            std::hypot(job.siteX-siteX,job.siteZ-siteZ),job.cost,GetScrap(team));
+        if(r!=0) why();
+    };
+    if(again && at==again+TPS) order("second");
+    if(again && at>again+2*TPS && folded && !packed2) {packed2=at;VrvLog("TEST rigpack: t %.1f packed up by itself after the second",(float)at/(float)TPS);pairs("second");sweep();}
+    if(packed2 && at==packed2+4*TPS) press(&SetControls,rig);
+    if(packed2 && down && !third) third=at;
+    // The third is dropped half built: the player packs up, the price comes back.
+    if(third && at==third+TPS) {before=GetScrap(team);order("third");}
+    if(third && at==third+3*TPS) {own=at;press(&SetControls,rig);VrvLog("TEST rigpack: t %.1f Deploy pressed while it builds, job %d",(float)at/(float)TPS,vrv::drivable::FindJob(rig)?1:0);}
+    if(own && folded && !over) VrvLog("TEST rigpack: t %.1f folded, job %d, scrap %d of %d",(float)at/(float)TPS,vrv::drivable::FindJob(rig)?1:0,GetScrap(team),before);
     if(own && folded && !over) over=at;
     if(at%(TPS/2>0?TPS/2:1)==0) {
         size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);int buildings=0;
@@ -4344,7 +4453,15 @@ static inline void VrvTestRigPack(int Turn,int TPS)
         VrvLog("TEST rigpack: t %.1f user %d state %s job %d buildings %d scrap %d",(float)at/(float)TPS,GetPlayerHandle(team)==rig?1:0,
             down?"deployed":IsDeploying(rig)?"deploying":IsUnDeploying(rig)?"undeploying":"folded",vrv::drivable::FindJob(rig)?1:0,buildings,GetScrap(team));
     }
-    if((over && at==over+4*TPS) || at==90*TPS) {
+    // A look at the buildings from 80 m behind them.
+    if(over && at==over+TPS) {
+        Matrix m;GetPosition(rig,m);m.posit.x-=m.front.x*80.0f;m.posit.z-=m.front.z*80.0f;m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+2.0f;SetPosition(rig,m);
+    }
+    if(over && at==over+3*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\shot.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    }
+    if((over && at==over+6*TPS) || at==90*TPS) {
         char dir[260]="";size_t size=0;FILE* file=nullptr;
         if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
         VrvLog("TEST rigpack: done");

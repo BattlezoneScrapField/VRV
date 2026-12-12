@@ -411,6 +411,7 @@ Constructors, APCs, bombers, Archers and service trucks take a pilot.
   rig moves away, undeploys or dies first. When the building stands, the rig
   packs up by itself and you drive on; after an upgrade or a demolition it stays
   deployed. **C** opens and closes the list while the rig drives (for **F**).
+  A row you cannot order now is grey, as in the command panel; its key tells why.
 - **Repair.** On an AI constructor, row **7 Repair**. In your own, **C** then
   **F**. The target is the damaged friendly building or gun tower you hold
   with **T**, else the one you look at, else the nearest one. It costs the share

@@ -27,8 +27,15 @@
 // Class scrap fields in ODF order: +0x660 scrapCost, +0x664 scrapValue,
 // +0x668 scrapReturn, +0x66c powerCost (SetBuildClass subtracts an upgrade
 // target's), +0x670 buildTime.
+// The squares a building takes (T-1086): the engine rounds the building's box to
+// whole 32 m squares (BuildSite.h). 0x13a3ff thiscall(rig, &x0, &z0, &x1, &z1),
+// ret 16, gives those of the rig's current class and matrix. Every square lists
+// the objects registered on it: 0xe09d fastcall(x, z) -> {begin, end}. The
+// commander's own placement (0x13920c -> 0x271ac0) is red over a square with
+// anything in its list; Taken asks the same.
 // Lockstep: call in world 0 only; the visual worlds take the rig's state on
 // their next catch-up.
+#include "BuildSite.h"
 #include "EngineBuildProgress.h"
 #include <cmath>
 #include <cstring>
@@ -62,6 +69,10 @@ inline constexpr Code Sites[] = {
     {0x13a984,{0x8b,0x45,0x0c,0x89,0xbb,0x34,0x09,0x00,0x00,0x85,0xc0,0x74,0x08,0x8b,0x80,0xe0,0x02,0x00,0x00,0xeb,0x02,0x33,0xc0,0x89,0x83,0x38,0x09,0x00,0x00},29},
     // ... and FinishBuild replaces the object it names
     {0x138868,{0x8b,0x8e,0x38,0x09,0x00,0x00,0xe8},7},
+    // the squares the rig's building takes, and the list of a square's objects
+    {0x13a3ff,{0x55,0x8b,0xec,0x83,0xe4,0xf0,0x83,0xec,0x58,0x8b,0x45,0x0c,0x56,0x89,0x44,0x24,0x18,0x8b,0x45,0x10,0x57,0x8b,0xf9,0x89,0x44,0x24,0x18,0x8b,0x45,0x14,0x8b,0x4d},32},
+    {0xe09d,{0x8d,0x82,0x00,0xf8,0xff,0xff,0xc1,0xf8,0x04,0x0f,0xb6,0xd0,0xa1},13},
+    {0x271ade,{0xe8,0xba,0xc5,0xd9,0xff,0x8b,0x08,0x3b,0x48,0x04,0x75,0x66},12},
     // the AI's demolish task (0xb6e91): refund class+0x664, time class+0x670
     {0xb6fe6,{0x8b,0x81,0x64,0x06,0x00,0x00,0x89,0x86,0x84,0x01,0x00,0x00,0x8b,0x81,0x70,0x06,0x00,0x00},18},
 };
@@ -164,10 +175,48 @@ inline constexpr float kSNAP_RANGE = 24.0f;
 struct Attempt { float asked[3]; float got[3]; int kept; };
 inline Attempt& LastAttempt() { static Attempt last{};return last; }
 
+using buildsite::Squares;
+
+// The squares of the building the rig has its matrix set for.
+inline bool SquaresOf(unsigned char* image,unsigned char* rig,Squares& out) {
+    const unsigned char* cls=nullptr;const void* box=nullptr;
+    if(!image || !rig || !buildprogress::Read(rig,0x934,cls) || !cls || !buildprogress::Read(cls,0x19c,box) || !box) return false;
+    using Fill=void (__thiscall*)(void*,int*,int*,int*,int*);
+    Squares s;
+    reinterpret_cast<Fill>(image+0x13a3ff)(rig,&s.x0,&s.z0,&s.x1,&s.z1);
+    if(!buildsite::Valid(s)) return false;
+    out=s;
+    return true;
+}
+// Those of the building another constructor puts up now, a commander's too. World 0.
+inline bool UnderWay(int handle,Squares& out) {
+    auto* image=Image();
+    return SquaresOf(image,Rig(image,handle),out);
+}
+// Anything the engine has registered on one of the squares. World 0.
+inline bool Taken(const Squares& s) {
+    auto* image=Image();
+    if(!image || !buildsite::Valid(s)) return false;
+    struct List { const void* begin;const void* end; };
+    using Square=const List* (__fastcall*)(int,int);
+    for(int z=s.z0;z<s.z1;z+=buildsite::kSTEP)
+        for(int x=s.x0;x<s.x1;x+=buildsite::kSTEP) {
+            const auto* list=reinterpret_cast<Square>(image+0xe09d)(x,z);
+            if(messages::Readable(list,sizeof(List)) && list->begin!=list->end) return true;
+        }
+    return false;
+}
+// Metres along a square: the engine keeps its inverse.
+inline float SquareSize() {
+    auto* image=Image();float inverse=0.0f;
+    return image && buildprogress::Read(image,0x51ace4,inverse) && inverse>0.001f && inverse<1.0f ? 1.0f/inverse : 32.0f;
+}
+
 // Where the engine would put the rig's item odf asked for at site, facing
 // front: SetBuildMatrix without SetBuildClass (no price, no effect), then
-// cleared. False: not the engine's rig, the rig builds, or no such item. World 0.
-inline bool Preview(int handle,const char* odf,const float (&site)[3],const float (&front)[3],float (&placed)[3]) {
+// cleared. squares gets what it takes there. False: not the engine's rig, the
+// rig builds, or no such item. World 0.
+inline bool Preview(int handle,const char* odf,const float (&site)[3],const float (&front)[3],float (&placed)[3],Squares* squares=nullptr) {
     auto* image=Image();auto* rig=Rig(image,handle);
     const unsigned char* pending=nullptr;
     if(!rig || !buildprogress::Read(rig,0x934,pending) || pending) return false;
@@ -183,9 +232,10 @@ inline bool Preview(int handle,const char* odf,const float (&site)[3],const floa
     const bool ok=buildprogress::Read(rig,0x934,set) && set==cls && buildprogress::Read(rig,0x990,at) &&
         std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]) &&
         std::hypot(at[0]-site[0],at[2]-site[2])<=kSNAP_RANGE;
+    const bool sized=!squares || (ok && SquaresOf(image,rig,*squares));
     reinterpret_cast<Call>(image+0x13a9b9)(rig);   // nothing paid: only forgets the class
-    if(ok) for(int i=0;i<3;++i) placed[i]=at[i];
-    return ok;
+    if(ok && sized) for(int i=0;i<3;++i) placed[i]=at[i];
+    return ok && sized;
 }
 
 // The engine's own build of the rig's item odf at site, facing front. Pays the

@@ -28,6 +28,7 @@
 #include "ConstructorScout.h"
 #include "EngineBuildProgress.h"
 #include "EngineBuildProgressUi.h"
+#include "EngineRowState.h"
 #include "CommandMarker.h"
 #include "EngineOrderStream.h"
 #include "RecyclerDeploy.h"
@@ -5342,7 +5343,7 @@ void UnitOrders::ApplyRigBuild(int Team, Handle Rig, int Item, int TPS)
 	case NO_ITEM: sprintf_s(text, "This constructor has nothing on key %d.", Item % 10); break;
 	case LOCKED: sprintf_s(text, "%s is not available yet.", name); break;
 	case NO_SCRAP: sprintf_s(text, "Not enough scrap: %s costs %d.", name, known ? offers[Item - 1].cost : 0); break;
-	case NO_ROOM: strcpy_s(text, "No room to build here: find flat, clear ground."); break;
+	case NO_ROOM: sprintf_s(text, "No room ahead for %s: drive on to flat, empty ground.", name); break;
 	case BUSY: strcpy_s(text, "The constructor is already building."); break;
 	case FULL: strcpy_s(text, "Too many buildings under construction."); break;
 	case REFUSED: sprintf_s(text, "%s cannot be built now: power, prerequisites or scrap.", name); break;
@@ -5841,7 +5842,7 @@ void UnitOrders::UpdateRigMenu(int TPS)
 	Offer offers[kITEMS];
 	Offers(me, team, offers);
 	char text[96];
-	sprintf_s(text, "Constructor: build  (scrap %d)", GetScrap(team));
+	sprintf_s(text, "Constructor (scrap %d)", GetScrap(team));
 	IFace_SetString("vrv.rigbuild.title", text);
 	const float progress = Progress(me, m_TurnCounter);
 	const float mending = RepairProgress(me);
@@ -5865,9 +5866,10 @@ void UnitOrders::UpdateRigMenu(int TPS)
 		DrivableName(job ? job->target : 0, name, sizeof(name));
 		sprintf_s(text, "Repairing %s  %d%%", name, static_cast<int>(mending * 100.0f));
 	}
-	else strcpy_s(text, standing ? "Pick 1-0; F repairs; Deploy drives" : "Deploy to build; F repairs; C closes");
+	else strcpy_s(text, standing ? "Pick 1-0; Deploy drives" : "Deploy to build; C closes");
 	IFace_SetString("vrv.rigbuild.status", text);
-	// The F row names what F would repair now and its price.
+	// A row that cannot be ordered now is grey, as in the command panel; its key
+	// says why. F names what it would repair now and its price.
 	{
 		const Handle aim = PickRepairTarget(team, me);
 		char name[64], line[96] = "", price[16] = "";
@@ -5879,29 +5881,29 @@ void UnitOrders::UpdateRigMenu(int TPS)
 			DrivableName(aim, name, sizeof(name));
 			sprintf_s(line, "Repair %s %d%%", name, most > 0 ? static_cast<int>(100 - (100LL * missing) / most) : 0);
 			sprintf_s(price, "%d", cost);
-			if(FlatDistance(me, aim) > kREPAIR_REACH) strcat_s(line, " (too far)");
 		}
-		else strcpy_s(line, "Repair: target a damaged building");
+		else strcpy_s(line, "Repair: no target");
 		IFace_SetString("vrv.rigbuild.repair", line);
 		IFace_SetString("vrv.rigbuild.repaircost", price);
+		vrv::rowstate::Set("VrvRigBuild.Repair", aim && FlatDistance(me, aim) <= kREPAIR_REACH);
 	}
 	// The Z row names what Z would upgrade and the price; the X row what X
 	// would demolish and the scrap it gives back.
 	{
 		const Handle aim = PickUpgradeTarget(team, me);
-		char name[64], up[48] = "", upName[48] = "", line[128] = "", price[16] = "";
+		char up[48] = "", upName[48] = "", line[128] = "", price[16] = "";
 		int cost = 0;
-		if(aim && UpgradeOf(aim, up, &cost))
+		const bool upgrades = aim && UpgradeOf(aim, up, &cost);
+		if(upgrades)
 		{
-			DrivableName(aim, name, sizeof(name));
 			UnitName(up, upName, sizeof(upName));
-			sprintf_s(line, "Upgrade %s to %s", name, upName);
+			sprintf_s(line, "Upgrade to %s", upName);
 			sprintf_s(price, "%d", cost);
-			if(FlatDistance(me, aim) > kREPAIR_REACH) strcat_s(line, " (too far)");
 		}
-		else strcpy_s(line, "Upgrade: target a building that upgrades");
+		else strcpy_s(line, "Upgrade: no target");
 		IFace_SetString("vrv.rigbuild.upgrade", line);
 		IFace_SetString("vrv.rigbuild.upgradecost", price);
+		vrv::rowstate::Set("VrvRigBuild.Upgrade", upgrades && standing && FlatDistance(me, aim) <= kREPAIR_REACH);
 	}
 	{
 		const Handle aim = PickDemolishTarget(team, me);
@@ -5914,23 +5916,26 @@ void UnitOrders::UpdateRigMenu(int TPS)
 			DrivableName(aim, name, sizeof(name));
 			sprintf_s(line, "Demolish %s", name);
 			sprintf_s(value, "+%d", back);
-			if(!CanDemolish(aim)) strcat_s(line, " (locked)");
-			else if(FlatDistance(me, aim) > kREPAIR_REACH) strcat_s(line, " (too far)");
 		}
-		else strcpy_s(line, "Demolish: target your building");
+		else strcpy_s(line, "Demolish: no target");
 		IFace_SetString("vrv.rigbuild.demolish", line);
 		IFace_SetString("vrv.rigbuild.demolishvalue", value);
+		vrv::rowstate::Set("VrvRigBuild.Demolish", aim && standing && CanDemolish(aim) && FlatDistance(me, aim) <= kREPAIR_REACH);
 	}
 	for(int slot = 1; slot <= kITEMS; ++slot)
 	{
 		const Offer &o = offers[slot - 1];
-		char item[40], cost[40], name[64] = "";
+		char item[40], cost[40], row[40];
 		sprintf_s(item, "vrv.rigbuild.item%d", slot % 10);
 		sprintf_s(cost, "vrv.rigbuild.cost%d", slot % 10);
-		if(o.listed) sprintf_s(name, o.unlocked ? "%s" : "%s (locked)", o.name);
-		IFace_SetString(item, name);
+		sprintf_s(row, "VrvRigBuild.Item%d", slot % 10);
+		IFace_SetString(item, o.name);
 		if(o.listed) { char value[16]; sprintf_s(value, "%d", o.cost); IFace_SetString(cost, value); }
 		else IFace_SetString(cost, "");
+		// As in the command panel: what the team cannot build yet is grey and a
+		// slot without an item has no row (T-1087).
+		vrv::rowstate::Set(row, !o.listed || o.unlocked);
+		if(IFace_IsActive(row) != o.listed) { if(o.listed) IFace_Activate(row); else IFace_Deactivate(row); }
 	}
 }
 

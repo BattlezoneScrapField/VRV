@@ -385,71 +385,86 @@ inline int Offers(Handle rig, int team, Offer (&out)[kITEMS])
 	return listed;
 }
 
-// A building lands on the engine's 32 m grid, up to 22.6 m from the asked
-// place. What counts is where it lands: off the rig, ahead of it, in reach, on
-// flat ground, a grid step from other buildings (they take whole squares).
-inline constexpr float kSITE_NEAR = 20.0f, kSITE_FAR = 48.0f, kSITE_AHEAD = 0.3f;
-inline constexpr float kBUILDING_CLEAR = 24.0f, kOBJECT_CLEAR = 14.0f;
+// A building takes whole 32 m squares, a Kiln four of them (T-1086; 24 m between
+// the middles of two let them grow into each other). A site is free when the
+// engine has nothing registered on its squares, no constructor builds on them
+// and the rig stands outside them.
+inline constexpr float kPLAIN_HALF = 24.0f; // half a building the engine gives no squares for
+
+inline bool Solid(Handle h)
+{
+	char cls[64] = "";
+	GetObjInfo(h, Get_GOClass, cls);
+	// Loose scrap, powerups, ordnance and beacons never block a site.
+	return _stricmp(cls, "CLASS_SCRAP") && _strnicmp(cls, "CLASS_POWERUP", 13) && _stricmp(cls, "CLASS_ORDNANCE") &&
+		_stricmp(cls, "CLASS_NAVBEACON");
+}
 
 // A flat, clear building site for odf ahead of the rig, the rig's facing
 // snapped to a quarter turn the way the engine places buildings. site is what to
-// ask the engine for; it puts the building where Preview said. Deterministic:
+// ask the engine for, the very middle of the squares it gives. Deterministic:
 // the same fixed candidate order on every machine. World 0.
 inline bool FindSite(Handle rig, const char *odf, Vector &site, Vector &front)
 {
+	using buildsite::Squares;
 	Matrix pose;
 	GetPosition(rig, pose);
 	float fx = pose.front.x, fz = pose.front.z;
-	if(!std::isfinite(fx) || !std::isfinite(fz)) return false;
+	const float level = std::sqrt(fx * fx + fz * fz);
+	if(!std::isfinite(level) || level < 0.01f) return false;
+	const float aheadX = fx / level, aheadZ = fz / level;
 	if(std::fabs(fx) >= std::fabs(fz)) { fx = fx >= 0.0f ? 1.0f : -1.0f; fz = 0.0f; }
 	else { fz = fz >= 0.0f ? 1.0f : -1.0f; fx = 0.0f; }
 	front = Vector(fx, 0.0f, fz);
+	const float facing[3] = { fx, 0.0f, fz }, square = rigbuild::SquareSize();
+	const auto preview = [&](float x, float z, float (&placed)[3], Squares &squares) {
+		const float ask[3] = { x, TerrainFindFloor(x, z), z };
+		return std::isfinite(ask[1]) && rigbuild::Preview(static_cast<int>(rig), odf, ask, facing, placed, &squares);
+	};
+	// Where the engine puts it; a rig the engine does not build for (a tracked
+	// one) takes the asked place.
+	const float askX = pose.posit.x + aheadX * 40.0f, askZ = pose.posit.z + aheadZ * 40.0f;
+	float first[3] = { askX, 0.0f, askZ };
+	Squares at;
+	const bool native = preview(askX, askZ, first, at);
+	if(!native) at = buildsite::Around(askX, askZ, kPLAIN_HALF, square);
+
 	static std::vector<Handle> handles;
 	size_t count = 0;
 	GetAllGameObjectHandles(count, nullptr);
 	handles.resize(count ? count : 1);
 	if(count && !GetAllGameObjectHandles(count, handles.data())) count = 0;
-	const float yaw = std::atan2(pose.front.x, pose.front.z);
-	const float facing[3] = { fx, 0.0f, fz };
-	for(float distance : { 24.0f, 30.0f, 36.0f, 18.0f, 42.0f })
-		for(float bearing : { 0.0f, -0.35f, 0.35f, -0.7f, 0.7f, -1.05f, 1.05f })
+	std::vector<Squares> held;   // under construction, not registered yet
+	for(size_t i = 0; i < count; ++i)
+	{
+		Squares s;
+		if(handles[i] && handles[i] != rig && IsAround(handles[i]) && rigbuild::UnderWay(static_cast<int>(handles[i]), s)) held.push_back(s);
+	}
+	for(const auto &job : Jobs())
+		if(!job.native) held.push_back(buildsite::Around(job.siteX, job.siteZ, kPLAIN_HALF, square));
+
+	const auto open = [&](const Squares &s, float x, float z) {
+		if(BuildingFootprintDelta(x, z, 8.0f) > 1.25f || rigbuild::Taken(s)) return false;
+		for(const Squares &other : held) if(buildsite::Overlap(s, other)) return false;
+		for(size_t i = 0; i < count; ++i)
 		{
-			const float askX = pose.posit.x + std::sin(yaw + bearing) * distance;
-			const float askZ = pose.posit.z + std::cos(yaw + bearing) * distance;
-			const float y = TerrainFindFloor(askX, askZ);
-			if(!std::isfinite(y)) continue;
-			// A rig the engine does not build for (a tracked one) takes the asked place.
-			const float ask[3] = { askX, y, askZ };
-			float placed[3] = { askX, y, askZ };
-			rigbuild::Preview(static_cast<int>(rig), odf, ask, facing, placed);
-			const float x = placed[0], z = placed[2];
-			const float dx = x - pose.posit.x, dz = z - pose.posit.z, away = std::hypot(dx, dz);
-			if(away < kSITE_NEAR || away > kSITE_FAR ||
-				dx * std::sin(yaw) + dz * std::cos(yaw) < away * kSITE_AHEAD) continue;
-			if(BuildingFootprintDelta(x, z, 8.0f) > 1.25f) continue;
-			bool blocked = false;
-			for(size_t i = 0; i < count && !blocked; ++i)
-			{
-				const Handle h = handles[i];
-				if(!h || h == rig || !IsAround(h) || IsPerson(h) || IsCraftButNotPerson(h)) continue;
-				const Vector at = GetPosition(h);
-				if(std::hypot(at.x - x, at.z - z) < (IsBuilding(h) ? kBUILDING_CLEAR : kOBJECT_CLEAR))
-				{
-					char cls[64] = "";
-					GetObjInfo(h, Get_GOClass, cls);
-					// Loose scrap, powerups and ordnance never block a site.
-					if(!_stricmp(cls, "CLASS_SCRAP") || !_stricmp(cls, "CLASS_POWERUP_SERVICE") ||
-						!_strnicmp(cls, "CLASS_POWERUP", 13) || !_stricmp(cls, "CLASS_ORDNANCE")) continue;
-					blocked = true;
-				}
-			}
-			for(const auto &job : Jobs())
-				if(std::hypot(job.siteX - x, job.siteZ - z) < kBUILDING_CLEAR) blocked = true;
-			if(blocked) continue;
-			site = Vector(askX, y, askZ);
-			return true;
+			const Handle h = handles[i];
+			if(!h || h == rig || !IsAround(h) || IsPerson(h) || IsCraftButNotPerson(h)) continue;
+			const Vector p = GetPosition(h);
+			if(buildsite::Gap(s, square, p.x, p.z) <= 0.0f && Solid(h)) return false;
 		}
-	return false;
+		if(!native) return true;
+		// The engine has the last word on where it stands and what it takes.
+		float placed[3];
+		Squares there;
+		return preview(x, z, placed, there) && std::fabs(placed[0] - x) < 0.5f && std::fabs(placed[2] - z) < 0.5f &&
+			there.x0 == s.x0 && there.z0 == s.z0 && there.x1 == s.x1 && there.z1 == s.z1;
+	};
+	Squares taken;
+	float x = 0.0f, z = 0.0f;
+	if(!buildsite::Pick(at, first[0], first[2], square, pose.posit.x, pose.posit.z, aheadX, aheadZ, open, taken, x, z)) return false;
+	site = Vector(x, TerrainFindFloor(x, z), z);
+	return true;
 }
 
 // REFUSED: the engine turned the build down (power, prerequisites, a unique

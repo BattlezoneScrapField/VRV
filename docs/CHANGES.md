@@ -28,8 +28,20 @@
     axis, 22.6 m in all; `kSNAP_RANGE` is 24 m (16 m turned down about one
     order in five as `NO_ROOM`). `rigbuild::Preview` asks for the snapped
     place unpaid (`SetBuildMatrix` without `SetBuildClass`, read +0x990,
-    `CancelBuild`), and `FindSite` checks that place: 20-48 m from the rig,
-    ahead of it, flat, 24 m from buildings and jobs, 14 m from other objects.
+    `CancelBuild`) and for the squares the building takes (0x13a3ff, 16 engine
+    units a 32 m square). `FindSite` tries the places whole squares around it
+    (`BuildSite.h` `Pick`, no trigonometry, the same order on every machine):
+    9-64 m from the rig to the squares' edge, ahead of it, nearest first, flat,
+    no square with anything registered on it (0xe09d, what the commander's red
+    outline 0x13920c -> 0x271ac0 asks), none under another constructor's build
+    (T-1086; 24 m between middles let two 64 m Kilns overlap by half).
+    `tools/Test-BuildSite.ps1` runs the pick.
+    A row of the list that cannot be ordered is grey like the command panel's
+    (T-1087): `EngineRowState.h` sets the disabled bit 4 in the flags (+0x118)
+    of its key, item, backgrounds, text and cost, what the engine's 0x19f99c
+    does, so the colours are state 4 of the player's own COMMANDTEXT group. The
+    "(locked)" and "(too far)" texts are gone, a slot without an item has no
+    row (`tools/Test-RigPanel.ps1`).
     The engine's posit stays the job site. Leaving the site or undeploying
     calls `CancelBuild`
     0x13a9b9, which refunds only `class+0x668` (ODF scrapReturn, without the key
