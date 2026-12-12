@@ -19,7 +19,14 @@
 #include <vector>
 using namespace vrv::runtime;
 static int checks=0;
-static void CheckAt(bool ok,int line) { ++checks; if(!ok) throw std::runtime_error("check "+std::to_string(checks)+" at line "+std::to_string(line)); }
+// Printed at once: the checks before main's try would end the run without a word.
+static void CheckAt(bool ok,int line) {
+    ++checks;
+    if(ok) return;
+    const std::string what="check "+std::to_string(checks)+" at line "+std::to_string(line);
+    std::cerr<<"FAIL: "<<what<<std::endl;
+    throw std::runtime_error(what);
+}
 #define Check(ok) CheckAt((ok),__LINE__)
 template<class F> void Reject(F action) { bool rejected=false; try { action(); } catch(const std::exception&) { rejected=true; } Check(rejected); }
 // Run this same oracle against the exact old three-argument implementation.
@@ -166,6 +173,41 @@ int main(int argc,char** argv) {
         const auto saved=ProjectSceneSaveAssets(constructors,"",[](const std::string&){return std::string();},
             [](const std::string&){return false;});
         Check(saved.at("ivrvscoutv.odf")==menu.at("ivrvscoutv.odf") && !saved.count("ivcons_vsr.odf"));
+    }
+    {
+        // T-1081/T-1082: every support craft offers Pick Me Up and lets a player
+        // in; constructors and service trucks carry a pilot, whatever their own
+        // files say. Computer variants and other classes stay as they are.
+        const std::map<std::string,std::string> craft = {
+            {"ivcons.odf","[GameObjectClass]\nclassLabel=constructionrig\nneedPilot=false\n[CraftClass]\ncanRescue=false\n"},
+            {"ivcons_vsr.odf","[GameObjectClass]\nclassLabel=ivcons\n[CraftClass]\nAIOnly=true\n"},
+            {"cvcons.odf","[GameObjectClass]\nclassLabel=constructionrigt\n"},
+            {"ivserv.odf","[GameObjectClass]\nclassLabel=serviceh\n"},
+            {"fvserv.odf","[GameObjectClass]\nclassLabel=service\n"},
+            {"ivapc.odf","[GameObjectClass]\nclassLabel=apc\n"},
+            {"ivbomb.odf","[GameObjectClass]\nclassLabel=bomber\n"},
+            {"fvartl_vsr.odf","[GameObjectClass]\nclassLabel=artillery\n[CraftClass]\ncanRescue=false\n"},
+            {"ivconscpu.odf","[GameObjectClass]\nclassLabel=ivcons\n"},
+            {"ivtank.odf","[GameObjectClass]\nclassLabel=wingman\n"},
+            {"ivrecy.odf","[GameObjectClass]\nclassLabel=recyclervehicle\n"}
+        };
+        std::map<std::string,std::string> drivable;
+        Check(ProjectDrivable(craft,drivable)==8 && drivable.size()==8);
+        Check(!drivable.count("ivconscpu.odf") && !drivable.count("ivtank.odf") && !drivable.count("ivrecy.odf"));
+        for(const auto& file:drivable) {
+            const auto ini=ParseIni(file.second);
+            Check(IniValue(ini,"craftclass","canrescue")=="true" && IniValue(ini,"craftclass","aionly")=="false");
+            const bool crewed=file.first.find("cons")!=std::string::npos || file.first.find("serv")!=std::string::npos;
+            Check(IniValue(ini,"gameobjectclass","needpilot")==(crewed?"true":""));
+        }
+        // The file's own line is replaced, never left beside the new one.
+        Check(drivable.at("ivcons.odf").find("needPilot=false")==std::string::npos &&
+            drivable.at("fvartl_vsr.odf").find("canRescue=false")==std::string::npos &&
+            drivable.at("ivcons_vsr.odf").find("AIOnly=true")==std::string::npos);
+        // What an earlier projection changed is kept.
+        std::map<std::string,std::string> layered={{"ivapc.odf","[GameObjectClass]\nclassLabel=apc\nunitName=\"Kept\"\n"}};
+        Check(ProjectDrivable(craft,layered)==8 && layered.at("ivapc.odf").find("\"Kept\"")!=std::string::npos &&
+            IniValue(ParseIni(layered.at("ivapc.odf")),"craftclass","canrescue")=="true");
     }
     {
         std::map<std::string,std::string> cameras,output;
