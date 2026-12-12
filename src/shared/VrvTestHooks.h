@@ -4287,7 +4287,8 @@ static inline void VrvTestRigStructure(int Turn,int TPS)
 // a second: the deploy state, the job, the number of buildings. The list's own
 // lines ("Rig build: list shown/hidden") come from UnitOrders. VRV_RIG: another
 // constructor, VRV_RIG_ITEM: another key than 1,
-// VRV_RIG_SCRAP=1: loose scrap and a tank ahead. done.txt 6 s after the last packing up, or at 90 s.
+// VRV_RIG_SCRAP=1: loose scrap and a tank ahead, VRV_RIG_LOOK=1: pictures while
+// the first one goes up, then done. done.txt 6 s after the last packing up, or at 90 s.
 static inline void VrvTestRigPack(int Turn,int TPS)
 {
     static int first=-1,ordered=0,packed=0,again=0,packed2=0,third=0,own=0,over=0,before=0;static Handle rig=0;static float siteX=0,siteZ=0;
@@ -4426,6 +4427,14 @@ static inline void VrvTestRigPack(int Turn,int TPS)
         siteX=job.siteX;siteZ=job.siteZ;
         VrvLog("TEST rigpack: asked (%.2f, %.2f, %.2f) got (%.2f, %.2f, %.2f) class kept %d",ask.asked[0],ask.asked[1],ask.asked[2],ask.got[0],ask.got[1],ask.got[2],ask.kept);
         if(r!=0) why();
+    }
+    // T-1082, VRV_RIG_LOOK=1: pictures of the building while it goes up (the beam, the rising frame), then done.
+    static char during[8]="?";
+    if(during[0]=='?') {size_t n=0;during[0]=0;getenv_s(&n,during,sizeof(during),"VRV_RIG_LOOK");}
+    if(during[0]=='1' && ordered && (at==ordered+TPS || at==ordered+9*TPS)) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;const bool start=at==ordered+TPS;
+        VrvLog("TEST rigpack: t %.1f look %s, job %d",(float)at/(float)TPS,start?"starts":"ends",vrv::drivable::FindJob(rig)?1:0);
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,start?"\\shot.txt":"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
     }
     const bool folded=!down && !IsDeploying(rig) && !IsUnDeploying(rig);
     if(ordered && at>ordered+TPS && folded && !packed) {packed=at;VrvLog("TEST rigpack: t %.1f packed up by itself",(float)at/(float)TPS);pairs("first");kept();}
