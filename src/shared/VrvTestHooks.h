@@ -4298,8 +4298,9 @@ static inline void VrvTestRigPack(int Turn,int TPS)
         Matrix pose;GetPosition(me,pose);
         const float x=pose.posit.x+pose.front.x*12.0f,z=pose.posit.z+pose.front.z*12.0f;
         SetMaxScrap(team,1000);SetScrap(team,600);
-        for(const char* name:{"ivcons_vsr","ivcons"}) if(!rig && DoesODFExist(name)) rig=BuildObject(name,team,Vector(x,TerrainFindFloor(x,z)+1.0f,z));
-        VrvLog("TEST rigpack: rig %d",rig);
+        char asked[64]="";size_t askedSize=0;getenv_s(&askedSize,asked,sizeof(asked),"VRV_RIG"); // another race's rig
+        for(const char* name:{static_cast<const char*>(asked),"ivcons_vsr","ivcons"}) if(!rig && name[0] && DoesODFExist(name)) rig=BuildObject(name,team,Vector(x,TerrainFindFloor(x,z)+1.0f,z));
+        char cfg[64]="";if(rig) GetObjInfo(rig,Get_CFG,cfg);VrvLog("TEST rigpack: rig %d %s native %d",rig,cfg,vrv::rigbuild::Available(static_cast<int>(rig))?1:0);
     }
     if(!rig) return;
     if(at==7*TPS) HopOut(rig);
