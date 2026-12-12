@@ -37,6 +37,11 @@ struct CockpitFollow {
 #endif
 };
 inline CockpitFollow cockpit[3];
+// The Archer this machine's player drives, 0 in any other seat: its eye hangs
+// on a gun that folds. Set by UnitOrders::UpdateSeatFire, read per frame.
+inline int foldingEyeCraft=0;
+inline EyeFold eyeFold;
+inline unsigned long long eyeFoldFrame=0;
 
 inline float FrameSeconds(unsigned long long& lastFrame) {
     LARGE_INTEGER now{},rate{};QueryPerformanceCounter(&now);QueryPerformanceFrequency(&rate);
@@ -135,10 +140,16 @@ inline bool UprightEye(void* camera,const float* pose,float* out) {
     if(!FinitePose(body))return false;
     const marker::Point up{pose[4],pose[5],pose[6]},front{pose[8],pose[9],pose[10]};
     const marker::Point hullUp{body[4],body[5],body[6]},hullFront{body[8],body[9],body[10]};
-    if(!(Dot(up,hullUp)< -.1f) || !(Dot(front,hullFront)< -.1f))return false;
-    memcpy(out,pose,64);
-    for(int i=4;i<11;++i)if(i!=7)out[i]=-pose[i];
-    return true;
+    const bool turned=Dot(up,hullUp)< -.1f && Dot(front,hullFront)< -.1f;
+    if(turned) {
+        memcpy(out,pose,64);
+        for(int i=4;i<11;++i)if(i!=7)out[i]=-pose[i];
+    }
+    // T-1084: level while that gun folds. +0x2e0 the handle, +0x590 the deploy state.
+    if(!foldingEyeCraft || (!liveExe && !messages::Readable(player,0x594)) ||
+       *reinterpret_cast<const int*>(player+0x2e0)!=foldingEyeCraft){eyeFold={};return turned;}
+    float upright[16];memcpy(upright,turned?out:pose,64);
+    return LevelEye(eyeFold,player,*reinterpret_cast<const int*>(player+0x590),FrameSeconds(eyeFoldFrame),body,upright,out) || turned;
 }
 
 // Both cockpit calls are thiscall(camera, pose). Use a local copy because the

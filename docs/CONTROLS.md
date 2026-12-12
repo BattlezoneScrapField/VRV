@@ -404,10 +404,13 @@ Constructors, APCs, bombers, Archers and service trucks take a pilot.
   and service trucks get it on VRV row **8** (on a constructor, only on the root
   page, not inside Build). The craft drives to your pilot; within 14 m you take
   the seat. It gives up after 150 s.
-- **Building from a constructor you drive.** Press **Deploy** (or **C**) to open
-  its build list. When the rig stands deployed, **1**-**0** build the item in
-  front of it. The scrap is paid at the start and refunded if the rig moves
-  away, undeploys or dies first. Deploy again to drive on; **C** closes the list.
+- **Building from a constructor you drive.** Press **Deploy**: the build list opens
+  with it and closes when the rig packs up. When the rig stands deployed,
+  **1**-**0** build the item in front of it, on the nearest free square of the
+  game's 32 m building grid. The scrap is paid at the start and refunded if the
+  rig moves away, undeploys or dies first. When the building stands, the rig
+  packs up by itself and you drive on; after an upgrade or a demolition it stays
+  deployed. **C** opens and closes the list while the rig drives (for **F**).
 - **Repair.** On an AI constructor, row **7 Repair**. In your own, **C** then
   **F**. The target is the damaged friendly building or gun tower you hold
   with **T**, else the one you look at, else the nearest one. It costs the share
@@ -421,6 +424,8 @@ Constructors, APCs, bombers, Archers and service trucks take a pilot.
   the new class's price; **X** demolishes the building or gun tower you hold or
   look at, if its ODF allows it, and returns its scrap value. Undeploying or
   driving off stops both; an unfinished upgrade refunds its price.
+- **Archer you drive.** **Deploy** sets it down and unfolds the gun; fire once
+  it stands. Deploy again lifts it off. The cockpit view stays level meanwhile.
 - **Service truck you drive.** It services as its AI would, free: the friendly
   craft or building within its supply range (about 20 m, buildings a little
   further) that lacks the most hull (ammunition counts half), until it is full

@@ -12,7 +12,7 @@
 //  - A native Pick Me Up that arrives without the engine boarding the pilot
 //    (a craft without a crew) ends the same way.
 //  - A constructor driven by the player builds: Deploy opens its build list
-//    (keys 1..0). The engine itself builds (EngineRigBuild.h, T-1082): it
+//    (keys 1..0), a finished building packs the rig up (T-1085). The engine itself builds (EngineRigBuild.h, T-1082): it
 //    pays, draws its own beams, extrude lines and Scion chrome, plays the
 //    rig's sounds and places the building after its buildTime; undeploying or
 //    leaving the site cancels and the engine refunds. A rig the engine cannot
@@ -29,7 +29,7 @@
 //  - The service truck a player drives services as its AI would (T-1083).
 // Lockstep: every change of game state runs in world 0 from synchronized
 // input (the craft's native controls and deploy state, the VRV order stream),
-// in the same order on every machine; UnitOrders saves the jobs (HNU4 tail).
+// in the same order on every machine; UnitOrders saves the jobs (HNU4..HNU7).
 #include <ScriptUtils.h>
 #include <AiCmds.h>
 #include <algorithm>
@@ -385,10 +385,17 @@ inline int Offers(Handle rig, int team, Offer (&out)[kITEMS])
 	return listed;
 }
 
-// A flat, clear building site ahead of the rig, the rig's facing snapped to a
-// quarter turn the way the engine places buildings. Deterministic: the same
-// fixed candidate order on every machine.
-inline bool FindSite(Handle rig, Vector &site, Vector &front)
+// A building lands on the engine's 32 m grid, up to 22.6 m from the asked
+// place. What counts is where it lands: off the rig, ahead of it, in reach, on
+// flat ground, a grid step from other buildings (they take whole squares).
+inline constexpr float kSITE_NEAR = 20.0f, kSITE_FAR = 48.0f, kSITE_AHEAD = 0.3f;
+inline constexpr float kBUILDING_CLEAR = 24.0f, kOBJECT_CLEAR = 14.0f;
+
+// A flat, clear building site for odf ahead of the rig, the rig's facing
+// snapped to a quarter turn the way the engine places buildings. site is what to
+// ask the engine for; it puts the building where Preview said. Deterministic:
+// the same fixed candidate order on every machine. World 0.
+inline bool FindSite(Handle rig, const char *odf, Vector &site, Vector &front)
 {
 	Matrix pose;
 	GetPosition(rig, pose);
@@ -403,20 +410,30 @@ inline bool FindSite(Handle rig, Vector &site, Vector &front)
 	handles.resize(count ? count : 1);
 	if(count && !GetAllGameObjectHandles(count, handles.data())) count = 0;
 	const float yaw = std::atan2(pose.front.x, pose.front.z);
-	for(float distance : { 24.0f, 30.0f, 36.0f, 18.0f })
-		for(float bearing : { 0.0f, -0.35f, 0.35f, -0.7f, 0.7f })
+	const float facing[3] = { fx, 0.0f, fz };
+	for(float distance : { 24.0f, 30.0f, 36.0f, 18.0f, 42.0f })
+		for(float bearing : { 0.0f, -0.35f, 0.35f, -0.7f, 0.7f, -1.05f, 1.05f })
 		{
-			const float x = pose.posit.x + std::sin(yaw + bearing) * distance;
-			const float z = pose.posit.z + std::cos(yaw + bearing) * distance;
-			const float y = TerrainFindFloor(x, z);
-			if(!std::isfinite(y) || BuildingFootprintDelta(x, z, 8.0f) > 1.25f) continue;
+			const float askX = pose.posit.x + std::sin(yaw + bearing) * distance;
+			const float askZ = pose.posit.z + std::cos(yaw + bearing) * distance;
+			const float y = TerrainFindFloor(askX, askZ);
+			if(!std::isfinite(y)) continue;
+			// A rig the engine does not build for (a tracked one) takes the asked place.
+			const float ask[3] = { askX, y, askZ };
+			float placed[3] = { askX, y, askZ };
+			rigbuild::Preview(static_cast<int>(rig), odf, ask, facing, placed);
+			const float x = placed[0], z = placed[2];
+			const float dx = x - pose.posit.x, dz = z - pose.posit.z, away = std::hypot(dx, dz);
+			if(away < kSITE_NEAR || away > kSITE_FAR ||
+				dx * std::sin(yaw) + dz * std::cos(yaw) < away * kSITE_AHEAD) continue;
+			if(BuildingFootprintDelta(x, z, 8.0f) > 1.25f) continue;
 			bool blocked = false;
 			for(size_t i = 0; i < count && !blocked; ++i)
 			{
 				const Handle h = handles[i];
 				if(!h || h == rig || !IsAround(h) || IsPerson(h) || IsCraftButNotPerson(h)) continue;
 				const Vector at = GetPosition(h);
-				if(std::hypot(at.x - x, at.z - z) < 14.0f)
+				if(std::hypot(at.x - x, at.z - z) < (IsBuilding(h) ? kBUILDING_CLEAR : kOBJECT_CLEAR))
 				{
 					char cls[64] = "";
 					GetObjInfo(h, Get_GOClass, cls);
@@ -427,9 +444,9 @@ inline bool FindSite(Handle rig, Vector &site, Vector &front)
 				}
 			}
 			for(const auto &job : Jobs())
-				if(std::hypot(job.siteX - x, job.siteZ - z) < 22.0f) blocked = true;
+				if(std::hypot(job.siteX - x, job.siteZ - z) < kBUILDING_CLEAR) blocked = true;
 			if(blocked) continue;
-			site = Vector(x, y, z);
+			site = Vector(askX, y, askZ);
 			return true;
 		}
 	return false;
@@ -455,7 +472,7 @@ inline StartResult Start(int team, Handle rig, int item, int turn, int tps, RigJ
 	if(!offer.unlocked) return LOCKED;
 	if(GetScrap(team) < offer.cost) return NO_SCRAP;
 	Vector site, front;
-	if(!FindSite(rig, site, front)) return NO_ROOM;
+	if(!FindSite(rig, offer.odf, site, front)) return NO_ROOM;
 	RigJob job;
 	job.team = team;
 	job.rig = rig;
@@ -1165,6 +1182,46 @@ inline void UpdateDemolitions(int turn, Report report)
 	}
 }
 
+// ------------------------------------------------------------- packing up
+// T-1085 (owner): a building finished, the rig its player drives packs up by
+// itself, as if the player pressed Deploy: the list closes and it drives on. An
+// upgrade or a demolition leaves it standing for the next target in reach. The
+// press goes into the craft's own controls in world 0 on every machine; a rig
+// its player packed up first, or gave new work, is left alone.
+static const int kPACK_UP_SECONDS = 3; // pressed until it took, at most this long
+struct PackUp { Handle rig = 0; int until = 0; };
+inline PackUp *PackUps() { static PackUp list[MAX_TEAMS]; return list; }
+inline void StartPackUp(int team, Handle rig, int turn, int tps)
+{
+	if(team <= 0 || team >= MAX_TEAMS || !rig || GetPlayerHandle(team) != rig || !IsDeployed(rig)) return;
+	PackUps()[team] = PackUp{ rig, turn + kPACK_UP_SECONDS * tps };
+}
+// done(team, rig, packed) ends each one its player still sits in.
+template<class Done>
+inline void UpdatePackUps(int turn, Done done)
+{
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		PackUp &p = PackUps()[team];
+		if(!p.rig) continue;
+		const bool driven = GetPlayerHandle(team) == p.rig && Intact(p.rig);
+		const bool standing = driven && IsDeployed(p.rig);
+		if(!standing || turn > p.until || FindJob(p.rig) || FindRepair(p.rig) || FindDemolition(p.rig))
+		{
+			if(driven) done(team, p.rig, !standing);
+			p = PackUp{};
+			continue;
+		}
+#if defined(VRV_PUBLIC_185)
+		Vrv185PressDeploy(p.rig);
+#else
+		VehicleControls press = {};
+		press.deploy = 1;
+		SetControls(p.rig, press, CTRL_DEPLOY);
+#endif
+	}
+}
+
 // ------------------------------------------------------- empty craft land
 // An APC, bomber or Archer a pilot leaves stays at the height it was driven
 // (owner's report). VSR flies them: deployed means set down on the ground,
@@ -1179,6 +1236,7 @@ static const float kLAND_CLEARANCE = 1.5f;   // above the floor counts as landed
 static const float kLAND_DEPLOYED = 12.0f;   // deployed and this low: down
 static const int kLAND_SECONDS = 30;
 static const int kLAND_TRIES = 3;            // Deploy again if it did not take
+static const int kMAX_LANDINGS = 32;
 struct Landing { Handle craft = 0; int until = 0; int check = 0; float was = 0.0f; int step = 0; };
 inline std::vector<Landing> &Landings() { static std::vector<Landing> list; return list; }
 inline bool InLanding(Handle craft)
@@ -1193,7 +1251,7 @@ inline void StartLanding(Handle craft, int turn, int tps)
 {
 	if(!craft || !IsAround(craft) || !NeedsLanding(KindOf(craft)) || tps <= 0) return;
 	for(auto &l : Landings()) if(l.craft == craft) return;
-	if(Landings().size() >= 32) return;
+	if(static_cast<int>(Landings().size()) >= kMAX_LANDINGS) return;
 	Landings().push_back(Landing{ craft, turn + kLAND_SECONDS * tps, turn, HeightOf(craft), 0 });
 	if(KindOf(craft) == APC) KeepSquad(craft);
 }
@@ -1785,10 +1843,21 @@ inline void UpdateBombLoads(int turn, int tps, int every, Loaded loaded)
 // Handles are converted by the caller after a load (ConvertHandles).
 // withDemolitions: the HNU5 save tail carries the demolitions last (HNU4 not);
 // withDuties: HNU6 carries the driven service trucks' patients after them.
+// withSeats: HNU7 carries the landings under way, the seat triggers, the rigs
+// packing up and the soldiers born since the last check last. A machine that
+// joins while an APC its player left comes down must take the squad the engine
+// releases then back like every other machine, or its world holds soldiers the
+// others do not.
 template<class Transfer>
-inline bool TransferState(bool loading, Transfer transfer, bool withDemolitions = true, bool withDuties = true)
+inline bool TransferState(bool loading, Transfer transfer, bool withDemolitions = true, bool withDuties = true, bool withSeats = true)
 {
-	if(loading) SweepPending() = true;
+	if(loading)
+	{
+		SweepPending() = true;
+		Landings().clear();
+		Newborns().clear();
+		for(int t = 0; t < MAX_TEAMS; ++t) { Triggers()[t] = Trigger{}; PackUps()[t] = PackUp{}; }
+	}
 	int pickups = static_cast<int>(Pickups().size());
 	if(!transfer(&pickups, 1) || pickups < 0 || pickups > kMAX_PICKUPS) return false;
 	if(loading) Pickups().assign(pickups, Pickup{});
@@ -1900,6 +1969,49 @@ inline bool TransferState(bool loading, Transfer transfer, bool withDemolitions 
 			for(int k = 0; k < kSQUAD_MAX; ++k) s.soldier[k] = k < s.out ? static_cast<Handle>(ints[6 + k]) : 0;
 		}
 	}
+	if(!withSeats) return true;
+	int landings = static_cast<int>(Landings().size());
+	if(!transfer(&landings, 1) || landings < 0 || landings > kMAX_LANDINGS) return false;
+	if(loading) Landings().assign(landings, Landing{});
+	for(auto &l : Landings())
+	{
+		int ints[4] = { static_cast<int>(l.craft), l.until, l.check, l.step };
+		if(!transfer(ints, 4) || !transfer(reinterpret_cast<int *>(&l.was), 1)) return false;
+		if(loading)
+		{
+			if(ints[3] < 0 || ints[3] > kLAND_TRIES || !std::isfinite(l.was)) return false;
+			l.craft = static_cast<Handle>(ints[0]); l.until = ints[1]; l.check = ints[2]; l.step = ints[3];
+		}
+	}
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		Trigger &t = Triggers()[team];
+		int ints[3] = { static_cast<int>(t.craft), t.held, t.pressed };
+		double times[2] = { t.last, t.deployAt };
+		if(!transfer(ints, 3) || !transfer(reinterpret_cast<int *>(times), static_cast<int>(sizeof(times) / sizeof(int)))) return false;
+		if(loading)
+		{
+			if(!std::isfinite(times[0]) || !std::isfinite(times[1])) return false;
+			t.craft = static_cast<Handle>(ints[0]); t.held = ints[1] ? 1 : 0; t.pressed = ints[2] ? 1 : 0;
+			t.last = times[0]; t.deployAt = times[1];
+		}
+	}
+	for(int team = 1; team < MAX_TEAMS; ++team)
+	{
+		PackUp &p = PackUps()[team];
+		int ints[2] = { static_cast<int>(p.rig), p.until };
+		if(!transfer(ints, 2)) return false;
+		if(loading) { p.rig = static_cast<Handle>(ints[0]); p.until = ints[1]; }
+	}
+	int born = static_cast<int>(Newborns().size());
+	if(!transfer(&born, 1) || born < 0 || born > kMAX_NEWBORNS) return false;
+	if(loading) Newborns().assign(born, 0);
+	for(auto &h : Newborns())
+	{
+		int value = static_cast<int>(h);
+		if(!transfer(&value, 1)) return false;
+		if(loading) h = static_cast<Handle>(value);
+	}
 	return true;
 }
 template<class Convert>
@@ -1911,11 +2023,14 @@ inline void ConvertAll(Convert convert)
 	for(auto &job : Demolitions()) { convert(job.rig); convert(job.target); }
 	for(int t = 1; t < MAX_TEAMS; ++t) { convert(Duties()[t].truck); convert(Duties()[t].patient); }
 	for(auto &s : Squads()) { convert(s.apc); for(int k = 0; k < s.out; ++k) convert(s.soldier[k]); }
+	for(auto &l : Landings()) convert(l.craft);
+	for(int t = 1; t < MAX_TEAMS; ++t) { convert(Triggers()[t].craft); convert(PackUps()[t].rig); }
+	for(auto &h : Newborns()) convert(h);
 }
 inline void Reset()
 {
 	Pickups().clear(); Jobs().clear(); Repairs().clear(); Demolitions().clear(); Landings().clear(); SweepPending() = true;
-	for(int t = 0; t < MAX_TEAMS; ++t) { Duties()[t] = Duty{}; Triggers()[t] = Trigger{}; }
+	for(int t = 0; t < MAX_TEAMS; ++t) { Duties()[t] = Duty{}; Triggers()[t] = Trigger{}; PackUps()[t] = PackUp{}; }
 	Squads().clear(); Newborns().clear();
 }
 

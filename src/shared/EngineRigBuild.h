@@ -154,9 +154,39 @@ inline bool Available(int handle) { return Rig(Image(),handle)!=nullptr; }
 enum BeginResult { BEGUN=0, UNAVAILABLE, NO_CLASS, REFUSED, BAD_PLACE };
 
 // SetBuildMatrix moves the building onto the terrain grid (0x270a63 rewrites
-// posit x and z) and sets its height; a site further than this from the asked
-// one means the engine did not take it.
-inline constexpr float kSNAP_RANGE = 16.0f;
+// posit x and z) and sets its height. The grid is 32 m: up to 16 m along x and
+// as much along z, 22.6 m in all (measured: asked (-2.47, 35.95), got (-16, 48)).
+// Further than this from the asked site means the engine did not take it.
+inline constexpr float kSNAP_RANGE = 24.0f;
+
+// What the last Begin asked the engine for and what it answered with, for the
+// log line of a refused place.
+struct Attempt { float asked[3]; float got[3]; int kept; };
+inline Attempt& LastAttempt() { static Attempt last{};return last; }
+
+// Where the engine would put the rig's item odf asked for at site, facing
+// front: SetBuildMatrix without SetBuildClass (no price, no effect), then
+// cleared. False: not the engine's rig, the rig builds, or no such item. World 0.
+inline bool Preview(int handle,const char* odf,const float (&site)[3],const float (&front)[3],float (&placed)[3]) {
+    auto* image=Image();auto* rig=Rig(image,handle);
+    const unsigned char* pending=nullptr;
+    if(!rig || !buildprogress::Read(rig,0x934,pending) || pending) return false;
+    auto* cls=ItemClass(image,rig,odf);
+    if(!cls) return false;
+    for(float f:site) if(!std::isfinite(f)) return false;
+    if(!std::isfinite(front[0]) || !std::isfinite(front[2]) || std::fabs(front[0])+std::fabs(front[2])<0.5f) return false;
+    using SetMatrix=unsigned char (__thiscall*)(void*,const float*,const float*,void*,int,int);
+    using Call=unsigned char (__thiscall*)(void*);
+    const float pos[4]={site[0],site[1],site[2],0.0f},dir[4]={front[0],0.0f,front[2],0.0f};
+    reinterpret_cast<SetMatrix>(image+0x13aad8)(rig,pos,dir,cls,0,0);
+    float at[3]{};const unsigned char* set=nullptr;
+    const bool ok=buildprogress::Read(rig,0x934,set) && set==cls && buildprogress::Read(rig,0x990,at) &&
+        std::isfinite(at[0]) && std::isfinite(at[1]) && std::isfinite(at[2]) &&
+        std::hypot(at[0]-site[0],at[2]-site[2])<=kSNAP_RANGE;
+    reinterpret_cast<Call>(image+0x13a9b9)(rig);   // nothing paid: only forgets the class
+    if(ok) for(int i=0;i<3;++i) placed[i]=at[i];
+    return ok;
+}
 
 // The engine's own build of the rig's item odf at site, facing front. Pays the
 // scrap the engine's way (class+0x660). placed gets the snapped site. On a
@@ -178,8 +208,9 @@ inline BeginResult Begin(int handle,const char* odf,const float (&site)[3],const
     reinterpret_cast<SetMatrix>(image+0x13aad8)(rig,pos,dir,cls,0,0);
     float at[3]{};
     const unsigned char* set=nullptr;
-    if(!buildprogress::Read(rig,0x934,set) || set!=cls || !buildprogress::Read(rig,0x990,at) ||
-       !std::isfinite(at[0]) || !std::isfinite(at[1]) || !std::isfinite(at[2]) ||
+    const bool read=buildprogress::Read(rig,0x934,set) && buildprogress::Read(rig,0x990,at);
+    LastAttempt()={{site[0],site[1],site[2]},{at[0],at[1],at[2]},read && set==cls ? 1 : 0};
+    if(!read || set!=cls || !std::isfinite(at[0]) || !std::isfinite(at[1]) || !std::isfinite(at[2]) ||
        std::hypot(at[0]-site[0],at[2]-site[2])>kSNAP_RANGE) {
         reinterpret_cast<Call>(image+0x13a9b9)(rig);   // refunds scrapReturn only
         return BAD_PLACE;

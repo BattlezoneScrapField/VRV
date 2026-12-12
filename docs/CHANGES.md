@@ -24,15 +24,25 @@
     `rigbuild::Begin`: `SetBuildClass` 0x13a75f, `SetBuildMatrix` 0x13aad8,
     `StartBuild` 0x13aab6, all RVAs signature-checked), so the engine pays,
     draws its own construction and places the building. `SetBuildMatrix`
-    snaps the site X/Z to the terrain grid (0x270a63), so `Begin` accepts a
-    site within `kSNAP_RANGE` 16 m and keeps the engine's posit (+0x990) as
-    the job site. Leaving the site or undeploying calls `CancelBuild`
+    snaps the site X/Z to a 32 m terrain grid (0x270a63), up to 16 m on each
+    axis, 22.6 m in all; `kSNAP_RANGE` is 24 m (16 m turned down about one
+    order in five as `NO_ROOM`). `rigbuild::Preview` asks for the snapped
+    place unpaid (`SetBuildMatrix` without `SetBuildClass`, read +0x990,
+    `CancelBuild`), and `FindSite` checks that place: 20-48 m from the rig,
+    ahead of it, flat, 24 m from buildings and jobs, 14 m from other objects.
+    The engine's posit stays the job site. Leaving the site or undeploying
+    calls `CancelBuild`
     0x13a9b9, which refunds only `class+0x668` (ODF scrapReturn, without the key
     scrapValue `class+0x664`; T-1083 CRC check of the key hashes); VRV adds the
     rest of the price, and a refused or misplaced `Begin` returns everything
     the team lost. Other rigs:
     scrap paid at start; the building is placed after its `buildTime`; the
     rig leaving the site, undeploying or dying refunds.
+  - Packing up (T-1085, `PackUp`, `StartPackUp`, `UpdatePackUps`): a finished
+    building (not an upgrade) presses Deploy on the rig its player drives,
+    `Vrv185PressDeploy` (`EngineApi.h`, native `SetControls` with
+    `CTRL_DEPLOY` only) once an update in world 0 until it leaves the deployed
+    state, at most 3 s; new work or the player's own undeploy ends it.
   - Repairs (`OrderRepair`, `BeginRepair`, `UpdateRepairs`, `RepairCost`,
     `PickRepairTarget`): cost `round(scrapCost * lack / maxHealth)`, at least
     1; health returns at `ceil(maxHealth / max(8, buildTime))` per second,
@@ -89,7 +99,11 @@
   - `TransferState`/`ConvertAll`/`Reset` for the HNU4/HNU5 save tail; HNU6
     (`kTAIL_TAG41`, T-1083) adds each team's truck, patient, next scan and
     totals after the demolitions, then the APC squads (count, then per squad
-    apc, team, aboard, recall, refill, out and 16 soldier handles).
+    apc, team, aboard, recall, refill, out and 16 soldier handles). HNU7
+    (`kTAIL_TAG42`) adds the landings under way, the seat triggers, the rigs
+    packing up, the soldiers born since the last check and, from
+    `UnitOrders::TransferDrivable`, the craft each player drove last
+    (`m_DrivenWas`), so a machine that joins during a landing acts like the rest.
 - **`UnitOrders::PoseBuilders`** poses the rig's `cons` animation every turn
   of a build or repair (`SetAnimation` + `SetAnimationFrame`, about 15 frames
   a second): the walker controller turns back to idle within a second
@@ -98,8 +112,10 @@
 - **`src/shared/UnitOrders.cpp`**: VRV order stream tags 11 (rig build), 12
   (Pick Me Up), 13 (repair), validated against sender team and the player's
   own craft; command rows 8 Pick Me Up (constructors on the root page,
-  service trucks) and 7 Repair (AI constructor); `UpdateRigMenu` (Deploy/C
-  opens the list, digits build while deployed, F repairs); race voice line
+  service trucks) and 7 Repair (AI constructor); `UpdateRigMenu` (the
+  list shows while the rig is deploying or deployed, C toggles it only on a rig
+  that drives, digits build while deployed, F repairs); one-line seat hints
+  (`UpdateSeatFire`); race voice line
   `ivcons07.wav` / `fvcons06.wav` when a repair begins.
 - **`mod/Data/Config/Escape/vrv_rigbuild.cfg`**: build list overlay with the
   F Repair row; `tools/New-KeyBindings.ps1`: row 7 Repair.
@@ -111,7 +127,10 @@
   (a 180° turn about the right axis). The Archer's `hp_eyepoint` sits under
   two −90° X turns (`hp_dummyroot_1`, `turret_y_1`) and faces backward and
   upside down in the folded pose. View only: `obj+0x728` and gameplay are
-  untouched.
+  untouched. `LevelEye` (`ThirdPersonCamera.h`, `foldingEyeCraft`) keeps the
+  Archer's view on the hull from the first turn the deploy state moves until the
+  eye has settled (about 3.6 degrees, at least 1 s), gliding over 0.5 s: the eye
+  rides the folding gun and swung from -47 to +85 degrees.
 
 ## 0.5.0 — Recursive Audit X
 

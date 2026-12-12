@@ -20,17 +20,22 @@ MPI UNVERIFIED**.
   the pilot and the pilot takes the seat within 14 m; a craft that never
   arrives gives up after 150 s.
 - **Constructor build menu from the seat.** While you drive a constructor,
-  Deploy (or C) opens its build list; once the rig stands deployed, keys 1–0
-  build the item in front of it. The engine itself builds it (`EngineRigBuild.h`):
+  Deploy opens its build list and packing up closes it; once the rig stands
+  deployed, keys 1–0 build the item in front of it. When the building stands,
+  the rig packs up by itself and you drive on (an upgrade or a demolition leaves
+  it deployed for the next target). C opens and closes the list only while the
+  rig drives, for F; it used to keep the list on screen after packing up.
+  The engine itself builds (`EngineRigBuild.h`):
   it pays, checks pilots and prerequisites, and shows its own construction —
   the beams from the rig's arm for ISDF and Hadean, the rising chrome for Scion
-  — with the rig's own sounds. The engine snaps the site to its terrain grid,
-  so the building may stand a few metres from the spot in front of the rig.
+  — with the rig's own sounds. The engine snaps the site to a 32 m terrain grid,
+  up to 22.6 m from the asked spot. VRV allowed 16 m and answered about one order
+  in five with "No room to build here" on free flat ground; it now asks the
+  engine where the building would land before paying, and checks that place.
   Undeploying or leaving the site cancels the build and the full price comes
   back (the engine itself returns only the scrap value; VRV pays the rest).
   A tracked rig the engine call does not cover builds the VRV
-  way (paid at the start, the building placed after its build time). Deploy
-  again drives on.
+  way (paid at the start, the building placed after its build time).
 - **Constructor repair.** A new **Repair** row (key 7) on an AI constructor,
   and C then F for the constructor you drive, repairs a damaged friendly
   building or gun tower: the target you hold (T), else the one you look at,
@@ -106,11 +111,17 @@ MPI UNVERIFIED**.
   turret and looks backward and upside down, so the cockpit view was inverted
   and driving forward looked like driving backward. The cockpit camera now
   turns such an eye the right way up; only the view changes, the craft and
-  its aim do not. Third-person views are unchanged.
+  its aim do not. Third-person views are unchanged. The view also stays level
+  while Deploy folds and unfolds the gun: the eye rides on it and swung from -47
+  to +85 degrees.
+- **Seat hints.** Taking the seat of a constructor, APC, bomber, Archer or
+  service truck says in one line what its keys do.
 - **Multiplayer.** Rig builds, Pick Me Up, repairs, upgrades and demolitions
   travel through the VRV order stream (tags 11, 12, 13, 14) and run in world 0
   on every machine; the jobs and demolitions are saved in the HNU5 save
-  tail, the driven trucks' patients in HNU6 (HNU5 and HNU4 saves still load).
+  tail, the driven trucks' patients in HNU6, landings under way, seat triggers,
+  rigs packing up and each player's last craft in HNU7 (HNU6, HNU5 and HNU4
+  saves still load).
 - **Less defense-planner hitching** (`UnitDefense.cpp`). A refused Secure
   Pools retry now waits 30 s instead of 10 s, and at most one retry runs per
   turn. The owner's play log showed RetrySecure taking 25–33 ms every 10–20 s.

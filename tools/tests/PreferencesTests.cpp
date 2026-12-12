@@ -195,7 +195,7 @@ namespace vrv { namespace avionics { static void Begin(){} template<class Reader
 // T-1081 DrivableCraft.h: the mission start clears the drivable jobs and the
 // load converts their handles; this fixture holds none.
 namespace vrv { namespace drivable { static void Reset(){} template<class C> static void ConvertAll(C){} } }
-bool UnitOrders::TransferDrivable(bool, bool, bool) { return true; }
+bool UnitOrders::TransferDrivable(bool, bool, bool, bool) { return true; }
 float UnitOrders::TargetShieldFraction(Handle) const {return -1.0f;}
 static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;
 namespace vrv { namespace announcer {
@@ -878,9 +878,15 @@ int main(int argc,char **argv) {
         }
         bytes=save; int originalTag; memcpy(&originalTag,bytes.data(),sizeof(originalTag));
         auto historical=save;
+        Check(originalTag==kTAIL_TAG42,"HNU7 announces the landings and seat triggers after the complete HNU6 prefix");
+        if(originalTag==kTAIL_TAG42) {
+            // This fixture's drivable state is stubbed empty: HNU7, HNU6, HNU5 and HNU4 carry the same bytes here.
+            originalTag=kTAIL_TAG41;memcpy(historical.data(),&originalTag,4);
+            bytes=historical;cursor=0;UnitOrders hnu6;
+            Check(hnu6.LoadTail(false)&&cursor==bytes.size(),"an HNU6 save still loads after HNU7");
+        }
         Check(originalTag==kTAIL_TAG41,"HNU6 announces the driven service trucks' patients after the complete HNU5 prefix");
         if(originalTag==kTAIL_TAG41) {
-            // This fixture's drivable state is stubbed empty: HNU6, HNU5 and HNU4 carry the same bytes here.
             originalTag=kTAIL_TAG40;memcpy(historical.data(),&originalTag,4);
             bytes=historical;cursor=0;UnitOrders hnu5;
             Check(hnu5.LoadTail(false)&&cursor==bytes.size(),"an HNU5 save still loads after HNU6");

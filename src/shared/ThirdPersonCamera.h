@@ -259,6 +259,65 @@ inline bool AdjustCamera(float* pose,const float* body,const float* aim,bool yUn
     return true;
 }
 
+// T-1084: the Archer's eye hangs on its gun (see UprightEye), so the cockpit
+// view turned over with the gun each time it folded or unfolded: pitch -47 to
+// -84, a jump to +85, then level, in 2 s down and 3.6 s up (probe archerview-1).
+// The gun swings on for seconds after the craft has left the deployed state. The
+// view therefore holds the hull's level from the moment the deploy state moves
+// until the eye has settled, and glides to and from the eye's own direction
+// within kEYE_GLIDE. A deployed eye and a settled folded one are left alone.
+struct EyeFold {
+    const void* craft=nullptr;
+    int was=0;bool level=false;
+    float glide=0,held=0; // seconds since the view changed over / since the state moved
+    marker::Point front{},up{},fromFront{},fromUp{}; // in the hull's axes
+};
+inline constexpr float kEYE_GLIDE=.5f;
+// state: the craft's deploy state, 0 folded, 1 deploying, 2 deployed, 3 folding.
+// pose: the eye, already upright. True when out replaces it.
+inline bool LevelEye(EyeFold& fold,const void* craft,int state,float seconds,const float* body,const float* pose,float* out) {
+    if(!craft || !FinitePose(body) || !FinitePose(pose)){fold={};return false;}
+    marker::Point right{body[0],body[1],body[2]},up{body[4],body[5],body[6]},front{body[8],body[9],body[10]};
+    marker::Point eyeUp{pose[4],pose[5],pose[6]},eyeFront{pose[8],pose[9],pose[10]};
+    if(!Unit(right) || !Unit(up) || !Unit(front) || !Unit(eyeUp) || !Unit(eyeFront)){fold={};return false;}
+    const auto inHull=[&](marker::Point p){return marker::Point{Dot(p,right),Dot(p,up),Dot(p,front)};};
+    const marker::Point ownFront=inHull(eyeFront),ownUp=inHull(eyeUp);
+    const bool settled=ownFront.z>.998f && ownUp.y>.998f; // within ~3.6 degrees
+    const bool moving=state==1 || state==3;
+    if(fold.craft!=craft) {
+        fold={};fold.craft=craft;fold.glide=kEYE_GLIDE;
+        fold.level=moving || (state!=2 && !settled);
+    } else {
+        const float step=seconds>0?(std::min)(seconds,.1f):0.f;
+        fold.glide+=step;fold.held+=step;
+        bool level=fold.level;
+        if(state==2)level=false;
+        else if(moving || fold.was==2){level=true;fold.held=0;}
+        else if(level && settled && fold.held>1)level=false;
+        if(level!=fold.level){fold.level=level;fold.glide=0;fold.fromFront=fold.front;fold.fromUp=fold.up;}
+    }
+    fold.was=state;
+    marker::Point toFront=fold.level?marker::Point{0,0,1}:ownFront,toUp=fold.level?marker::Point{0,1,0}:ownUp;
+    const bool gliding=fold.glide<kEYE_GLIDE;
+    if(gliding) {
+        const float t=fold.glide/kEYE_GLIDE,s=t*t*(3-2*t);
+        const auto mix=[s](marker::Point a,marker::Point b){return marker::Point{a.x+(b.x-a.x)*s,a.y+(b.y-a.y)*s,a.z+(b.z-a.z)*s};};
+        marker::Point f=mix(fold.fromFront,toFront),u=mix(fold.fromUp,toUp);
+        if(Unit(f)) {
+            const float d=Dot(u,f);u={u.x-f.x*d,u.y-f.y*d,u.z-f.z*d};
+            if(Unit(u)){toFront=f;toUp=u;}
+        }
+    }
+    fold.front=toFront;fold.up=toUp;
+    if(!fold.level && !gliding)return false;
+    const auto inWorld=[&](marker::Point p){return marker::Point{right.x*p.x+up.x*p.y+front.x*p.z,
+        right.y*p.x+up.y*p.y+front.y*p.z,right.z*p.x+up.z*p.y+front.z*p.z};};
+    const marker::Point f=inWorld(toFront),u=inWorld(toUp),r=Cross(u,f);
+    const float next[16]={r.x,r.y,r.z,0, u.x,u.y,u.z,0, f.x,f.y,f.z,0, pose[12],pose[13],pose[14],1};
+    std::memcpy(out,next,sizeof(next));
+    return true;
+}
+
 inline bool FollowTrackedAim(const float* aim,marker::Point& look,marker::Point* lastLook,float seconds) {
     if(!aim)return false;
     look={aim[0],aim[1],aim[2]};

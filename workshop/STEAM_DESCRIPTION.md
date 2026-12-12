@@ -53,7 +53,7 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [h2]What is new in 0.5.1[/h2]
 [list]
 [*]Drivable support craft: every constructor, APC, bomber, Archer and service truck takes a pilot and has Pick Me Up. Empty flying craft set down when you step out.
-[*]Constructor from the seat: Deploy (or C) opens the build list, keys 1-0 build in front of the deployed rig with the game's own construction effect; Z upgrades, X demolishes the building you aim at.
+[*]Constructor from the seat: Deploy opens the build list, keys 1-0 build in front of the rig with the game's own effect, then it packs up by itself; Z upgrades, X demolishes the building you aim at.
 [*]Constructor repair: row 7 Repair for an AI rig, C then F in your own. Price = the share of the building's cost its health lacks (50-scrap Gun Tower at 50% = 25).
 [*]A service truck you drive services nearby friendly craft and buildings, free. In an APC you drive, a click sends the soldiers out and the next click calls them back; in a bomber, a click drops the bomb (reload at your Bomb Bay).
 [*]MP-safe order stream and saves for all of it; less Secure Pools retry hitching.
@@ -150,10 +150,10 @@ release is published.
 [h2]VRV 0.5.1 - drivable support craft, constructor upgrade, demolish & repair[/h2]
 [list]
 [*]Drivable support craft: every constructor, APC, bomber, Archer and service truck now takes a pilot and has Pick Me Up (VRV row 8 on constructors and service trucks, the native slot on the others). The craft drives to your pilot and you take the seat.
-[*]Constructor build menu from the seat: Deploy (or C) opens the build list; once the rig stands deployed, keys 1-0 build in front of it with the game's own construction effect (the beam from the arm for ISDF and Hadean, the rising chrome for Scion). Undeploying or leaving refunds the full price.
+[*]Constructor build menu from the seat: Deploy opens the build list and packing up closes it; once the rig stands deployed, keys 1-0 build in front of it with the game's own construction effect (arm beam for ISDF and Hadean, rising chrome for Scion). Then the rig packs up by itself. Leaving early refunds the full price.
 [*]Upgrade and demolish from the seat: with the build list open, Z upgrades the building you aim at (or the nearest upgradable one in reach), X demolishes the one you aim at and returns its scrap value. The rig must stand deployed within 45 m.
 [*]Constructor repair: Repair row 7 for an AI constructor, C then F in your own. Fixes a damaged friendly building or gun tower for the share of its price its health lacks (a 50-scrap Gun Tower at 50% costs 25).
-[*]Constructors and service trucks carry a pilot. An empty APC, bomber or Archer lands instead of hanging in the air, a flying Pick Me Up sets down by the pilot, and the Archer's cockpit view is upright.
+[*]Constructors and service trucks carry a pilot. An empty APC, bomber or Archer lands instead of hanging in the air, a flying Pick Me Up sets down by the pilot, and the Archer's cockpit view is upright and stays level while its gun folds.
 [*]A service truck you drive repairs and rearms the friendly craft or building in its supply range that lacks the most, free, as its AI does.
 [*]APC: a click in the seat sends the soldiers out, the next calls them back; Deploy only lands and lifts off (it spat out a new squad on every press). The Recycler replaces lost soldiers.
 [*]Bomber: a click drops the bomb from 20 m up; land by your Bomb Bay to reload. The pocket service no longer refills bomber or APC ammo.

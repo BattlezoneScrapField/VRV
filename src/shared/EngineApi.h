@@ -31,6 +31,8 @@ using ChatMessageSentCallback=void (DLLAPI *)(int,long,const char*);
 inline void Vrv185HoldFire(Handle h) {::VehicleControls controls={};::SetControls(h,controls,1UL<<8);}
 // CTRL_PITCH only: the AI keeps steering and throttle.
 inline void Vrv185SetPitch(Handle h,float pitch) {::VehicleControls controls={};controls.pitch=pitch;::SetControls(h,controls,1UL<<2);}
+// CTRL_DEPLOY only, one turn: the player's Deploy key, the rest stays theirs.
+inline void Vrv185PressDeploy(Handle h) {::VehicleControls controls={};controls.deploy=1;::SetControls(h,controls,1UL<<5);}
 
 void Vrv185Damage(Handle,long);
 void Vrv185Damage(Handle,Handle,long);

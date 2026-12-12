@@ -334,6 +334,7 @@ static const int kTAIL_TAG38 = 0x33554E48; // HNU3: Air Roll switches, clearance
 static const int kTAIL_TAG39 = 0x34554E48; // HNU4: Pick Me Up trips and driven constructors' build jobs (T-1081).
 static const int kTAIL_TAG40 = 0x35554E48; // HNU5: HNU4 with the driven constructors' demolitions (T-1082).
 static const int kTAIL_TAG41 = 0x36554E48; // HNU6: HNU5 with the driven service trucks' patients (T-1083).
+static const int kTAIL_TAG42 = 0x37554E48; // HNU7: HNU6 with the landings, seat triggers, rigs packing up and last driven craft (T-1081).
 // T-1081 VRV order stream messages (DrivableCraft.h).
 static const int kDRIVABLE_RIG_BUILD_TAG = 11; // {11, item 1..10, rig sequence}
 static const int kDRIVABLE_PICKUP_TAG = 12;    // {12, craft sequence}
@@ -5523,24 +5524,12 @@ void UnitOrders::UpdateDrivable(int TPS)
 	UpdatePickups(m_TurnCounter, TPS, pickupNote);
 	for(int team = 1; team < MAX_TEAMS; ++team)
 	{
-		if(!IsHumanTeam(team)) { m_RigBuildMode[team] = false; m_RigDeployWas[team] = 0; continue; }
+		if(!IsHumanTeam(team)) continue;
 		// A flying Pick Me Up is taken over before its crew jumps in the air;
 		// any other is finished when the engine does not seat the pilot.
 		if(m_RescueUnit[team] && AdoptFlyerRescue(team, m_RescueUnit[team], m_TurnCounter, TPS))
 			VrvLog("Pick Me Up: team %d flyer %d comes down for its pilot", team, m_RescueUnit[team]);
 		else if(m_RescueUnit[team]) CompleteNativeRescue(team, m_RescueUnit[team], pickupNote);
-		// A driven constructor shows its build list while it stands deployed.
-		// Without a native deploy the key itself toggles the list. Both come
-		// from the craft's synchronized state and controls.
-		const Handle me = GetPlayerHandle(team);
-		if(!me || KindOf(me) != RIG) { m_RigBuildMode[team] = false; m_RigDeployWas[team] = 0; continue; }
-		const bool deployed = IsDeployed(me) || IsDeploying(me);
-		const bool press = GetControls(me).deploy != 0;
-		const unsigned char was = m_RigDeployWas[team];
-		if(deployed && !(was & 1)) m_RigBuildMode[team] = true;
-		else if(!deployed && (was & 1)) m_RigBuildMode[team] = false;
-		else if(!deployed && press && !(was & 2)) m_RigBuildMode[team] = !m_RigBuildMode[team];
-		m_RigDeployWas[team] = static_cast<unsigned char>((deployed ? 1 : 0) | (press ? 2 : 0));
 	}
 	if(SweepPending()) SweepShows();
 	UpdateRepairs(m_TurnCounter, TPS, [local](const RepairNote &note)
@@ -5620,9 +5609,10 @@ void UnitOrders::UpdateDrivable(int TPS)
 		for(int team = 1; team < MAX_TEAMS; ++team)
 			if(const Handle patient = DrivenPatient(team)) vrv::servicefx::Emit(patient);
 	UpdateSeatFire(TPS);
-	UpdateJobs(m_TurnCounter, [local](const JobNote &note)
+	UpdateJobs(m_TurnCounter, [this, local, TPS](const JobNote &note)
 	{
 		VrvLog("Rig build: team %d rig %d event %d odf %s building %d", note.team, note.rig, static_cast<int>(note.event), note.odf, note.building);
+		if(note.event == JOB_BUILT && !note.upgrade) StartPackUp(note.team, note.rig, m_TurnCounter, TPS);
 		if(note.team != local) return;
 		char name[48], text[160] = "";
 		UnitName(note.odf, name, sizeof(name));
@@ -5634,6 +5624,10 @@ void UnitOrders::UpdateDrivable(int TPS)
 		else if(note.event == JOB_CANCELLED) sprintf_s(text, "%s cancelled.", name);
 		else sprintf_s(text, "%s could not be placed: %d scrap returned.", name, note.cost);
 		ShowVrvMessage(text);
+	});
+	UpdatePackUps(m_TurnCounter, [](int team, Handle rig, bool packed)
+	{
+		VrvLog("Rig build: team %d rig %d %s", team, rig, packed ? "packs up" : "stays deployed");
 	});
 	PoseBuilders(TPS);
 }
@@ -5672,7 +5666,9 @@ void UnitOrders::UpdateSeatFire(int TPS)
 		const Handle me = GetPlayerHandle(team);
 		const Kind kind = me ? KindOf(me) : NONE;
 		if(kind == APC) TrackSquad(me);
-		// This machine's player learns the trigger when taking the seat.
+		// The Archer's cockpit eye hangs on its folding gun (EngineThirdPerson.h).
+		if(team == local) vrv::thirdperson::foldingEyeCraft = kind == ARTILLERY ? me : 0;
+		// This machine's player learns the controls when taking the seat.
 		if(team == local && me != m_SeatHint)
 		{
 			m_SeatHint = me;
@@ -5680,6 +5676,14 @@ void UnitOrders::UpdateSeatFire(int TPS)
 			char text[160] = "";
 			if(squad) sprintf_s(text, "APC: fire sends the soldiers out, fire again calls them back (%d aboard, %d out).", squad->aboard, squad->out);
 			else if(kind == BOMBER) strcpy_s(text, "Bomber: fire drops the bomb from the air; land by your Bomb Bay to reload. It falls with the Bay.");
+			else if(kind == RIG) strcpy_s(text, "Constructor: Deploy to build with 1-0, upgrade with Z, demolish with X. C then F repairs.");
+			else if(kind == ARTILLERY) strcpy_s(text, "Archer: Deploy sets it down and unfolds the gun; fire once it stands. Deploy again lifts it off.");
+			else if(kind == SERVICE)
+			{
+				const ServiceTerms terms = TermsOf(me);
+				if(terms.health > 0.0f || terms.ammo > 0.0f)
+					sprintf_s(text, "Service Truck: stop within %.0f m of a damaged unit or building to service it.", terms.range);
+			}
 			if(text[0]) ShowVrvMessage(text);
 		}
 		// The engine destroys a bomber the moment its Bomb Bay dies, the player
@@ -5766,9 +5770,13 @@ void UnitOrders::UpdateRigMenu(int TPS)
 	const int letters = keys && driving ? ((GetAsyncKeyState('C') & 0x8000) ? 1 << 10 : 0) | ((GetAsyncKeyState('F') & 0x8000) ? 1 << 11 : 0) |
 		((GetAsyncKeyState('Z') & 0x8000) ? 1 << 12 : 0) | ((GetAsyncKeyState('X') & 0x8000) ? 1 << 13 : 0) : 0;
 	const int freshLetters = letters & ~m_RigMenuHeld;
-	if(!driving) m_RigMenuOpen = false;
+	// The list comes with Deploy and goes with it (T-1085): a C pressed while the
+	// rig stood used to keep it on screen after it packed up. C opens and closes
+	// it only on a rig that drives, for F.
+	const bool standing = driving && (IsDeployed(me) || IsDeploying(me));
+	if(!driving || standing) m_RigMenuOpen = false;
 	else if((freshLetters & (1 << 10)) && !panel) m_RigMenuOpen = !m_RigMenuOpen;
-	const bool rig = driving && (m_RigBuildMode[team] || m_RigMenuOpen);
+	const bool rig = standing || m_RigMenuOpen;
 	const bool wasShown = m_RigMenuRig != 0;
 	if(rig && !m_RigMenuLoaded)
 	{
@@ -5787,7 +5795,6 @@ void UnitOrders::UpdateRigMenu(int TPS)
 	else if(show && m_RigMenuRig != me) { m_RigMenuRig = me; m_RigMenuRefresh = 0; }
 	const bool building = show && FindJob(me) != nullptr;
 	// Digits order buildings only from a deployed rig; else they stay the engine's.
-	const bool standing = driving && (IsDeployed(me) || IsDeploying(me));
 	vrv::input::RigMenuArmed() = show && !building && standing ? 1 : 0;
 	// Keys: the hook's swallowed digits, then the poll's fresh presses.
 	int pressed = vrv::input::TakeRigMenuKeys();
@@ -5927,9 +5934,20 @@ void UnitOrders::UpdateRigMenu(int TPS)
 	}
 }
 
-bool UnitOrders::TransferDrivable(bool Loading, bool WithDemolitions, bool WithDuties)
+bool UnitOrders::TransferDrivable(bool Loading, bool WithDemolitions, bool WithDuties, bool WithSeats)
 {
-	return vrv::drivable::TransferState(Loading, [Loading](int *data, int count) { return Loading ? Read(data, count) : Write(data, count); }, WithDemolitions, WithDuties);
+	const auto transfer = [Loading](int *data, int count) { return Loading ? Read(data, count) : Write(data, count); };
+	if(!vrv::drivable::TransferState(Loading, transfer, WithDemolitions, WithDuties, WithSeats)) return false;
+	// HNU7: the craft each player drove at the last check. The one a player left
+	// since then is let down (UpdateDrivable), on a machine that joins now too.
+	if(!WithSeats) return true;
+	for(int team = 0; team < MAX_TEAMS; ++team)
+	{
+		int craft = static_cast<int>(m_DrivenWas[team]);
+		if(!transfer(&craft, 1)) return false;
+		if(Loading) m_DrivenWas[team] = static_cast<Handle>(craft);
+	}
+	return true;
 }
 
 struct RadarJammer
@@ -11228,11 +11246,11 @@ bool UnitOrders::Load(bool missionSave)
 		m_RigMenuRig=0;
 		m_RigMenuRefresh=0;
 		m_RigMenuHeld=0;
-		memset(m_RigBuildMode,0,sizeof(m_RigBuildMode));
 		m_RepairOffer=0;
 		m_RigMenuOpen=false;
 		memset(m_DrivenWas,0,sizeof(m_DrivenWas));
-		memset(m_RigDeployWas,0,sizeof(m_RigDeployWas));
+		m_SeatHint=0;
+		m_BayWarned=false;
 		vrv::input::RigMenuArmed()=0;
 		vrv::input::RigMenuKeys()=0;
 		m_ConstructorScoutPending=0;
@@ -11278,7 +11296,7 @@ bool UnitOrders::SaveTail(bool missionSave)
 	FlushOptions();
 	if(m_ParallelScrap < 0)
 		m_ParallelScrap = vrv::parallelscrap::Enabled() >= 0 ? vrv::parallelscrap::Enabled() : (!IsNetworkOn() && IFace_GetInteger("vrv.match.concurrentextractor") != 0 ? 1 : 0);
-	int tag = kTAIL_TAG41;
+	int tag = kTAIL_TAG42;
 	bool ret = Write(&tag, 1);
 	ret = ret && Write(m_HuntTarget, MAX_FIGHTERS);
 	ret = ret && Write(&m_Tail, (int)sizeof(m_Tail));
@@ -11530,7 +11548,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(missionSave)
 		return m_Defense.LoadTail(true);
 	int tag = 0;
-	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34) && (tag != kTAIL_TAG35) && (tag != kTAIL_TAG36) && (tag != kTAIL_TAG37) && (tag != kTAIL_TAG38) && (tag != kTAIL_TAG39) && (tag != kTAIL_TAG40) && (tag != kTAIL_TAG41)))
+	if(!Read(&tag, 1) || ((tag != kTAIL_TAG) && (tag != kTAIL_TAG2) && (tag != kTAIL_TAG3) && (tag != kTAIL_TAG4) && (tag != kTAIL_TAG5) && (tag != kTAIL_TAG6) && (tag != kTAIL_TAG7) && (tag != kTAIL_TAG8) && (tag != kTAIL_TAG9) && (tag != kTAIL_TAG10) && (tag != kTAIL_TAG11) && (tag != kTAIL_TAG12) && (tag != kTAIL_TAG13) && (tag != kTAIL_TAG14) && (tag != kTAIL_TAG15) && (tag != kTAIL_TAG16) && (tag != kTAIL_TAG17) && (tag != kTAIL_TAG18) && (tag != kTAIL_TAG19) && (tag != kTAIL_TAG20) && (tag != kTAIL_TAG21) && (tag != kTAIL_TAG22) && (tag != kTAIL_TAG23) && (tag != kTAIL_TAG24) && (tag != kTAIL_TAG25) && (tag != kTAIL_TAG26) && (tag != kTAIL_TAG27) && (tag != kTAIL_TAG28) && (tag != kTAIL_TAG29) && (tag != kTAIL_TAG30) && (tag != kTAIL_TAG31) && (tag != kTAIL_TAG32) && (tag != kTAIL_TAG33) && (tag != kTAIL_TAG34) && (tag != kTAIL_TAG35) && (tag != kTAIL_TAG36) && (tag != kTAIL_TAG37) && (tag != kTAIL_TAG38) && (tag != kTAIL_TAG39) && (tag != kTAIL_TAG40) && (tag != kTAIL_TAG41) && (tag != kTAIL_TAG42)))
 		return true; // a VRV 0.0.1 save: nobody is between hunt fights
 	// HNTJ is HNTI with the Heal All trucks' order turns last; HNTI is HNTH with every team's Secure Pools mode last; HNTH is HNTG with the shields last; HNTG is HNTF with 7 ints a jet; HNTF is HNTE with the jets last; HNTE is HNTD with the new-turret job last; HNTD is HNTC with the APC
 	// block after the whole mission tail; HNTC preserves the complete HNTB
@@ -11539,8 +11557,10 @@ bool UnitOrders::LoadTail(bool missionSave)
 	const bool legacyUntouchable=tag==kTAIL_TAG35;
 	// HNU4 is HNU3 with the Pick Me Up trips and rig build jobs last (T-1081);
 	// HNU5 is HNU4 with the demolitions after them (T-1082); HNU6 is HNU5 with
-	// the driven service trucks' patients last (T-1083).
-	const bool hasDuties = tag == kTAIL_TAG41;
+	// the driven service trucks' patients last (T-1083); HNU7 is HNU6 with the
+	// landings, the seat triggers, the rigs packing up and the last driven craft last (T-1081).
+	const bool hasSeats = tag == kTAIL_TAG42;
+	const bool hasDuties = hasSeats || tag == kTAIL_TAG41;
 	const bool hasDemolitions = hasDuties || tag == kTAIL_TAG40;
 	const bool hasDrivable = hasDemolitions || tag == kTAIL_TAG39;
 	if(hasDrivable) tag = kTAIL_TAG38;
@@ -11714,7 +11734,7 @@ bool UnitOrders::LoadTail(bool missionSave)
 	if(hasMpiParity && !TransferUntouchable(true, legacyUntouchable))return false;
 	if(hasMpiParity && !TransferExtendedRules(true, legacyUntouchable))return false;
 	if(hasAirRollRules && !TransferAirRollRules(true, legacyAirRoll))return false;
-	if(hasDrivable && !TransferDrivable(true, hasDemolitions, hasDuties)) { vrv::drivable::Reset(); return false; }
+	if(hasDrivable && !TransferDrivable(true, hasDemolitions, hasDuties, hasSeats)) { vrv::drivable::Reset(); return false; }
 	m_Defense.SetTurretDefendShare(m_TurretDefendShare);
 	if((m_SecureMode < UnitDefense::SECURE_SIDE) || (m_SecureMode > UnitDefense::SECURE_AGGRESSIVE)) m_SecureMode = UnitDefense::SECURE_AGGRESSIVE;
 	m_AutoTarget = (m_AutoTarget == 1) ? 1 : 0;
@@ -11728,6 +11748,7 @@ bool UnitOrders::PostLoadTail(bool missionSave)
 	ConvertHandles(m_BaseNav, MAX_TEAMS);
 	ConvertHandles(m_JetShip, MAX_TEAMS);
 	vrv::drivable::ConvertAll([](Handle &h) { ConvertHandles(&h, 1); });
+	ConvertHandles(m_DrivenWas, MAX_TEAMS);
 	for(int team=0;team<MAX_TEAMS;++team) ConvertHandles(m_ScoutPainted[team],MAX_SCOUT_PAINTED);
 	RestoreNativeJets();
 	if(!m_Shields.empty())

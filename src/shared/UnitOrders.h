@@ -571,7 +571,7 @@ private:
 	void PoseBuilders(int TPS);
 	void UpdateSeatFire(int TPS);
 	void UpdateRigMenu(int TPS);
-	bool TransferDrivable(bool Loading, bool WithDemolitions = true, bool WithDuties = true);
+	bool TransferDrivable(bool Loading, bool WithDemolitions = true, bool WithDuties = true, bool WithSeats = true);
 	bool TransferShields(bool Loading);
 	// Pocket service charges (PocketService.h, T-911, SRC-794; T-914,
 	// SRC-796): the player's pool, refilled at a friendly service pod with
@@ -701,12 +701,10 @@ private:
 	int m_RigMenuRefresh = 0;        // turn the list's text was last written
 	int m_RigMenuHeld = 0;           // digits held, polled (bit N = key N)
 	bool m_RigMenuLoaded = false;    // vrv_rigbuild.cfg ran in this mission
-	bool m_RigBuildMode[MAX_TEAMS] = {}; // the team's driven rig shows its list
-	unsigned char m_RigDeployWas[MAX_TEAMS] = {}; // last turn's deploy input/state
 	Handle m_RepairOffer = 0;        // the AI constructor the row 7 Repair sends
-	bool m_RigMenuOpen = false;      // C opened this machine's rig list
+	bool m_RigMenuOpen = false;      // C opened this machine's rig list while the rig drives
 	Handle m_DrivenWas[MAX_TEAMS] = {}; // the craft each team's player sat in last turn
-	Handle m_SeatHint = 0; // the seat this machine's player was told about (APC, bomber)
+	Handle m_SeatHint = 0; // the seat this machine's player was told the controls of
 	bool m_BayWarned = false; // this machine's bomber pilot was told the Bomb Bay is failing
 	Handle m_ConstructorScoutPending = 0;
 	Handle m_ConstructorScoutMenuRig = 0;

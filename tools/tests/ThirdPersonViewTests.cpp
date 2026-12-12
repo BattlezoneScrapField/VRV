@@ -75,7 +75,75 @@ static void EmbeddedImage(unsigned char* fake) {
     };
     for(const auto& site:frozen)memcpy(fake+site.rva,site.bytes,site.size);
 }
+// T-1084: the Archer's folding eye. The gun turns it about the hull's right
+// axis; the angles are what the cockpit showed in play (probe archerview-1),
+// before the fix, after UprightEye's half turn.
+static void EyeOn(const float* body,float degrees,float* pose) {
+    const float c=std::cos(degrees/57.29578f),s=std::sin(degrees/57.29578f);
+    memcpy(pose,body,64);
+    for(int i=0;i<3;++i) {
+        pose[8+i]=body[8+i]*c+body[4+i]*s; // pitched up by that much
+        pose[4+i]=body[4+i]*c-body[8+i]*s;
+        pose[12+i]=body[12+i]+body[4+i]*2;
+    }
+}
+static float PitchOn(const float* body,const float* pose) {
+    const auto dot=[](const float* a,const float* b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];};
+    return std::atan2(dot(pose+8,body+4),dot(pose+8,body+8))*57.29578f;
+}
+static void FoldingEyeChecks() {
+    // A hull that heads away and leans, not the identity.
+    const float a=.7f,b=.2f;
+    const vrv::marker::Point front{std::sin(a)*std::cos(b),std::sin(b),std::cos(a)*std::cos(b)},right{std::cos(a),0,-std::sin(a)},up=Cross(front,right);
+    const float body[16]={right.x,right.y,right.z,0, up.x,up.y,up.z,0, front.x,front.y,front.z,0, 50,10,-70,1};
+    int craft=0,other=0;float pose[16],out[16];const float tick=1/60.f;
+    struct Key {float t;int state;float pitch;};
+    const auto play=[&](EyeFold& fold,const std::vector<Key>& keys,float& worst,float& step,float& last,bool& basis) {
+        worst=step=0;basis=true;bool first=true;
+        for(float t=keys.front().t;t<=keys.back().t;t+=tick) {
+            size_t k=0;while(k+2<keys.size() && keys[k+1].t<=t)++k;
+            const float share=(std::min)((t-keys[k].t)/(keys[k+1].t-keys[k].t),1.f);
+            // Degrees may pass the vertical: 85 and -84 are one swing over the top.
+            EyeOn(body,keys[k].pitch+(keys[k+1].pitch-keys[k].pitch)*share,pose);
+            memcpy(out,pose,64);LevelEye(fold,&craft,keys[k].state,tick,body,pose,out);
+            const float pitch=PitchOn(body,out);
+            if(!first)step=(std::max)(step,std::fabs(pitch-last));
+            first=false;last=pitch;worst=(std::max)(worst,std::fabs(pitch));
+            const vrv::marker::Point r{out[0],out[1],out[2]},u{out[4],out[5],out[6]},f{out[8],out[9],out[10]},c=Cross(u,f);
+            if(!(std::fabs(Dot(u,f))<1e-4f) || !(std::fabs(Dot(f,f)-1)<1e-4f) || !(Dot(c,r)>.9999f) || out[12]!=pose[12] || out[13]!=pose[13] || out[14]!=pose[14])basis=false;
+        }
+    };
+    float worst=0,step=0,last=0;bool basis=false;
+    {
+        // Down: in flight, Deploy, over the vertical, deployed with the gun at 2 degrees.
+        EyeFold fold;
+        play(fold,{{0,0,0},{1,1,0},{1.5f,1,-84},{1.51f,1,85},{2.1f,1,2},{9,2,2},{12,2,2}},worst,step,last,basis);
+        CHECK(basis && worst<3 && step<1 && std::fabs(last-2)<.01f && !fold.level);
+        // A deployed eye is the gun's own, aimed anywhere.
+        EyeOn(body,35,pose);CHECK(!LevelEye(fold,&craft,2,tick,body,pose,out));
+        // Up: the state is folded at once, the gun needs 3.6 s more.
+        play(fold,{{0,2,2},{.5f,0,2},{1.1f,0,85},{1.11f,0,-84},{3.6f,0,-4},{4.4f,0,0},{6,0,0}},worst,step,last,basis);
+        CHECK(basis && step<3 && std::fabs(last)<.01f && !fold.level);
+        // Settled in flight, the eye's own look is left alone.
+        EyeOn(body,8,pose);CHECK(!LevelEye(fold,&craft,0,tick,body,pose,out));
+    }
+    {
+        // Aimed high when it lifts off: the view glides level, no jump.
+        EyeFold fold;EyeOn(body,50,pose);CHECK(!LevelEye(fold,&craft,2,tick,body,pose,out));
+        play(fold,{{0,2,50},{.5f,0,50},{1.5f,0,120},{4,0,360},{8,0,360}},worst,step,last,basis);
+        CHECK(basis && worst<50.1f && step<4 && std::fabs(last)<.01f);
+        // Boarded while the gun moves: level from the first tick.
+        EyeOn(body,-60,pose);CHECK(LevelEye(fold,&other,0,tick,body,pose,out) && std::fabs(PitchOn(body,out))<.01f);
+        EyeFold boarded;CHECK(LevelEye(boarded,&craft,1,tick,body,pose,out) && std::fabs(PitchOn(body,out))<.01f);
+        // Boarded deployed: the gun's eye at once.
+        EyeFold deployed;CHECK(!LevelEye(deployed,&craft,2,tick,body,pose,out) && !LevelEye(deployed,&craft,2,tick,body,pose,out));
+        // A pose that is none passes by.
+        pose[8]=std::numeric_limits<float>::quiet_NaN();CHECK(!LevelEye(deployed,&craft,1,tick,body,pose,out) && !deployed.craft);
+        EyeOn(body,0,pose);CHECK(!LevelEye(deployed,nullptr,1,tick,body,pose,out));
+    }
+}
 int main(int argc,char**argv) {
+    FoldingEyeChecks();
     SetValues({});CHECK(!views[0].bobble && !views[1].bobble && views[0].bz1);
     // T-1061: the cockpit's own switch defaults Off (the eye is held on the
     // hull) and takes the same 0/1 shape as the F2/F3 switches.
@@ -506,6 +574,26 @@ int main(int argc,char**argv) {
             *reinterpret_cast<int*>(fake+0xa87b730)=0;
             aim={};commit(0x114bbe,bumped);
             CHECK(!memcmp(committedCockpit,bumped,sizeof(bumped)));
+            {
+                // T-1082/T-1084: the eye of a folded gun is turned upright on any
+                // craft; only the Archer this player drives is held level while
+                // its gun swings, by its handle (+0x2e0) and deploy state (+0x590).
+                alignas(16) unsigned char archer[0x600]={};
+                memcpy(archer+0x50,level,sizeof(level));
+                *reinterpret_cast<int*>(archer+0x2e0)=4711;
+                *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=archer;
+                const float over[16]={1,0,0,0, 0,-1,0,0, 0,0,-1,0, 100,22,301,1};
+                commit(0x11493c,over);
+                CHECK(committedCockpit[5]==1 && committedCockpit[10]==1 && committedCockpit[0]==1 && committedCockpit[13]==22);
+                float swung[16];EyeOn(level,-60,swung);
+                *reinterpret_cast<int*>(archer+0x590)=1;
+                foldingEyeCraft=815;commit(0x11493c,swung);
+                CHECK(!memcmp(committedCockpit,swung,sizeof(swung)) && !eyeFold.craft);
+                foldingEyeCraft=4711;commit(0x11493c,swung);
+                CHECK(std::fabs(committedCockpit[10]-1)<1e-5f && std::fabs(committedCockpit[5]-1)<1e-5f && committedCockpit[13]==swung[13] && eyeFold.level);
+                foldingEyeCraft=0;commit(0x114bbe,swung);
+                CHECK(!memcmp(committedCockpit,swung,sizeof(swung)) && !eyeFold.craft);
+            }
             *reinterpret_cast<unsigned char**>(fake+0x48d8c8)=nullptr;
             *reinterpret_cast<unsigned char**>(fake+0x5fc298)=nullptr;
         }
