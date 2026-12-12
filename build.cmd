@@ -17,6 +17,9 @@ rem                              Not enabled in ordinary releases.
 
 setlocal EnableExtensions EnableDelayedExpansion
 set "HERE=%~dp0"
+rem The tests below run in Windows PowerShell 5.1. Started from pwsh 7 it inherits
+rem the module path of 7 and loses Get-FileHash; unset, it finds its own.
+set "PSModulePath="
 set "CONFIG=%~1"
 if "%CONFIG%"=="" set "CONFIG=release"
 if /i "%CONFIG%"=="native" set "VRV_DIRECT_SOURCE_MAPS=1"
