@@ -62,7 +62,7 @@ Direct call edges:
 | `0x139451` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1394d9` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x139561` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x139586` | `0x225407` | FUN_01005407 | — |
+| `0x139586` | `0x225407` | FUN_01005407 | [T-556-0x225407-FUN_01005407.md](T-556-0x225407-FUN_01005407.md) |
 | `0x1395ca` | `0x225c62` | FUN_01005c62 | [T-309-0x225c62-FUN_01005c62.md](T-309-0x225c62-FUN_01005c62.md) |
 | `0x139620` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
 | `0x139657` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
@@ -125,7 +125,7 @@ Direct call edges:
 | `0x13a170` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
 | `0x13a188` | `0x7458d` | memset | — |
 | `0x13a19b` | `0x211b18` | FUN_00ff1b18 | [T-493-0x211b18-FUN_00ff1b18.md](T-493-0x211b18-FUN_00ff1b18.md) |
-| `0x13a212` | `0x1a306` | FUN_00dfa306 | — |
+| `0x13a212` | `0x1a306` | FUN_00dfa306 | [T-553-0x1a306-FUN_00dfa306.md](T-553-0x1a306-FUN_00dfa306.md) |
 | `0x13a244` | `0x739be` | __EH_epilog3 | — |
 
 Referenced strings (exact):

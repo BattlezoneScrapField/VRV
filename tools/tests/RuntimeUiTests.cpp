@@ -106,7 +106,7 @@ int main() {
             Check(!runtimeUiPending,"successful UI load consumes preparation once");
             Check(bindingStages==std::vector<std::string>{"after UI"},"the binding diagnostic runs only after successful UI loading");
             Check(deactivated.size()==fixedControls,"all custom controls start inactive");
-            for(const char* row:{"VrvCommand4","VrvCommand5Medic","VrvCommand6Medic","VrvCommand6Scout","VrvCommand7Medic","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn"})
+            for(const char* row:{"VrvCommand4","VrvCommand6Medic","VrvCommand6Scout","VrvCommand7Medic","VrvCommand8Medic","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn"})
                 Check(std::find(deactivated.begin(),deactivated.end(),row)!=deactivated.end(),"every added command row starts inactive, so its first activation draws it (T-438)");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeGraphic")!=deactivated.end(),"the graphic page starts inactive");
             Check(std::find(deactivated.begin(),deactivated.end(),"VrvEscapeCrosshair")!=deactivated.end(),"the crosshair page starts inactive (T-499)");

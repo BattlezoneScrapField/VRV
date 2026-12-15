@@ -356,7 +356,7 @@ Direct call edges:
 | `0x29081a` | `0x338053` | FUN_01118053 | [T-335-0x338053-FUN_01118053.md](T-335-0x338053-FUN_01118053.md) |
 | `0x290890` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
 | `0x2908b0` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
-| `0x2908b7` | `0x29071c` | FUN_0107071c | — |
+| `0x2908b7` | `0x29071c` | FUN_0107071c | [T-542-0x29071c-FUN_0107071c.md](T-542-0x29071c-FUN_0107071c.md) |
 | `0x2908e9` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0x29092b` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x29093d` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
@@ -364,7 +364,7 @@ Direct call edges:
 | `0x2909f4` | `0x28d836` | FUN_0106d836 | — |
 | `0x290a17` | `0x2d922` | FUN_00e0d922 | [T-337-0x2d922-FUN_00e0d922.md](T-337-0x2d922-FUN_00e0d922.md) |
 | `0x290a38` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
-| `0x290a42` | `0x29071c` | FUN_0107071c | — |
+| `0x290a42` | `0x29071c` | FUN_0107071c | [T-542-0x29071c-FUN_0107071c.md](T-542-0x29071c-FUN_0107071c.md) |
 | `0x290a49` | `0x28fc20` | FUN_0106fc20 | [T-335-0x28fc20-FUN_0106fc20.md](T-335-0x28fc20-FUN_0106fc20.md) |
 | `0x290a5b` | `0x7458d` | memset | — |
 

@@ -267,7 +267,7 @@ struct DecalClip {
         valid=true;
     }
     bool Outside(Point point,float radius)const {
-        if(!valid || !Finite(point) || !std::isfinite(radius) || radius<0)return false;
+        if(!valid || !Finite(point) || !FiniteValue(radius) || radius<0)return false;
         for(const auto& p:planes) {
             const double x=p.x*point.x,y=p.y*point.y,z=p.z*point.z;
             // Slack covers float arithmetic in geometry/native transforms,
@@ -282,8 +282,8 @@ struct DecalClip {
     // straddling any plane is never culled, while completely offscreen cells
     // skip all contained terrain marks in O(1).
     bool OutsideBox(float x0,float y0,float z0,float x1,float y1,float z1)const {
-        if(!valid || !std::isfinite(x0) || !std::isfinite(y0) || !std::isfinite(z0) ||
-           !std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(z1) ||
+        if(!valid || !FiniteValue(x0) || !FiniteValue(y0) || !FiniteValue(z0) ||
+           !FiniteValue(x1) || !FiniteValue(y1) || !FiniteValue(z1) ||
            x0>x1 || y0>y1 || z0>z1)return false;
         for(const auto& p:planes) {
             const double px=p.x*(p.x>=0?x1:x0);
@@ -344,11 +344,11 @@ template<class Sink> inline void Glyph(Sink& batch,char glyph,Point point,Point 
 // eliminates millions of redundant range^2, clamp, blend-mode, and gamma-pow
 // computations per session while preserving exact IEEE-754 fade/colour parity.
 inline float FadeFast(double age,float life,float clampedFade,float holdEnd) {
-    if(!std::isfinite(age) || age<0 || age>=life || life<=0)return 0.f;
+    if(!FiniteValue(age) || age<0 || age>=life || life<=0)return 0.f;
     return (clampedFade<=0.f || age<=holdEnd)?1.f:static_cast<float>((life-age)/clampedFade);
 }
 inline float VisibilityFadeFast(float distanceSquared,float diameterPixelsTimesDistance,float focal,float range,float rangeSq,float fastCut,float fastCutSq,float quarterRange) {
-    if(!std::isfinite(distanceSquared) || distanceSquared<0 || range<=0)return 0.f;
+    if(!FiniteValue(distanceSquared) || distanceSquared<0 || range<=0)return 0.f;
     if(distanceSquared>=rangeSq)return 0.f;
     if(distanceSquared<=fastCutSq && (focal<=0 || (diameterPixelsTimesDistance>=0 && diameterPixelsTimesDistance*diameterPixelsTimesDistance>=9.f*distanceSquared)))return 1.f;
     const float distance=std::sqrt(distanceSquared);if(distance>=range)return 0.f;

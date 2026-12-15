@@ -84,6 +84,8 @@ static bool PreparePilotSteering() {++preparedPilotSteering;return pilotAdapterR
 static void PrepareLaserRocket() {++preparedLaserRockets;}
 static void PrepareCrosshairSharp() {++preparedCrosshairSharp;}
 static void PrepareRuntimeBoost() {}
+static void PrepareRenderStores() {} // T-1089 render-store patch: own RenderStoresTests
+static void PrepareMeshBuildGuard() {} // T-1101 mesh build guard: own EngineMeshBuildGuardTests
 static void PrepareMapRoutes() {}
 static void PrepareTurretTarget() {}
 static void PrepareRigApproach() {}

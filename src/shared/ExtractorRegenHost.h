@@ -42,8 +42,11 @@ public:
 	// Called every CpuDirector turn in the lockstep world.
 	void Execute(int TPS);
 
-	bool Save(void);
+	// more: another block follows this one (T-1105: the explored map radar);
+	// the tag says so ("REX3" instead of "REX2"), and More() tells the loader.
+	bool Save(bool more = false);
 	bool Load(void);
+	bool More(void) const { return m_More; }
 	void PostLoad(void);
 
 private:
@@ -57,6 +60,7 @@ private:
 	// T-980: this extractor provides virtual_class_extractor_upgraded.
 	bool m_Upgraded[MAX_EXTRACTORS];
 	int m_Turn;
+	bool m_More; // the loaded block said another block follows (not saved)
 };
 
 #endif // EXTRACTOR_REGEN_HOST_H__

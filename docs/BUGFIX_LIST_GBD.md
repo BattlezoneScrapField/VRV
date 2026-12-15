@@ -199,3 +199,23 @@ Caution: player A may have invalid vehicles
 Every one of these lines is an engine string (`bz2r_loc/localization_table.csv`: `Network:GaveCmdStr`, `TookCmdStr`, `TeamUserWrongDPIDStr`, `SyncError2Str`, `PossibleCheatStr`), so the hand-off and the failing check are in `battlezone2.exe`. Whether a mission DLL triggers it is not known yet.
 
 Next step: Two humans on one team, any ST map. The commander gives command (Ctrl+M); the new commander orders a constructor to build; the command goes back (Ctrl+M) before the building is finished. Watch the former commander's HUD and the chat when the building completes. Repeat with stock Strategy02 (no VSR): a stock repro is an engine bug for the BZCC developers, a VSR-only repro points at the VSR DLL.
+
+### D3. Medium — engine stops at mission start: `iface.dyndata` variable already exists
+
+`battlezone2.exe` 2.0.185, `varsys.cpp(151)`, T-1112, Dec 15, 2026. One of 25 automated
+launches (`battlezone2.exe /nointro /config VRV.cfg`, map Quarry, VRV mod data, fresh profile)
+stopped 3.9 s after start, at run code INIT right after `Loading default fonts`, with the
+engine error box:
+
+```
+e:\bigboat\bz2\source\core\utilsys\varsys.cpp(151)
+Unable to create 'iface.dyndata.2A23A050.selected' since hash 0x5BEE0E10 already exists
+abort() requested from 'e:\bigboat\bz2\source\core\system\debug.cpp':722
+```
+
+The mission DLL was not loaded yet (no VRV.log was written), and the same build started
+normally in the other 24 launches. The hex part of the name looks like an object address. The error says the check is on the 32-bit hash, so either a stale variable of the same name (a freed control whose address is reused) or another name with the same hash would trigger it; which one is UNVERIFIED.
+
+Next step: repeat the plain start in a loop, with stock data and with VRV data and a fresh
+profile each time, to get a rate; check whether the variable name comes from a control address
+and whether the old variable is deleted when its control is freed.

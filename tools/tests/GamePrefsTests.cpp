@@ -116,7 +116,7 @@ int main(int argc, char **argv)
 		for(int k = 0; k < i; ++k)
 			Check(!(kLINES[k].page == l.page && kLINES[k].column == l.column && kLINES[k].row == l.row), "a line has its row");
 	}
-	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 437 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0 && LineOf("goto3d.ring") >= 0 && LineOf("pulse.on") >= 0,
+	Check(LineOf("Nothing") < 0 && kLINE_COUNT == 441 && LineOf("numbers.stack") >= 0 && LineOf("third.f1.bobble") >= 0 && LineOf("avionics.boxstyle") >= 0 && LineOf("rroute.map") >= 0 && LineOf("goto3d.ring") >= 0 && LineOf("pulse.on") >= 0,
 		"release settings inventory includes Form, Paths, Routes and 3DMark pages and existing combat and cockpit controls");
 	for(const char* key : {"formation.shape","formation.spacing","formation.columns","formation.slope",
 		"formation.search","formation.footprint","formation.facing","formation.places","formation.marker",
@@ -160,6 +160,7 @@ int main(int argc, char **argv)
 	}
 	for(const char* key : {"rroute.show","rroute.map","rroute.cockpit","rroute.style","rroute.color","rroute.alpha",
 		"rroute.width","rroute.dash","rroute.gap","rroute.cdash","rroute.cgap","rroute.clift",
+		"rroute.fog","rroute.fogunseen","rroute.fogseen","rroute.fogsight",
 		"rroute.mark","rroute.mshape","rroute.mcolor","rroute.malpha","rroute.msize","rroute.mwidth","rroute.cmsize",
 		"rroute.move","rroute.attack","rroute.build","rroute.pool","rroute.calpha","rroute.cmcolor","rroute.idlea"}) {
 		const int line = LineOf(key);

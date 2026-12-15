@@ -358,7 +358,7 @@ inline Kind KindOf(Handle h)
 	if(!strcmp(cls, "CLASS_SERVICE") || !strcmp(cls, "CLASS_SERVICEH")) return SERVICE;
 	return NONE;
 }
-inline bool NeedsPickupRow(Kind kind) { return kind == RIG || kind == SERVICE; }
+inline bool NeedsPickupRow(Kind kind) { return kind == RIG; }
 } }
 static int pickupRequests = 0, pickupsApplied = 0, rigBuildsApplied = 0;
 void UnitOrders::RequestPickup(int) { ++pickupRequests; }
@@ -411,7 +411,7 @@ static void CheckRows(UnitOrders &UI, int Mask, const char *What)
 		active["VrvCommand8"] == ((Mask & 2) != 0) && active["VrvCommand9"] == expected9Off &&
 		active["VrvCommand9On"] == expected9On && active["VrvCommand6"] == ((Mask & 1) != 0 && !(Mask & 8) && !IncompatibleHuntSelection(1)) &&
 		active["VrvCommand6Turret"] == ((Mask & 8) != 0) && active["VrvCommand6Medic"] == ((Mask & 16) != 0) &&
-		active["VrvCommand5Medic"] == ((Mask & 16) != 0) && active["VrvCommand7Medic"] == ((Mask & 16) != 0) &&
+		active["VrvCommand8Medic"] == ((Mask & 16) != 0) && active["VrvCommand7Medic"] == ((Mask & 16) != 0) &&
 		active["VrvCommand6Scavenger"] == ((Mask & 32) != 0) && active["VrvCommand6Apc"] == ((Mask & 64) != 0), What);
 }
 
@@ -2006,53 +2006,80 @@ int main()
 		Check(deployOrders.size()==prior+1,"remote AutoDeploy cannot command a foreign recycler");
 		deployUi.ClearTacticalInput();vrv::orders::stream.Clear();network=false;
 	}
-	// T-1002: service trucks expose 5 (Medics), 6 (Defend medics), 7 (Base medics)
-	// in IA and MPI without clobbering native orders.
+	// T-1002, T-1091: service trucks expose 6 (Medics), 7 (Defend medics), 8 (Base
+	// medics) in IA and MPI without clobbering native orders; 5 stays the native
+	// Pick Me Up.
 	{
 		auto medicOwner=std::make_unique<UnitOrders>();auto& medicUi=*medicOwner;medicUi.m_HealVars=true;
 		network=false;world=0;row2="Go To Nav";visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=true;
-		visible["|CommandPanel.Command5"]=false;visible["|CommandPanel.Command6"]=true;visible["|CommandPanel.Command7"]=false;
+		visible["|CommandPanel.Command5"]=true;visible["|CommandPanel.Command6"]=true;
+		visible["|CommandPanel.Command7"]=visible["|CommandPanel.Command8"]=false;
 		row6="Heal All";
 		objects={{1,"CLASS_SERVICE",true},{1,"CLASS_SERVICEH",true}};
 		medicModes.clear();
 		medicUi.UpdateCommandPanel();
-		Check(active["VrvCommand5Medic"] && active["VrvCommand6Medic"] && active["VrvCommand7Medic"] && !active["VrvCommand7"],
-			"service trucks expose 5 Medics, 6 Defend medics and 7 Base medics without Defend row");
-		Check(vrv::input::RowListed(5) && vrv::input::RowListed(6) && vrv::input::RowListed(7),
-			"medic panel publishes keys 5, 6 and 7");
-		// Key 5 (keyboard via NativeCommandInput) -> MODE_MEDICS (0).
+		Check(active["VrvCommand6Medic"] && active["VrvCommand7Medic"] && active["VrvCommand8Medic"] &&
+			!active["VrvCommand7"] && !active["VrvCommand8"],
+			"service trucks expose 6 Medics, 7 Defend medics and 8 Base medics without Defend or Secure rows");
+		Check(!vrv::input::RowListed(5) && vrv::input::RowListed(6) && vrv::input::RowListed(7) && vrv::input::RowListed(8),
+			"medic panel publishes keys 6, 7 and 8 and leaves 5 to the native Pick Me Up");
+		// Key 5 (keyboard via NativeCommandInput) is the engine's own Pick Me Up.
 		commandContextCRC[5]=commandCRC[6];
-		Check(!NativeCommandInput(commandCRC[6]),"keyboard 5 on medic retains native dispatch");
+		vrv::input::TakeQueuedKeys();
+		Check(!NativeCommandInput(commandCRC[6]) && vrv::input::QueuedKeys()==0,"keyboard 5 on medic stays native Pick Me Up");
+		medicUi.ApplyTacticalInput(10);
+		Check(medicModes.empty(),"key 5 gives no medic order");
+		// Key 6 (keyboard via NativeCommandInput) -> MODE_MEDICS (0). The native
+		// 5 retired the rows; the UI timer draws them again.
+		medicUi.UpdateCommandPanel();
+		Check(!NativeCommandInput(commandCRC[1]) && vrv::input::QueuedKeys()==vrv::input::KEY6,"keyboard 6 on medic is queued");
 		medicUi.ApplyTacticalInput(10);
 		Check(medicModes[HandleFor(1)]==HealAll::MODE_MEDICS && medicModes[HandleFor(2)]==HealAll::MODE_MEDICS,
-			"key 5 assigns MODE_MEDICS to selected service trucks");
-		// Key 6 (GUI click via kHUNT_VAR) -> MODE_DEFEND (1).
-		medicModes.clear();
+			"key 6 assigns MODE_MEDICS to selected service trucks");
+		// Key 6 (GUI click via kHUNT_VAR) -> MODE_MEDICS (0).
+		medicModes.clear();medicUi.UpdateCommandPanel();
 		values["vrv.orders.hunttrigger"]=1;
 		medicUi.PollTacticalInput(true);
 		medicUi.ApplyTacticalInput(10);
-		Check(medicModes[HandleFor(1)]==HealAll::MODE_DEFEND && medicModes[HandleFor(2)]==HealAll::MODE_DEFEND,
-			"key 6 assigns MODE_DEFEND to selected service trucks");
-		// Key 7 (GUI click via kDEFEND_VAR) -> MODE_BASE (2).
-		medicModes.clear();
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_MEDICS && medicModes[HandleFor(2)]==HealAll::MODE_MEDICS,
+			"row 6 click assigns MODE_MEDICS to selected service trucks");
+		// Key 7 (GUI click via kDEFEND_VAR) -> MODE_DEFEND (1).
+		medicModes.clear();medicUi.UpdateCommandPanel();
 		values["options.instant.bool30"]=1;
 		medicUi.PollTacticalInput(true);
 		medicUi.ApplyTacticalInput(10);
-		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE && medicModes[HandleFor(2)]==HealAll::MODE_BASE,
-			"key 7 assigns MODE_BASE to selected service trucks");
-		// MPI lockstep transport for remote team medics on keys 5, 6, 7.
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_DEFEND && medicModes[HandleFor(2)]==HealAll::MODE_DEFEND,
+			"key 7 assigns MODE_DEFEND to selected service trucks");
+		// Key 8 (GUI click via kSECURE_VAR) -> MODE_BASE (2), never Secure Pools.
+		medicModes.clear();medicUi.UpdateCommandPanel();
+		const int securedBefore=securedUnits;
+		values["options.instant.bool29"]=1;
+		medicUi.PollTacticalInput(true);
+		medicUi.ApplyTacticalInput(10);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE && medicModes[HandleFor(2)]==HealAll::MODE_BASE && securedUnits==securedBefore,
+			"key 8 assigns MODE_BASE to selected service trucks");
+		// One truck: 8 is Base medics too, not the VRV Pick Me Up row (T-1081).
+		objects={{1,"CLASS_SERVICE",true}};
+		medicModes.clear();medicUi.UpdateCommandPanel();
+		const int pickupsBefore=pickupRequests;
+		Check(!active["VrvCommand8Pickup"] && active["VrvCommand8Medic"],"one service truck draws Base medics on 8, no VRV Pick Me Up");
+		Check(!NativeCommandInput(commandCRC[3]) && vrv::input::QueuedKeys()==vrv::input::KEY8,"keyboard 8 on one medic is queued");
+		medicUi.ApplyTacticalInput(10);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE && pickupRequests==pickupsBefore,
+			"keyboard 8 on one service truck assigns MODE_BASE, never a pickup");
+		// MPI lockstep transport for remote team medics on keys 6, 7, 8.
 		network=true;world=0;objects={{2,"CLASS_SERVICE",false}};
 		medicModes.clear();
-		deliver(medicUi,historyA,{1,5,1+HealAll::MODE_MEDICS,0,0,16,1,1},nativeTurn++);
-		Check(medicModes[HandleFor(1)]==HealAll::MODE_MEDICS,"MPI key 5 applies MODE_MEDICS");
-		deliver(medicUi,historyA,{1,6,1+HealAll::MODE_DEFEND,0,0,16,1,1},nativeTurn++);
-		Check(medicModes[HandleFor(1)]==HealAll::MODE_DEFEND,"MPI key 6 applies MODE_DEFEND");
-		deliver(medicUi,historyA,{1,7,1+HealAll::MODE_BASE,0,0,16,1,1},nativeTurn++);
-		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE,"MPI key 7 applies MODE_BASE");
-		// Non-medic selection never lists key 5.
+		deliver(medicUi,historyA,{1,6,1+HealAll::MODE_MEDICS,0,0,16,1,1},nativeTurn++);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_MEDICS,"MPI key 6 applies MODE_MEDICS");
+		deliver(medicUi,historyA,{1,7,1+HealAll::MODE_DEFEND,0,0,16,1,1},nativeTurn++);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_DEFEND,"MPI key 7 applies MODE_DEFEND");
+		deliver(medicUi,historyA,{1,8,1+HealAll::MODE_BASE,0,0,16,1,1},nativeTurn++);
+		Check(medicModes[HandleFor(1)]==HealAll::MODE_BASE,"MPI key 8 with the medic role applies MODE_BASE");
+		// Non-medic selection never lists the medic rows.
 		network=false;objects={{1,"CLASS_WINGMAN",true}};
 		medicUi.UpdateCommandPanel();
-		Check(!active["VrvCommand5Medic"] && !active["VrvCommand7Medic"] && !vrv::input::RowListed(5),
+		Check(!active["VrvCommand8Medic"] && !active["VrvCommand7Medic"] && !vrv::input::RowListed(5),
 			"combat craft never show medic rows or claim key 5");
 		// T-1025: Portable Service Pod packet {7} travels through native history and
 		// BUILD_DELAY (79) / MIN_SCAVENGERS (82) are Commander-scoped MPI options.

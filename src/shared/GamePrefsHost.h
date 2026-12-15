@@ -38,6 +38,8 @@ void Status(const char *text);
 void Refresh();
 // Every UI tick: the map radar's heading stick follows the radar's width (T-837).
 void FollowMapStick();
+// Every UI tick: fog of war on the map radar (T-1096, EngineMapFog.h).
+void FollowMapFog();
 // Current live value of a VRV setting key (falls back to kLINES default).
 float LiveValue(const char *key);
 bool RadarColoursOwned();

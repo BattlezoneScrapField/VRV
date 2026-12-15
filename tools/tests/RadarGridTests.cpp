@@ -207,13 +207,20 @@ static void Native(const char* path){
         Check(adapter.Remove()&&!adapter.Installed()&&std::memcmp(image.bytes+CallRva,original.data(),5)==0,"mission exit restores the exact original native caller");
         Check(adapter.Remove(),"repeated cleanup is harmless");
     }
+    {
+        Adapter body;
+        image.Protect(PAGE_EXECUTE_READWRITE);image.Body()[0]^=1;image.Protect(PAGE_EXECUTE_READ);
+        Check(!body.Set(Dense,image.Module())&&!body.Installed()&&std::memcmp(image.bytes+CallRva,original.data(),5)==0,"changed actual native body is refused without touching its caller");
+        image.Protect(PAGE_EXECUTE_READWRITE);image.Body()[0]^=1;image.Protect(PAGE_EXECUTE_READ);
+    }
     Check(adapter.Set(Dense,image.Module()),"install before foreign-patch negative control");
     unsigned char patch[5];std::memcpy(patch,image.bytes+CallRva,5);image.Protect(PAGE_EXECUTE_READWRITE);image.bytes[CallRva]=0x90;image.Protect(PAGE_EXECUTE_READ);
     Check(!adapter.Remove()&&image.bytes[CallRva]==0x90,"cleanup never overwrites a foreign native patch");
     image.Protect(PAGE_EXECUTE_READWRITE);std::memcpy(image.bytes+CallRva,patch,5);image.Protect(PAGE_EXECUTE_READ);
-    Check(adapter.Remove(),"cleanup succeeds after ownership is restored");
-    image.Protect(PAGE_EXECUTE_READWRITE);image.Body()[0]^=1;image.Protect(PAGE_EXECUTE_READ);
-    Check(!adapter.Set(Dense,image.Module())&&!adapter.Installed()&&std::memcmp(image.bytes+CallRva,original.data(),5)==0,"changed actual native body is refused without touching its caller");
+    Check(!adapter.Remove(),"a conflict stays after the original bytes come back");
+    Check(adapter.Current()==vrv::nativepatch::State::Conflict,"the foreign patch leaves the transaction in Conflict");
+    Check(!adapter.Set(Dense,image.Module())&&adapter.Installed()&&std::memcmp(image.bytes+CallRva,patch,5)==0,"a conflicting adapter never writes the site again");
+
     std::puts("PASS: captured native public185 grid identity, ASLR, copies and lifecycle (no gameplay claim)");
 }
 int main(int argc,char** argv){

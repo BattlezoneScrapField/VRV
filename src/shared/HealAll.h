@@ -77,7 +77,7 @@ public:
 
 	void AddObject(Handle h, const char *ObjClass);
 	// Explicit per-truck Heal All mode from command panel 5/6/7 (T-1002):
-	// MODE_MEDICS (5), MODE_DEFEND (6), MODE_BASE (7), or -1 to inherit team Settings::Mode.
+	// MODE_MEDICS (6), MODE_DEFEND (7), MODE_BASE (8), or -1 to inherit team Settings::Mode.
 	void SetTruckMode(Handle h, int Mode);
 	int TruckMode(Handle h) const;
 	// Every turn; Turn counts turns since the mission started. Defend's last

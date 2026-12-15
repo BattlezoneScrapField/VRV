@@ -1,0 +1,31 @@
+{
+  "linked_work": null,
+  "receipt_id": "SRC-002",
+  "received_at": "2026-12-02T21:10:49Z",
+  "redaction": {
+    "applied": false,
+    "authoritative": false,
+    "original_sha256": "091a7edc0b27a647056f2cbce2f6f34df5cd299fb41616bd3ed922e14c1d860f",
+    "sanitized_sha256": "091a7edc0b27a647056f2cbce2f6f34df5cd299fb41616bd3ed922e14c1d860f"
+  },
+  "request_provenance": {
+    "compared_digest": "717409946dbcd4d4216e6c6947f675a21952dfa2372f2663ac7dd9390b18cfd1",
+    "note": "no operator carrier and no transport obligation: the stored bytes are what this session supplied, and nothing compared them with what the operator wrote",
+    "witness": "model_supplied"
+  },
+  "schema_version": 1,
+  "sensitive": false,
+  "source_authority": {
+    "body_sha256": "091a7edc0b27a647056f2cbce2f6f34df5cd299fb41616bd3ed922e14c1d860f",
+    "mode": "exact",
+    "original_available": true
+  },
+  "source_kind": "user_instruction",
+  "source_sha256": "091a7edc0b27a647056f2cbce2f6f34df5cd299fb41616bd3ed922e14c1d860f",
+  "status": "ACTIVE",
+  "transport": {
+    "newline_normalization": "none",
+    "source_encoding": "utf-8",
+    "transport_transform": "none"
+  }
+}

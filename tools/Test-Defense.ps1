@@ -58,6 +58,7 @@ try {
     if($source.Contains('int UnitDefense::PoolFortifications(')) { $impl+=Method $source 'int UnitDefense::PoolFortifications(' }	foreach($name in @('EnemyNear','NearEnemyBase','PathDangerous','CheckOrders','EngineAttackStep','EngineStepNear','IsAutonomousOrder','TurretGotoIsJobs','TurretDigInWhenShot','StartBaseTurret','CanHelpPost')) { $impl+=Method $source "bool UnitDefense::$name(" }
     if($source.Contains('bool UnitDefense::UnitGotoIsJobs(')) { $impl+=Method $source 'bool UnitDefense::UnitGotoIsJobs(' }
     if($source.Contains('bool UnitDefense::HoldDefendDistance(')) { $impl+=Method $source 'bool UnitDefense::HoldDefendDistance(' }
+    if($source.Contains('bool UnitDefense::PoolsSecured(')) { $impl+=Method $source 'bool UnitDefense::PoolsSecured(' }
     foreach($signature in @('bool UnitDefense::ScrapNear(', 'bool UnitDefense::UnblockLineOfFire(', 'bool UnitDefense::LocalAdvantage(', 'Handle UnitDefense::NearbyDefendTarget(',
         'bool UnitDefense::ClearFireLane(', 'void UnitDefense::GateTurretFire(', 'Handle UnitDefense::ClearMoveTarget(', 'void UnitDefense::HeavyMoveFire(',
         'Handle UnitDefense::RetaliationTarget(', 'void UnitDefense::StationFire(',
@@ -116,6 +117,9 @@ try {
     if($ai.Contains('static bool WithdrawDry(')) { $impl+=Method $ai 'static bool WithdrawDry(' }
     foreach($signature in @('bool AiDispatch::PoolForTurret(', 'bool AiDispatch::GotoTurret(', 'void AiDispatch::MoveTurret(',
         'void AiDispatch::CheckTurretTerrain(', 'int AiDispatch::SafePools(', 'bool AiDispatch::TurretUnderFire(')) { $impl+=Method $ai $signature }
+    # T-1104: a computer hunter drives beside its scrap, never at the piece itself.
+    $impl+="`n"+(([regex]::Matches($ai,'(?m)^static const float kHUNT_SCRAP_(?:MIN|MAX) = [^;]+;') | ForEach-Object Value) -join "`n")+"`n"
+    $impl+=Method $ai 'void AiDispatch::Hunt('
     # T-866: a leader's label comes back after a morph renamed the craft.
     if($ai.Contains('void AiDispatch::KeepLeaderLabels(')) {
         $names=[regex]::Match($ai,'(?s)static const char \*kLeaderNames\[\].*?static const int kNUM_LEADER_NAMES[^;]+;').Value

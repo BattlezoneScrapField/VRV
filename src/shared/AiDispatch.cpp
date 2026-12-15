@@ -31,6 +31,10 @@ static const int kDISPATCH_SECONDS = 10;
 // way, and one this much closer than the enemy being attacked takes over.
 static const float kHUNT_SCAN_RANGE = 250.0f;
 static const float kHUNT_SWITCH_SHARE = 0.6f;
+// A hunter's scrap stop: flat ground this far from the piece of scrap
+// (T-1104; SafeGroundNear falls back to the scrap's own spot).
+static const float kHUNT_SCRAP_MIN = 25.0f;
+static const float kHUNT_SCRAP_MAX = 45.0f;
 // An idle turret moves after this many idle checks in a row.
 static const int kTURRET_IDLE_CHECKS = 3;
 // A turret fires only deployed, so one on the move is easy prey. Hit on its
@@ -3369,13 +3373,19 @@ void AiDispatch::HuntLook(int u)
 }
 
 // Hunt: a random piece of scrap, or the best-ranked enemy when there is none.
+// T-1104: the hunter drives to the ground beside the scrap, never at the piece
+// itself. A Goto on the scrap object made that loose scrap the object of a
+// combat craft's order, and on Phazon the computers' scouts went straight at
+// single pieces (5-scrap npscr1 among them), which reads as attacking them.
 void AiDispatch::Hunt(int u)
 {
 	const Handle h = m_Unit[u];
 	const Handle scrap = RandomScrap();
 	if(scrap != 0)
 	{
-		Goto(h, scrap, 1);
+		Vector where;
+		GetPosition(scrap, where);
+		Goto(h, SafeGroundNear(where, kHUNT_SCRAP_MIN, kHUNT_SCRAP_MAX), 1);
 		return;
 	}
 	const Handle enemy = PriorityEnemy(h, 5000.0f);

@@ -45,8 +45,10 @@ foreach ($hdr in 'SatelliteRts.h', 'SatelliteRtsHost.h') {
 
 # Verify x86 bool ABI safety in SatelliteRtsHost.cpp inline asm (no test eax, eax after bool call).
 $hostCpp = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/SatelliteRtsHost.cpp'))
+$detour = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/EngineDetour.h'))
 Assert ($hostCpp -notmatch '(?i)test\s+eax\s*,\s*eax') 'SatelliteRtsHost.cpp contains no unsafe test eax, eax.'
-Assert ($hostCpp -match 'fxsave' -and $hostCpp -match 'fxrstor') 'MidFunctionObserver6 preserves XMM/FPU state via fxsave/fxrstor.'
+Assert ($detour -notmatch '(?i)test\s+eax\s*,\s*eax') 'EngineDetour.h contains no unsafe test eax, eax.'
+Assert ($detour -match 'fxsave' -and $detour -match 'fxrstor') 'MidFunctionObserver6 preserves XMM/FPU state via fxsave/fxrstor.'
 
 # Verify wiring across DllBase.cpp, UnitOrders.h, UnitOrders.cpp, and build.cmd.
 $dll = [IO.File]::ReadAllText((Join-Path $repo 'src/shared/DllBase.cpp'))

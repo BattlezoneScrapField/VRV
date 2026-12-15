@@ -23,12 +23,12 @@ ANSI code page and Steam refuses any other character.
 ## Title
 
 ```
-VRV - Vacuum Recycler Variant 0.5.1
+VRV - Vacuum Recycler Variant 0.5.2
 ```
 ## Short description
 
 ```
-VRV 0.5.1 makes the support craft drivable: constructors, APCs, bombers, Archers and service trucks take a pilot and have Pick Me Up. Build, upgrade (Z), demolish (X) and repair from the constructor seat with the game's own construction effect; a service truck you drive services nearby friendly units, an APC sends and recalls its soldiers on a click, a bomber drops its bomb on a click. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
+VRV 0.5.2 adds fog of war on the map radar, Defend posts that move out as you hold the ground, turrets that face the enemy's real way in, and AutoBuild that falls back to a cheaper rank. The render speed patch is on and a first-time model drawing race is closed. Drivable constructors, APCs, bombers, Archers and service trucks from 0.5.1. Instant Action, MPI, Strategy and ST Capture for VSR. Open source: gitlab.com/vacuum34/vrv
 ```
 ## Description
 
@@ -50,17 +50,17 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 
 [b]Source, build docs, credits & licenses:[/b] [url=https://gitlab.com/vacuum34/vrv]VRV on GitLab[/url]
 [img]https://i.ibb.co/fTfYp90/677mb9w4.gif[/img]
-[h2]What is new in 0.5.1[/h2]
+[h2]What is new in 0.5.2[/h2]
 [list]
-[*]Drivable support craft: every constructor, APC, bomber, Archer and service truck takes a pilot and has Pick Me Up. Empty flying craft set down when you step out.
-[*]Constructor from the seat: Deploy opens the build list, keys 1-0 build in front of the rig with the game's own effect, then it packs up by itself; Z upgrades, X demolishes the building you aim at.
-[*]Constructor repair: row 7 Repair for an AI rig, C then F in your own. Price = the share of the building's cost its health lacks (50-scrap Gun Tower at 50% = 25).
-[*]A service truck you drive services nearby friendly craft and buildings, free. In an APC you drive, a click sends the soldiers out and the next click calls them back; in a bomber, a click drops the bomb (reload at your Bomb Bay).
-[*]MP-safe order stream and saves for all of it; less Secure Pools retry hitching.
+[*]Fog of war on the map radar: unseen ground dark, out-of-sight ground dimmed, cleared by each unit's radar range (Ctrl+. > Routes). Saved with the game.
+[*]Defend moves out as towers and turrets hold the ground; base turrets face the enemy's real way in; Secure Pools closes the enemy base.
+[*]AutoBuild builds a lower rank when the pick is too dear; start units stay off hills; computer hunters stop beside scrap.
+[*]Render speed patch on (median +24% FPS; VRV_BZEA=0 off); first-time model drawing race closed; less VRV work per frame.
 [/list]
 
-[h2]From 0.5.0 / 0.4.9b[/h2]
+[h2]From 0.5.1 / 0.5.0 / 0.4.9b[/h2]
 [list]
+[*][b]0.5.1:[/b] drivable constructors, APCs, bombers, Archers and service trucks with Pick Me Up; build, upgrade (Z), demolish (X) and repair from the constructor seat.
 [*][b]0.5.0:[/b] exact defense-planning snapshot (-13% terrain probes, decisions unchanged), 10 s FPS flight recorder, memory telemetry and settings stage timings.
 [*][b]0.4.9b:[/b] pixel-sharp HUD, MapRadar & fonts (POINT filtering, integer snapping), fair 512-slot route scheduler, route/radar caches, world object index, projection cache v2.
 [/list]
@@ -147,6 +147,16 @@ verbatim copy of it. Pasted into the item's change notes field when the
 release is published.
 
 ```
+[h2]VRV 0.5.2 - map fog, defense that moves out, safer model drawing[/h2]
+[list]
+[*]Fog of war on the map radar: ground never seen is dark, ground seen before but out of sight is dimmed, and each unit clears it as far as its radar reaches. Ctrl+. > Routes sets it; Map fog turns it off. The explored map is saved with the game.
+[*]Defend holds your half of the map, then moves out as towers and deployed turrets hold the ground; base turrets face the enemy's real way in. Secure Pools closes the enemy base once the pools are yours.
+[*]AutoBuild builds a lower rank when the pick is too dear; start units stay off the hills; computer hunters stop beside scrap instead of driving at it.
+[*]3D Go To mark for scavengers going to a pool. Service truck orders: 5 Pick Me Up, 6-8 medics.
+[*]Render speed patch on by default (median +24% FPS on six maps; VRV_BZEA=0 turns it off). A race in first-time model drawing is closed (VRV_MESHBUILD=0 turns it off).
+[*]Less VRV work per frame for bullet holes, decals, order rings and the Satellite input check.
+[/list]
+
 [h2]VRV 0.5.1 - drivable support craft, constructor upgrade, demolish & repair[/h2]
 [list]
 [*]Drivable support craft: every constructor, APC, bomber, Archer and service truck now takes a pilot and has Pick Me Up (VRV row 8 on constructors and service trucks, the native slot on the others). The craft drives to your pilot and you take the seat.
@@ -191,15 +201,6 @@ release is published.
 [*]Controls & camera: separates RTS Shift+Click waypoint queuing from FPS Shift+Space ground Go/Attack (ignoring hovered units, chat and closed panels) and stabilizes the moving third-person reticle.
 [*]Turrets & unit autonomy: combat-first turret targeting, no dry-firing on empty turrets, pocket-charge wait or bay reload-and-return, 5-minute safe-idle Auto-Defend (keeping stationed turrets in place), restored Recycler free service pods, bay reload routing for full-hull low-ammo fighters, and Scions carrying Arc Cannon never morph.
 [*]AI, FX & fixes: veteran diagonal strafe-jump nose-down retreat boost (W+A/D+E + nose down, up to ~150% speed) for AI hovercraft retreating to heal or rearm, reliable critical-HP enemy AI disengage/retreat, completed enemy ISDF gun towers, refreshed minigun particle FX, Constructor Empty Scout buildTime matched to the Recycler, and no death ragdoll corpse when boarding a craft.
-[/list]
-
-[h2]VRV 0.4.8 - Satellite formations, Go To modes, AutoBuild and battle FPS[/h2]
-[list]
-[*]Satellite RTS & Go To modes: 3-way Go To mode (Forced / React / Attack, default Attack) in Game Prefs > Sat, attack-move Go To Nav, reliable group formations on rapid re-orders, per-unit Go To arrival markers, and simultaneous full-group Destroy Hunt attacks.
-[*]Satellite path visibility: Picked mode honors role exceptions (scavengers heading to pools, constructors moving to build) and hides zero-shield bars.
-[*]Constructor Build Empty Scout (20 scrap): works on stock/VSR constructors without "Impossible!" errors.
-[*]AutoBuild & scavengers: fixes 15 s open-menu CMD_DONE deadlocks, accepts rally points as idle, adds queue timeout recovery, avoids spawn-tick duplicate scavengers, and keeps scavengers #2+ claiming free pools automatically.
-[*]Balance & performance: active magnet mines (activated MFF / MITS stage 2) keep stock 10.5-15 s timers instead of 10 min; heavy-battle bullet-hole draw time capped to ~6 ms/frame; pre-warmed VSR/Hadean killfeed icons eliminate mid-match UI stutters; fixed corrupted animated loading logo.
 [/list]
 
 Use Default Public Version (2.0.185). Source: gitlab.com/vacuum34/vrv

@@ -153,7 +153,7 @@ Direct call edges:
 | `0x1936b7` | `0x33426b` | FUN_0111426b | [CORE-VARITEM.md](CORE-VARITEM.md) |
 | `0x193724` | `0x3381cb` | FUN_011181cb | [T-144-0x3381cb-FUN_011181cb.md](T-144-0x3381cb-FUN_011181cb.md) |
 | `0x19375e` | `0x21cf5e` | FUN_00ffcf5e | [T-508-0x21cf5e-FUN_00ffcf5e.md](T-508-0x21cf5e-FUN_00ffcf5e.md) |
-| `0x193777` | `0x193890` | FUN_00f73890 | — |
+| `0x193777` | `0x193890` | FUN_00f73890 | [T-568-0x193890-FUN_00f73890.md](T-568-0x193890-FUN_00f73890.md) |
 | `0x19377e` | `0x64f9e` | FUN_00e44f9e | [T-178-0x64f9e-FUN_00e44f9e.md](T-178-0x64f9e-FUN_00e44f9e.md) |
 | `0x1937ab` | `0x338053` | FUN_01118053 | [T-335-0x338053-FUN_01118053.md](T-335-0x338053-FUN_01118053.md) |
 | `0x1937c3` | `0x338053` | FUN_01118053 | [T-335-0x338053-FUN_01118053.md](T-335-0x338053-FUN_01118053.md) |
@@ -200,7 +200,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x1960ec` | `0x3146d9` | FUN_010f46d9 | — |
+| `0x1960ec` | `0x3146d9` | FUN_010f46d9 | [T-566-0x3146d9-FUN_010f46d9.md](T-566-0x3146d9-FUN_010f46d9.md) |
 | `0x19613f` | `0x32e538` | FUN_0110e538 | [GUARDEDBUFFER-VERIFY-0x32e538.md](GUARDEDBUFFER-VERIFY-0x32e538.md) |
 | `0x19615d` | `0x19609b` | FUN_00f7609b | [T-268-0x19609b-FUN_00f7609b.md](T-268-0x19609b-FUN_00f7609b.md) |
 

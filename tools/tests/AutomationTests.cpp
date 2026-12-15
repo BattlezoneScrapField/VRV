@@ -170,7 +170,25 @@ int main() {
     immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"tank"),"Factory immediate AutoBuild starts its chosen Tank at its cost below Cap");
     Reset(immediate);bases[1]=2;scrap=19;tank.scrapCost=20;immediate.m_ImmediateBuild[1]=1;immediate.AutoBuildStep(10);
-    Check(buildCalls==0,"Factory immediate AutoBuild waits when one scrap short instead of substituting a cheaper unit");
+    Check(buildCalls==0,"Factory immediate AutoBuild with nothing cheaper waits when one scrap short");
+    // T-1096 (owner's screenshot): Tank (65) chosen, the team's scrap cap 60, 57 in hand,
+    // Mortar Bike and MSL Scout (45) ranked below it: the Factory builds the next one down
+    // instead of nothing at all, both when the Tank is above the cap and when only short.
+    for(int tankCap : {60,100}) {
+        Reset(immediate);bases[1]=2;scrap=57;cap=tankCap;cheapBike.scrapCost=45;scout.scrapCost=45;tank.scrapCost=65;heavyTank.scrapCost=70;
+        strcpy_s(factory.buildItems[1],"cheapbike");strcpy_s(factory.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
+        strcpy_s(factory.buildItems[5],"heavytank");immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;
+        immediate.AutoBuildStep(10);
+        Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"scout"),"T-1096: immediate Factory short of its Tank builds the unit ranked just below it");
+    }
+    Reset(immediate);bases[1]=2;scrap=65;cap=100;cheapBike.scrapCost=45;scout.scrapCost=45;tank.scrapCost=65;
+    strcpy_s(factory.buildItems[1],"cheapbike");strcpy_s(factory.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
+    immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;immediate.AutoBuildStep(10);
+    Check(buildCalls==1&&!strcmp(builtODF,"tank"),"T-1096: once the scrap pays for the Tank, immediate AutoBuild builds the Tank itself");
+    Reset(immediate);bases[1]=2;scrap=40;cap=100;cheapBike.scrapCost=45;scout.scrapCost=45;tank.scrapCost=65;
+    strcpy_s(factory.buildItems[1],"cheapbike");strcpy_s(factory.buildItems[2],"scout");strcpy_s(factory.buildItems[3],"tank");
+    immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;immediate.AutoBuildStep(10);
+    Check(buildCalls==0,"T-1096: with nothing affordable the Factory waits, it never builds above its scrap");
     // T-1014: when the configured immediate unit is tech-locked (unavailable),
     // fall back to the highest-cost available combat unit ranked below it.
     Reset(immediate);bases[1]=2;scrap=68;cap=100;
@@ -184,7 +202,7 @@ int main() {
     strcpy_s(factory.buildItems[1],"scout");strcpy_s(factory.buildItems[2],"midtank");strcpy_s(factory.buildItems[3],"tank");
     lockedODF="tank";immediate.m_AutoFactoryItem=3;immediate.m_ImmediateBuild[1]=1;
     immediate.AutoBuildStep(10);
-    Check(buildCalls==0,"T-1014: locked immediate slot 3 waits for best fallback slot 2 (60) instead of spending 55 on slot 1 (50)");
+    Check(buildCalls==1&&!strcmp(builtODF,"scout"),"T-1096: locked immediate slot 3 short of slot 2 (60) builds slot 1 (50) at 55 instead of idling");
     Reset(immediate);bases[1]=2;scrap=68;cap=100;
     scout.scrapCost=50;midTank.scrapCost=60;cheapBike.scrapCost=50;heavyTank.scrapCost=80;
     strcpy_s(factory.buildItems[1],"scout");strcpy_s(factory.buildItems[2],"midtank");strcpy_s(factory.buildItems[8],"cheapbike");strcpy_s(factory.buildItems[9],"heavytank");
@@ -210,7 +228,8 @@ int main() {
     immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"midtank"),"T-1014: factory with CMD_DROPOFF rally point still runs immediate AutoBuild");
     // Dual immediate AutoBuild starvation guard: Factory (60) turn holds at scrap 55 so Recycler (50) cannot steal scrap forever.
-    Reset(immediate);bases[1]=2;scrap=55;cap=140;scout.scrapCost=50;midTank.scrapCost=60;
+    // (Its only other unit, the Tank, ranks above the Midtank: nothing cheaper to build.)
+    Reset(immediate);bases[1]=2;scrap=55;cap=140;scout.scrapCost=50;midTank.scrapCost=60;tank.scrapCost=70;
     strcpy_s(factory.buildItems[2],"midtank");
     immediate.m_AutoFactoryItem=2;immediate.m_AutoRecyclerItem=2;
     immediate.m_ImmediateBuild[0]=immediate.m_ImmediateBuild[1]=1;
@@ -220,7 +239,8 @@ int main() {
     scrap=60;immediate.AutoBuildStep(10);
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"midtank")&&immediate.m_AutoBuildNext==UnitOrders::AUTOBUILD_RECYCLER,"T-1014: once scrap hits 60, Factory builds and hands turn to Recycler");
     // If Factory's unit exceeds maxScrap (unaffordable even at full Cap), Recycler is not starved.
-    Reset(immediate);bases[1]=2;scrap=55;cap=80;scout.scrapCost=50;heavyTank.scrapCost=100;
+    // (No Factory unit ranks below it: its Tank costs more, 120.)
+    Reset(immediate);bases[1]=2;scrap=55;cap=80;scout.scrapCost=50;heavyTank.scrapCost=100;tank.scrapCost=120;
     strcpy_s(factory.buildItems[9],"heavytank");
     immediate.m_AutoFactoryItem=9;immediate.m_AutoRecyclerItem=2;
     immediate.m_ImmediateBuild[0]=immediate.m_ImmediateBuild[1]=1;
@@ -236,7 +256,7 @@ int main() {
     Check(buildCalls==1&&builtProducer==2&&!strcmp(builtODF,"fvscout_vsr"),"AutoBuild queues the configured ODF name itself, so the built craft keeps its weapon modifications");
     for(bool atCap : {false, true}) {
         Reset(immediate);bases[1]=2;scrap=atCap?50:19;tank.scrapCost=15;heavyTank.scrapCost=20;
-        strcpy_s(factory.buildItems[6],"tank");
+        strcpy_s(factory.buildItems[6],"tank");factory.buildItems[3][0]=0; // nothing ranked below: it waits
         strcpy_s(factory.upgradedBuildItems[6],"heavytank");
         immediate.m_AutoFactoryItem=6;
         immediate.m_ImmediateBuild[1]=atCap?0:1;

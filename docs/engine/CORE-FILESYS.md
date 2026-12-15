@@ -126,7 +126,7 @@ Direct call edges:
 | `0x64908` | `0x7458d` | memset | — |
 | `0x64919` | `0x6af1e` | FUN_00e4af1e | [T-328-0x6af1e-FUN_00e4af1e.md](T-328-0x6af1e-FUN_00e4af1e.md) |
 | `0x6492b` | `0x666ae` | FUN_00e466ae | [T-162-0x666ae-FUN_00e466ae.md](T-162-0x666ae-FUN_00e466ae.md) |
-| `0x6493c` | `0x660a6` | FUN_00e460a6 | — |
+| `0x6493c` | `0x660a6` | FUN_00e460a6 | [T-550-0x660a6-FUN_00e460a6.md](T-550-0x660a6-FUN_00e460a6.md) |
 | `0x64943` | `0x739d3` | FUN_00e539d3 | [T-375-0x739d3-FUN_00e539d3.md](T-375-0x739d3-FUN_00e539d3.md) |
 
 Referenced strings (exact):
@@ -482,7 +482,7 @@ Direct call edges:
 | `0x66987` | `0x69053` | FUN_00e49053 | [T-326-0x69053-FUN_00e49053.md](T-326-0x69053-FUN_00e49053.md) |
 | `0x66997` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x669bf` | `0x6453c` | FUN_00e4453c | [T-493-0x6453c-FUN_00e4453c.md](T-493-0x6453c-FUN_00e4453c.md) |
-| `0x669cd` | `0x74569` | strrchr | — |
+| `0x669cd` | `0x74569` | strrchr | [T-562-0x74569-strrchr.md](T-562-0x74569-strrchr.md) |
 | `0x66a2b` | `0xd95b` | FUN_00ded95b | [T-160-0xd95b-FUN_00ded95b.md](T-160-0xd95b-FUN_00ded95b.md) |
 | `0x66a39` | `0x74593` | strchr | — |
 | `0x66ab1` | `0x6478a` | FUN_00e4478a | [T-336-0x6478a-FUN_00e4478a.md](T-336-0x6478a-FUN_00e4478a.md) |
@@ -612,7 +612,7 @@ Direct call edges:
 | `0x6773a` | `0x69053` | FUN_00e49053 | [T-326-0x69053-FUN_00e49053.md](T-326-0x69053-FUN_00e49053.md) |
 | `0x6774a` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x67752` | `0x11e479` | FUN_00efe479 | [T-335-0x11e479-FUN_00efe479.md](T-335-0x11e479-FUN_00efe479.md) |
-| `0x6775f` | `0x74569` | strrchr | — |
+| `0x6775f` | `0x74569` | strrchr | [T-562-0x74569-strrchr.md](T-562-0x74569-strrchr.md) |
 | `0x67765` | `0xf8d54` | FUN_00ed8d54 | [T-274-0xf8d54-FUN_00ed8d54.md](T-274-0xf8d54-FUN_00ed8d54.md) |
 | `0x67780` | `0x661df` | FUN_00e461df | [T-162-0x661df-FUN_00e461df.md](T-162-0x661df-FUN_00e461df.md) |
 | `0x67795` | `0x18738` | FUN_00df8738 | [T-482-0x18738-FUN_00df8738.md](T-482-0x18738-FUN_00df8738.md) |
@@ -624,7 +624,7 @@ Direct call edges:
 | `0x67872` | `0x69053` | FUN_00e49053 | [T-326-0x69053-FUN_00e49053.md](T-326-0x69053-FUN_00e49053.md) |
 | `0x67882` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x6788a` | `0x11e479` | FUN_00efe479 | [T-335-0x11e479-FUN_00efe479.md](T-335-0x11e479-FUN_00efe479.md) |
-| `0x67897` | `0x74569` | strrchr | — |
+| `0x67897` | `0x74569` | strrchr | [T-562-0x74569-strrchr.md](T-562-0x74569-strrchr.md) |
 | `0x6789d` | `0xf8d54` | FUN_00ed8d54 | [T-274-0xf8d54-FUN_00ed8d54.md](T-274-0xf8d54-FUN_00ed8d54.md) |
 | `0x678b8` | `0x661df` | FUN_00e461df | [T-162-0x661df-FUN_00e461df.md](T-162-0x661df-FUN_00e461df.md) |
 | `0x678c6` | `0xb2b8` | FID_conflict:_Tidy_deallocate | [CONTAINER-STRING16-TIDY-0xb2b8.md](CONTAINER-STRING16-TIDY-0xb2b8.md) |
@@ -640,14 +640,14 @@ Direct call edges:
 | `0x679ef` | `0x69053` | FUN_00e49053 | [T-326-0x69053-FUN_00e49053.md](T-326-0x69053-FUN_00e49053.md) |
 | `0x679ff` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x67a0d` | `0x11e479` | FUN_00efe479 | [T-335-0x11e479-FUN_00efe479.md](T-335-0x11e479-FUN_00efe479.md) |
-| `0x67a15` | `0x74569` | strrchr | — |
+| `0x67a15` | `0x74569` | strrchr | [T-562-0x74569-strrchr.md](T-562-0x74569-strrchr.md) |
 | `0x67a89` | `0xf8d54` | FUN_00ed8d54 | [T-274-0xf8d54-FUN_00ed8d54.md](T-274-0xf8d54-FUN_00ed8d54.md) |
 | `0x67a96` | `0x661df` | FUN_00e461df | [T-162-0x661df-FUN_00e461df.md](T-162-0x661df-FUN_00e461df.md) |
 | `0x67aa5` | `0x6926e` | FUN_00e4926e | [T-335-0x6926e-FUN_00e4926e.md](T-335-0x6926e-FUN_00e4926e.md) |
 | `0x67ac4` | `0x32d683` | FUN_0110d683 | [T-465-0x32d683-FUN_0110d683.md](T-465-0x32d683-FUN_0110d683.md) |
 | `0x67acc` | `0x69053` | FUN_00e49053 | [T-326-0x69053-FUN_00e49053.md](T-326-0x69053-FUN_00e49053.md) |
 | `0x67adc` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0x67b00` | `0x74569` | strrchr | — |
+| `0x67b00` | `0x74569` | strrchr | [T-562-0x74569-strrchr.md](T-562-0x74569-strrchr.md) |
 | `0x67bae` | `0x32d683` | FUN_0110d683 | [T-465-0x32d683-FUN_0110d683.md](T-465-0x32d683-FUN_0110d683.md) |
 | `0x67bbc` | `0x69053` | FUN_00e49053 | [T-326-0x69053-FUN_00e49053.md](T-326-0x69053-FUN_00e49053.md) |
 | `0x67bcc` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |

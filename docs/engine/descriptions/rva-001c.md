@@ -109,7 +109,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x1c637a` `FUN_00fa637a` — 14 B, 6 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x72ea4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x1c6388` `FUN_00fa6388` — 48 B, 21 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x72e9b`, `0x74575`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x1c63b8` `FUN_00fa63b8` — 26 B, 10 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0x1c63d2` `FUN_00fa63d2` — 18 B, 9 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x1c63d2` `FUN_00fa63d2` — 18 B, 9 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x1c63e4` `FUN_00fa63e4` — 39 B, 14 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x1c640b` `FUN_00fa640b` — 39 B, 14 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x1c6432` `FUN_00fa6432` — 62 B, 26 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; strings `ivscout`. Signal: topic or comment cited. Semantics: unrecovered.

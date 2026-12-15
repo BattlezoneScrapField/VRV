@@ -88,7 +88,7 @@ Direct call edges:
 | `0x13ddd2` | `0x15f25` | FUN_00df5f25 | [T-335-0x15f25-FUN_00df5f25.md](T-335-0x15f25-FUN_00df5f25.md) |
 | `0x13ddef` | `0x1f3296` | FUN_00fd3296 | [T-335-0x1f3296-FUN_00fd3296.md](T-335-0x1f3296-FUN_00fd3296.md) |
 | `0x13de91` | `0x32c613` | FUN_0110c613 | [REDMEMORYPOOL-ALLOCATE-0x32c613.md](REDMEMORYPOOL-ALLOCATE-0x32c613.md) |
-| `0x13de9f` | `0xe111` | FUN_00dee111 | — |
+| `0x13de9f` | `0xe111` | FUN_00dee111 | [T-566-0xe111-FUN_00dee111.md](T-566-0xe111-FUN_00dee111.md) |
 | `0x13deca` | `0x1f17da` | FUN_00fd17da | [T-502-0x1f17da-FUN_00fd17da.md](T-502-0x1f17da-FUN_00fd17da.md) |
 | `0x13dee6` | `0x1f17da` | FUN_00fd17da | [T-502-0x1f17da-FUN_00fd17da.md](T-502-0x1f17da-FUN_00fd17da.md) |
 | `0x13df28` | `0x1f17da` | FUN_00fd17da | [T-502-0x1f17da-FUN_00fd17da.md](T-502-0x1f17da-FUN_00fd17da.md) |

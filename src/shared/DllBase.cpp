@@ -40,6 +40,8 @@
 #include "EngineCrosshairSharp.h"
 #include "HudSharpPrefs.h"
 #include "EngineRuntimeBoost.h"
+#include "EngineRenderStores.h"
+#include "EngineMeshBuildGuard.h"
 #include "EngineThirdPerson.h"
 #include "EngineExhaust.h"
 #include "EngineStabilizedArmament.h"
@@ -48,6 +50,7 @@
 #include "CombatVisualsHost.h"
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
+#include "EngineMapFog.h"
 #include "EngineMapRoutes.h"
 #include "GotoMarker.h"
 #include "CamPodWatchHost.h"
@@ -87,11 +90,12 @@ bool NativeCommandInput(unsigned long crc)
 	if(vrv::input::RigMenuArmed())
 		for(int d=0;d<10;++d) if(crc==rigDigitCRC[d]) {vrv::input::RigMenuKeys()|=1<<d;return true;}
 	for(int i=0;i<8;++i) if(crc==commandContextCRC[i]) {
-		// Capture a published recycler/medic row before native dispatch retires the menu.
+		// Capture a published recycler row before native dispatch retires the menu.
 		// An unlisted 4/5 keeps the original Hold/member/submenu/production behavior.
-		// The recycler's native slot 4 and medic's slot 5 do nothing, so the menu stays
-		// open: a captured AutoDeploy or Medics keeps this panel's epoch for the mission
-		// to close it (T-488, T-1002), as 6-9 do.
+		// The recycler's native slot 4 does nothing, so the menu stays open: a
+		// captured AutoDeploy keeps this panel's epoch for the mission to close it
+		// (T-488), as 6-9 do. Nothing publishes 5 since T-1091 (the medics are 6-8,
+		// a service truck's 5 is the native Pick Me Up).
 		if(crc==commandCRC[5] && vrv::input::QueueKey(4)) return false;
 		if(crc==commandCRC[6] && vrv::input::QueueKey(5)) return false;
 		if(i==7 && vrv::input::ShiftGroundArmed()) {
@@ -125,24 +129,34 @@ void PrepareNativeCommands()
 		VrvLog("Native command input: disabled; original command dispatcher preserved");
 		return;
 	}
-	VrvLog("Native command input: %s",vrv::input::nativeCommands.Install(GetModuleHandleW(nullptr),NativeCommandInput)?
-		"keyboard tactical routing installed":"unavailable (engine version/signature or patch conflict)");
+	if(vrv::input::nativeCommands.Install(GetModuleHandleW(nullptr),NativeCommandInput))
+		VrvLog("Native command input: keyboard tactical routing installed");
+	else if(vrv::input::nativeCommands.Active()) VrvLog("Native command input: unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::input::nativeCommands.Current()));
+	else VrvLog("Native command input: unavailable (engine version/signature or patch conflict)");
 }
 void NativeArchiveOrders(const uint32_t* registers)
 {
+	vrv::orders::engineStream.Observed();
 	try {if(IsNetworkOn()) vrv::orders::engineStream.Archive(registers);}
 	catch(...) {VrvLog("MPI order archive: allocation failed; native input preserved");}
 }
 void NativeReplayOrders(const uint32_t* registers)
 {
+	vrv::orders::engineStream.Observed();
 	try {if(IsNetworkOn() && GetCurWorld()==0) vrv::orders::engineStream.Replay(registers);}
 	catch(...) {VrvLog("MPI order replay: allocation failed");}
 }
 void PrepareNativeOrderStream()
 {
-	VrvLog("Native player group disconnect guard: %s",vrv::orders::playerGroupGuard.Install(GetModuleHandleW(nullptr))?"active":"unavailable (engine signature or patch conflict)");
-	VrvLog("Native MPI order stream: %s",vrv::orders::engineStream.Install(GetModuleHandleW(nullptr),NativeArchiveOrders,NativeReplayOrders)?
-		"active (engine history, world zero)":"unavailable (engine version/signature or patch conflict)");
+	if(vrv::orders::playerGroupGuard.Install(GetModuleHandleW(nullptr))) VrvLog("Native player group disconnect guard: active");
+	else if(vrv::orders::playerGroupGuard.Active()) VrvLog("Native player group disconnect guard: unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::orders::playerGroupGuard.Current()));
+	else VrvLog("Native player group disconnect guard: unavailable (engine signature or patch conflict)");
+	if(vrv::orders::engineStream.Install(GetModuleHandleW(nullptr),NativeArchiveOrders,NativeReplayOrders))
+		VrvLog("Native MPI order stream: active (engine history, world zero)");
+	else VrvLog("Native MPI order stream: unavailable (engine version/signature or patch conflict; archive %s, replay %s)",
+		vrv::nativepatch::Name(vrv::orders::engineStream.ArchiveState()),vrv::nativepatch::Name(vrv::orders::engineStream.ReplayState()));
 }
 vrv::messages::TextFilter ammoTextFilter;
 vrv::messages::TriggerFilter bettyTriggerFilter;
@@ -171,10 +185,14 @@ void RefreshBettyText()
 void FilterAmmoText()
 {
 	bettyReady=false;
-	VrvLog("Betty text filter: %s",ammoTextFilter.Install(GetModuleHandleW(nullptr))?
-		"active (Betty HUD/chat text)":"unavailable (engine version/signature or patch conflict)");
-	VrvLog("Betty trigger filter: %s",bettyTriggerFilter.Install(GetModuleHandleW(nullptr))?
-		"active (IA/MPI Off blocks Betty WAV events)":"unavailable (engine version/signature or patch conflict)");
+	if(ammoTextFilter.Install(GetModuleHandleW(nullptr))) VrvLog("Betty text filter: active (Betty HUD/chat text)");
+	else if(ammoTextFilter.Current()!=vrv::nativepatch::State::Inactive)
+		VrvLog("Betty text filter: unavailable (site %s)",vrv::nativepatch::Name(ammoTextFilter.Current()));
+	else VrvLog("Betty text filter: unavailable (engine version/signature or patch conflict)");
+	if(bettyTriggerFilter.Install(GetModuleHandleW(nullptr))) VrvLog("Betty trigger filter: active (IA/MPI Off blocks Betty WAV events)");
+	else if(bettyTriggerFilter.Current()!=vrv::nativepatch::State::Inactive)
+		VrvLog("Betty trigger filter: unavailable (site %s)",vrv::nativepatch::Name(bettyTriggerFilter.Current()));
+	else VrvLog("Betty trigger filter: unavailable (engine version/signature or patch conflict)");
 	bettyPreferences.Load(vrv::profile::Folder());
 	bettyTriggerFilter.SetEnabled(bettyPreferences.TriggersEnabled(IsNetworkOn()));
 }
@@ -185,8 +203,10 @@ void PrepareClassicWreckCrash()
 		return ClassicWreckReplacesCrash(handle);
 	});
 	SetClassicWreckCrashOwned(active);
-	VrvLog("Native wreck crash ownership: %s",active?
-		"active":"unavailable (engine version/signature or patch conflict)");
+	if(active) VrvLog("Native wreck crash ownership: active");
+	else if(vrv::physics::nativeWreckCrash.Active()) VrvLog("Native wreck crash ownership: unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::physics::nativeWreckCrash.Current()));
+	else VrvLog("Native wreck crash ownership: unavailable (engine version/signature or patch conflict)");
 }
 // Shipbits bounce on the ground before their end (T-858). Local tuning
 // (T-859, Ctrl+. > Bulletholes) and counts refresh at each start/load.
@@ -201,6 +221,8 @@ void PrepareChunkBounce()
 	else if(active)
 		VrvLog("Native chunk bounce: active, %d%% of the hit speed, until it falls under the minimum%s",
 			static_cast<int>(settings.restitution*100.0f+0.5f),IsNetworkOn()?" (networked: the fixed bounce)":"");
+	else if(vrv::physics::nativeChunkBounce.Active()) VrvLog("Native chunk bounce: unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::physics::nativeChunkBounce.Current()));
 	else VrvLog("Native chunk bounce: unavailable (engine version/signature or patch conflict)");
 }
 void NativeWorldMotion()
@@ -302,6 +324,45 @@ void PrepareRuntimeBoost()
 		status.timer1ms?1:0,status.ecoQosDisabled?1:0,status.throttlingMask,
 		status.priorityClassBoosted?1:0,status.mmcssGames?1:0,status.threadBoosted?1:0,status.executionStateActive?1:0);
 }
+void PrepareRenderStores()
+{
+	// T-1089 (SRC-955): the two render loops clear the same 16 bytes with a
+	// direct store. The adapter refuses any image whose loop digests differ,
+	// so a build, hook or version change leaves the engine untouched.
+	// T-1094: the page write is a transaction. T-1100: on by default (owner,
+	// 13 December 2026); VRV_BZEA=0 or off turns it off and undoes what an
+	// earlier mission left. The line keeps the request apart from the verified
+	// state. The loaded DLL's hash is in the provenance line logged before it.
+	namespace rs = vrv::renderstores;
+	const auto request = rs::ReadRequest();
+	const bool requested = rs::Requested(request);
+	const auto result = rs::Install(GetModuleHandleW(nullptr), request);
+	const auto& patch = rs::Instance();
+	VrvLog("Render store accelerator (BZEA %d): requested=%s by %s, engine=%s -> %s [state=%s, protection owed=%d, flush owed=%d]",
+		rs::kBzeaVersion, requested ? "on" : "off", rs::Source(request),
+		vrv::engine185::VerifiedApiImage(GetModuleHandleW(nullptr)) ? "public 2.0.185" : "unverified",
+		rs::Describe(result), rs::Name(patch.Current()), patch.Unlocked() ? 1 : 0, patch.FlushOwed() ? 1 : 0);
+}
+// T-1101: the two lazy per-mesh builds in MeshRoot drawing run under one lock
+// and publish their bit after the build, so the render helper thread and the
+// main thread never build or read the same new mesh at once. VRV_MESHBUILD=0
+// leaves the stock code (A/B control). T-1106: each site is a page
+// transaction; the line names why an install did not finish and what the
+// guard still holds (a site, an owed protection or flush, a conflict).
+void PrepareMeshBuildGuard()
+{
+	namespace mb=vrv::meshbuild;
+	char value[8]="";size_t size=0;
+	if(getenv_s(&size,value,sizeof(value),"VRV_MESHBUILD")==0 && (!strcmp(value,"0") || !_stricmp(value,"off"))) {
+		// Off also undoes what an earlier mission of this DLL left.
+		const bool settled=!mb::guard.Active() || mb::guard.Remove();
+		VrvLog("Mesh build guard: off (VRV_MESHBUILD)%s [state=%s]",settled?"":", earlier patch not settled yet",mb::Name(mb::guard.Current()));
+		return;
+	}
+	const std::wstring log=vrv::profile::Folder().empty()?std::wstring():vrv::profile::Folder()+L"VRV.log";
+	const bool on=mb::guard.Install(GetModuleHandleW(nullptr),log.c_str());
+	VrvLog("Mesh build guard: %s [state=%s]",on?mb::Describe(mb::Refusal::None):mb::Describe(mb::guard.Refused()),mb::Name(mb::guard.Current()));
+}
 void LogModuleProvenance()
 {
 	static bool logged = false;
@@ -310,14 +371,17 @@ void LogModuleProvenance()
 	HMODULE self = nullptr;
 	if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
 		reinterpret_cast<LPCWSTR>(&LogModuleProvenance), &self) || !self) {
-		VrvLog("VRV provenance: version=%s build=%s rev=%s cfg=%s arch=%s status=SELF_HANDLE_UNAVAILABLE",
-			VRV_VERSION_STR, VRV_BUILD_ID_STR, VRV_GIT_REV_STR, VRV_BUILD_CONFIG_STR, VRV_BUILD_ARCH_STR);
+		VrvLog("VRV provenance: version=%s build=%s rev=%s cfg=%s arch=%s status=SELF_HANDLE_UNAVAILABLE pid=%lu",
+			VRV_VERSION_STR, VRV_BUILD_ID_STR, VRV_GIT_REV_STR, VRV_BUILD_CONFIG_STR, VRV_BUILD_ARCH_STR, GetCurrentProcessId());
 		return;
 	}
 	const auto rep = vrv::provenance::VerifyLoadedModule(self);
 	const auto banner = vrv::provenance::FormatProvenanceBanner(
 		rep, VRV_VERSION_STR, VRV_BUILD_ID_STR, VRV_GIT_REV_STR, VRV_BUILD_CONFIG_STR, VRV_BUILD_ARCH_STR);
-	VrvLog("%s", banner.c_str());
+	// VRV-815: the process id binds the banner to one game process, so a
+	// benchmark that finds an older banner in a reused or unrotated VRV.log
+	// can tell it from the run it owns.
+	VrvLog("%s pid=%lu", banner.c_str(), GetCurrentProcessId());
 }
 void PrepareMapRoutes()
 {
@@ -806,6 +870,8 @@ void DLLAPI InitialSetup(void)
 	PrepareLaserRocket();
 	PrepareCrosshairSharp();
 	PrepareRuntimeBoost();
+	PrepareRenderStores();
+	PrepareMeshBuildGuard();
 	PrepareTurretTarget();
 	PrepareRigApproach();
 	vrv::objects::Initialize();
@@ -881,6 +947,8 @@ bool DLLAPI Load(bool misnSave)
 	PrepareLaserRocket();
 	PrepareCrosshairSharp();
 	PrepareRuntimeBoost();
+	PrepareRenderStores();
+	PrepareMeshBuildGuard();
 	PrepareTurretTarget();
 	PrepareRigApproach();
 	vrv::objects::Initialize();
@@ -1095,11 +1163,24 @@ void DLLAPI PostRun(void)
 	vrv::video::End();
 	vrv::editorpods::pending.Clear();
 	vrv::mdm::Reset();
+	if(vrv::meshbuild::guard.Active()) {
+		const auto& c=vrv::meshbuild::Guard::Counters();
+		VrvLog("Mesh build guard: %ld group and %ld edge builds, %ld of them on the render helper thread, %ld draws waited for another thread's build, %ld meshes with bad group data, %ld bits lost to a stale engine store set again without a rebuild, %ld partly initialized meshes rebuilt instead of drawn",
+			c.groupBuilds,c.edgeBuilds,c.helperBuilds,c.waited,c.badGroups,c.lostBits,c.reclaimed);
+		const auto table=vrv::meshbuild::Guard::CompletionTable();
+		VrvLog("Mesh build guard completion table: capacity %zu used %zu, %ld growths, %ld refusals, %ld degraded builds, journal %zu, %ld completions dropped, %ld bits set again over dropped completions, %ld faulted builds (%ld unrecorded)",
+			table.capacity,table.used,table.growths,table.exhausted,table.degraded,table.journal,table.dropped,table.droppedBits,c.faultedBuilds,c.faultsDropped);
+		if(!vrv::meshbuild::guard.Remove()) VrvLog("Mesh build guard: restore not finished (retried when this DLL runs a mission again) [state=%s]",vrv::meshbuild::Name(vrv::meshbuild::guard.Current()));
+	}
 	if(!vrv::radargrid::renderer.Remove()) VrvLog("Radar grid adapter: restore unavailable");
 	if(!vrv::maproutes::adapter.Remove()) VrvLog("Map radar routes overlay: restore unavailable");
 	vrv::radarroutes::Clear();
 	vrv::radarroutes::ResetSettings();
 	if(!vrv::mapheading::stick.Remove()) VrvLog("Map radar stick: restore unavailable");
+	if(vrv::mapfog::fog.Installed())
+		VrvLog("Map radar fog: %u repaints, %u map pictures, frames %u from the map's bounds and %u from the panel",
+			vrv::mapfog::fog.Repaints(), vrv::mapfog::fog.Generation(), vrv::mapfog::fog.BoundsFrames(), vrv::mapfog::fog.PanelFrames());
+	if(!vrv::mapfog::fog.Remove()) VrvLog("Map radar fog: restore unavailable");
 	vrv::satmap::Remove();
 	vrv::satrts::RemoveHooks();
 	vrv::hopaim::Clear(s_HopAim);
@@ -1109,6 +1190,17 @@ void DLLAPI PostRun(void)
 		s_HostCrosshairSharp = nullptr;
 	} else {
 		if(!vrv::crosshairsharp::adapter.Remove()) VrvLog("Crosshair sharp sampler: restore unavailable");
+	}
+	{
+		// T-1094: every outcome but "nothing was applied" is logged. T-1100:
+		// the ledger survives this DLL, so a restore refused here is taken over
+		// by the next mission's DLL.
+		namespace rs = vrv::renderstores;
+		const auto stores = rs::Remove();
+		const auto& patch = rs::Instance();
+		if(stores != rs::Result::Idle)
+			VrvLog("Render store accelerator restore: %s [state=%s, protection owed=%d, flush owed=%d]",
+				rs::Describe(stores), rs::Name(patch.Current()), patch.Unlocked() ? 1 : 0, patch.FlushOwed() ? 1 : 0);
 	}
 	vrv::perf::runtimeBoost.Stop();
 	vrv::checksum::Shutdown();
@@ -1120,7 +1212,11 @@ void DLLAPI PostRun(void)
 	if(vrv::production::rejectedQueues)
 		VrvLog("Native production queue guard: %u unresolved queue(s) cancelled this session",vrv::production::rejectedQueues);
 	if(!vrv::production::buildQueues.Remove()) VrvLog("Native production queue guard: restore unavailable");
-	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable");
+	// T-1107 D4 evidence: commands the engine dispatched off the thread that installed the hook.
+	VrvLog("Native command input dispatches this process: %ld (%ld off the main thread)",
+		vrv::input::nativeCommands.Calls(),vrv::input::nativeCommands.OffThreadCalls());
+	if(!vrv::input::nativeCommands.Remove()) VrvLog("Native command input: restore unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::input::nativeCommands.Current()));
 	if(!vrv::combatvisuals::Remove()) VrvLog("Combat visuals: restore unavailable");
 	if(!vrv::thirdperson::Remove()) VrvLog("Third person views: restore unavailable");
 	if(!vrv::exhaust::render.Remove()) VrvLog("Engine exhaust: restore unavailable");
@@ -1128,8 +1224,13 @@ void DLLAPI PostRun(void)
 	if(!vrv::turrettarget::adapter.Remove()) VrvLog("Native combat/turret pilot-last targeting: restore unavailable");
 	if(!vrv::rigapproach::adapter.Remove()) VrvLog("Native builder near-side approach: restore unavailable");
 	if(!vrv::marker::nativeMarker.Remove()) VrvLog("Native command marker: restore unavailable");
-	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable");
-	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable");
+	// T-1108 D4 evidence: observer calls the engine made off the thread that installed the stream.
+	VrvLog("Native MPI order stream observations this process: %ld (%ld off the main thread)",
+		vrv::orders::engineStream.Calls(),vrv::orders::engineStream.OffThreadCalls());
+	if(!vrv::orders::engineStream.Remove()) VrvLog("Native MPI order stream: restore unavailable (archive %s, replay %s)",
+		vrv::nativepatch::Name(vrv::orders::engineStream.ArchiveState()),vrv::nativepatch::Name(vrv::orders::engineStream.ReplayState()));
+	if(!vrv::orders::playerGroupGuard.Remove()) VrvLog("Native player group disconnect guard: restore unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::orders::playerGroupGuard.Current()));
 	vrv::motion::trace.Reset(false);
 	vrv::hover::ClearPrediction();
 	vrv::hover::jetProtected.clear();
@@ -1141,11 +1242,26 @@ void DLLAPI PostRun(void)
 	if(!vrv::retreatboost::adapter.Remove()) VrvLog("AI veteran retreat boost: restore unavailable");
 	vrv::retreatboost::ClearManagedTrips();
 	SetClassicWreckCrashOwned(false);
-	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable");
-	if(!vrv::physics::nativeChunkBounce.Remove()) VrvLog("Native chunk bounce: restore unavailable");
+	// T-1107 D4 evidence: decisions the engine took off the thread that installed the hook.
+	VrvLog("Native wreck crash decisions this process: %ld (%ld off the main thread)",
+		vrv::physics::nativeWreckCrash.Calls(),vrv::physics::nativeWreckCrash.OffThreadCalls());
+	if(!vrv::physics::nativeWreckCrash.Remove()) VrvLog("Native wreck crash ownership: restore unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::physics::nativeWreckCrash.Current()));
+	// T-1107 D4 evidence: contacts the engine asked off the thread that installed the hook.
+	VrvLog("Native chunk bounce contacts this process: %ld (%ld off the main thread)",
+		vrv::physics::nativeChunkBounce.Calls(),vrv::physics::nativeChunkBounce.OffThreadCalls());
+	if(!vrv::physics::nativeChunkBounce.Remove()) VrvLog("Native chunk bounce: restore unavailable (site %s)",
+		vrv::nativepatch::Name(vrv::physics::nativeChunkBounce.Current()));
 	if(!vrv::physics::nativeJetInput.Remove()) VrvLog("Native jet input: restore unavailable");
-	if(!ammoTextFilter.Remove()) VrvLog("Betty ammo text filter: restore unavailable");
-	if(!bettyTriggerFilter.Remove()) VrvLog("Betty trigger filter: restore unavailable");
+	// T-1108 D4 evidence: calls the engine made through Betty filters off the installing thread.
+	VrvLog("Betty text filter calls this process: %ld (%ld off the main thread)",
+		ammoTextFilter.Calls(),ammoTextFilter.OffThreadCalls());
+	if(!ammoTextFilter.Remove()) VrvLog("Betty ammo text filter: restore unavailable (site %s)",
+		vrv::nativepatch::Name(ammoTextFilter.Current()));
+	VrvLog("Betty trigger filter calls this process: %ld (%ld off the main thread)",
+		bettyTriggerFilter.Calls(),bettyTriggerFilter.OffThreadCalls());
+	if(!bettyTriggerFilter.Remove()) VrvLog("Betty trigger filter: restore unavailable (site %s)",
+		vrv::nativepatch::Name(bettyTriggerFilter.Current()));
 	if (Mission == NULL)
 		return;
 	Mission->PostRun();

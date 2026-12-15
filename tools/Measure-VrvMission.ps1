@@ -37,6 +37,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'VrvMissionProvenance.ps1')
 $gameDir = (Resolve-Path -LiteralPath $GameDir).Path
 $exe = Join-Path $gameDir 'battlezone2.exe'
 $workshop = Join-Path (Split-Path (Split-Path $gameDir -Parent) -Parent) 'workshop/content/624970'
@@ -78,6 +79,8 @@ foreach ($part in @('VRV','Maps','Catalogue')) {
 
 $dlls = @{}
 $loadedDlls = @()
+$toolhelpDlls = @()
+$enumerationComplete = $false
 $missions = Join-Path $itemDir 'VRV/Missions'
 Get-ChildItem -LiteralPath $missions -Filter '*.dll' -File | ForEach-Object {
     $dlls[$_.Name] = @{ source = $_.FullName; sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash }
@@ -185,6 +188,58 @@ $etlSession = "VRVPerf-$id"
 $etlPath = Join-Path $runDir 'DXGI.etl'
 $cfgToken = '(?:^|[\s"])' + [regex]::Escape($cfgName) + '(?:$|[\s"])'
 
+if (-not ('VrvModules' -as [type])) {
+Add-Type @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class VrvModules {
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct MODULEENTRY32W {
+        public uint dwSize, th32ModuleID, th32ProcessID, GlblcntUsage, ProccntUsage;
+        public IntPtr modBaseAddr; public uint modBaseSize; public IntPtr hModule;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=256)] public string szModule;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)] public string szExePath;
+    }
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool Module32FirstW(IntPtr snap, ref MODULEENTRY32W e);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] static extern bool Module32NextW(IntPtr snap, ref MODULEENTRY32W e);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    // TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32: the 32-bit modules of a WOW64 process too.
+    public static string[] List(int pid) {
+        var list = new List<string>();
+        IntPtr snap = CreateToolhelp32Snapshot(0x18, (uint)pid);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return list.ToArray();
+        try {
+            var e = new MODULEENTRY32W(); e.dwSize = (uint)Marshal.SizeOf(typeof(MODULEENTRY32W));
+            for (bool ok = Module32FirstW(snap, ref e); ok; ok = Module32NextW(snap, ref e)) list.Add(e.szExePath);
+        } finally { CloseHandle(snap); }
+        return list.ToArray();
+    }
+}
+"@
+}
+
+# VRV-815: the provenance banners of one VRV.log that belong to one game
+# process. A banner carries pid= since T-1112; an older banner without it is
+# attributable only in a fresh benchmark profile (no earlier session wrote
+# that log). The module path may contain spaces; the sha256 must be complete.
+function Read-ProvenanceModules ([string]$LogPath, [int]$ProcessId, [bool]$FreshProfile) {
+    if (!(Test-Path -LiteralPath $LogPath)) { return @() }
+    $bound = [Collections.Generic.List[object]]::new()
+    $unbound = [Collections.Generic.List[object]]::new()
+    foreach ($line in [IO.File]::ReadAllLines($LogPath)) {
+        if ($line -notmatch '^VRV provenance: .*? module=(.+?) sha256=([0-9A-Fa-f]{64})(?= )') { continue }
+        $entry = @{ path = $Matches[1]; sha256 = $Matches[2].ToUpperInvariant(); leaf = (Split-Path -Leaf $Matches[1]) }
+        if ($line -match ' pid=(\d+)\s*$') {
+            if ([int]$Matches[1] -eq $ProcessId) { $entry.source = 'provenance-pid'; $entry.pid = [int]$Matches[1]; $bound.Add($entry) }
+        } elseif ($FreshProfile) {
+            $entry.source = 'provenance-fresh-profile'; $unbound.Add($entry)
+        }
+    }
+    if ($bound.Count) { return $bound.ToArray() }
+    return $unbound.ToArray()
+}
+
 function Find-OwnedGame {
     Get-CimInstance Win32_Process -Filter "Name='battlezone2.exe'" |
         Where-Object {
@@ -256,9 +311,23 @@ try {
                     $runPid = $game.Id
                     $processStarted = $game.StartTime
                     Write-Host "$Map entered RUN in PID $($game.Id), native elapsed time $runMarker ms."
-                    $loadedDlls = @($game.Modules | Where-Object { $dlls.ContainsKey($_.ModuleName) } | ForEach-Object {
-                        @{ name = $_.ModuleName; path = $_.FileName; sha256 = (Get-FileHash -LiteralPath $_.FileName).Hash }
-                    })
+                    # VRV-815: Process.Modules lists only 64-bit modules of the
+                    # 32-bit game from 64-bit PowerShell (it came back empty).
+                    # A Toolhelp32 snapshot with TH32CS_SNAPMODULE32 lists the
+                    # game's own modules. VRV.log is not read while the game
+                    # writes it; its provenance line is checked after exit.
+                    $modules = @([VrvModules]::List($game.Id))
+                    # An empty list is a failed/partial snapshot, not proof the
+                    # game loaded nothing: such a run cannot rely on it alone.
+                    $enumerationComplete = $modules.Count -gt 0
+                    $toolhelpDlls = @($modules | Where-Object {
+                            $dlls.ContainsKey((Split-Path -Leaf $_))
+                        } | ForEach-Object {
+                            $leaf = Split-Path -Leaf $_
+                            $name = @($dlls.Keys | Where-Object { $_ -ieq $leaf })[0]
+                            @{ name = $name; path = $_; sha256 = (Get-FileHash -LiteralPath $_).Hash; source = 'toolhelp32' }
+                        })
+                    $loadedDlls = $toolhelpDlls
                 }
             }
             if (!$observedRun -and $now -ge $started.AddSeconds($StartupTimeoutSeconds)) {
@@ -315,6 +384,29 @@ if ($nativeLog) {
     Copy-Item -LiteralPath $nativeLog.FullName -Destination $nativeCopy
     $nativeLines = @(Get-Content -LiteralPath $nativeCopy)
 }
+# VRV-815 + P0-01: the copied VRV.log's banner for the owned mission process.
+# The complete acceptance decision (Get-MissionProvenanceDecision) requires the
+# scenario-specific mission DLL from the map's BZN at the arm's expected hash;
+# an auxiliary module alone (VrvPrepare.dll) never satisfies mission provenance.
+$provenanceDlls = @()
+if ($runPid) {
+    $provenanceDlls = @(Read-ProvenanceModules (Join-Path $runDir 'VRV.log') $runPid (!$WarmProfile) | ForEach-Object {
+        $p = $_
+        $name = @($dlls.Keys | Where-Object { $_ -ieq $p.leaf })[0]
+        if ($name) { @{ name = $name; leaf = $name.ToLowerInvariant(); path = $p.path; sha256 = $p.sha256; source = $p.source; pid = $p.pid; session = $profileName } }
+    })
+}
+$mapMissionDll = $null
+if (@($geometry).Count -gt 0) { $mapMissionDll = Get-BznMissionDll $geometry[0].path }
+$armHashes = @{}
+foreach ($key in $dlls.Keys) { $armHashes[$key.ToLowerInvariant()] = ([string]$dlls[$key].sha256).ToUpperInvariant() }
+$missionDecision = Get-MissionProvenanceDecision -MapDll $mapMissionDll -ArmHashes $armHashes `
+    -Toolhelp $toolhelpDlls -Provenance $provenanceDlls `
+    -MissionPid $(if ($runPid) { [long]$runPid } else { 0 }) -FreshProfile (!$WarmProfile) `
+    -Completed $completed -CaptureComplete $true -EnumerationComplete $enumerationComplete -Session $profileName
+if (!$loadedDlls.Count) { $loadedDlls = $provenanceDlls }
+$loadedDllEvidence = @($loadedDlls | ForEach-Object { $_.source } | Sort-Object -Unique)
+
 $slow = [System.Collections.Generic.List[long]]::new()
 $startupSlow = [System.Collections.Generic.List[long]]::new()
 $catchup = 0
@@ -486,6 +578,10 @@ $report = [ordered]@{
     sourceCommit = $(if ($SourceCommit) { $SourceCommit })
     mountedDllCandidates = $dlls
     loadedDlls = $loadedDlls
+    loadedDllEvidence = $loadedDllEvidence
+    provenanceDlls = $provenanceDlls
+    mapMissionDll = $mapMissionDll
+    missionProvenance = $missionDecision
     profile = $profile
     pids = $ownedPids
     missionPid = $runPid
@@ -510,7 +606,7 @@ $report = [ordered]@{
 }
 
 if (!$failure -and !$mapIdentity) { $failure = 'The loaded BZN hash could not be resolved from the mounted geometry.' }
-if (!$failure -and !$loadedDlls.Count) { $failure = 'Could not verify the loaded mission DLL.' }
+if (!$failure -and !$missionDecision.ok) { $failure = "Mission provenance rejected ($($missionDecision.code)): $($missionDecision.detail)" }
 if (!$failure -and $missionTransitions.Count) { $failure = 'Mission RUN was interrupted during the sampling window.' }
 if (!$failure -and $Trace -and !$frameMetrics) { $failure = 'Expected one nonempty timing CSV for the owned mission PID.' }
 if (!$failure -and $Trace -and $candidateElapsed -lt $RunSeconds * 1000000) {
@@ -527,7 +623,7 @@ if (!$failure -and $KillfeedOff -and !(Select-String -LiteralPath (Join-Path $ru
     $failure = 'The mission did not confirm Killfeed off.'
 }
 foreach ($module in $loadedDlls) {
-    if (!$failure -and $module.sha256 -ne $dlls[$module.name].sha256) { $failure = "Loaded DLL hash differs: $($module.name)." }
+    if (!$failure -and $dlls.ContainsKey($module.name) -and $module.sha256 -ne $dlls[$module.name].sha256) { $failure = "Loaded DLL hash differs: $($module.name)." }
 }
 $report.failure = $failure
 

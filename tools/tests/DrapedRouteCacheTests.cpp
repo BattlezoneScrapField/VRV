@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -110,6 +111,22 @@ static bool VerticesExactEqual(const RecordedDraw &a, const RecordedDraw &b) {
 }
 
 int main() {
+    // T-1112: FiniteBits answers as std::isfinite for zeros, denormals,
+    // extremes, infinities, NaNs and a sweep of exponent/mantissa patterns.
+    {
+        const float specials[] = {0.0f, -0.0f, 1.0f, -1.0f, std::numeric_limits<float>::denorm_min(),
+            std::numeric_limits<float>::min(), std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(),
+            std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
+            std::numeric_limits<float>::quiet_NaN(), -std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::signaling_NaN()};
+        bool same = true;
+        for (float v : specials) same = same && (vrv::satrts::FiniteBits(v) == std::isfinite(v));
+        for (std::uint32_t bits = 0; bits < 0xffffffffu - 0x00fedcbau; bits += 0x00fedcbau) {
+            float v; std::memcpy(&v, &bits, sizeof(v));
+            same = same && (vrv::satrts::FiniteBits(v) == std::isfinite(v));
+        }
+        Check(same, "FiniteBits matches std::isfinite on every tested float");
+    }
     // Synthetic undulating terrain with a steep cliff (> 8 m drop) at x in [60, 62]
     float cliffBias = 0.0f;
     auto terrain = [&](float x, float z) -> float {

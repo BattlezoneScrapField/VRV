@@ -1,6 +1,7 @@
 #pragma once
 #include "EngineMessages.h"
 #include "MeshSkin.h"
+#include <chrono>
 
 namespace vrv { namespace meshpose {
 // Public185 MeshEnt::SetRoot allocates nodeCount*48 bytes at +0x268
@@ -19,9 +20,12 @@ inline bool Compatible(HMODULE module) {
 // Bone instances and model nodes usually share a few committed heap regions.
 // Cache their protection only for this snapshot, never across frames: querying
 // the OS twice per bone dominated the cost of following animated hulls.
+// T-1100: one frame of combat visuals walks every holed craft, each in its own
+// heap region; eight slots refilled in turn missed on every object of a cycle
+// over more than eight regions (stack samples of a quarry battle).
 class ReadableRegions {
     struct Region {std::uintptr_t begin=0;size_t size=0;};
-    std::array<Region,8> regions_{};
+    std::array<Region,32> regions_{};
     unsigned used_=0,next_=0;
 public:
     unsigned queries=0;
@@ -37,6 +41,24 @@ public:
         if(!contains(readable))return false;
         regions_[next_]=readable;next_=(next_+1)%static_cast<unsigned>(regions_.size());
         used_=(std::min)(used_+1,static_cast<unsigned>(regions_.size()));return true;
+    }
+};
+// One cache for a burst of reads in one render frame (T-1100: corpses drawn
+// one after another). It starts empty when the frame epoch moves, and also
+// 1 ms after it was filled, so it does not outlive the burst that filled it
+// even where nothing moves the epoch.
+class BurstRegions {
+    ReadableRegions regions_;
+    unsigned long long epoch_=0;
+    std::chrono::steady_clock::time_point made_{};
+    bool live_=false;
+public:
+    static constexpr std::chrono::milliseconds kLife{1};
+    ReadableRegions& For(unsigned long long epoch,std::chrono::steady_clock::time_point now) {
+        if(!live_ || epoch!=epoch_ || now<made_ || now-made_>kLife) {
+            regions_=ReadableRegions{};epoch_=epoch;made_=now;live_=true;
+        }
+        return regions_;
     }
 };
 template<class Readable> inline bool ReadWith(const unsigned char* object,unsigned bones,std::vector<meshskin::Matrix>& world,Readable& readable,

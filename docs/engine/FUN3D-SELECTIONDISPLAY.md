@@ -118,8 +118,8 @@ Direct call edges:
 | `0x1b64aa` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b6558` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b65cd` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
-| `0x1b663c` | `0x1ab3bb` | FUN_00f8b3bb | — |
-| `0x1b664a` | `0x1ab3d5` | FUN_00f8b3d5 | — |
+| `0x1b663c` | `0x1ab3bb` | FUN_00f8b3bb | [T-559-0x1ab3bb-FUN_00f8b3bb.md](T-559-0x1ab3bb-FUN_00f8b3bb.md) |
+| `0x1b664a` | `0x1ab3d5` | FUN_00f8b3d5 | [T-548-0x1ab3d5-FUN_00f8b3d5.md](T-548-0x1ab3d5-FUN_00f8b3d5.md) |
 | `0x1b6653` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x1b6662` | `0x1ab1bf` | FUN_00f8b1bf | — |
 | `0x1b666e` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |

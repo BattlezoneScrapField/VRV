@@ -1,5 +1,6 @@
 #pragma once
 #include "EngineMessages.h"
+#include "NativePatch.h"
 
 namespace vrv { namespace editorbrush {
 // Public 2.0.185 map editor, height page (gamelgc\editheight.cpp; RVAs read
@@ -85,32 +86,50 @@ template<int P>
 class BrushHook {
 public:
     using Observer=void (*)(int page,int button);
+    using Site=vrv::nativepatch::PageTransaction<1,8>;
 private:
     inline static BrushHook* instance_=nullptr;
     unsigned char* image_=nullptr;
-    unsigned char* entry_=nullptr;
-    unsigned char saved_[6]={},patch_[6]={};
     Observer observer_=nullptr;
+    Site site_{};
     static void __cdecl Brush(int button) {
         BrushHook* self=instance_;
-        if(!self) return;
+        if(!self||!self->image_) return;
         using Apply=void (__cdecl*)(int);
         const Apply apply=*reinterpret_cast<const Apply*>(self->image_+kSITE[P].brush);
         if(!apply) return;
         apply(button);
-        if(self->observer_) self->observer_(P,button);
+        // Read the observer once: a removal on the same thread must not leave
+        // this call with a callback that has already been cleared.
+        const Observer observer=self->observer_;
+        if(observer) observer(P,button);
     }
 public:
     BrushHook()=default;
     BrushHook(const BrushHook&)=delete;
     BrushHook& operator=(const BrushHook&)=delete;
-    unsigned char* Image() const {return entry_?image_:nullptr;}
+    unsigned char* Image() const {return site_.Applied()?image_:nullptr;}
+    vrv::nativepatch::State Current() const {return site_.Current();}
+    const Site& Transaction() const {return site_;}
     bool Install(HMODULE module,Observer observer) {
         static_assert(sizeof(void*)==4,"Native editor brush hook requires x86");
-        if(entry_) return observer_==observer && Matches(entry_,patch_,6);
         if(!observer || (instance_ && instance_!=this)) return false;
         auto* image=vrv::messages::VerifiedImage(module);
         if(!image) return false;
+        vrv::nativepatch::LivePage io;
+        // A hook left in place (a removal without write access) is rearmed
+        // without writing when it is this image's and still verified.
+        if(!site_.Idle()) {
+            if(site_.Applied()) {
+                site_.Recover(io);
+                if(site_.Applied() && !site_.Owes() && image_==image && site_.Matches(true)) {
+                    instance_=this; observer_=observer;
+                    return true;
+                }
+            }
+            // Settles what an earlier failure still owes; a Conflict stays.
+            if(!Remove()) return false;
+        }
         const DWORD at=kSITE[P].call;
         // The call site, the left/right pushes before it and the pop after,
         // with the absolute pointer at this load's base: the height page
@@ -124,33 +143,34 @@ public:
         MEMORY_BASIC_INFORMATION region={};
         if(!VirtualQuery(image+at,&region,sizeof(region)) ||
            !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
+        // The callback lives in the pinned DLL; there is no trampoline to free
+        // (D4): the patch is a CALL to it.
         HMODULE owner=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&Brush),&owner)) return false;
         unsigned char patch[6]={0xe8,0,0,0,0,0x90};
         const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Brush)-
             reinterpret_cast<std::uintptr_t>(image+at+5));std::memcpy(patch+1,&relative,4);
-        DWORD old=0;
-        if(!VirtualProtect(image+at,6,PAGE_EXECUTE_READWRITE,&old)) return false;
-        instance_=this;image_=image;observer_=observer;entry_=image+at;
-        std::memcpy(saved_,call,6);std::memcpy(patch_,patch,6);std::memcpy(entry_,patch_,6);
-        DWORD ignored=0;
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,6)!=FALSE;
-        const bool restored=VirtualProtect(entry_,6,old,&ignored)!=FALSE;
-        if(!flushed || !restored) {Remove();return false;}
-        return true;
+        const DWORD page=at&~DWORD(0xfff);
+        site_.Clear();
+        if(!site_.AddKnown(image+page,at-page,call,patch,6)) return false;
+        image_=image;instance_=this;observer_=observer;
+        if(site_.Apply(io) && !site_.Owes()) return true;
+        // A failed install leaves the observer off. The hook itself is only
+        // reachable when the transaction kept it applied; keep its image then.
+        observer_=nullptr;
+        if(!site_.Applied()) {image_=nullptr;if(site_.Idle()) instance_=nullptr;}
+        return false;
     }
+    // True once the site holds its stock bytes and nothing is owed. A failure
+    // keeps the site (and its debts) for the next Remove or Install.
     bool Remove() {
         observer_=nullptr;
-        if(!entry_) return true;
-        if(!Matches(entry_,patch_,6)) return false;
-        DWORD old=0;
-        if(!VirtualProtect(entry_,6,PAGE_EXECUTE_READWRITE,&old)) return false;
-        std::memcpy(entry_,saved_,6);
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,6)!=FALSE;DWORD ignored=0;
-        const bool restored=VirtualProtect(entry_,6,old,&ignored)!=FALSE;
-        entry_=nullptr;image_=nullptr;instance_=nullptr;
-        return flushed && restored;
+        if(site_.Idle()) {image_=nullptr;instance_=nullptr;return true;}
+        vrv::nativepatch::LivePage io;
+        const bool settled=site_.Revert(io) && site_.Idle();
+        if(settled) {image_=nullptr;instance_=nullptr;}
+        return settled;
     }
 };
 inline BrushHook<kHEIGHT> heightBrush;

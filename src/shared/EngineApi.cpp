@@ -28,8 +28,19 @@ vrv::engine185::EventHook unpilotedDeathEvent;
 vrv::engine185::EventHook reticleDrawEvent;
 auto& reticleAnchor=vrv::engine185::reticlePresentation.native;
 auto& reticleDrawCallback=vrv::engine185::reticlePresentation.callback;
-struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
+struct VtablePatch {void** slot=nullptr;void* original=nullptr;DWORD protect=0;};
 VtablePatch recyclerCanSelectPatch[4]={};
+// Put the page back after a slot write. A refused return is retried at once
+// and, if it still fails, by the next mission's restore; the record keeps the
+// original protection so a page left RWX is not mistaken for the original.
+static bool LockVtableSlot(void** slot,DWORD protect) {
+    for(int attempt=0;attempt<3;++attempt) {
+        DWORD ignored=0;
+        if(VirtualProtect(slot,sizeof(void*),protect,&ignored)) return true;
+    }
+    VrvLog("Recycler can-select: vtable page protection return failed; the record keeps the debt for the next restore");
+    return false;
+}
 unsigned char* reviewedImage=nullptr;
 bool profileChecked=false;
 unsigned char* Image() {
@@ -250,25 +261,63 @@ void PatchRecyclerCanSelect(unsigned char* recyObj,unsigned char* image) {
         if(!patch.slot || patch.slot==slot) {
             DWORD oldProtect=0;
             if(VirtualProtect(slot,sizeof(void*),PAGE_EXECUTE_READWRITE,&oldProtect)) {
-                if(!patch.slot) {patch.slot=slot;patch.original=*slot;}
+                if(!patch.slot) {patch.slot=slot;patch.original=*slot;patch.protect=oldProtect;}
+                if(*slot!=reinterpret_cast<void*>(image+0x156480)&&*slot!=reinterpret_cast<void*>(&BuildingCanSelect)) {
+                    LockVtableSlot(slot,patch.protect?patch.protect:oldProtect);
+                    break;
+                }
                 *slot=reinterpret_cast<void*>(&BuildingCanSelect);
-                VirtualProtect(slot,sizeof(void*),oldProtect,&oldProtect);
+                LockVtableSlot(slot,patch.protect?patch.protect:oldProtect);
             }
             break;
         }
     }
 }
-void RestoreRecyclerCanSelect() {
+bool RestoreRecyclerCanSelect() {
+    bool ok=true;
     for(auto& patch:recyclerCanSelectPatch) {
-        if(patch.slot && patch.original && vrv::messages::Readable(patch.slot,sizeof(void*))) {
-            DWORD oldProtect=0;
-            if(VirtualProtect(patch.slot,sizeof(void*),PAGE_EXECUTE_READWRITE,&oldProtect)) {
-                *patch.slot=patch.original;
-                VirtualProtect(patch.slot,sizeof(void*),oldProtect,&oldProtect);
+        bool settled=true;
+        if(patch.slot && patch.original) {
+            if(!vrv::messages::Readable(patch.slot,sizeof(void*))) {
+                // The saved slot is unreachable now. Keep the record: dropping
+                // it would claim a restore this build did not make (audit D2).
+                settled=false;
+                VrvLog("Recycler can-select: saved vtable slot is unreadable; the record is kept for a later restore");
+            } else if(patch.protect && *patch.slot==patch.original) {
+                // VRV-810: an earlier teardown put the original value back and
+                // its protection return was refused. That is this guard's own
+                // half-finished teardown, not a change under the record: retry
+                // the return alone and never treat the restored value as
+                // somebody else's write.
+                settled=LockVtableSlot(patch.slot,patch.protect);
+            } else {
+                DWORD oldProtect=0;
+                if(VirtualProtect(patch.slot,sizeof(void*),PAGE_EXECUTE_READWRITE,&oldProtect)) {
+                    if(*patch.slot==reinterpret_cast<void*>(&BuildingCanSelect)) {
+                        *patch.slot=patch.original;
+                        settled=LockVtableSlot(patch.slot,patch.protect?patch.protect:oldProtect);
+                    } else if(*patch.slot==patch.original) {
+                        // Another teardown restored the slot between the read
+                        // above and the unlock: only the return is still owed.
+                        settled=LockVtableSlot(patch.slot,patch.protect?patch.protect:oldProtect);
+                    } else if(LockVtableSlot(patch.slot,patch.protect?patch.protect:oldProtect)) {
+                        // A value this guard never wrote owns the slot now. It
+                        // is preserved, and with no byte of ours left there is
+                        // nothing to restore, so the record settles instead of
+                        // reporting the same conflict on every mission forever.
+                        VrvLog("Recycler can-select: the slot changed under the record; its value is kept and the record settles");
+                    } else {
+                        settled=false;
+                        VrvLog("Recycler can-select: the slot changed under the record; it is not overwritten and the protection return is retried");
+                    }
+                } else settled=false;
             }
         }
-        patch={};
+        // A refused restore keeps the slot and its original so the next
+        // mission retries; dropping them here lost the debt (audit D2).
+        if(settled) patch={}; else ok=false;
     }
+    return ok;
 }
 bool NavBeacon(const unsigned char* object) {
     const auto* image=Image();
@@ -362,8 +411,8 @@ bool Remove() {
     unpilotedDeath=nullptr;
     ResetReticlePresentation();
     vrv::caption::RemoveAll();
-    RestoreRecyclerCanSelect();
-    bool ok=damageEvent.Remove();
+    bool ok=RestoreRecyclerCanSelect();
+    ok=damageEvent.Remove()&&ok;
     ok=bulletEvent.Remove() && ok;
     ok=unpilotedDeathEvent.Remove() && ok;
     ok=pickupEvent.Remove() && ok;

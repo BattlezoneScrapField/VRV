@@ -1,5 +1,6 @@
 #pragma once
 #include "EngineEvents.h"
+#include "NativePatch.h"
 #include "CommandMarker.h"
 #include <mutex>
 
@@ -287,14 +288,52 @@ __declspec(naked) inline void TerrainProxy() {
         jmp dword ptr [originalTerrain]
     }
 }
+// T-1108 (docs/NATIVE_PATCH_AUDIT.md): the 5 CALL bytes at RVA 0x19ea48 are
+// one nativepatch::PageTransaction. A refused flush or protection call stays
+// owed and the next Remove or Install settles it with the protection the
+// first unlock found (the T-1107 header took RWX for it after a refused
+// restore and forgot the site). A removal without write access keeps the
+// verified CALL; the next Install takes it back without writing. A site
+// another writer changed is a Conflict: it is never written again. D3: the
+// result of every restore is checked by the transaction. TerrainProxy is
+// inline machine code in the DLL, already pinned; nothing is freed (D4).
 class NativeMarker {
-    unsigned char* entry=nullptr;
-    unsigned char saved[5]{},patch[5]{};
+    using Site = vrv::nativepatch::PageTransaction<1,8>;
+    static constexpr DWORD Rva = 0x19ea48, PageRva = Rva & ~DWORD(0xfff);
+    static constexpr unsigned char original_[5] = {0xe8,0x67,0x2d,0x0e,0x00};
+    Site site_{};
+    unsigned char* image_ = nullptr; // the engine image TerrainProxy returns to
+    unsigned char patch_[5]{};       // this image's CALL to TerrainProxy
+    // The proxy is inert (it takes its native tail call) while this is set.
+    static void Disarm() { selectedSlot=0;whiteSprite=-1; }
+    // Clears what the proxy reads. Only a settled removal claims this; a
+    // failed one keeps the wiring for the site it could not take out.
+    static void ClearState() {
+        // Only the painted marker is disowned. backend and originalTerrain
+        // point into the pinned engine image and groundHeight/cameraPosition
+        // into the pinned DLL; a draw that already passed the markerImage
+        // check may still use them, so they stay valid (and are reassigned by
+        // the next install).
+        markerImage=nullptr;
+        Disarm();
+        ClearGroundOrders();
+    }
 public:
     bool Install(HMODULE module,float (*height)(float,float),void (*camera)(Point&)) {
-        if(entry) return messages::Readable(entry,5) && !std::memcmp(entry,patch,5);
-        auto* image=messages::VerifiedImage(module);
-        if(!image || !height || !camera) return false;
+        // Validate the arguments before tearing a live marker down.
+        if(!height || !camera) return false;
+        auto* image=reinterpret_cast<unsigned char*>(module);
+        vrv::nativepatch::LivePage io;
+        if(site_.Applied()) {
+            // A CALL left in place (a removal without write access) still
+            // reaches the proxy: nothing to write.
+            site_.Recover(io);
+            if(site_.Applied() && !site_.Owes()) return image && image==image_;
+        }
+        // Settles what an earlier failure still owes; a Conflict stays.
+        if(!Remove()) return false;
+        image=messages::VerifiedImage(module);
+        if(!image) return false;
         struct Check {DWORD rva;unsigned char size,bytes[8];};
         const Check checks[]={
             {0x2c73d0,4,{0x85,0xc9,0x7e,0x0b}},
@@ -317,29 +356,39 @@ public:
         HMODULE owner=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(TerrainProxy),&owner)) return false;
-        DWORD old=0;auto* site=image+0x19ea48;
-        if(!VirtualProtect(site,5,PAGE_EXECUTE_READWRITE,&old)) return false;
+        unsigned char patch[5];patch[0]=0xe8;
+        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(TerrainProxy)-
+            reinterpret_cast<std::uintptr_t>(image+Rva+5));
+        std::memcpy(patch+1,&relative,4);
+        std::memcpy(patch_,patch,sizeof(patch_));
+        // Wired before the CALL can run; a failed apply disarms below.
         backend={image+0x2c73d0,image+0x2c7680,image+0x2c76c0,image+0x2cdcc0,image+0x2cde60,
             image+0x32df68,image+0x2c93c0,image+0x2c9440,image+0x2c93e0,image+0x2c9500,image+0x281ec5};
-        originalTerrain=image+0x2817b4;markerImage=image;groundHeight=height;cameraPosition=camera;whiteSprite=-1;selectedSlot=0;
-        std::memcpy(saved,site,5);patch[0]=0xe8;
-        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(TerrainProxy)-reinterpret_cast<std::uintptr_t>(site+5));
-        std::memcpy(patch+1,&relative,4);std::memcpy(site,patch,5);entry=site;
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),site,5)!=FALSE;
-        DWORD ignored=0;const bool restored=VirtualProtect(site,5,old,&ignored)!=FALSE;
-        if(!flushed || !restored) {Remove();return false;}
+        originalTerrain=image+0x2817b4;markerImage=image;groundHeight=height;cameraPosition=camera;
+        Disarm();
+        site_.Clear();
+        if(!site_.AddKnown(image+PageRva,Rva-PageRva,original_,patch,sizeof(patch))) {
+            ClearState();return false;
+        }
+        image_=image;
+        if(site_.Apply(io)) return true;
+        // A failed apply leaves stock bytes (or a Conflict); never claim it.
+        ClearState();
+        return false;
+    }
+    // True once the site holds its stock bytes and nothing is owed; only then
+    // are markerImage, the backend and the pulses cleared. A failure keeps the
+    // site (and its debts) for the next Remove or Install.
+    bool Remove() {
+        Disarm(); // a site it cannot take out stays inert
+        if(site_.Idle()) return true;
+        vrv::nativepatch::LivePage io;
+        if(!site_.Revert(io) || !site_.Idle()) return false;
+        ClearState();
         return true;
     }
-    bool Remove() {
-        if(!entry) return true;
-        if(!messages::Readable(entry,5) || std::memcmp(entry,patch,5)) return false;
-        DWORD old=0;if(!VirtualProtect(entry,5,PAGE_EXECUTE_READWRITE,&old)) return false;
-        std::memcpy(entry,saved,5);const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry,5)!=FALSE;
-        DWORD ignored=0;const bool restored=VirtualProtect(entry,5,old,&ignored)!=FALSE;
-        entry=nullptr;markerImage=nullptr;groundHeight=nullptr;cameraPosition=nullptr;whiteSprite=-1;selectedSlot=0;
-        ClearGroundOrders();
-        return flushed && restored;
-    }
+    vrv::nativepatch::State Current() const { return site_.Current(); }
+    const Site& Transaction() const { return site_; }
 };
 inline NativeMarker nativeMarker;
 }}

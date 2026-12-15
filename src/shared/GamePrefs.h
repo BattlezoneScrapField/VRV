@@ -585,6 +585,11 @@ static const Line kLINES[] = {
 	{ "Cockpit dash %", "rroute.cdash", kNUMBER, kLIVE, 19, 0, 9, SET_PERCENT, 25, 300, 100 },
 	{ "Cockpit gap %", "rroute.cgap", kNUMBER, kLIVE, 19, 0, 10, SET_PERCENT, 25, 300, 100 },
 	{ "Cockpit lift m", "rroute.clift", kNUMBER, kLIVE, 19, 0, 11, SET_PERCENT, 0, 20, 3 },
+	// T-1096: fog of war on the map radar (EngineMapFog.h), live.
+	{ "Map fog", "rroute.fog", kSWITCH, kLIVE, 19, 0, 12, SET_SWITCH, 0, 1, 1 },
+	{ "Fog unseen %", "rroute.fogunseen", kNUMBER, kLIVE, 19, 0, 13, SET_PERCENT, 0, 100, 75 },
+	{ "Fog seen %", "rroute.fogseen", kNUMBER, kLIVE, 19, 0, 14, SET_PERCENT, 0, 100, 35 },
+	{ "Fog sight m", "rroute.fogsight", kNUMBER, kLIVE, 19, 0, 15, SET_RANGE, 50, 2000, 250 },
 	{ "Dest markers", "rroute.mark", kSWITCH, kLIVE, 19, 1, 0, SET_SWITCH, 0, 1, 1 },
 	{ "Marker shape", "rroute.mshape", kCHOICE, kLIVE, 19, 1, 1, SET_RROUTE_MARK, 0, 7, 0 },
 	{ "Marker colour", "rroute.mcolor", kCHOICE, kLIVE, 19, 1, 2, SET_PATH_COLOUR, 0, 7, 2 },
@@ -2403,6 +2408,10 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"rroute.cdash", "Cockpit Radar dash length scale in percent, 25 to 300 (default 100)."},
 	{"rroute.cgap", "Cockpit Radar gap length scale in percent, 25 to 300 (default 100)."},
 	{"rroute.clift", "Height of Cockpit Radar route lines above the terrain grid in metres, 0 to 20 (default 3)."},
+	{"rroute.fog", "Fog of war on the 2D Map Radar: ground your team and allies have never seen is darkened by Fog unseen %, ground seen before but out of sight now by Fog seen %. Only your screen changes. Applies live."},
+	{"rroute.fogunseen", "How dark the Map Radar is where your team and allies have never looked, 0 (clear) to 100 percent (black); default 75."},
+	{"rroute.fogseen", "How dark the Map Radar is where your team has looked before but sees nothing now, 0 (clear) to 100 percent; default 35."},
+	{"rroute.fogsight", "Your team's and allies' units clear the Map Radar fog as far as their radar reaches; units and buildings without one clear this far, 50 to 2000 m; default 250."},
 	{"rroute.mark", "Draw destination markers at the end of each visible route on Map Radar and Cockpit Radar."},
 	{"rroute.mshape", "Radar destination marker shape: Pls (+), X, Dia (diamond), Sqr (box), Rng (octagon), Tri (triangle), Dot or Str (8-ray star)."},
 	{"rroute.mcolor", "Colour of radar destination markers. Def follows order type (green Move, red Attack, cyan Build, gold Pool)."},
@@ -2419,7 +2428,7 @@ static const SettingHelp kSETTING_HELP[] = {
 	{"rroute.idlea", "Opacity of routes and destination markers for unselected units on both radars, 0 to 100 percent (0 hides unselected)."},
 	{"rroute.goto3d", "Show the 3D holographic Go To marker (glow ring, crosshair, arrow, icon and F-group label) at ground destinations."},
 	{"rroute.goto3dsize", "Overall scale of the 3D holographic Go To marker in percent, 25 to 300 (default 100)."},
-	{"goto3d.scope", "Which destinations get the 3D mark: Move (final Go To point), Waypt (all queued Go To waypoints), or All (Move, Attack, Build, Pool)."},
+	{"goto3d.scope", "Which destinations get the 3D mark: Move (final Go To point and a scavenger's scrap pool, labelled with its F group), Waypt (all queued Go To waypoints and pool trips), or All (Move, Attack, Build, Pool)."},
 	{"goto3d.alpha", "Master opacity of every layer of the 3D holographic Go To marker, 10 to 100 percent (default 100)."},
 	{"goto3d.idlea", "Opacity of 3D marks for unselected units, 0 to 100 percent (default 85); 0 hides marks on unselected units."},
 	{"goto3d.color", "Main colour of the marker layers set to Sam. Def colours by order type (green Move, red Attack, cyan Build, gold Pool)."},
@@ -2782,9 +2791,9 @@ static const char *const kMENU_TAB_LABELS[kPAGES]={"","HUD","Teams","Start","Sat
 static const int kMENU_BACK_X = 0, kMENU_TAB_X = 52, kMENU_RESET_X = 682, kMENU_BOTTOM_PITCH = 62, kMENU_BOTTOM_W = 48, kMENU_TAB_W = 60, kMENU_TABS_PER_ROW = 10, kMENU_TAB_ROW_PITCH = 15;
 // The Damage, Combat, Holes, Races, Tac, Paths and 3DMark pages carry rows down to row 14+.
 // Their notes and footer stand lower so no row and no note share a pixel.
-static inline int MenuNoteY(int page) { return page == 18 ? 259 : page == 16 || page == 20 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
-static inline int MenuNotePitch(int page) { return page == 18 ? 8 : page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 20 ? 10 : 12; }
-static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 || page == 20 ? 284 : kMENU_BOTTOM_Y; }
+static inline int MenuNoteY(int page) { return page == 18 ? 259 : page == 16 || page == 19 || page == 20 ? 252 : page == 7 || page == 5 || page == 10 || page == 12 ? kMENU_NOTE_Y + 32 : kMENU_NOTE_Y; }
+static inline int MenuNotePitch(int page) { return page == 18 ? 8 : page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 19 || page == 20 ? 10 : 12; }
+static inline int MenuBottomY(int page) { return page == 7 || page == 5 || page == 10 || page == 12 || page == 16 || page == 18 || page == 19 || page == 20 ? 284 : kMENU_BOTTOM_Y; }
 
 static const char *const kMENU_TITLES[kPAGES] = { "", "VRV settings: HUD colours (in play: Ctrl+.)", "VRV settings: teams, view (in play: Ctrl+.)",
 	"VRV settings: start-up (in play: Ctrl+.)", "VRV settings: Satellite RTS (in play: Ctrl+.)", "VRV settings: hitmarkers (in play: Ctrl+.)", "VRV settings: camera view (in play: Ctrl+.)", "VRV settings: damage cues - edge, reticle, mask (in play: Ctrl+.)", "VRV settings: radar colours (in play: Ctrl+.)", "VRV settings: third-person views (in play: Ctrl+.)",	"VRV settings: Bulletholes (in play: Ctrl+.)", "VRV settings: hit numbers (in play: Ctrl+.)",

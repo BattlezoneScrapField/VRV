@@ -265,7 +265,7 @@ Direct call edges:
 | `0x1f151d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1f152c` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x1f1589` | `0xe39f` | FUN_00dee39f | — |
-| `0x1f15b0` | `0xf8a5d` | FUN_00ed8a5d | — |
+| `0x1f15b0` | `0xf8a5d` | FUN_00ed8a5d | [T-558-0xf8a5d-FUN_00ed8a5d.md](T-558-0xf8a5d-FUN_00ed8a5d.md) |
 | `0x1f16a3` | `0x739be` | __EH_epilog3 | — |
 
 Referenced strings (exact):

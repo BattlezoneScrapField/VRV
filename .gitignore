@@ -83,3 +83,10 @@ __pycache__/
 .saipen/recovery/board-terminal.json
 .saipen/recovery/legacy-staged-swept
 .saipen/snapshots/
+
+# Agent scratch never lands in the repository root (T-1106 audit VI wave XIV:
+# .pz.cpp/.pz.out/.tr.out probe output and an empty file `0` from a stray
+# `> 0` redirection). Scratch goes to the session scratchpad or %TEMP%.
+/.pz.*
+/.tr.*
+/0

@@ -369,6 +369,45 @@ int main(int argc, char **argv) {
             Check(!fresh(memory,16),"a new snapshot re-queries protections instead of keeping a stale readable region");
             VirtualFree(memory,0,MEM_RELEASE);
         }
+        {
+            // T-1100: a frame visits many objects, each in its own region, and
+            // visits them again for the next mark. Twenty regions revisited in
+            // the same order cost one OS query each, not one per visit.
+            std::vector<unsigned char*> blocks;
+            for(int i=0;i<20;++i)
+                if(auto* block=static_cast<unsigned char*>(VirtualAlloc(nullptr,page,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)))blocks.push_back(block);
+            Check(blocks.size()==20,"allocate twenty separate native regions");
+            meshpose::ReadableRegions readable;bool all=true;
+            for(int pass=0;pass<3;++pass)for(auto* block:blocks)all=readable(block+64,16) && all;
+            Check(all && readable.queries==blocks.size(),"twenty regions revisited in a cycle cost one OS query each");
+            printf("  20 regions x 3 visits: %u VirtualQuery calls\n",readable.queries);
+            for(auto* block:blocks)VirtualFree(block,0,MEM_RELEASE);
+        }
+        {
+            // T-1100: corpses drawn in one render frame share one cache; a new
+            // frame epoch or 1 ms later starts empty and sees changed protection.
+            auto* block=static_cast<unsigned char*>(VirtualAlloc(nullptr,page,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+            Check(block!=nullptr,"allocate burst-cache region");
+            if(block) {
+                meshpose::BurstRegions burst;
+                const auto t0=std::chrono::steady_clock::now();
+                auto& first=burst.For(7,t0);
+                Check(first(block,16) && first.queries==1,"the first draw of a frame asks the OS once");
+                auto& second=burst.For(7,t0+std::chrono::microseconds(500));
+                Check(&second==&first && second(block+32,16) && second.queries==1,"a second draw in the same frame reuses the region");
+                DWORD old=0;Check(VirtualProtect(block,page,PAGE_NOACCESS,&old)!=0,"protect burst-cache region");
+                Check(!burst.For(8,t0+std::chrono::microseconds(600))(block,16),"a new frame epoch asks again and sees the protection");
+                Check(VirtualProtect(block,page,PAGE_READWRITE,&old)!=0,"unprotect burst-cache region");
+                Check(burst.For(8,t0+std::chrono::microseconds(700))(block,16),"the same frame re-asks after a refused range");
+                Check(VirtualProtect(block,page,PAGE_NOACCESS,&old)!=0,"protect burst-cache region again");
+                Check(!burst.For(8,t0+std::chrono::milliseconds(3))(block,16),"a cache older than 1 ms asks again even in the same epoch");
+                Check(VirtualProtect(block,page,PAGE_READWRITE,&old)!=0,"unprotect burst-cache region again");
+                Check(burst.For(8,t0+std::chrono::microseconds(3200))(block,16),"the fresh cache holds the readable region");
+                Check(VirtualProtect(block,page,PAGE_NOACCESS,&old)!=0,"protect burst-cache region a third time");
+                Check(!burst.For(8,t0+std::chrono::milliseconds(1))(block,16),"a clock that went back starts a fresh cache");
+                VirtualFree(block,0,MEM_RELEASE);
+            }
+        }
         const unsigned bones=50;
         std::vector<Matrix> world(bones,kIDENTITY);for(unsigned i=0;i<bones;++i)world[i]=Body(.01f*i,1,float(i),2,3);
         FakeEnt ent(world);

@@ -33,6 +33,8 @@ struct BoundaryHook {
     bool camera=false,active=false;
     bool Install(unsigned char*,const unsigned char*,const void*){active=!(camera&&failCamera);return active;}
     bool Remove(){active=false;return true;}
+    long Calls() const{return 0;}
+    long OffThreadCalls() const{return 0;}
 };
 using namespace vrv::satrts;
 struct RuntimeHostState {

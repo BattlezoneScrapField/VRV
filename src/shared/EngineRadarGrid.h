@@ -2,6 +2,7 @@
 #include "EngineMessages.h"
 #include "GotoMarker.h"
 #include "RadarDensity.h"
+#include "NativePatch.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -288,10 +289,16 @@ inline bool BuildCopy(unsigned char* output,size_t bytes,const unsigned char* bo
 
 class Adapter {
     using Render=void (__cdecl*)();
+    using Site=vrv::nativepatch::PageTransaction<1,8>;
     inline static Adapter* active_=nullptr;
     unsigned char* image_=nullptr;
     unsigned char* copies_=nullptr;
-    unsigned char original_[5]={},patch_[5]={};
+    // The image base and scales the private render copies were built for: a
+    // mission reload with the same image reuses them; nothing is freed while
+    // the call site can still reach them.
+    unsigned copiesBase_=0;
+    float copiesStep_=0.0f,copiesInverse_=0.0f;
+    Site site_{};
     // The copies, one page each: sparsest, sparse, dense, densest.
     static constexpr int kCopies=4;
     static int CopyIndex(int percent) {return percent==Sparsest?0:percent==Sparse?1:percent==Dense?2:3;}
@@ -313,17 +320,50 @@ class Adapter {
         if(self->airLine_) SubmitAirLine(self->image_,self->inverse_*16.0f);
         if(self->routes_) SubmitRadarRoutes(self->image_,self->inverse_*16.0f);
     }
-    void ReleaseCopies() {if(copies_){VirtualFree(copies_,0,MEM_RELEASE);copies_=nullptr;}}
+    void ReleaseCopies() {
+        if(copies_) {VirtualFree(copies_,0,MEM_RELEASE);copies_=nullptr;}
+        copiesBase_=0;copiesStep_=copiesInverse_=0.0f;
+    }
+    // Reuses private copies built for this image base and scales, or builds
+    // them when no call site can reach the old ones. A failed build publishes
+    // nothing.
+    bool Copies(unsigned char* image,float step,float inverse) {
+        const unsigned base=Address(image);
+        if(copies_&&copiesBase_==base&&copiesStep_==step&&copiesInverse_==inverse) return true;
+        if(copies_) {
+            if(!site_.Idle()) return false;
+            ReleaseCopies();
+        }
+        auto* copies=static_cast<unsigned char*>(VirtualAlloc(nullptr,kCopies*PageBytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        if(!copies) return false;
+        for(int stop=0;stop<kCopies;++stop) if(!BuildCopy(copies+static_cast<size_t>(stop)*PageBytes,PageBytes,image+GridRva,Address(image),kCopyStops[stop],step,inverse)) {
+            VirtualFree(copies,0,MEM_RELEASE);return false;
+        }
+        DWORD previous=0;
+        if(!VirtualProtect(copies,kCopies*PageBytes,PAGE_EXECUTE_READ,&previous)||
+           !FlushInstructionCache(GetCurrentProcess(),copies,kCopies*PageBytes)) {
+            VirtualFree(copies,0,MEM_RELEASE);return false;
+        }
+        copies_=copies;copiesBase_=base;copiesStep_=step;copiesInverse_=inverse;
+        return true;
+    }
 public:
     Adapter()=default;
     Adapter(const Adapter&)=delete;
     Adapter& operator=(const Adapter&)=delete;
-    ~Adapter() {Remove();}
+    ~Adapter() {
+        // The private copies go back only after a removal this object verified
+        // as settled: no thread can then still be inside them.
+        if(Remove()&&site_.Idle()) ReleaseCopies();
+    }
     bool Installed() const {return image_!=nullptr;}
     bool Limited() const {return limited_!=0;}
     int Selected() const {return static_cast<int>(density_);}
     bool AirLine() const {return airLine_!=0;}
     bool Routes() const {return routes_!=0;}
+    vrv::nativepatch::State Current() const {return site_.Current();}
+    const Site& Transaction() const {return site_;}
+    const unsigned char* Copies() const {return copies_;}
     int Effective() const {
         const int density=Normalize(Selected());
         if(!image_||density==Standard) return Standard;
@@ -340,57 +380,64 @@ public:
         // The slider hands over any percent: it is rounded to the stop the grid
         // can draw (25, 50, 100, 200 or 400 %).
         density=Normalize(density);
-        if(image_) {
-            if(reinterpret_cast<HMODULE>(image_)!=module||!messages::Readable(image_+CallRva,5)||
-               std::memcmp(image_+CallRva,patch_,5)) return false;
-            InterlockedExchange(&density_,density);InterlockedExchange(&limited_,0);InterlockedExchange(&airLine_,airLine?1:0);return true;
+        vrv::nativepatch::LivePage io;
+        // A settle below is a transaction repair, not a mission exit: keep the
+        // route switch the caller has already set.
+        const LONG routes=routes_;
+        if(!site_.Idle()) {
+            // A site left in place by a removal without write access is taken
+            // back without writing when it is healthy and this image's.
+            if(site_.Applied()) {
+                site_.Recover(io);
+                if(site_.Applied() && !site_.Owes()) {
+                    if(!image_||reinterpret_cast<HMODULE>(image_)!=module||!site_.Matches(true)) return false;
+                    InterlockedExchange(&density_,density);InterlockedExchange(&limited_,0);InterlockedExchange(&airLine_,airLine?1:0);return true;
+                }
+            }
+            // Settles what an earlier failure still owes; a Conflict stays.
+            if(!Remove()) return false;
+            InterlockedExchange(&routes_,routes);
         }
-        if(density==Standard&&!airLine&&!routes_) {density_=Standard;airLine_=0;return true;}
+        if(density==Standard&&!airLine&&!routes_) {
+            if(image_) {active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;inverse_=0;radiusVerified_=false;}
+            density_=Standard;airLine_=0;return true;
+        }
         if(active_&&active_!=this) return false;
         auto* image=VerifiedGrid(module);
         if(!image||!messages::Readable(image+ScaleRva,4)||!messages::Readable(image+InverseRva,4)) return false;
         const float step=*reinterpret_cast<const float*>(image+ScaleRva),inverse=*reinterpret_cast<const float*>(image+InverseRva);
         if(!Scales(step,inverse)) return false;
-        auto* copies=static_cast<unsigned char*>(VirtualAlloc(nullptr,kCopies*PageBytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
-        if(!copies) return false;
-        for(int stop=0;stop<kCopies;++stop) if(!BuildCopy(copies+static_cast<size_t>(stop)*PageBytes,PageBytes,image+GridRva,Address(image),kCopyStops[stop],step,inverse)) {
-            VirtualFree(copies,0,MEM_RELEASE);return false;
-        }
-        DWORD previous=0;
-        if(!VirtualProtect(copies,kCopies*PageBytes,PAGE_EXECUTE_READ,&previous)||
-           !FlushInstructionCache(GetCurrentProcess(),copies,kCopies*PageBytes)) {
-            VirtualFree(copies,0,MEM_RELEASE);return false;
-        }
+        if(!Copies(image,step,inverse)) return false;
         HMODULE owner=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
-            reinterpret_cast<LPCWSTR>(&Draw),&owner)) {VirtualFree(copies,0,MEM_RELEASE);return false;}
+            reinterpret_cast<LPCWSTR>(&Draw),&owner)) return false;
         auto* call=image+CallRva;
         if(call[0]!=0xe8||Address(call+5)+Word(call+1)!=Address(image+GridRva)||
-           Digest(image+GridRva,Address(image))!=OriginalDigest) {VirtualFree(copies,0,MEM_RELEASE);return false;}
-        std::memcpy(original_,call,5);patch_[0]=0xe8;
-        Word(patch_+1,Address(reinterpret_cast<const void*>(&Draw))-Address(call+5));
-        DWORD protection=0;
-        if(!VirtualProtect(call,5,PAGE_EXECUTE_READWRITE,&protection)) {VirtualFree(copies,0,MEM_RELEASE);return false;}
-        image_=image;copies_=copies;inverse_=inverse;density_=density;limited_=0;airLine_=airLine?1:0;
+           Digest(image+GridRva,Address(image))!=OriginalDigest) return false;
+        unsigned char original[5],patch[5];std::memcpy(original,call,5);patch[0]=0xe8;
+        Word(patch+1,Address(reinterpret_cast<const void*>(&Draw))-Address(call+5));
+        const DWORD page=CallRva&~DWORD(0xfff);
+        site_.Clear();
+        if(!site_.AddKnown(image+page,CallRva-page,original,patch,5)) return false;
+        image_=image;inverse_=inverse;density_=density;limited_=0;airLine_=airLine?1:0;
         radiusVerified_=(module==GetModuleHandleW(nullptr) && messages::Readable(image+RadiusRva,sizeof(float)));
         active_=this;
-        std::memcpy(call,patch_,5);
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
-        DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
-        if(!flushed||!restored) {Remove();return false;}
-        return true;
+        if(site_.Apply(io) && !site_.Owes()) return true;
+        // The hook is reachable only when the transaction kept it applied.
+        if(!site_.Applied()) {active_=nullptr;image_=nullptr;radiusVerified_=false;}
+        return false;
     }
+    // Restores the caller first; the private copies are kept while the site
+    // may still reach them, so a failed removal leaves the next Remove or
+    // Install able to settle it.
     bool Remove() {
-        if(!image_) {ReleaseCopies();return true;}
-        auto* call=image_+CallRva;
-        if(!messages::Readable(call,5)||std::memcmp(call,patch_,5)) return false;
-        DWORD protection=0;
-        if(!VirtualProtect(call,5,PAGE_EXECUTE_READWRITE,&protection)) return false;
-        std::memcpy(call,original_,5);
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),call,5)!=FALSE;
-        DWORD ignored=0;const bool restored=VirtualProtect(call,5,protection,&ignored)!=FALSE;
-        if(!flushed||!restored) return false;
-        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;routes_=0;inverse_=0;radiusVerified_=false;ReleaseCopies();
+        if(site_.Idle()) {
+            if(image_) {active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;routes_=0;inverse_=0;radiusVerified_=false;}
+            return true;
+        }
+        vrv::nativepatch::LivePage io;
+        if(!site_.Revert(io)||!site_.Idle()) return false;
+        active_=nullptr;image_=nullptr;density_=Standard;limited_=0;airLine_=0;routes_=0;inverse_=0;radiusVerified_=false;
         return true;
     }
 };

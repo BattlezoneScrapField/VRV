@@ -5,6 +5,126 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 1.3 source and in VSR are listed for their authors in
 [docs/BUGFIX_LIST_GBD.md](docs/BUGFIX_LIST_GBD.md).
 
+## VRV 0.5.2 — map fog, defence that moves out, safer model drawing
+
+Status: **OFFLINE_VERIFIED (suite 166/166) / probe-verified in PLAY NOW on six
+maps / owner play and two-machine MPI UNVERIFIED**.
+
+- **Faster rendering** (`EngineRenderStores.h`, `DllBase.cpp`). The two
+  counted loops that prepare render buffers cleared 16 bytes each pass with a
+  read-and-write `AND`; they now write the zero directly. The adapter checks
+  the engine image and both loop digests first, so any other build keeps the
+  native code, and it puts the original bytes back when the mission ends.
+  Measured on a local VRV 40 vs 40 battle with the T-1088 test build: 32.25
+  -> 41.58 frames/s, p99 55.22 -> 51.22 ms. In the packaged mod on six
+  ordinary maps (PLAY NOW, 15 paired runs with it off and on) the median gain
+  was 24 %, 13 of the 15 pairs faster (T-1100).
+- **Closed a race in first-time model drawing** (`EngineMeshBuildGuard.h`,
+  `DllBase.cpp`, T-1101, T-1106). The game builds a model's draw lists the
+  first time it draws it, on two threads, and the two could build or read
+  the same lists at once. VRV now lets one thread build while the other
+  waits. A crash at `0x2ecc65` was seen once in a 120 vs 120 test; that this
+  race caused it is not proved. If Windows refuses a step of the code
+  write, the game's bytes come back, what is owed is retried, and VRV.log
+  names the state. `VRV_MESHBUILD=0` turns it off.
+- **Service truck medic rows moved to 6–8** (`UnitOrders.cpp`,
+  `New-KeyBindings.ps1`, T-1091). VRV's Medics row sat on 5 over the truck's
+  native Pick Me Up, and the two captions overlapped. The truck now reads
+  5 Pick Me Up, 6 Medics, 7 Defend medics, 8 Base medics, by mouse and keyboard,
+  in local games and MPI.
+- **AutoBuild builds a lower rank when the chosen unit is too dear**
+  (`UnitOrders.cpp`, T-1096). With a Tank picked and 57 scrap, AutoBuild used
+  to build nothing at all. Now it builds the best affordable unit below the
+  pick; it waits for the pick only when nothing cheaper fits and the pick
+  itself fits the team's scrap limit.
+- **Start units no longer spawn on hills** (`MapUtils.h`, `CpuDirector.cpp`,
+  `MPInstant.cpp`, `StartKit.cpp`, T-1096). Start craft and the CPU's start
+  units take flat ground at most 12 m above or below the recycler's, with no
+  ridge between rising 20 m over it; when no spot in reach qualifies, the one
+  nearest the recycler's height.
+- **Defend turrets guard the side the enemy really comes from**
+  (`UnitDefense.cpp`, T-1096). A base turret now faces where the engine's own
+  path to the enemy base leaves the base, not the straight bearing over the
+  mountains, and it skips a post the engine reaches only by a detour (near the
+  enemy base, half again as long as straight, or far past the defence ring).
+  On vsrStranded the turrets drove 270 m off toward the enemy and one sat on a
+  cliff. Mobile Defend units still use the straight bearing.
+- **Computer hunters no longer go for loose scrap itself** (`AiDispatch.cpp`
+  `Hunt`, T-1104). A computer's hunting craft still roams from scrap to
+  scrap to catch scavengers, but it stops on the ground beside the scrap
+  instead of driving at the piece, which looked like an attack on it (seen
+  on Phazon).
+- **Fog of war on the map radar** (`EngineMapFog.h`, Ctrl+. > Routes, T-1096).
+  The 2D map radar darkens ground your team and allies have never seen (Fog
+  unseen %, default 75) and ground seen before but out of sight now (Fog seen
+  %, default 35). Each unit clears the fog as far as its radar reaches (ODF
+  `rangeScan`: a scout farther than a tank; a relay bunker 400 m), T-1103;
+  units and buildings without a radar clear Fog sight m (default 250). Map
+  fog switches it off. The explored map is kept in saved games and comes
+  back on load (T-1105), and it keeps filling in while the cockpit radar
+  is shown instead of the map. Only your screen changes: the map
+  picture is repainted twice a second, the game never reads it, so networked
+  games stay in step. Explored ground is forgotten when the mission ends.
+- **3D Go To mark for scavengers bound for a pool** (`GotoMarker.h`
+  `MarksLeg`, T-1093). In Ctrl+. > 3DMark Show on Move or Waypt, a scavenger
+  driving to a scrap pool now gets the 3D mark at the pool, labelled with its
+  F group like a Go To. Before, only All showed it.
+- **Render store accelerator is on, and its page write is safe**
+  (`EngineRenderStores.h`, T-1094, T-1100). The T-1089 speed patch could leave
+  the engine's code page writable or write it after protecting it again when
+  Windows refused a step. Now every failure puts the game's own bytes back
+  while it still may write, owes and retries what is left, and says so in
+  VRV.log. It compares the bytes before each write and leaves spans another
+  program changed alone, even to undo its own patch; a writer on another
+  thread that changes them between the check and the write is not excluded.
+  What it owes is recorded before each write (BZEA 4, T-1106), so the next
+  mission's DLL takes it over and an older record never replaces a newer
+  debt. The owner switched it on by default (13 December 2026). `VRV_BZEA=0` (or `off`) turns it off; any value other
+  than `1`, `0`, `on` or `off` is ignored and logged.
+- **Less VRV work per frame** (`SatelliteRtsHost.cpp`, `EngineMeshPose.h`,
+  `CombatBatch.h`, `CombatVisuals.h`, `CombatVisualGeometry.h`, T-1100). A
+  profile of a big battle put about a quarter of the main thread in VRV's own
+  code. The Satellite text-input check no longer asks Windows about memory
+  three times twice a frame; the bullet-hole and decal pass asks once per
+  memory region instead of once per object, no longer zeroes vertex memory it
+  writes right after, and checks numbers for infinity without a library call.
+  Death ragdolls drawn in the same frame share those memory checks.
+- **Defend moves out as the ground is held; Secure Pools closes the enemy
+  base** (`DefendReach.h`, `UnitDefense.cpp`, T-1095). Defend turrets hold
+  your half of the map, out to mid-map at most. When six standing defences
+  (powered gun towers and turrets deployed at their posts) already hold that
+  half ahead of the base, the farthest of them three quarters of the way to
+  mid-map with another beside it, the next Defend post may stand 150 m past
+  them, short of the enemy base's own ground; each post up there moves the
+  line on. Secure Pools with no pool left free, and your side holding at
+  least as many as the enemy, sends its turrets to posts round the enemy
+  base (as Aggressive does first) instead of home to Defend; craft already
+  did so.
+- **The model-drawing guard keeps its records when it runs short of room**
+  (`EngineMeshBuildGuard.h`, `DllBase.cpp`, T-1112; the guard above, as
+  built for T-1111). When the guard's table
+  cannot grow, its 256-entry journal used to overwrite its oldest record; a
+  model whose record was pushed out could then be rebuilt while another
+  thread was drawing it. The journal now keeps its records and only counts the
+  ones it has no room for. A model that has no record is trusted only when no
+  build has faulted, and faulted builds are remembered across missions (SEH,
+  64 slots). On the normal path the first build and its record cost 135-192 ns
+  instead of 574-706 ns. The mission-end line in VRV.log counts journal
+  entries, dropped completions and faulted builds; 13 live runs on six maps
+  logged 0 of each.
+- **Cheaper decal vertices and terrain checks** (`CombatBatch.h`,
+  `DrapedRouteCache.h`, `SatelliteRtsHost.cpp`, T-1112). Cached bullet-hole
+  and decal vertices are written by two plain loops; offline this is 44 % less
+  time for a 3000-mark frame, with the same bytes. The order-ring terrain path
+  tests numbers for infinity by their exponent bits, which gives the same
+  answer on all 2^32 floats. On the shared test machine the live FPS change
+  was within noise (9 paired runs, median -0.8 %, sign test p = 1.0).
+- **Probes check the DLL they measure** (`tools/Measure-VrvMission.ps1`,
+  `tools/Test-MeasureProvenance.ps1`, T-1112). The loaded 32-bit modules are
+  listed with Toolhelp32. The VRV.log provenance line, which now ends with
+  `pid=N`, is bound to the game process it came from, and a conflict between
+  the two fails the run.
+
 ## VRV 0.5.1 — drivable support craft and constructor repair
 
 Status: **OFFLINE_VERIFIED / probe-verified in IA / owner play and two-machine

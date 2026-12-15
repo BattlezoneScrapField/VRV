@@ -1,6 +1,9 @@
 #pragma once
 #include "CombatVisuals.h"
 #include "EngineCommandMarker.h"
+#include <memory>
+#include <new>
+#include <utility>
 #include <vector>
 
 namespace vrv { namespace combatvisuals {
@@ -90,9 +93,25 @@ struct CombinedBatch {
 };
 inline CombinedBatch& Combined() {static thread_local CombinedBatch batch;return batch;}
 inline bool FlushCombined() {return Combined().Flush();}
+// T-1100: a pass buffer grows by whole quads that are written at once, so
+// growing it need not zero the new vertices first (std::vector::resize does;
+// the memset was ~1.4% of the main thread in a quarry battle).
+template<class T> struct UninitializedGrowth : std::allocator<T> {
+    template<class U> struct rebind {using other=UninitializedGrowth<U>;};
+    UninitializedGrowth() noexcept=default;
+    template<class U> UninitializedGrowth(const UninitializedGrowth<U>&) noexcept {}
+    template<class U> void construct(U* p) noexcept {::new(static_cast<void*>(p)) U;}
+    template<class U,class... A> void construct(U* p,A&&... a) {::new(static_cast<void*>(p)) U(std::forward<A>(a)...);}
+};
+using PassVertices=std::vector<marker::Vertex,UninitializedGrowth<marker::Vertex>>;
 struct BatchPool {
-    struct Slot {std::vector<marker::Vertex> verts;bool busy=false;};
+    struct Slot {PassVertices verts;bool busy=false;};
     static constexpr int kSlots=16;
+    // VRV-819 (T-1114): a pass buffer that grew past 65,536 vertices lost its
+    // capacity at every Release and reallocated from zero on the next frame
+    // (vector::_Resize_reallocate was 1.7 % of the quarry main thread in the
+    // fresh profile). Keep the capacity up to a bounded ceiling.
+    static constexpr size_t kKeepCapacity=1u<<20;
     Slot slots[kSlots];
     Slot* Acquire() {
         for(auto& s:slots)if(!s.busy){s.busy=true;s.verts.clear();return &s;}
@@ -101,14 +120,14 @@ struct BatchPool {
     void Release(Slot* s) {
         if(!s)return;
         s->verts.clear();
-        if(s->verts.capacity()>65536)std::vector<marker::Vertex>().swap(s->verts);
+        if(s->verts.capacity()>kKeepCapacity)PassVertices().swap(s->verts);
         s->busy=false;
     }
 };
 inline BatchPool& Pool() {static thread_local BatchPool pool;return pool;}
 struct Batch {
     BatchPool::Slot* slot=nullptr;
-    std::vector<marker::Vertex> overflow;
+    PassVertices overflow;
     int texture;unsigned flags;float u,v;
     unsigned marks=0,numbers=0;
     Batch(int tex,unsigned mode,float x,float y):texture(tex),flags(mode),u(x),v(y) {}
@@ -116,7 +135,7 @@ struct Batch {
     Batch(const Batch&)=delete;
     Batch& operator=(const Batch&)=delete;
     Batch(Batch&& o) noexcept : slot(o.slot),overflow(std::move(o.overflow)),texture(o.texture),flags(o.flags),u(o.u),v(o.v),marks(o.marks),numbers(o.numbers) {o.slot=nullptr;o.marks=0;o.numbers=0;}
-    std::vector<marker::Vertex>& Buffer() {
+    PassVertices& Buffer() {
         if(!slot)slot=Pool().Acquire();
         return slot?slot->verts:overflow;
     }
@@ -168,30 +187,30 @@ struct Batch {
     template<class QuadT>
     void AppendCachedQuads(const QuadT& firstQuad,const QuadT* extraQuads,unsigned count,bool textured,const float* color) {
         if(count==0)return;
+        // Only the quads written below may enter the uninitialized buffer.
+        if(!extraQuads)count=1;
         const size_t addVerts=static_cast<size_t>(count)*4;
         auto* verts=&Buffer();
         if(verts->size()+addVerts>kMaxPassVerts)return;
         const size_t base=verts->size();
         verts->resize(base+addVerts);
         marker::Vertex* dst=verts->data()+base;
+        // T-1112: two plain loops over locals. The per-quad writer lambda was
+        // not inlined, tested `textured` per quad and reloaded the colour
+        // through its captures after each store (1.8 % of the quarry main
+        // thread). The vertices written are the same, in the same order.
         const float r=color[0],g=color[1],bCol=color[2],al=color[3];
-        const auto writeOne=[&](const QuadT& q,marker::Vertex* out){
-            if(textured) {
-                out[0]={q.corners[0].x,q.corners[0].y,q.corners[0].z,r,g,bCol,al,q.uv[0][0],q.uv[0][1]};
-                out[1]={q.corners[1].x,q.corners[1].y,q.corners[1].z,r,g,bCol,al,q.uv[1][0],q.uv[1][1]};
-                out[2]={q.corners[2].x,q.corners[2].y,q.corners[2].z,r,g,bCol,al,q.uv[2][0],q.uv[2][1]};
-                out[3]={q.corners[3].x,q.corners[3].y,q.corners[3].z,r,g,bCol,al,q.uv[3][0],q.uv[3][1]};
-            } else {
-                out[0]={q.corners[0].x,q.corners[0].y,q.corners[0].z,r,g,bCol,al,u,v};
-                out[1]={q.corners[1].x,q.corners[1].y,q.corners[1].z,r,g,bCol,al,u,v};
-                out[2]={q.corners[2].x,q.corners[2].y,q.corners[2].z,r,g,bCol,al,u,v};
-                out[3]={q.corners[3].x,q.corners[3].y,q.corners[3].z,r,g,bCol,al,u,v};
+        if(textured) {
+            for(unsigned i=0;i<count;++i,dst+=4) {
+                const QuadT& q=i?extraQuads[i-1]:firstQuad;
+                for(int k=0;k<4;++k)dst[k]={q.corners[k].x,q.corners[k].y,q.corners[k].z,r,g,bCol,al,q.uv[k][0],q.uv[k][1]};
             }
-        };
-        writeOne(firstQuad,dst);
-        dst+=4;
-        if(count>1 && extraQuads) {
-            for(unsigned i=1;i<count;++i,dst+=4)writeOne(extraQuads[i-1],dst);
+        } else {
+            const float su=u,sv=v;
+            for(unsigned i=0;i<count;++i,dst+=4) {
+                const QuadT& q=i?extraQuads[i-1]:firstQuad;
+                for(int k=0;k<4;++k)dst[k]={q.corners[k].x,q.corners[k].y,q.corners[k].z,r,g,bCol,al,su,sv};
+            }
         }
     }
 };

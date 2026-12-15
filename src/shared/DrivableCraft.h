@@ -6,9 +6,10 @@
 // WorkshopBootstrap projects their ODFs (RuntimeFx.h ProjectDrivable):
 // canRescue = true gives the native Pick Me Up and AIOnly = false lets a pilot
 // take the seat. This module adds what the engine does not do by itself:
-//  - Pick Me Up for constructors and service trucks (VRV command row 8, the
-//    native slot 5 is Demolish / Medics there): the craft drives to the
-//    player's pilot, and within kBOARD_RANGE the pilot takes the seat.
+//  - Pick Me Up for constructors (VRV command row 8, the native slot 5 is
+//    Demolish there): the craft drives to the player's pilot, and within
+//    kBOARD_RANGE the pilot takes the seat. A service truck uses the native
+//    Pick Me Up on 5; its medic rows are 6-8 (T-1091).
 //  - A native Pick Me Up that arrives without the engine boarding the pilot
 //    (a craft without a crew) ends the same way.
 //  - A constructor driven by the player builds: Deploy opens its build list
@@ -60,8 +61,10 @@ inline Kind KindOf(Handle h)
 	if(!h || !IsAround(h) || !GetObjInfo(h, Get_GOClass, cls)) return NONE;
 	return KindOfClass(cls);
 }
-// The VRV row offers Pick Me Up where the native panel has none.
-inline bool NeedsPickupRow(Kind kind) { return kind == RIG || kind == SERVICE; }
+// The VRV row offers Pick Me Up where the native panel has none: the native
+// slot 5 is Demolish on a constructor. A service truck shows the native Pick Me
+// Up on 5 (T-1091 screenshot), and its row 8 is Base medics.
+inline bool NeedsPickupRow(Kind kind) { return kind == RIG; }
 // VSR flies these: they hover high until deployed, which sets them down.
 inline bool IsFlyer(Kind kind) { return kind == APC || kind == BOMBER || kind == ARTILLERY; }
 

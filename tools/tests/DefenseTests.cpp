@@ -1,5 +1,6 @@
 #include "TerrainEscape.h"
 #include "WorldObjectIndex.h"
+#include "DefendReach.h"
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -249,6 +250,28 @@ static bool Write(void *p,int n) { return Write((const void*)p,n); }
 static bool Read(void *p,int n) { if(n<0 || saveCursor+n>saveBytes.size()) return false; memcpy(p,saveBytes.data()+saveCursor,n); saveCursor+=n; return true; }
 template<class T> static bool Write(T *p,int n) { return Write((const void*)p,n*(int)sizeof(T)); }
 template<class T> static bool Read(T *p,int n) { return Read((void*)p,n*(int)sizeof(T)); }
+// T-1096: the engine's A* route (FindAiPath). With no script the engine gives
+// no path, so every earlier scenario keeps the straight-line plan; a script
+// returns the AiPath image the 2.0.185 export hands back (count at +0x8, XZ
+// pairs at +0xc, type 3 = BAD_PATH).
+class AiPath;
+struct FixtureAiPath { void *vtable; const char *name; int count; const float *points; int type; int stamp; std::vector<float> xz; };
+static bool (*routeScript)(const Vector &from,const Vector &to,std::vector<float> &xz,int &type)=nullptr;
+static int routeCalls;
+inline AiPath *FindAiPath(const Vector &from,const Vector &to) {
+    ++routeCalls;
+    if(!routeScript) return nullptr;
+    auto *path=new FixtureAiPath{};
+    if(!routeScript(from,to,path->xz,path->type)) {delete path;return nullptr;}
+    path->count=(int)path->xz.size()/2;path->points=path->xz.data();
+    return reinterpret_cast<AiPath*>(path);
+}
+inline void FreeAiPath(AiPath *path) { delete reinterpret_cast<FixtureAiPath*>(path); }
+// T-1104: AiDispatch::Hunt's ranked enemy pick, and the object Goto a hunter
+// used before (kept so the old Hunt still builds and fails its check).
+static Handle priorityEnemy=0;
+static Handle PriorityEnemy(Handle,float) { return priorityEnemy; }
+static void Goto(Handle h,Handle who,int) { TraceCmd("gotoobject",h,nullptr,who); objects[h].cmd=CMD_GO; objects[h].where=objects[who].pos; objects[h].who=who; }
 #include "defense_impl.inc"
 static void Check(bool good,const char *label) { ++checks; if(!good) { ++failures; fprintf(stderr,"FAIL: %s\n",label); } }
 static void Reset(UnitDefense &d) {
@@ -264,6 +287,7 @@ static void Reset(UnitDefense &d) {
     buildingReads=poweredReads=alliedReads=slotReads=0;
     for(auto& velocity:objectVelocity) velocity=Vector();
     edgePath.clear();sitePaths.clear();layoutFiles.clear();minX=minZ=-2500;maxX=maxZ=2500;
+    routeScript=nullptr;routeCalls=0;
     d=UnitDefense(); static int turn=100; turn+=100; d.m_Turn=turn;
     d.SetTurretDefendShare(100); // Existing placement scenarios dispatch every fixture turret.
     objects[1].team=objects[2].team=objects[3].team=1;
@@ -435,6 +459,116 @@ static void TestAdaptiveDefend() {
     Check(held,"a base on a real mesa still sends no picket down its cliff");
     terrain=0;
 }
+#if !defined(VRV_DEFENSE_TRACE) && !defined(VRV_LEGACY_DEFENSE_SOURCE)
+// T-1096: a base turret holds the side the enemy's road leaves the base by,
+// and never takes a post the engine reaches only by a detour across the map.
+static bool EnemyGoal(const Vector &to) { return DistanceXZ(to,Vector(2000,0,0))<50.0f; }
+static void Line(const Vector &from,const Vector &to,std::vector<float> &xz) { xz={from.x,from.z,to.x,to.z}; }
+static bool RoadNorth(const Vector &from,const Vector &to,std::vector<float> &xz,int &type) {
+    type=0;
+    if(EnemyGoal(to)) xz={0,0, 0,400, 800,400, 2000,0}; // Out of the base northward, round a ridge.
+    else Line(from,to,xz);
+    return true;
+}
+static bool NorthIsDetour(const Vector &from,const Vector &to,std::vector<float> &xz,int &type) {
+    type=0;
+    if(EnemyGoal(to) || to.z<0.0f) Line(from,to,xz);
+    else xz={from.x,from.z, 900,900, to.x,to.z}; // The engine goes round the far side of the map.
+    return true;
+}
+static bool AllDetours(const Vector &from,const Vector &to,std::vector<float> &xz,int &type) {
+    type=0;
+    if(EnemyGoal(to)) Line(from,to,xz);
+    else xz={from.x,from.z, 900,900, to.x,to.z};
+    return true;
+}
+static bool BadPaths(const Vector &from,const Vector &to,std::vector<float> &xz,int &type) {
+    type=3; Line(from,to,xz); return true; // BAD_PATH: the engine's line through the obstruction.
+}
+static void TestRoadFront() {
+    UnitDefense d;
+    Reset(d);
+    Check(d.StartBaseTurret(2,40),"with no engine route a base turret still takes a post");
+    const Vector straight=objects[2].where;
+    Check(straight.x>fabsf(straight.z),"with no engine route the post faces the straight bearing to the enemy base");
+    Reset(d);routeScript=RoadNorth;
+    Check(d.StartBaseTurret(2,40),"a base turret takes a post when the enemy's road leaves northward");
+    Check(objects[2].where.z>fabsf(objects[2].where.x),
+        "the post holds the side the enemy's road leaves the base by, not the straight bearing");
+    Reset(d);routeScript=BadPaths;
+    Check(d.StartBaseTurret(2,40)&&DistanceXZ(objects[2].where,straight)<0.01f,
+        "BAD_PATH from the engine keeps the straight-line plan");
+    Reset(d);routeScript=NorthIsDetour;
+    Check(d.StartBaseTurret(2,40),"a base turret still takes a post when its best posts are detours");
+    Check(objects[2].where.z<0.0f,"a post the engine reaches only round the far side of the map is passed over");
+    Check(routeCalls<=1+12,"the engine route is asked for at most the twelve best posts");
+    Reset(d);routeScript=AllDetours;objects[2].cmd=CMD_FOLLOW;
+    Check(!d.StartBaseTurret(2,40)&&objects[2].cmd==CMD_FOLLOW,
+        "with every post a detour the turret keeps its order instead of crossing the map");
+}
+// T-1095: Defend holds the own half of the field; standing defences that
+// hold it move the line on toward the enemy base. Secure Pools with no pool
+// left free closes the enemy base instead of going home.
+static void TestDefendReach() {
+    using vrv::defendreach::Post; using vrv::defendreach::Reach;
+    Check(Reach(0,0,1,0,700,1600,nullptr,0)==700,"no standing defence: Defend reaches mid-map at most");
+    std::vector<Post> line;
+    for(int i=0;i<6;++i) line.push_back({300.0f+70.0f*i,(i%2)?60.0f:-60.0f}); // 300..650 m, each next to the last
+    const float out=sqrtf(650.0f*650.0f+60.0f*60.0f)+vrv::defendreach::kSTEP;
+    Check(fabsf(Reach(0,0,1,0,700,1600,line.data(),6)-out)<0.5f,"six linked defences out to 650 m move the line one step past them");
+    Check(Reach(0,0,1,0,700,1600,line.data(),5)==700,"five are a thin line: mid-map stays the limit");
+    Check(Reach(0,0,1,0,700,760,line.data(),6)==760,"the line stops at the edge of the enemy base's ground");
+    std::vector<Post> behind=line; for(auto &p:behind) p.x=-p.x;
+    Check(Reach(0,0,1,0,700,1600,behind.data(),6)==700,"defences behind the base hold no front");
+    std::vector<Post> lone=line; lone[5]={1200,0};
+    Check(Reach(0,0,1,0,700,1600,lone.data(),6)==700,"a lone tower far out holds nothing and does not drag the line");
+    std::vector<Post> shortLine; for(int i=0;i<8;++i) shortLine.push_back({150.0f+35.0f*i,(i%2)?50.0f:-50.0f});
+    Check(Reach(0,0,1,0,700,1600,shortLine.data(),8)==700,"a line that stops short of mid-map keeps mid-map");
+    // In play: the base at 0, the enemy base 2000 m east (mid-map 700 m).
+    UnitDefense d;
+    auto towers=[&](int n) {
+        Reset(d);
+        for(int i=0;i<n;++i) {
+            const Handle t=40+i; objects[t].team=1; objects[t].cls="CLASS_TURRET"; objects[t].pos=Vector(line[i].x,0,line[i].z);
+            d.m_Gun[d.m_NumGuns++]={t,1,objects[t].pos}; // the scan snapshot sees them
+        }
+        Check(d.StartBaseTurret(2,100),"Defend 100 % behind a line of towers takes a post");
+        return DistanceXZ(Vector(d.m_Turret[0].x,0,d.m_Turret[0].z),objects[3].pos);
+    };
+    const float thin=towers(5);
+    Check(thin>600.0f && thin<=700.0f+1.0f,"behind five towers the post stands out at mid-map, never past it");
+    const float held=towers(6);
+    Check(held>700.0f+1.0f && held<=out+1.0f,"six towers holding the own half move the next post past mid-map, one step past the line");
+    Check(d.m_Turret[0].x<2000.0f-400.0f,"the late post still keeps out of the enemy base's ground");
+    // Secure Pools: the only pool carries our extractor.
+    for(int i=0;i<6;++i) objects[40+i].team=0;
+    for(int mode=UnitDefense::SECURE_SIDE;mode<=UnitDefense::SECURE_MID;++mode) {
+        Reset(d); d.SetSecureMode(1,mode);
+        objects[20].team=1; objects[20].cls="CLASS_EXTRACTOR"; objects[20].pos=objects[10].pos;
+        d.m_NumScavEntries=1; d.m_ScavEntry[0].h=20; d.m_ScavEntry[0].team=1; d.m_ScavEntry[0].deployed=true; d.m_ScavEntry[0].pos=objects[20].pos;
+        Secure(d,true);
+        Check(d.m_Turret[0].job==TURRET_RING_MOVING && d.m_Turret[0].pool==4,
+            "every pool taken: Secure Pools sends the turret to a post round the enemy base");
+        Check(strstr(lastMessage,"close the enemy base")!=NULL,"the owner is told the turrets close the enemy base");
+    }
+    // The enemy holds more of the pools: they are not secured yet.
+    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_SIDE);
+    objects[20].team=1; objects[20].cls="CLASS_EXTRACTOR"; objects[20].pos=objects[10].pos;
+    d.m_NumScavEntries=3; d.m_ScavEntry[0].h=20; d.m_ScavEntry[0].team=1; d.m_ScavEntry[0].deployed=true; d.m_ScavEntry[0].pos=objects[20].pos;
+    for(int i=0;i<2;++i) {
+        const Handle pool=12+i, ext=21+i; const Vector at(1750.0f,0,i?250.0f:-250.0f);
+        objects[pool].team=1; objects[pool].pos=at; d.m_Deposit[1+i]=pool;
+        objects[ext].team=2; objects[ext].cls="CLASS_EXTRACTOR"; objects[ext].pos=at;
+        d.m_ScavEntry[1+i].h=ext; d.m_ScavEntry[1+i].team=2; d.m_ScavEntry[1+i].deployed=true; d.m_ScavEntry[1+i].pos=at;
+    }
+    d.m_NumDeposits=3; Secure(d,true);
+    Check(d.m_Turret[0].job!=TURRET_RING_MOVING,"with the enemy holding more pools the turret does not go round the enemy base");
+    // A free pool under enemy guns is not taken yet: Defend waits for it.
+    Reset(d); d.SetSecureMode(1,UnitDefense::SECURE_SIDE); objects[10].pos=Vector(1800,0,0);
+    Secure(d,true);
+    Check(d.m_Turret[0].job!=TURRET_RING_MOVING,"a free pool still under enemy guns keeps the turret off the enemy base");
+}
+#endif
 // Heavy units repositioning (FormationPlace / flank / transit CMD_GO) continue
 // firing at clear in-reach enemies while driving, every simulation check.
 static void TestHeavyMoveFire(UnitDefense &d, UnitDefense::TeamView &view) {
@@ -498,6 +632,12 @@ int main() {
     }
     TestDryWithdraw();
     TestAdaptiveDefend();
+    // T-1096 scenarios emit commands the git HEAD source plans differently;
+    // the differential trace compares legacy and current line by line.
+#if !defined(VRV_DEFENSE_TRACE) && !defined(VRV_LEGACY_DEFENSE_SOURCE)
+    TestRoadFront();
+    TestDefendReach();
+#endif
     UnitDefense d; UnitDefense::TeamView view={};
     {
         Reset(d);objects[1].cls="CLASS_WINGMAN";
@@ -689,6 +829,13 @@ int main() {
         Check(objects[2].cmd==CMD_GO&&objects[2].where.x==300,"a new AIP destination is checked again and kept when open");
         objects[2].pos=Vector(60,0,100);objects[2].where=Vector(200,0,-80);lane.CheckTurretTerrain(0);
         Check(objects[2].cmd!=CMD_GO||objects[2].where.x!=200||objects[2].where.z!=-80,"a new destination behind the ridge is still refused");}
+    // T-1104: a computer hunter's scrap is a place to drive to, never the object
+    // of its order: a Goto on the piece sent combat craft straight at loose scrap.
+    Reset(d);{AiDispatch cpu;cpu.m_Unit[0]=2;cpu.m_UnitTeam[0]=6;cpu.m_NumUnits=1;objects[2].team=6;objects[2].pos=Vector(0,0,0);
+        objects[2].cmd=CMD_NONE;objects[2].who=0;objects[10].team=0;objects[10].pos=Vector(300,0,-200);
+        cpu.Hunt(0);
+        Check(objects[2].cmd==CMD_GO&&objects[2].who==0,"a computer hunter's order never names the piece of scrap");
+        Check(objects[2].where.x==300&&objects[2].where.z==-200,"the hunter drives to the scrap's ground (the fixture GroundNear keeps the point)");}
     // A computer turret fires only deployed: hit on its way, it stops to fight
     // at once, and once the fight is over it drives on to the same place.
     Reset(d);{AiDispatch cpu;cpu.m_Unit[0]=2;cpu.m_UnitTeam[0]=6;cpu.m_NumUnits=1;objects[2].team=6;objects[2].pos=Vector(0,0,0);

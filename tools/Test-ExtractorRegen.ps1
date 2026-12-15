@@ -44,9 +44,12 @@ try {
     $observe=Body $cpu 'void CpuDirector::ObserveExtractorDamage(Handle h, int TPS)'
     Assert ($observe -match 'm_Regen\.ObserveDamage\(h, TPS\)') 'the damage observer reaches the host'
     $save=Body $cpu 'bool CpuDirector::SaveTail(bool missionSave)'
-    Assert ($save.IndexOf('m_Tactics.Save()') -ge 0 -and $save.IndexOf('m_Regen.Save()') -gt $save.IndexOf('m_Tactics.Save()')) 'regen is saved after the tactics'
+    Assert ($save.IndexOf('m_Tactics.Save()') -ge 0 -and $save.IndexOf('m_Regen.Save(true)') -gt $save.IndexOf('m_Tactics.Save()')) 'regen is saved after the tactics'
+    # T-1105: "REX3" says the explored map radar follows; read only after it.
+    Assert ($save.IndexOf('vrv::mapfog::SaveBlock()') -gt $save.IndexOf('m_Regen.Save(true)')) 'the explored map radar is saved after regen'
     $load=Body $cpu 'bool CpuDirector::LoadTail(bool missionSave)'
     Assert ($load -match 'm_RegenLoaded = m_Regen\.Load\(\);') 'the regen block is read when the tactics were read'
+    Assert ($load -match 'if\(m_RegenLoaded && m_Regen\.More\(\) && !vrv::mapfog::LoadBlock\(\)\)') 'the explored map radar is read only after a REX3 regen block'
     $post=Body $cpu 'bool CpuDirector::PostLoadTail(bool missionSave)'
     Assert ($post -match 'if\(m_RegenLoaded\)\r?\n\s*m_Regen\.PostLoad\(\);') 'loaded handles are converted'
     $hostText=[IO.File]::ReadAllText($HostSource)

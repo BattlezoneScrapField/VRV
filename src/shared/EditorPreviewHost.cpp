@@ -12,6 +12,7 @@
 #include "EditorPreview.h"
 #include "EditorPreviewHost.h"
 #include "EngineMessages.h"
+#include "EngineLodGate.h"
 #include "VrvLog.h"
 
 namespace vrv { namespace editorpreview {
@@ -28,22 +29,21 @@ float written = kStockLift;
 constexpr float kBuriedLift = -1000.0f;
 
 // The editor's own draw reads this datum every frame. It lives in read-only
-// data; VirtualProtect is enough, and no instruction cache is involved.
+// data; the persistent protector keeps the original page protection and holds
+// a refused restore for the next frame (T-1109 D1/D3).
+vrv::lodgate::Protector liftWriter;
+
 bool Put(unsigned char *image, float value)
 {
 	if(!image || !vrv::messages::Readable(image + kLiftRva, sizeof(value))) return false;
-	DWORD old = 0;
-	if(!VirtualProtect(image + kLiftRva, sizeof(value), PAGE_READWRITE, &old)) return false;
-	std::memcpy(image + kLiftRva, &value, sizeof(value));
-	DWORD ignored = 0;
-	VirtualProtect(image + kLiftRva, sizeof(value), old, &ignored);
-	return true;
+	return liftWriter.Write(image + kLiftRva, &value, sizeof(value), PAGE_READWRITE, false);
 }
 
 } // namespace
 
 void Bury(bool on)
 {
+	liftWriter.SettleAll();
 	unsigned char *image = vrv::messages::VerifiedImage(GetModuleHandleW(nullptr));
 	if(on)
 	{
@@ -59,6 +59,7 @@ void Bury(bool on)
 
 void Update(bool editorOpen)
 {
+	liftWriter.SettleAll();
 	if(buried) return;
 	if(!editorOpen)
 	{

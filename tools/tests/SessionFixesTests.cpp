@@ -205,6 +205,24 @@ int main() {
         Check(tick(102, 701, 0.0f, 0.0f, 0.0f, true, true), "triggers 300s after becoming safe again");
     }
 
+    // 5a. T-1093: which route legs get the 3D mark. A scavenger's trip to a
+    // scrap pool is marked like a Go To; build sites only in All.
+    {
+        using namespace vrv::gotomarker;
+        Check(MarksLeg(0, kLegGoTo, true, false), "Move marks the last Go To point");
+        Check(!MarksLeg(0, kLegGoTo, false, false), "Move skips queued Go To points");
+        Check(MarksLeg(0, kLegPool, true, false), "Move marks a scavenger's pool trip");
+        Check(!MarksLeg(0, kLegBuild, true, false), "Move skips build sites");
+        Check(!MarksLeg(0, kLegGoTo, true, true), "Move skips a unit target");
+        Check(MarksLeg(1, kLegGoTo, false, false), "Waypt marks queued Go To points");
+        Check(MarksLeg(1, kLegPool, true, false), "Waypt marks a scavenger's pool trip");
+        Check(!MarksLeg(1, kLegBuild, true, false), "Waypt skips build sites");
+        Check(!MarksLeg(1, kLegPool, true, true), "Waypt skips a unit target");
+        Check(MarksLeg(2, kLegBuild, false, false), "All marks build sites");
+        Check(MarksLeg(2, kLegPool, true, false), "All marks pool trips");
+        Check(!MarksLeg(2, kLegGoTo, true, true), "All skips a unit target");
+    }
+
     // 5. GotoMarker: 3D world marker passes + 2D dashed Map Radar + 3D Cockpit Radar clipping
     {
         auto flat = [](float, float) { return 10.0f; };

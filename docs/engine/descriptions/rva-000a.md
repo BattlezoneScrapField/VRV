@@ -21,7 +21,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xa0940` `FUN_00e80940` — 416 B, 114 instructions; 7 direct / 11 indirect calls; 5 conditional jumps, 1 return; strings `0:(e`, `e:\bigboat\bz2\source\fun3d\aimission.cpp`, `Wed May  8 00:06:51 2019` (+2 more references); calls `0x32d6a8`, `0x72e4c`, `0x72e9b` (+3 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa0ae0` `FUN_00e80ae0` — 301 B, 103 instructions; 3 direct / 8 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0xaf2c`, `0xb19f`, `0x72e4c`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa0c0d` `FUN_00e80c0d` — 66 B, 19 instructions; 1 direct / 1 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x72e8d`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xa0c4f` `FUN_00e80c4f` — 103 B, 43 instructions; 0 direct / 1 indirect calls; 7 conditional jumps, 2 returns; strings `empty.dll`, `.dll`. Signal: no documentation signal. Semantics: unrecovered.
+- `0xa0c4f` `FUN_00e80c4f` — 103 B, 43 instructions; 0 direct / 1 indirect calls; 7 conditional jumps, 2 returns; strings `empty.dll`, `.dll`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa0cb7` `FUN_00e80cb7` — 39 B, 18 instructions; 3 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0xa0d01`, `0xa0cde`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa0cde` `FUN_00e80cde` — 35 B, 15 instructions; 0 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0xa0d01` `FUN_00e80d01` — 32 B, 12 instructions; 0 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
@@ -60,11 +60,11 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xa18e9` `FUN_00e818e9` — 32 B, 10 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xae50`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1910` `FUN_00e81910` — 73 B, 27 instructions; 0 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1959` `FUN_00e81959` — 37 B, 16 instructions; 0 direct / 1 indirect calls; 3 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
-- `0xa197f` `FUN_00e8197f` — 106 B, 45 instructions; 0 direct / 4 indirect calls; 7 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0xa197f` `FUN_00e8197f` — 106 B, 45 instructions; 0 direct / 4 indirect calls; 7 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa19e9` `FUN_00e819e9` — 47 B, 17 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1a18` `FUN_00e81a18` — 415 B, 130 instructions; 1 direct / 7 indirect calls; 15 conditional jumps, 1 return; no strings; calls `0x134818`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1bb7` `FUN_00e81bb7` — 50 B, 23 instructions; 0 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xa1bfb` `FUN_00e81bfb` — 27 B, 11 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0xa1bfb` `FUN_00e81bfb` — 27 B, 11 instructions; 0 direct / 0 indirect calls; 3 conditional jumps, 2 returns; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1c16` `FUN_00e81c16` — 194 B, 48 instructions; 1 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0xabb1`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1ce4` `FUN_00e81ce4` — 79 B, 24 instructions; 6 direct / 0 indirect calls; 0 conditional jumps, 1 return; strings `ai.calccliffs`, `ai.controltest`, `ai.setplan` (+2 more references); calls `0x333594`, `0x3334d4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa1d33` `FUN_00e81d33` — 255 B, 90 instructions; 6 direct / 0 indirect calls; 10 conditional jumps, 2 returns; no strings; calls `0x3381fc`, `0x272581`, `0x2907cf` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -99,7 +99,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xa45c5` `FUN_00e845c5` — 840 B, 205 instructions; 12 direct / 8 indirect calls; 23 conditional jumps, 1 return; no strings; calls `0xca1e`, `0xabb1`, `0xb37d` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa490d` `FUN_00e8490d` — 257 B, 82 instructions; 3 direct / 3 indirect calls; 10 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xca1e`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa4a0e` `FUN_00e84a0e` — 1,233 B, 278 instructions; 12 direct / 11 indirect calls; 34 conditional jumps, 1 return; no strings; calls `0xca1e`, `0xabb1`, `0xb37d` (+5 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0xa4edf` `FUN_00e84edf` — 89 B, 31 instructions; 0 direct / 1 indirect calls; 8 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0xa4edf` `FUN_00e84edf` — 89 B, 31 instructions; 0 direct / 1 indirect calls; 8 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa4f38` `FUN_00e84f38` — 175 B, 59 instructions; 3 direct / 0 indirect calls; 6 conditional jumps, 2 returns; no strings; calls `0xabb1`, `0xca1e`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa4fe7` `FUN_00e84fe7` — 689 B, 197 instructions; 8 direct / 0 indirect calls; 30 conditional jumps, 1 return; no strings; calls `0xabb1`, `0xca1e`, `0x182aed`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa5298` `FUN_00e85298` — 404 B, 109 instructions; 5 direct / 2 indirect calls; 9 conditional jumps, 1 return; no strings; calls `0xabb1`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -146,7 +146,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0xa80fc` `FUN_00e880fc` — 116 B, 47 instructions; 2 direct / 2 indirect calls; 3 conditional jumps, 1 return; strings `size`, `[AOIs]`; calls `0x72e4c`, `0xa7fe6`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa8170` `FUN_00e88170` — 215 B, 80 instructions; 6 direct / 2 indirect calls; 5 conditional jumps, 1 return; strings `[AOIs]`, `Warning - %d AOIs found on map. Too many can cause slowdowns or problems joining in MP.`; calls `0xcbb0`, `0xcbd8`, `0x72e4c` (+3 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa8247` `FUN_00e88247` — 146 B, 55 instructions; 3 direct / 0 indirect calls; 6 conditional jumps, 1 return; no strings; calls `0xb26e`, `0x72e4c`, `0x7351e`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0xa82da` `FUN_00e882da` — 112 B, 39 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xcbb0`, `0xcbd8`. Signal: no documentation signal. Semantics: unrecovered.
+- `0xa82da` `FUN_00e882da` — 112 B, 39 instructions; 2 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0xcbb0`, `0xcbd8`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa8352` `FUN_00e88352` — 32 B, 16 instructions; 0 direct / 0 indirect calls; 2 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0xa8372` `FUN_00e88372` — 55 B, 21 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x72e8d`, `0xa8247`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0xa87bb` `FUN_00e887bb` — 60 B, 21 instructions; 0 direct / 0 indirect calls; 6 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.

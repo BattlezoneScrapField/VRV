@@ -230,8 +230,8 @@ Direct call edges:
 | `0x19a7be` | `0x197c49` | FUN_00f77c49 | [T-480-0x197c49-FUN_00f77c49.md](T-480-0x197c49-FUN_00f77c49.md) |
 | `0x19a7d2` | `0x197c49` | FUN_00f77c49 | [T-480-0x197c49-FUN_00f77c49.md](T-480-0x197c49-FUN_00f77c49.md) |
 | `0x19a81d` | `0x197c49` | FUN_00f77c49 | [T-480-0x197c49-FUN_00f77c49.md](T-480-0x197c49-FUN_00f77c49.md) |
-| `0x19a848` | `0x1ab3bb` | FUN_00f8b3bb | — |
-| `0x19a85d` | `0x1ab3d5` | FUN_00f8b3d5 | — |
+| `0x19a848` | `0x1ab3bb` | FUN_00f8b3bb | [T-559-0x1ab3bb-FUN_00f8b3bb.md](T-559-0x1ab3bb-FUN_00f8b3bb.md) |
+| `0x19a85d` | `0x1ab3d5` | FUN_00f8b3d5 | [T-548-0x1ab3d5-FUN_00f8b3d5.md](T-548-0x1ab3d5-FUN_00f8b3d5.md) |
 | `0x19a864` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x19a875` | `0x197d4d` | FUN_00f77d4d | [T-517-0x197d4d-FUN_00f77d4d.md](T-517-0x197d4d-FUN_00f77d4d.md) |
 | `0x19a894` | `0xabb1` | FUN_00deabb1 | [OBJECT-MOTION.md](OBJECT-MOTION.md) |

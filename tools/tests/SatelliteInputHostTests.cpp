@@ -302,6 +302,15 @@ int main(){
     Check(!CaptureContext(image).textInputActive,"an expired key focus generation is not text input");
     UiRef(0xa891bc,nullptr);
     Check(!CaptureContext(image).textInputActive,"no focused control is not text input");
+    // T-1100: the check runs under an access-violation guard instead of
+    // VirtualQuery. A live generation whose control or slot pointer cannot be
+    // read is no text input, and the read does not take the game down.
+    UiRef(0xa891bc,reinterpret_cast<void*>(static_cast<std::uintptr_t>(0x10)));
+    Check(!CaptureContext(image).textInputActive,"an unreadable focused control is not text input");
+    UiRef(0xa891bc,uiControl);
+    At<unsigned*>(0xa891bc+4)=reinterpret_cast<unsigned*>(static_cast<std::uintptr_t>(0x20));
+    Check(!CaptureContext(image).textInputActive,"an unreadable generation slot is not text input");
+    UiRef(0xa891bc,nullptr);
     for(int profile:{PROFILE_CLASSIC,PROFILE_WASD,PROFILE_EDGE}){
         Reset(image,profile);keys={'W'};SetVehicleBytes(1);Frame();
         Check(profile==PROFILE_CLASSIC?VehicleBytesEqual(1):VehicleBytesEqual(0),"actual WASD gate follows profile and protects the craft in both modern profiles");

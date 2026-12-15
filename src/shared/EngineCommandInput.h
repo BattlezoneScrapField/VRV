@@ -1,5 +1,6 @@
 #pragma once
 #include "EngineMessages.h"
+#include "NativePatch.h"
 
 namespace vrv { namespace input {
 // Native control.command namespace callback, public BZCC 2.0.185 x86.
@@ -75,45 +76,42 @@ inline bool QueueKey(int key)
 }
 inline int TakeQueuedKeys(void) { const int keys = QueuedKeys(); QueuedKeys() = 0; return keys; }
 
+// T-1107 (docs/NATIVE_PATCH_AUDIT.md): the 6 entry bytes are one
+// nativepatch::PageTransaction. A refused flush or protection call stays owed
+// and the next Remove or Install settles it with the protection the first
+// unlock found (the T-1106 header took RWX for it after a refused restore and
+// forgot the site). A removal without write access keeps the verified hook
+// with its callback off; the next Install arms it again without writing. A
+// site another writer changed is a Conflict: never written again. D4: each
+// hook builds its trampoline once and never frees it (the DLL is pinned);
+// dispatches taken off the installing thread are counted for evidence.
 class CommandHook {
 public:
     using Callback=bool (*)(unsigned long);
+    using Site=vrv::nativepatch::PageTransaction<1,8>;
     static constexpr DWORD Rva=0x19df30;
     static constexpr unsigned char Entry[6]={0x55,0x8b,0xec,0x8b,0x4d,0x08};
 private:
+    static constexpr DWORD PageRva=Rva&~DWORD(0xfff);
     inline static CommandHook* instance_=nullptr;
-    unsigned char* entry_=nullptr;
-    unsigned char* code_=nullptr;
-    unsigned char patch_[6]={};
+    Site site_{};
+    unsigned char* image_=nullptr;   // the engine image the trampoline returns to
+    unsigned char* code_=nullptr;    // the trampoline: built once, never freed
     Callback callback_=nullptr;
-    static bool __cdecl Dispatch(unsigned long crc) {return instance_ && instance_->callback_ && instance_->callback_(crc);}
-public:
-    // Installed by default so the keyboard reaches VRV's tactical rows.
-    // VRV_NATIVE_COMMAND_PROBE=0 keeps the engine dispatcher untouched for
-    // a controlled diagnostic.
-    static bool ProbeEnabled() {
-        char value[3]={};
-        if(GetEnvironmentVariableA("VRV_NATIVE_COMMAND_PROBE",value,sizeof(value))!=1) return true;
-        return value[0]!='0';
+    DWORD mainThread_=0;
+    volatile LONG calls_=0,offThread_=0;
+    static bool __cdecl Dispatch(unsigned long crc) {
+        CommandHook* self=instance_;
+        if(!self) return false;
+        InterlockedIncrement(&self->calls_);
+        if(GetCurrentThreadId()!=self->mainThread_) InterlockedIncrement(&self->offThread_);
+        const Callback callback=self->callback_;
+        return callback && callback(crc);
     }
-    bool Install(HMODULE module,Callback callback) {
-        using vrv::messages::Readable;
-        static_assert(sizeof(void*)==4,"Command input requires x86");
-        if(entry_) return callback_==callback && Readable(entry_,6) && !std::memcmp(entry_,patch_,6);
-        if(!ProbeEnabled()) return false;
-        if(!module || !callback || (instance_ && instance_!=this)) return false;
-        auto* image=reinterpret_cast<unsigned char*>(module);
-        if(!Readable(image,4096)) return false;
-        const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
-        if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<64 || dos->e_lfanew>0x1000) return false;
-        const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS32*>(image+dos->e_lfanew);
-        if(!Readable(nt,sizeof(*nt)) || nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 ||
-           nt->FileHeader.TimeDateStamp!=vrv::messages::EngineTimestamp || nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
-           nt->OptionalHeader.SizeOfImage!=vrv::messages::EngineImageSize) return false;
-        auto* entry=image+Rva;
-        if(!Readable(entry,6) || std::memcmp(entry,Entry,6)) return false;
-        MEMORY_BASIC_INFORMATION region={};
-        if(!VirtualQuery(entry,&region,sizeof(region)) || !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
+    // Builds the trampoline for this engine image once. Freeing it here is
+    // safe only because no site jumps to it yet.
+    bool Trampoline(unsigned char* image) {
+        if(code_) return image_==image;
         HMODULE owner=nullptr;
         if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&Dispatch),&owner)) return false;
@@ -132,35 +130,89 @@ public:
         std::memcpy(code+34,restore,sizeof(restore));
         vrv::messages::Jump(code+42,code+64);
         std::memcpy(code+47,restore,sizeof(restore));code[55]=0xc3;
-        std::memcpy(code+64,Entry,6);vrv::messages::Jump(code+70,entry+6);
+        std::memcpy(code+64,Entry,6);vrv::messages::Jump(code+70,image+Rva+6);
         DWORD old=0;
         if(!VirtualProtect(code,96,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),code,96)) {
             VirtualFree(code,0,MEM_RELEASE);return false;
         }
-        unsigned char patch[6]={0xe9,0,0,0,0,0x90};
-        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(code)-reinterpret_cast<std::uintptr_t>(entry+5));
-        std::memcpy(patch+1,&relative,4);
-        if(!VirtualProtect(entry,6,PAGE_EXECUTE_READWRITE,&old)) {VirtualFree(code,0,MEM_RELEASE);return false;}
-        entry_=entry;code_=code;callback_=callback;instance_=this;
-        std::memcpy(patch_,patch,6);std::memcpy(entry_,patch_,6);
-        DWORD ignored=0;const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,6)!=FALSE;
-        const bool restored=VirtualProtect(entry_,6,old,&ignored)!=FALSE;
-        if(!flushed || !restored) {Remove();return false;}
+        code_=code;image_=image;
         return true;
     }
+public:
+    CommandHook()=default;
+    CommandHook(const CommandHook&)=delete;
+    CommandHook& operator=(const CommandHook&)=delete;
+    // Installed by default so the keyboard reaches VRV's tactical rows.
+    // VRV_NATIVE_COMMAND_PROBE=0 keeps the engine dispatcher untouched for
+    // a controlled diagnostic.
+    static bool ProbeEnabled() {
+        char value[3]={};
+        if(GetEnvironmentVariableA("VRV_NATIVE_COMMAND_PROBE",value,sizeof(value))!=1) return true;
+        return value[0]!='0';
+    }
+    bool Install(HMODULE module,Callback callback) {
+        using vrv::messages::Readable;
+        static_assert(sizeof(void*)==4,"Command input requires x86");
+        auto* image=reinterpret_cast<unsigned char*>(module);
+        vrv::nativepatch::LivePage io;
+        if(site_.Applied()) {
+            // A verified hook left in place (a removal without write access)
+            // is armed again without writing.
+            site_.Recover(io);
+            if(site_.Applied() && !site_.Owes()) {
+                if(!callback || image!=image_ || (callback_ && callback_!=callback) || (instance_ && instance_!=this)) return false;
+                instance_=this;mainThread_=GetCurrentThreadId();callback_=callback;
+                return true;
+            }
+        }
+        if(!ProbeEnabled()) return false;
+        if(!module || !callback || (instance_ && instance_!=this)) return false;
+        // Settles what an earlier failure still owes; a Conflict stays.
+        if(!Remove()) return false;
+        if(!Readable(image,4096)) return false;
+        const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+        if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<64 || dos->e_lfanew>0x1000) return false;
+        const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS32*>(image+dos->e_lfanew);
+        if(!Readable(nt,sizeof(*nt)) || nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_I386 ||
+           nt->FileHeader.TimeDateStamp!=vrv::messages::EngineTimestamp || nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
+           nt->OptionalHeader.SizeOfImage!=vrv::messages::EngineImageSize) return false;
+        auto* entry=image+Rva;
+        if(!Readable(entry,6) || std::memcmp(entry,Entry,6)) return false;
+        MEMORY_BASIC_INFORMATION region={};
+        if(!VirtualQuery(entry,&region,sizeof(region)) || !(region.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
+        if(!Trampoline(image)) return false;
+        unsigned char patch[6]={0xe9,0,0,0,0,0x90};
+        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(code_)-reinterpret_cast<std::uintptr_t>(entry+5));
+        std::memcpy(patch+1,&relative,4);
+        site_.Clear();
+        if(!site_.AddKnown(image+PageRva,Rva-PageRva,Entry,patch,6)) return false;
+        instance_=this;mainThread_=GetCurrentThreadId();callback_=callback;
+        if(site_.Apply(io)) return true;
+        callback_=nullptr;
+        if(site_.Idle() && instance_==this) instance_=nullptr;
+        return false;
+    }
+    // True once the entry holds its stock bytes and nothing is owed; then
+    // another hook may own the site. A failure keeps the site (and its debts)
+    // for the next Remove or Install; the callback is off either way.
     bool Remove() {
         callback_=nullptr;
-        if(!entry_) return true;
-        if(!vrv::messages::Readable(entry_,6) || std::memcmp(entry_,patch_,6)) return false;
-        DWORD old=0;
-        if(!VirtualProtect(entry_,6,PAGE_EXECUTE_READWRITE,&old)) return false;
-        std::memcpy(entry_,Entry,6);
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,6)!=FALSE;
-        DWORD ignored=0;const bool restored=VirtualProtect(entry_,6,old,&ignored)!=FALSE;
-        VirtualFree(code_,0,MEM_RELEASE);entry_=code_=nullptr;instance_=nullptr;
-        return flushed && restored;
+        if(!site_.Idle()) {
+            vrv::nativepatch::LivePage io;
+            if(!site_.Revert(io) || !site_.Idle()) return false;
+        }
+        if(instance_==this) instance_=nullptr;
+        return true;
     }
-    ~CommandHook() {Remove();}
+    // The entry holds the hook, or something is still owed or in conflict.
+    bool Active() const {return !site_.Idle();}
+    vrv::nativepatch::State Current() const {return site_.Current();}
+    const Site& Transaction() const {return site_;}
+    long Calls() const {return calls_;}
+    long OffThreadCalls() const {return offThread_;}
+    // A hook left in place jumps to a trampoline that outlives this object;
+    // with no owner its dispatch is the engine's.
+    ~CommandHook() {Remove();if(instance_==this) instance_=nullptr;}
 };
 inline CommandHook nativeCommands;
 } }

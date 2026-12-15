@@ -65,7 +65,7 @@ static void RagdollDeath(Handle victim,Handle killer,const unsigned char* entity
     ragdollDeathEntity=entity;
 }
 enum {MAX_TEAMS=16,DLL_TEAM_SLOT_RECYCLER=1};
-struct VtablePatch {void** slot=nullptr;void* original=nullptr;};
+struct VtablePatch {void** slot=nullptr;void* original=nullptr;DWORD protect=0;};
 static VtablePatch recyclerCanSelectPatch[4]={};
 static Handle fixtureRecy=0,fixtureNav=0;
 static unsigned char* fixtureRecyObj=nullptr;

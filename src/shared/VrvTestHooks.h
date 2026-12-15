@@ -113,6 +113,8 @@
 #include <vector>
 #include <algorithm>
 #include <map>
+#include <set>
+#include <utility>
 #include <chrono>
 #include <type_traits>
 #include <AiCmds.h>
@@ -129,6 +131,7 @@
 #include "EngineApiProfile.h"
 #include "EngineReticle.h"
 #include "EngineThirdPerson.h"
+#include "EngineMeshBuildGuard.h"
 #pragma pop_macro("far")
 #pragma pop_macro("near")
 #include "TrackedTurretAim.h"
@@ -138,6 +141,7 @@
 #include "SoundPointsHost.h"
 #include "ArmoryMineProbe.h"
 #include "AvionicsHost.h" // The MWS/CMS scenario drives the host's own test controls.
+#include "EngineMapFog.h" // T-1105 fogsave/fogload read the fog's counts.
 
 // VRV_BRAIN=easy|medium|hard: the computers' brain (CpuTactics) whatever
 // Difficulty the profile holds, for a map started from the command line.
@@ -3611,6 +3615,13 @@ static inline void VrvTestHuntEnd(int Turn,int TPS)
         int holes=0;{std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);holes=vrv::combatvisuals::state.marks.Count();}
         VrvLog("TEST huntend: t %d s, %d turns took %.0f ms wall (slowest %.0f), ours %d hunting %d, enemy craft %d buildings %d, objects %zu, "
             "frames %u, hole drawing %.1f ms, holes %d",at/TPS,turns,wall,slowest,mine,hunting,craft,buildings,objects,frames,drawing,holes);
+        // T-1101: lazy mesh builds so far (guard on): all, on the render helper
+        // thread, and draws that had to wait for another thread's build.
+        if(vrv::meshbuild::guard.Active()) {
+            const auto& m=vrv::meshbuild::Guard::Counters();
+            VrvLog("TEST huntend: mesh builds %ld groups %ld edges, helper %ld, waited %ld, bad %ld, lost bits %ld",
+                m.groupBuilds,m.edgeBuilds,m.helperBuilds,m.waited,m.badGroups,m.lostBits);
+        }
         if(!slowSent && at>8*TPS && (wall>1500 || (craft==0 && buildings==0))){slowSent=true;signal("slow.txt");VrvLog("TEST huntend: slow.txt at %d s",at/TPS);}
         if(endAt<0 && craft==0 && buildings==0)endAt=at;
         if((endAt>=0 && at>=endAt+60*TPS) || at>=300*TPS) {
@@ -4778,6 +4789,40 @@ static inline void VrvTestBayDeath(int Turn,int TPS)
     }
 }
 
+// T-1105: the explored map radar in a real .sav. fogsave: from 3 s the
+// player's craft hops to four points 400 m around where it stood at 2 s (one
+// every 2 s), so the map radar fog clears new ground; the fog's seen count
+// every second; at 12 s game.quicksave, 6 s more and done. fogload (started on
+// that file): the seen count every second to 30 s (the first map picture
+// came 9 s in on fogsave), then done; GamePrefsHost
+// logs the explored map coming back from the save.
+static inline void VrvTestFogSave(int Turn,int TPS,bool loading)
+{
+    static int first=-1;static Vector home;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const char* what=loading?"fogload":"fogsave";
+    if(at%TPS==0 && at<=(loading?30:18)*TPS)
+        VrvLog("TEST %s: t %d: fog seen %u px, %u repaints, installed %d, map shown %d",what,at/TPS,
+            vrv::mapfog::fog.Seen(),vrv::mapfog::fog.Repaints(),vrv::mapfog::fog.Installed()?1:0,vrv::mapfog::fog.MapShown());
+    if(!loading) {
+        static const float ring[4][2]={{400.0f,0.0f},{0.0f,400.0f},{-400.0f,0.0f},{0.0f,-400.0f}};
+        if(at==2*TPS) home=GetPosition(me);
+        for(int k=0;k<4;++k) if(at==(3+2*k)*TPS) {
+            Matrix m;GetPosition(me,m);
+            m.posit.x=home.x+ring[k][0];m.posit.z=home.z+ring[k][1];m.posit.y=TerrainFindFloor(m.posit.x,m.posit.z)+2.0f;
+            SetPosition(me,m);VrvLog("TEST fogsave: hop %d to %.0f %.0f",k+1,m.posit.x,m.posit.z);
+        }
+        if(at==12*TPS) {VrvLog("TEST fogsave: game.quicksave sent, fog seen %u px",vrv::mapfog::fog.Seen());IFace_ConsoleCmd("game.quicksave");}
+    }
+    if(at==(loading?31:18)*TPS) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        VrvLog("TEST %s: done",what);
+    }
+}
+
 // T-1083: a real .sav with an APC squad in the field. squadsave: 6 s an APC
 // 16 m ahead, 7 s its crew out, 8 s the player in; 2 s after the player sits
 // in it fire (the squad out), 4 s later game.quicksave, 6 s more and done. The
@@ -4946,13 +4991,193 @@ static inline void VrvTestArcherDuty(int Turn,int TPS)
     }
 }
 
+// T-1102: the owner saw AI craft fire at something lying on the ground. A
+// team-5 tank and a team-4 scout meet 300 m ahead of the player; after the
+// first of them dies, once a second for 25 s: the survivor's current target
+// and attack target, and whether either is the dead craft's wreck
+// (vrv_wreck_*), with the wreck's team. done.txt then, or at 150 s.
+static inline void VrvTestWreckTarget(int Turn,int TPS)
+{
+    static int first=-1,diedAt=-1,onWreck=0,samples=0,finished=0;static Handle tank=0,scout=0,survivor=0,wreck=0;
+    if(first<0)first=Turn;
+    if(finished)return;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber();
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto finish=[&]() {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 && fopen_s(&file,dir,"w")==0 && file)fclose(file);
+        finished=1;VrvLog("TEST wrecktarget: done");
+    };
+    if(at==6*TPS) {
+        Matrix pose;GetPosition(me,pose);
+        const float x=pose.posit.x+pose.front.x*300.0f,z=pose.posit.z+pose.front.z*300.0f;
+        for(const char* name:{"ivtank_vsr","ivtank"}) if(!tank && DoesODFExist(name)) tank=BuildObject(name,5,Vector(x,TerrainFindFloor(x,z)+1.0f,z));
+        for(const char* name:{"ivscout_vsr","ivscout"}) if(!scout && DoesODFExist(name)) scout=BuildObject(name,4,Vector(x+70.0f,TerrainFindFloor(x+70.0f,z)+1.0f,z));
+        VrvLog("TEST wrecktarget: tank %d scout %d, teams 5 and 4 allied %d, player team %d",tank,scout,IsTeamAllied(5,4)?1:0,team);
+    }
+    if(at<=6*TPS)return;
+    if(!tank || !scout){finish();return;}
+    if(diedAt<0) {
+        const bool tankGone=!IsAround(tank) || !IsAlive2(tank),scoutGone=!IsAround(scout) || !IsAlive2(scout);
+        if(tankGone || scoutGone) {
+            diedAt=at;survivor=tankGone?scout:tank;
+            VrvLog("TEST wrecktarget: t %d: the %s died",at/TPS,tankGone?"tank":"scout");
+        } else if(at>=150*TPS) {VrvLog("TEST wrecktarget: nobody died");finish();}
+        return;
+    }
+    if((at-diedAt)%TPS!=0)return;
+    if(!wreck || !IsAround(wreck)) {
+        wreck=0;size_t n=0;GetAllGameObjectHandles(n,nullptr);std::vector<Handle> all(n?n:1);
+        if(n && GetAllGameObjectHandles(n,all.data())) for(size_t i=0;i<n && !wreck;++i) {
+            char cfg[64]="";if(all[i])GetObjInfo(all[i],Get_CFG,cfg);
+            if(!_strnicmp(cfg,"vrv_wreck_",10))wreck=all[i];
+        }
+    }
+    if(!survivor || !IsAround(survivor) || !IsAlive2(survivor)){VrvLog("TEST wrecktarget: the survivor died too");finish();return;}
+    const Handle who=GetCurrentWho(survivor),target=GetTarget(survivor);
+    const bool aimed=wreck && (who==wreck || target==wreck);
+    ++samples;if(aimed)++onWreck;
+    char cfg[64]="";if(wreck)GetObjInfo(wreck,Get_CFG,cfg);
+    // What the survivor aims at: its ODF, team and class (T-1102: a target
+    // appeared after the wreck was gone).
+    char aimCfg[64]="-",aimClass[64]="-";const Handle aim=target?target:who;
+    if(aim && IsAround(aim)){GetObjInfo(aim,Get_CFG,aimCfg);GetObjInfo(aim,Get_EntityType,aimClass);}
+    VrvLog("TEST wrecktarget: t %d: wreck %d %s team %d perceived %d; survivor command %d who %d target %d (%s %s team %d alive %d)%s",
+        (at-diedAt)/TPS,wreck,cfg,wreck?GetTeamNum(wreck):-1,wreck?GetPerceivedTeam(wreck):-1,(int)GetCurrentCommand(survivor),who,target,
+        aimCfg,aimClass,aim && IsAround(aim)?GetTeamNum(aim):-1,aim && IsAround(aim) && IsAlive2(aim)?1:0,aimed?" ON THE WRECK":"");
+    if(at-diedAt>=25*TPS) {
+        VrvLog("TEST wrecktarget: result: the survivor aimed at the wreck in %d of %d seconds",onWreck,samples);
+        finish();
+    }
+}
+
+// T-1104: which craft aim at loose scrap (the owner saw it on VSRPhazon:
+// npscr1, scrapValue 5, team 0). scraptrace runs beside the mission: every
+// second each craft's GetTarget and GetCurrentWho; a CLASS_SCRAP target, or
+// another team-0 object that is no craft, person or building, is logged once
+// per unit/target pair with both ODFs, teams, the command and the distance.
+// T-1104: every turn, a craft whose order points at a piece of scrap (the CPU
+// hunters' Goto(scrap)): when it gets there and every shot it fires on the way,
+// with its engine target and the nearest enemy, to see what it shoots at.
+static inline void VrvTestScrapFire(int Turn,int TPS)
+{
+    static std::map<Handle,long> ammo;static std::set<Handle> near;static int shots=0;
+    size_t n=0;GetAllGameObjectHandles(n,nullptr);if(!n) return;
+    std::vector<Handle> all(n);if(!GetAllGameObjectHandles(n,all.data())) return;
+    for(size_t i=0;i<n;++i) {
+        Handle h=all[i];
+        if(!h || !IsCraftButNotPerson(h)) continue;
+        Handle who=GetCurrentWho(h);
+        char cls[64]="";
+        const bool hunting=(GetCurrentCommand(h)==CMD_HUNT);
+        const bool toScrap=who && IsAround(who) && GetObjInfo(who,Get_GOClass,cls) && !_stricmp(cls,"CLASS_SCRAP");
+        if(!toScrap && !hunting) {ammo.erase(h);continue;}
+        const long now=GetCurAmmo(h);
+        const float d=toScrap?GetDistance(h,who):0.0f;
+        char odf[64]="",aim[64]="none";GetObjInfo(h,Get_CFG,odf);if(who && IsAround(who)) GetObjInfo(who,Get_CFG,aim);
+        if(hunting && who && IsAround(who)) {
+            static std::set<std::pair<Handle,Handle>> seen;
+            if(seen.insert(std::make_pair(h,who)).second) {
+                char wcls[64]="";GetObjInfo(who,Get_GOClass,wcls);
+                VrvLog("TEST scrapfire: t %.1f: hunter %s team %d (%d) who %s %s team %d at %.0f m",Turn/(float)TPS,odf,GetTeamNum(h),(int)h,aim,wcls,GetTeamNum(who),(float)GetDistance(h,who));
+            }
+        }
+        if(toScrap && d<30.0f && near.insert(h).second)
+            VrvLog("TEST scrapfire: t %.1f: %s team %d (%d) cmd %d reached %s (%d) at %.0f m",Turn/(float)TPS,odf,GetTeamNum(h),(int)h,(int)GetCurrentCommand(h),aim,(int)who,d);
+        auto it=ammo.find(h);
+        if(it!=ammo.end() && now<it->second) {
+            Handle t=GetTarget(h);Handle e=GetNearestEnemy(h,true,false,450.0f);
+            char tcls[64]="",todf[64]="",eodf[64]="";
+            if(t) {GetObjInfo(t,Get_GOClass,tcls);GetObjInfo(t,Get_CFG,todf);}
+            if(e) GetObjInfo(e,Get_CFG,eodf);
+            if(++shots<=200)
+                VrvLog("TEST scrapfire: t %.1f: %s team %d (%d) cmd %d fires (ammo %ld -> %ld), going to %s at %.0f m; target %s %s team %d at %.0f m; nearest enemy %s at %.0f m",
+                    Turn/(float)TPS,odf,GetTeamNum(h),(int)h,(int)GetCurrentCommand(h),it->second,now,aim,d,
+                    t?todf:"none",tcls,t?GetTeamNum(t):-1,t?(float)GetDistance(h,t):0.0f,e?eodf:"none",e?(float)GetDistance(h,e):0.0f);
+        }
+        ammo[h]=now;
+    }
+    if(Turn%(30*TPS)==0) VrvLog("TEST scrapfire: t %d: %d shot(s) by craft going to scrap so far",Turn/TPS,shots);
+}
+
+static inline void VrvTestScrapTrace(int Turn,int TPS)
+{
+    // T-1104: three human-side craft on the engine's Hunt (unit command 6).
+    if(Turn==15*TPS) {
+        const Handle me=GetPlayerHandle();
+        const int team=me?GetTeamNum(me):1;
+        const char *odf=DoesODFExist("ivtank_vsr.odf")?"ivtank_vsr":"ivscout_vsr";
+        VrvLog("TEST scrapfire: player %d team %d, hunters %s",(int)me,team,odf);
+        if(me) for(int k=0;k<3;++k) {
+            Vector p=GetPosition(me);p.x+=40.0f+15.0f*k;p.z+=40.0f;p.y=TerrainFindFloor(p.x,p.z);
+            const Handle h=BuildObject(odf,team,p);
+            if(h) SetCommand(h,CMD_HUNT,0);
+            VrvLog("TEST scrapfire: hunter %d built as %s for team %d (cmd %d)",(int)h,odf,team,h?(int)GetCurrentCommand(h):-1);
+        }
+    }
+    VrvTestScrapFire(Turn,TPS);
+    if(Turn%TPS) return;
+    static std::set<std::pair<Handle,Handle>> pairs;static int hits=0,samples=0;
+    size_t n=0;GetAllGameObjectHandles(n,nullptr);if(!n) return;
+    std::vector<Handle> all(n);if(!GetAllGameObjectHandles(n,all.data())) return;
+    ++samples;
+    for(size_t i=0;i<n;++i) {
+        Handle h=all[i];
+        if(!h || !IsCraftButNotPerson(h)) continue;
+        for(int k=0;k<2;++k) {
+            Handle t=k?GetCurrentWho(h):GetTarget(h);
+            if(!t || t==h || !IsAround(t)) continue;
+            char cls[64]="";GetObjInfo(t,Get_GOClass,cls);
+            const bool scrap=!_stricmp(cls,"CLASS_SCRAP");
+            if(!scrap && !(GetTeamNum(t)==0 && !IsCraftOrPerson(t) && !IsBuilding(t))) continue;
+            if(!pairs.insert(std::make_pair(h,t)).second) continue;
+            ++hits;
+            char odf[64]="",aim[64]="";GetObjInfo(h,Get_CFG,odf);GetObjInfo(t,Get_CFG,aim);
+            VrvLog("TEST scraptrace: t %d: %s team %d (%d) cmd %d %s -> %s %s team %d (%d) at %.0f m",Turn/TPS,odf,GetTeamNum(h),(int)h,
+                (int)GetCurrentCommand(h),k?"who":"target",aim,cls,GetTeamNum(t),(int)t,(float)GetDistance(h,t));
+        }
+    }
+    // T-1104 fix check: a computer craft (not a scavenger) that ends a Goto to
+    // a point, with how far the nearest scrap is: a hunter stops beside it.
+    {
+        static std::map<Handle,int> going;static std::map<Handle,int> stops;
+        std::vector<Vector> scrap;
+        for(size_t i=0;i<n;++i) {char c[64]="";if(all[i] && GetObjInfo(all[i],Get_GOClass,c) && !_stricmp(c,"CLASS_SCRAP")) scrap.push_back(GetPosition(all[i]));}
+        for(size_t i=0;i<n;++i) {
+            Handle h=all[i];
+            if(!h || !IsCraftButNotPerson(h) || GetTeamNum(h)<2) continue;
+            char odf[64]="";GetObjInfo(h,Get_CFG,odf);
+            if(strstr(odf,"scav")) continue;
+            const bool toPoint=(GetCurrentCommand(h)==CMD_GO) && !GetCurrentWho(h);
+            if(toPoint) {going[h]=Turn;continue;}
+            if(!going.count(h)) continue;
+            going.erase(h);
+            if(++stops[h]>3) continue;
+            const Vector p=GetPosition(h);float best=1e9f;
+            for(const Vector &q:scrap) {const float dx=q.x-p.x,dz=q.z-p.z;const float d=sqrtf(dx*dx+dz*dz);if(d<best) best=d;}
+            VrvLog("TEST scraptrace: t %d: %s team %d (%d) ends a point Goto (now cmd %d), nearest scrap %.0f m",Turn/TPS,odf,GetTeamNum(h),(int)h,(int)GetCurrentCommand(h),best);
+        }
+    }
+    if(samples%30==0) VrvLog("TEST scraptrace: t %d: %d unit/neutral pairs so far",Turn/TPS,hits);
+}
+
 static inline void VrvTestScenario(int Turn, int TPS)
 {
+	{
+		char trace[32] = "";
+		size_t traceSize = 0;
+		if((getenv_s(&traceSize, trace, sizeof(trace), "VRV_SCENARIO") == 0) && !strcmp(trace, "scraptrace") && TPS>0) {
+			VrvTestScrapTrace(Turn,TPS);return;
+		}
+	}
 	{
 		char which[32] = "";
 		size_t size = 0;
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "baydeath") && !IsNetworkOn() && TPS>0) {
 			VrvTestBayDeath(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && (!strcmp(which, "fogsave") || !strcmp(which, "fogload")) && !IsNetworkOn() && TPS>0) {
+			VrvTestFogSave(Turn,TPS,!strcmp(which, "fogload"));return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && (!strcmp(which, "squadsave") || !strcmp(which, "squadload")) && !IsNetworkOn() && TPS>0) {
 			VrvTestSquadSave(Turn,TPS,!strcmp(which, "squadload"));return;
@@ -4968,6 +5193,9 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "driveduty") && !IsNetworkOn() && TPS>0) {
 			VrvTestDriveDuty(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "wrecktarget") && !IsNetworkOn() && TPS>0) {
+			VrvTestWreckTarget(Turn,TPS);return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "rigpack") && !IsNetworkOn() && TPS>0) {
 			VrvTestRigPack(Turn,TPS);return;

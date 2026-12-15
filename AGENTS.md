@@ -39,6 +39,13 @@ lease. Cleanup is limited to recognized producer-owned names beneath the
 resolved `dist/staging` and `dist/archive` directories; reject links and leave
 unclassified user files alone. Exercise this with `tools/Test-WorkshopOutputs.ps1`.
 
+# Scratch files
+
+Probe sources, tool output and redirections (`.pz.cpp`, `*.out`, `> 0`) go to
+the session scratchpad or `%TEMP%`, never to the repository root. In `cmd`,
+`2>0` and `> 0` create a file named `0`; write `2>nul`. `.gitignore` ignores
+the names already seen (T-1106).
+
 # Isolated game probes
 
 Before launching `battlezone2.exe` with a temporary `/config`, read the

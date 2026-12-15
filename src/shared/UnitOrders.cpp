@@ -912,12 +912,8 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 	if(CRC == CalcCRC("script.vrv.tactical.key5")) {
 		UpdateCommandPanel();
 		VrvLog("Tactical command: key5, panel mode %d", m_PanelMode);
-		if(!NativeCommandKey(5))
-		{
-			if(!IsNetworkOn() && (m_PanelMode & 16)) PanelKey(5, m_LastTPS>0?m_LastTPS:10);
-			else if(IsNetworkOn() && (m_PanelMode & 16) && CanUseTacticalInput()) { vrv::input::QueueKey(5); PollTacticalInput(true); }
-			else IFace_ConsoleCmd("control.command.item5.trigger");
-		}
+		// T-1091: VRV draws no row 5; a service truck's 5 is the native Pick Me Up.
+		if(!NativeCommandKey(5)) IFace_ConsoleCmd("control.command.item5.trigger");
 		return true;
 	}
 	for(int key=6;key<=9;++key)
@@ -3194,7 +3190,8 @@ static SoloTacticalCommand CapturePanelCommand(int Key, int Team, int Mode, int 
 		if(repair>=kREPAIR_PERCENT_MIN && repair<=kREPAIR_PERCENT_MAX) command.repair=repair;
 		if(share>=10 && share<=100) command.share=share;
 	}
-	auto selected = Key == 8 ? CaptureTacticalSelection(Team, true) : CaptureLocalSelection(Team);
+	// Base medics (8 on a service truck, T-1091) take the trucks themselves.
+	auto selected = (Key == 8 && Role != 16) ? CaptureTacticalSelection(Team, true) : CaptureLocalSelection(Team);
 	if(Key == 0)
 	{
 		int kind = 0;
@@ -3379,7 +3376,7 @@ bool UnitOrders::NativeCommandKey(int Key)
 	if(Key==7 && m_RepairOffer) return vrv::input::QueueKey(7);
 	if(!m_ReactiveGoto) return false;
 	if(Key==4) return (m_PanelMode & 128) && vrv::input::QueueKey(4);
-	if(Key==5) return (m_PanelMode & 16) && vrv::input::QueueKey(5);
+	if(Key==5) return false; // T-1091: the medic rows moved to 6, 7 and 8
 	if(Key==0) {
 		if(m_AutoPodUseKey0 && (m_PanelMode & 4)) {
 			if(vrv::input::QueuedKeys() & vrv::input::KEY0) return true;
@@ -3391,7 +3388,7 @@ bool UnitOrders::NativeCommandKey(int Key)
 	}
 	if(Key==9 && m_AutoPodUseKey0) return false;
 	// Ordinary unit/build/nav menus must reach the original native handler.
-	const int mask=Key==6?121:Key==7?17:Key==8?2:4;
+	const int mask=Key==6?121:Key==7?17:Key==8?18:4;
 	if(!(m_PanelMode & mask)) return false;
 	if(Key==9)
 	{
@@ -3449,10 +3446,9 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 	{
 		static unsigned int held = 0;
 		const struct { int vk, key, mask; const char *row, *flag; } digits[] = {
-			{ 0x35, 5, 16, "|CommandPanel.Command5", nullptr },
 			{ 0x36, 6, 121, "|CommandPanel.Command6", kHUNT_VAR },
 			{ 0x37, 7, 17, "|CommandPanel.Command7", kDEFEND_VAR },
-			{ 0x38, 8, 2, "|CommandPanel.Command8", kSECURE_VAR },
+			{ 0x38, 8, 18, "|CommandPanel.Command8", kSECURE_VAR },
             { 0x39, 9, 4, "|CommandPanel.Command9", nullptr },
             { 0x30, 0, 0, "|CommandPanel.Command0", nullptr } };
 		const bool take = GameWindowForeground() && IFace_GetInteger("options.entered") == 0;
@@ -3505,7 +3501,7 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			char row[80]=""; IFace_GetString("control.command.item2.text",row,sizeof(row));
 			if(IFace_IsVisible("|CommandPanel.Command2") && _stricmp(row,"Go To Nav")==0) continue;
 		}
-		const int mask = key == 6 ? 121 : key == 7 ? 17 : 2;
+		const int mask = key == 6 ? 121 : key == 7 ? 17 : 18;
 		if(!CanUseTacticalInput() || !(m_PanelMode & mask))
 		{
 			char row[80]="";IFace_GetString("control.command.item2.text",row,sizeof(row));
@@ -3519,8 +3515,8 @@ void UnitOrders::PollTacticalInput(bool UiEvent)
 			IFace_ConsoleCmd(command);
 			continue;
 		}
-		const bool medicOrder = ((m_PanelMode & 16) != 0) && (key == 6 || key == 7);
-		const int orderMode = medicOrder ? (1 + (key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
+		const bool medicOrder = (m_PanelMode & 16) != 0;
+		const int orderMode = medicOrder ? (1 + (key == 6 ? HealAll::MODE_MEDICS : key == 7 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
 			(key == 8 ? m_SecureMode : key == 7 ? m_DefendDeepness : m_HuntMode);
 		const int orderRole = (key == 6 || medicOrder) ? (m_PanelMode & 120) : 0;
 		SoloTacticalCommand command = CapturePanelCommand(key, GetLocalPlayerTeamNumber(),
@@ -3608,7 +3604,7 @@ void UnitOrders::ApplyTacticalInput(int TPS)
 		units.reserve(command.sequences.size());
 		for(int sequence : command.sequences) units.push_back(GetHandle(sequence));
 		const auto action = command.key == 4 ? VrvOrders::AutoDeploy : command.key == 1 ? VrvOrders::Follow :
-			(command.key == 5 || (command.key == 6 && command.role) || (command.key == 7 && command.role == 16)) ? VrvOrders::Role :
+			(command.key == 5 || (command.key == 6 && command.role) || ((command.key == 7 || command.key == 8) && command.role == 16)) ? VrvOrders::Role :
 			command.key == 6 ? VrvOrders::Hunt : command.key == 7 ? VrvOrders::Defend : VrvOrders::Secure;
 		VrvOrders::Command acceptedCommand = { action,command.team,command.mode,command.repair,command.share,command.role,units };
 		vrv::motion::RequestContext diagnosticContext(command.diagnosticRequest);
@@ -3852,7 +3848,7 @@ void UnitOrders::ApplyNetworkOrders(int TPS)
 			}
 		} else if(key!=0 && key!=9) {
 			const auto action=key==4?VrvOrders::AutoDeploy:key==1?VrvOrders::Follow:
-				(key==5 || (key==6 && w[5]) || (key==7 && w[5]==16))?VrvOrders::Role:
+				(key==5 || (key==6 && w[5]) || ((key==7 || key==8) && w[5]==16))?VrvOrders::Role:
 				key==6?VrvOrders::Hunt:key==7?VrvOrders::Defend:VrvOrders::Secure;
 			const VrvOrders::Command command={action,team,w[2],w[3],w[4],w[5],units};
 			accepted=ApplyTacticalOrder(command,TPS);
@@ -4374,13 +4370,15 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	const bool podOn = (podTeam < 0) || (podTeam == localTeam);
 	const char *names[] = { "VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand6",
 		"VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc",
-		"VrvCommand5Medic", "VrvCommand7Medic", "VrvCommand0Pod", "VrvCommand0PodOn" };
+		"VrvCommand8Medic", "VrvCommand7Medic", "VrvCommand0Pod", "VrvCommand0PodOn" };
 	char nativeSix[80]="";
 	IFace_GetString("control.command.item6.text",nativeSix,sizeof(nativeSix));
 	const bool nativeSixVisible=IFace_IsVisible("|CommandPanel.Command6");
 	const bool nativeHunt=nativeSixVisible && _stricmp(nativeSix,"Hunt")==0;
 	const bool nativeTurret=nativeSixVisible && _stricmp(nativeSix,"Defend Pools")==0;
-	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Defend medics")==0;
+	// T-1091: a service truck's rows are 6 Medics, 7 Defend medics, 8 Base
+	// medics; its native 5 stays Pick Me Up (canRescue, RuntimeFx.h).
+	const bool nativeMedic=nativeSixVisible && _stricmp(nativeSix,"Medics")==0;
 	const bool nativeScav=nativeSixVisible && _stricmp(nativeSix,"Find Pool")==0;
 	const bool nativeApc=nativeSixVisible && _stricmp(nativeSix,"Air Raid")==0;
 	const bool huntOffered=(mode & 1)!=0 && !(mode & 8) && !IncompatibleHuntSelection(localTeam);
@@ -4395,11 +4393,13 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	// native/submenu rows.
 	const bool customSix=shows[4] || shows[5] || shows[6] || shows[7] || shows[8];
 	const bool customSeven=shows[0] || shows[10];
+	const bool customEight=shows[1] || shows[9];
 	vrv::caption::nativeSix.SetHidden(customSix);
 	vrv::caption::nativeSeven.SetHidden(customSeven);
-	vrv::caption::nativeEight.SetHidden(shows[1]);
+	vrv::caption::nativeEight.SetHidden(customEight);
 	static bool textOwned[4]={};
-	const bool customText[]={shows[9],customSix,customSeven,shows[1]};
+	// Row 5 is never VRV's now; a caption an older layout hid comes back.
+	const bool customText[]={false,customSix,customSeven,customEight};
 	for(int row=0;row<4;++row) {
 		char text[80],button[64];
 		sprintf_s(text,"|CommandPanel.Command%d.Item.Text",row+5);
@@ -4426,8 +4426,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	// root activation recursively enables them, including on panel recreation.
 	for(int i=0;i<11;++i) if((i<2 || i>=4) && shows[i]) {
 		const bool nativeVisible=(i==0 || i==10)?IFace_IsVisible("|CommandPanel.Command7"):
-			i==1?IFace_IsVisible("|CommandPanel.Command8"):
-			i==9?IFace_IsVisible("|CommandPanel.Command5"):nativeSixVisible;
+			(i==1 || i==9)?IFace_IsVisible("|CommandPanel.Command8"):nativeSixVisible;
 		const bool standalone=!nativeVisible;
 		for(const char* part : {".Row.Key",".Row.Item.BG1",".Row.Item.BG2"}) {
 			char child[80];sprintf_s(child,"%s%s",names[i],part);
@@ -4449,7 +4448,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	int rows = 0;
 	const char *rowNames[] = { "VrvCommand6", "VrvCommand6Turret", "VrvCommand6Medic", "VrvCommand6Scavenger", "VrvCommand6Apc",
 		"VrvCommand7", "VrvCommand8", "VrvCommand9", "VrvCommand9On", "VrvCommand0Off", "VrvCommand0On", "VrvCommand4",
-		"VrvCommandFOff", "VrvCommandFOn", "VrvCommand5Medic", "VrvCommand7Medic", "VrvCommand0Pod", "VrvCommand0PodOn" };
+		"VrvCommandFOff", "VrvCommandFOn", "VrvCommand8Medic", "VrvCommand7Medic", "VrvCommand0Pod", "VrvCommand0PodOn" };
 	for(int i = 0; i < (int)(sizeof(rowNames) / sizeof(rowNames[0])); ++i)
 		if(IFace_IsActive(rowNames[i])) rows |= 1 << i;
 	// The selection and the offered roles count too: a row that should show
@@ -4495,8 +4494,9 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		if(showScout) IFace_Activate("VrvCommand6Scout"); else IFace_Deactivate("VrvCommand6Scout");
 	}
 	if(!(vrv::input::QueuedKeys() & vrv::input::KEY6)) m_ConstructorScoutOffer=showScout?constructor:0;
-	// T-1081: one selected constructor or service truck of this team offers
-	// Pick Me Up on row 8; their native slot 5 is Demolish / Medics.
+	// T-1081: one selected constructor of this team offers Pick Me Up on row 8;
+	// its native slot 5 is Demolish. A service truck keeps the native Pick Me
+	// Up on 5 and its medic rows on 6-8 (T-1091).
 	// A constructor offers it on its root page only: in its Build list 7 and 8
 	// are buildings. Row 7 there is Repair (DrivableCraft.h).
 	const Handle single=panelUp && m_HealVars && CanUseTacticalInput() && selection.size()==1 &&
@@ -4524,7 +4524,7 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 		mixedSupport=(roleBits&3)!=0 && (roleBits&(4|8|16))!=0;
 		if(mixedSupport) published |= vrv::input::KEY6;
 		if(huntOffered || roleOffered) published |= vrv::input::KEY6;
-		if((mode & 16) != 0) published |= vrv::input::KEY5 | vrv::input::KEY7;
+		if((mode & 16) != 0) published |= vrv::input::KEY7 | vrv::input::KEY8;
 		if((mode & 1) != 0) published |= vrv::input::KEY7;
 		if((mode & 2) != 0) published |= vrv::input::KEY8;
 		if((mode & 4) != 0) published |= m_AutoPodUseKey0 ? vrv::input::KEY0 : vrv::input::KEY9;
@@ -4572,8 +4572,8 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 			if(key==6 && (mixedSupport || showScout)) continue;
 			if(key==8 && pickup) continue;
 			if(key==7 && repair) continue;
-			const bool medicOrder = ((mode & 16) != 0) && (key == 5 || key == 6 || key == 7);
-			const int cmdMode = medicOrder ? (1 + (key == 5 ? HealAll::MODE_MEDICS : key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
+			const bool medicOrder = ((mode & 16) != 0) && (key == 6 || key == 7 || key == 8);
+			const int cmdMode = medicOrder ? (1 + (key == 6 ? HealAll::MODE_MEDICS : key == 7 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE)) :
 				(key==0?m_AutoBuildPanelKind:key==8?m_SecureMode:key==7?m_DefendDeepness:m_HuntMode);
 			const int cmdRole = (key == 6 || medicOrder) ? (mode & 120) : 0;
 			auto command=CapturePanelCommand(key,localTeam,
@@ -4596,13 +4596,13 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 void UnitOrders::PanelKey(int Key, int TPS)
 {
 	UpdateCommandPanel();
-	if((m_PanelMode & 16) && (Key >= 5 && Key <= 7))
+	if((m_PanelMode & 16) && (Key >= 6 && Key <= 8))
 	{
 		if(CanUseTacticalInput())
 		{
 			const int team = GetLocalPlayerTeamNumber();
 			const auto selected = CaptureLocalSelection(team);
-			const int medicMode = 1 + (Key == 5 ? HealAll::MODE_MEDICS : Key == 6 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE);
+			const int medicMode = 1 + (Key == 6 ? HealAll::MODE_MEDICS : Key == 7 ? HealAll::MODE_DEFEND : HealAll::MODE_BASE);
 			VrvOrders::Command command = { VrvOrders::Role, team, medicMode, 0, 0, 16, selected };
 			if(ApplyTacticalOrder(command, TPS))
 			{
@@ -8013,25 +8013,23 @@ void UnitOrders::AutoBuildStep(int TPS)
 				chosenWanted = candWanted;
 				break;
 			}
-			// Immediate AutoBuild waits for the exact configured unit when its tech is unlocked.
-			// When it is this producer's turn (ci == 0) and its cost fits under the team's
-			// scrap cap, hold the turn so a cheaper producer cannot starve it forever.
-			if(m_ImmediateBuild[candKind-1])
-			{
-				if((ci == 0) && ((maxScrap <= 0) || (wantedLive.scrapCost <= maxScrap)))
-					break;
-				continue;
-			}
+			// T-1096: immediate AutoBuild short of the chosen unit's scrap builds the
+			// best unit ranked below it that the scrap pays for now (below); it
+			// waits for the chosen one only when nothing ranked below is affordable.
 		}
 		if(m_ImmediateBuild[candKind-1] && !wantedValid)
 			continue; // An empty/invalid immediate slot skips to the other producer instead of substituting.
 		// T-1014: when the configured item is tech-locked (or unaffordable at full Cap),
 		// fall back to the highest-cost available combat unit ranked below it
-		// (never spam constructors, tugs, APCs, scavengers, or pods).
+		// (never spam constructors, tugs, APCs, scavengers, or pods). T-1096: the
+		// same when immediate AutoBuild cannot pay for it yet.
 		const int wantedCost = wantedValid ? wantedLive.scrapCost : 0;
 		int bestItem = 0, bestCost = -1;
 		const char *bestODF = NULL;
 		std::string bestBuildODF;
+		// A unit this producer could pay for once the scrap comes in (it fits
+		// under the team's cap): immediate AutoBuild holds its turn for it.
+		bool waitFits = wantedValid && CanTeamBuildODF(team, wantedCand) && ((maxScrap <= 0) || (wantedCost <= maxScrap));
 		for(int item = 1; item <= maxSlot; ++item)
 		{
 			if(item == candWanted)
@@ -8052,8 +8050,11 @@ void UnitOrders::AutoBuildStep(int TPS)
 			const int cost = candLive.scrapCost;
 			if(wantedValid && (wantedCost > 0) && ((cost > wantedCost) || ((cost == wantedCost) && (item > candWanted))))
 				continue;
-			if(!m_ImmediateBuild[candKind-1] && (cost > 0) && (cost > curScrap))
+			if((cost > 0) && (cost > curScrap))
+			{
+				waitFits = waitFits || (maxScrap <= 0) || (cost <= maxScrap);
 				continue;
+			}
 			const bool better = (bestODF == NULL) ||
 				(cost > bestCost) ||
 				((cost == bestCost) && (((item < candWanted) != (bestItem < candWanted)) ? (item < candWanted) : (item > bestItem)));
@@ -8067,19 +8068,19 @@ void UnitOrders::AutoBuildStep(int TPS)
 		}
 		if(bestODF != NULL)
 		{
-			if((bestCost <= 0) || (bestCost <= curScrap))
-			{
-				chosenKind = candKind;
-				chosenProducer = candProd;
-				chosenODF = bestODF;
-				chosenBuildODF = bestBuildODF;
-				chosenItem = bestItem;
-				chosenWanted = candWanted;
-				break;
-			}
-			if(m_ImmediateBuild[candKind-1] && (ci == 0) && ((maxScrap <= 0) || (bestCost <= maxScrap)))
-				break;
+			chosenKind = candKind;
+			chosenProducer = candProd;
+			chosenODF = bestODF;
+			chosenBuildODF = bestBuildODF;
+			chosenItem = bestItem;
+			chosenWanted = candWanted;
+			break;
 		}
+		// Nothing it can pay for now: on its turn an immediate producer keeps the
+		// turn for what fits under the cap, so the other producer cannot starve it
+		// (T-1014). A unit above the cap never blocks the other producer.
+		if(m_ImmediateBuild[candKind-1] && (ci == 0) && waitFits)
+			break;
 	}
 	if(chosenODF == NULL)
 		return;
@@ -8096,7 +8097,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 	m_Build.checked = 0;
 	strcpy_s(m_Build.odf, chosenODF);
 	if(chosenItem != chosenWanted)
-		VrvLog("AutoBuild: %s (%d), %s item %d locked -> fallback item %d (%s)",
+		VrvLog("AutoBuild: %s (%d), %s item %d locked or short of scrap -> fallback item %d (%s)",
 			m_ImmediateBuild[chosenKind-1] ? "immediate" : "scrap full", curScrap, kPRODUCER_NAME[m_Build.kind],
 			chosenWanted, chosenItem, buildArg);
 	else if(!m_ImmediateBuild[chosenKind-1])

@@ -8,6 +8,7 @@
 #include "BaseLayout.h"
 #include "TerrainEscape.h"
 #include "PocketService.h"
+#include "DefendReach.h"
 
 #include <AiCmds.h>
 
@@ -1058,6 +1059,64 @@ static bool DefenseTravelGround(const Vector &From, const Vector &To)
 	return value;
 }
 
+// T-1096: the engine's own ground route, as the 2.0.185 FindAiPath export
+// hands it back (count at +0x8, XZ pairs at +0xc; type 3 is BAD_PATH, the
+// two-point line through the obstruction). A turret drives this route, not the
+// straight line DefenseTravelGround samples, and a raid reaches the base along
+// it. Returns 1 for a usable route, 0 for BAD_PATH, -1 when the engine gave
+// no path at all.
+struct DefenseAiPathView { void *vtable; const char *name; int count; const float *points; int type; int stamp; };
+static int DefenseEngineRoute(const Vector &From, const Vector &To, std::vector<Vector> &Route)
+{
+	Route.clear();
+	AiPath *path = FindAiPath(OnGround(From.x, From.z), OnGround(To.x, To.z));
+	if(!path) return -1;
+	const DefenseAiPathView *view = reinterpret_cast<const DefenseAiPathView *>(path);
+	const bool usable = (view->type != 3) && (view->count >= 2) && (view->count <= 4096) && (view->points != nullptr);
+	if(usable)
+		for(int i = 0; i < view->count; ++i)
+			Route.push_back(Vector(view->points[2*i], 0.0f, view->points[2*i+1]));
+	FreeAiPath(path);
+	return usable ? 1 : 0;
+}
+
+// Where a route from Home first crosses the circle of Radius about it: the
+// side of the base the enemy's road leaves by. False when the route never
+// gets that far out.
+static bool RoadBearing(const std::vector<Vector> &Route, const Vector &Home, float Radius, Vector &Bearing)
+{
+	for(size_t i = 1; i < Route.size(); ++i)
+	{
+		const float d = DistanceXZ(Home, Route[i]);
+		if(d < Radius) continue;
+		const float d0 = DistanceXZ(Home, Route[i-1]);
+		float t = (d - d0 > 0.01f) ? (Radius - d0) / (d - d0) : 1.0f;
+		if(t < 0.0f) t = 0.0f;
+		if(t > 1.0f) t = 1.0f;
+		const Vector p(Route[i-1].x + t*(Route[i].x - Route[i-1].x), 0.0f, Route[i-1].z + t*(Route[i].z - Route[i-1].z));
+		const float length = DistanceXZ(Home, p);
+		if(length < 1.0f) return false;
+		Bearing = Vector((p.x - Home.x)/length, 0.0f, (p.z - Home.z)/length);
+		return true;
+	}
+	return false;
+}
+
+// Driven length of a route from From to To, the legs to and from its ends
+// included, and how far from Home it strays.
+static float RouteLength(const std::vector<Vector> &Route, const Vector &From, const Vector &To, const Vector &Home, float &Farthest)
+{
+	Farthest = std::max(DistanceXZ(Home, From), DistanceXZ(Home, To));
+	if(Route.empty()) return DistanceXZ(From, To);
+	float length = DistanceXZ(From, Route.front()) + DistanceXZ(Route.back(), To);
+	for(size_t i = 0; i < Route.size(); ++i)
+	{
+		if(i > 0) length += DistanceXZ(Route[i-1], Route[i]);
+		Farthest = std::max(Farthest, DistanceXZ(Home, Route[i]));
+	}
+	return length;
+}
+
 // A craft is not a turret station. A turret has to shoot from where it stands,
 // so its station needs flat ground; a craft drives up a hill and the engine's
 // navigation follows the slope. The turret rule (any step over 0.65 of its own
@@ -1495,7 +1554,7 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	const Vector enemy = enemyBase ? PositionOf(enemyBase) :
 		Vector(0.5f*(area.minX+area.maxX), 0, 0.5f*(area.minZ+area.maxZ));
 	const float enemyDistance = DistanceXZ(home, enemy);
-	const Vector direction = enemyDistance > 1.0f ?
+	Vector direction = enemyDistance > 1.0f ?
 		Vector((enemy.x-home.x)/enemyDistance, 0, (enemy.z-home.z)/enemyDistance) : Vector(0,0,1);
 	std::vector<Handle> objects;
 	vrv::worldindex::CopyHandles(objects, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); });
@@ -1526,6 +1585,9 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	float enemyClearance = (enemyBase && (enemyDistance > 0.0f))
 		? std::min(400.0f, std::max(140.0f, enemyDistance * 0.55f))
 		: 400.0f;
+	// T-1095: the edge of the nearest hostile base's ground, where a late
+	// game line may reach once the own half is held.
+	float late = enemyBase ? (enemyDistance - enemyClearance) : frontier;
 	for(int hostile = 1; hostile < MAX_TEAMS; ++hostile)
 	{
 		if(hostile == team || IsTeamAllied(team, hostile)) continue;
@@ -1538,12 +1600,54 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 			if(clearance < enemyClearance) enemyClearance = clearance;
 			const float limit = d - clearance;
 			if(limit < frontier) frontier = limit;
+			if(limit < late) late = limit;
 		}
 	}
 	if(frontier < 55.0f) return false;
+	// T-1095: Defend holds the own half of the field, out to the frontier.
+	// Standing defences that already hold that half (powered gun towers and
+	// turrets deployed at their posts) let the line move on toward the enemy
+	// base, one step past the farthest of them (DefendReach.h).
+	std::vector<vrv::defendreach::Post> standing;
+	for(const Vector &g : fixedGuns) standing.push_back({g.x, g.z});
+	for(int t = 0; t < m_NumTurrets; ++t)
+	{
+		const Turret &other = m_Turret[t];
+		if(other.h == h || !IsAround(other.h) || !IsDeployed(other.h)) continue;
+		if(other.job != TURRET_ON_STATION && other.job != TURRET_SECURE_ON_STATION &&
+			other.job != TURRET_BASE_ON_STATION && other.job != TURRET_RING_ON_STATION) continue;
+		const int owner = GetTeamNum(other.h);
+		if(owner != team && !IsTeamAllied(team, owner)) continue;
+		const Vector p = PositionOf(other.h);
+		standing.push_back({p.x, p.z});
+	}
+	const float reach = vrv::defendreach::Reach(home.x, home.z, direction.x, direction.z, frontier, late,
+		standing.data(), static_cast<int>(standing.size()));
+	if(reach > frontier)
+		VrvLog("Defend base: team %d holds its half with %d standing defences; the line moves out to %.0f m (mid-map %.0f m)",
+			team, static_cast<int>(standing.size()), reach, frontier);
 	const int baseSafeMode = (enemyClearance < 400.0f) ? SECURE_AGGRESSIVE : SECURE_SIDE;
 	const float depth = (Deepness - 10) / 90.0f;
-	const float maximum = (frontier < 85.0f) ? frontier : 85.0f + depth * (frontier - 85.0f);
+	const float maximum = (reach < 85.0f) ? reach : 85.0f + depth * (reach - 85.0f);
+	// T-1096: the front of the base is the side the enemy's road leaves it by,
+	// not the straight bearing to the enemy base. On a canyon map the straight
+	// line points at a cliff while raids come round another side, and the
+	// turrets held the wrong border. The engine's own route is what every
+	// raider drives; with none, the straight bearing stays.
+	std::vector<Vector> leg;
+	if(enemyBase && (DefenseEngineRoute(home, enemy, leg) > 0))
+	{
+		Vector road(0,0,0);
+		const float roadRadius = std::min(maximum, std::max(85.0f, extent + 65.0f));
+		if(RoadBearing(leg, home, roadRadius, road))
+		{
+			const float turn = acosf(std::max(-1.0f, std::min(1.0f, road.x*direction.x + road.z*direction.z)));
+			if(turn > 0.1745f)
+				VrvLog("Defend base: turret %d holds the side the enemy's road leaves by, %.0f deg off the straight bearing",
+					h, turn * 57.29578f);
+			direction = road;
+		}
+	}
 	std::vector<Vector> guns;
 	bool covered[5] = {};
 	for(int g = 0; g < m_NumGuns; ++g)
@@ -1600,6 +1704,8 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	int groundRejected=0,spacingRejected=0,routeRejected=0,viewRejected=0,localApproach=0;
 	int planCandidates=0;
 	Vector place(0,0,0), via(0,0,0);
+	struct StationChoice { float score; Vector place, via; };
+	std::vector<StationChoice> ranked;
 	const Vector *buildingAnchor = (DistanceXZ(from, home) < kPICKET_LEG_START) ? &home : nullptr;
 	if(!buildingAnchor)
 	{
@@ -1712,7 +1818,54 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 			const float score = spacing + front*100.0f + views*15.0f - coveredGuns*35.0f -
 				fabsf(radius-preferred)*1.5f - DistanceXZ(from,p)*0.1f;
 			if(score > best) { best=score; place=p; via=route; }
+			ranked.push_back({score, p, route});
 		}
+	// T-1096 (T-1092): the engine drives its own route to the station, not
+	// the straight line judged above. A post it reaches only by a detour, out
+	// past the base's half of the field or by an enemy base, is no base
+	// station: the turrets crossed the map to it. Take the best post the engine
+	// reaches directly; where the engine gives no route the scored order stands.
+	int detours = 0;
+	if(best != -1.0e30f)
+	{
+		auto detour = [&](const Vector &to, const Vector &way) -> bool
+		{
+			const bool hasWay = (way.x != 0) || (way.z != 0);
+			std::vector<Vector> route;
+			float length = 0.0f, farthest = 0.0f;
+			Vector start = from;
+			for(int part = 0; part < (hasWay ? 2 : 1); ++part)
+			{
+				const Vector end = (hasWay && (part == 0)) ? way : to;
+				if(DefenseEngineRoute(start, end, route) <= 0) return false;
+				float out = 0.0f;
+				length += RouteLength(route, start, end, home, out);
+				if(out > farthest) farthest = out;
+				for(const Vector &r : route) if(NearEnemyBase(team, r, enemyClearance)) return true;
+				start = end;
+			}
+			const float straight = hasWay ? (DistanceXZ(from, way) + DistanceXZ(way, to)) : DistanceXZ(from, to);
+			const float reach = std::max(maximum + 150.0f, DistanceXZ(home, from) + 60.0f);
+			return (length > 1.5f*straight + 120.0f) || (farthest > reach);
+		};
+		std::stable_sort(ranked.begin(), ranked.end(),
+			[](const StationChoice &a, const StationChoice &b) { return a.score > b.score; });
+		bool direct = false;
+		for(size_t s = 0; (s < ranked.size()) && (s < 12); ++s)
+		{
+			if(detour(ranked[s].place, ranked[s].via)) { ++detours; continue; }
+			place = ranked[s].place; via = ranked[s].via; direct = true;
+			break;
+		}
+		if(!direct)
+		{
+			decision.Candidates(static_cast<unsigned>(planCandidates));
+			decision.Accepted(0);
+			VrvLog("Defend base: turret %d depth %d%% rejected; the engine reaches its %d best post(s) only by a detour",
+				h, Deepness, detours);
+			return false;
+		}
+	}
 	decision.Candidates(static_cast<unsigned>(planCandidates));
 	decision.Rejected(static_cast<unsigned>(groundRejected), static_cast<unsigned>(spacingRejected),
 		static_cast<unsigned>(routeRejected), static_cast<unsigned>(viewRejected));
@@ -1756,6 +1909,8 @@ bool UnitDefense::PlaceBaseTurret(Handle h, int Deepness, bool Computer, float M
 	if(localApproach > 0)
 		VrvLog("Defend base: turret %d stands on a local approach (%d candidate(s) refused the whole-map route gate)",
 			h,localApproach);
+	if(detours > 0)
+		VrvLog("Defend base: turret %d passed over %d better post(s) the engine reaches only by a detour", h, detours);
 	return true;
 }
 
@@ -6326,6 +6481,26 @@ int UnitDefense::StartRingTurrets(int Team, const int *Idx, int Count, char *Don
 	return started;
 }
 
+bool UnitDefense::PoolsSecured(int Team, const Handle *Pools, int NumPools) const
+{
+	int ours = 0, theirs = 0;
+	for(int p = 0; Pools && p < NumPools; ++p)
+	{
+		if(!Pools[p] || !IsAround(Pools[p])) continue;
+		const Vector pos = PositionOf(Pools[p]);
+		int holder = 0;
+		for(int s = 0; s < m_NumScavEntries && !holder; ++s)
+		{
+			const ScavEntry &e = m_ScavEntry[s];
+			if(e.h && IsAround(e.h) && e.deployed && DistanceXZ(e.pos, pos) < 35.0f)
+				holder = (e.team == Team || IsTeamAllied(Team, e.team)) ? 1 : 2;
+		}
+		if(!holder) return false; // a free pool is still to be taken
+		if(holder == 1) ++ours; else ++theirs;
+	}
+	return ours > 0 && ours >= theirs;
+}
+
 int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurrets, const Handle *Pools, int NumPools, int Mode)
 {
 	DefensePlanScope planScope;
@@ -6588,8 +6763,20 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 		}
 	}
 
+	// T-1095: once the pools are secured (none left free, the team and its
+	// allies hold at least as many as everyone else) Secure Pools moves on to
+	// the enemy bases: the turrets close their perimeter (as Aggressive does
+	// first) instead of going home to Defend. A free pool still under enemy
+	// guns, or an economy the enemy holds, keeps the old answer.
+	const bool closeBases = (orderMode != SECURE_AGGRESSIVE) && PoolsSecured(Team, Pools, NumPools);
 	if(numCands == 0)
 	{
+		int ringed = 0;
+		if(closeBases && (startedCount < dispatchBudget))
+		{
+			ringed = StartRingTurrets(Team, fresh.data(), numFresh, done.data(), dispatchBudget - startedCount);
+			startedCount += ringed;
+		}
 		for(int i = 0; i < numFresh; ++i)
 		{
 			if(done[i])
@@ -6597,7 +6784,9 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 			ResumeTurretDefend(fresh[i]);
 		}
 		const int job = m_Turret[fresh[0]].job;
-		if(!m_RetrySecure) TellOwner(m_Turret[fresh[0]].h, ((job == TURRET_BASE_MOVING) || (job == TURRET_BASE_ON_STATION)) ?
+		if(!m_RetrySecure && ringed > 0)
+			TellOwner(m_Turret[fresh[0]].h, "Secure Pools: every pool is taken; turrets close the enemy base.");
+		else if(!m_RetrySecure) TellOwner(m_Turret[fresh[0]].h, ((job == TURRET_BASE_MOVING) || (job == TURRET_BASE_ON_STATION)) ?
 			"Secure Pools: no safe pools; turrets take Defend." : "Secure Pools: no safe pools; returning to Defend Pools.");
 		RememberSecureTurrets(Team,fresh,numFresh,done,dispatchBudget,orderMode);
 		decision.Accepted(0);
@@ -6784,6 +6973,8 @@ int UnitDefense::StartSecureTurrets(int Team, const Handle *Turrets, int NumTurr
 		VrvLog("Secure Pools: team %d turret %d -> %s pool at (%.0f, %.0f) (safe route), place %d at (%.0f, %.0f)",
 			Team, T.h, candIsEnemy[best] ? "enemy" : "empty", center.x, center.z, slot, T.x, T.z);
 	}
+	if(closeBases && (startedCount < dispatchBudget))
+		startedCount += StartRingTurrets(Team, fresh.data(), numFresh, done.data(), dispatchBudget - startedCount);
 	for(int i = 0; i < numFresh; ++i)
 		if(!done[i]) { ResumeTurretDefend(fresh[i]); ++startedCount; }
 	RememberSecureTurrets(Team,fresh,numFresh,done,dispatchBudget,orderMode);

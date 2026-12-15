@@ -263,10 +263,13 @@ int main() {
     ClearGroundOrders();
     DrawGroundOrders();
     Check(submissions==2,"clearing order feedback leaves no pulse to draw");
-    image[0x19ea48]^=1;Check(!hook.Remove(),"foreign patch is never overwritten");image[0x19ea48]^=1;
-    Check(hook.Remove() && hook.Remove() && !std::memcmp(image+0x19ea48,signatures[0],5) && selectedSlot==0,"removal restores exact stock call and clears selection");
+    Check(hook.Remove() && !std::memcmp(image+0x19ea48,signatures[0],5) && selectedSlot==0,"removal restores exact stock call and clears selection");
     std::memcpy(image+0x2817b4,signatures[1],8);
     Check(hook.Install(module,Height,Camera) && hook.Remove(),"next mission can reinstall marker");
+    Check(hook.Install(module,Height,Camera),"install before the foreign-patch negative control");
+    image[0x19ea48]^=1;Check(!hook.Remove(),"foreign patch is never overwritten");image[0x19ea48]^=1;
+    Check(!hook.Remove() && hook.Current()==vrv::nativepatch::State::Conflict,"a conflict stays after the original bytes come back");
+    Check(!hook.Install(module,Height,Camera),"a conflicting marker site is never written again");
     VirtualFree(image,0,MEM_RELEASE);
     SetBackend();
     // Multiple selected paths cross the same production batch-flush boundary
@@ -323,6 +326,70 @@ int main() {
         Check(decalPass.Flush() && holePass.Flush() && vrv::combatvisuals::FlushCombined(),"oversized deferred Batch flushes cleanly");
         Check(submissions>beforeLarge+1,"deferred flush submits decalPass then all holePass slices");
         Check(!submittedGeometry.empty() && submittedGeometry[0].x==0.f,"decalPass geometry still submits before >65532-vertex holePass");
+        // T-1114 (VRV-819): a pass buffer that grew past 65,536 vertices must
+        // keep its capacity when the Batch releases its pool slot. Before the
+        // fix the slot was swapped empty at Release and vector::_Resize_reallocate
+        // ran again on the next frame (1.7 % of the quarry main thread in the
+        // T-1114 profile). The emitted geometry is unchanged.
+        {
+            submittedGeometry.clear();
+            vrv::combatvisuals::Batch grown{0x6666,0,0,0};
+            for(int q=0;q<17000;++q)
+                grown.QuadUV({static_cast<float>(q),0,0},{static_cast<float>(q)+1,0,0},{static_cast<float>(q)+1,1,0},{static_cast<float>(q),1,0},color,uv);
+            Check(grown.Flush() && vrv::combatvisuals::FlushCombined(),"a >65,536-vertex pass flushes");
+            auto& pool=vrv::combatvisuals::Pool();
+            int kept=-1;size_t keptCap=0;
+            for(int i=0;i<vrv::combatvisuals::BatchPool::kSlots;++i)
+                if(pool.slots[i].verts.capacity()>65536){kept=i;keptCap=pool.slots[i].verts.capacity();break;}
+            Check(kept>=0 && keptCap>=68000,"a released pass buffer larger than 65,536 vertices keeps its capacity");
+            if(kept>=0) {
+                submittedGeometry.clear();
+                vrv::combatvisuals::Batch again{0x6666,0,0,0};
+                for(int q=0;q<17000;++q)
+                    again.QuadUV({static_cast<float>(q),0,0},{static_cast<float>(q)+1,0,0},{static_cast<float>(q)+1,1,0},{static_cast<float>(q),1,0},color,uv);
+                int busy=-1;
+                for(int i=0;i<vrv::combatvisuals::BatchPool::kSlots;++i)
+                    if(pool.slots[i].busy){busy=i;break;}
+                Check(busy==kept && pool.slots[kept].verts.capacity()==keptCap,
+                      "the next pass reuses the kept capacity without reallocating");
+                Check(again.Flush() && vrv::combatvisuals::FlushCombined(),"the reused pass flushes");
+            }
+        }
+        // T-1100: pass buffers grow without zeroing, so a cached decal that
+        // claims extra quads it does not carry adds only the quad it has.
+        submittedGeometry.clear();
+        struct CachedQuad {Point corners[4];float uv[4][2];};
+        const CachedQuad single{{{5,0,0},{6,0,0},{6,1,0},{5,1,0}},{{0,0},{1,0},{1,1},{0,1}}};
+        vrv::combatvisuals::Batch cached{0x3333,0,0,0};
+        cached.AppendCachedQuads(single,static_cast<const CachedQuad*>(nullptr),3,true,color);
+        Check(cached.Flush() && vrv::combatvisuals::FlushCombined(),"a cached decal without its extra quads flushes");
+        Check(submittedGeometry.size()==6 && submittedGeometry[0].x==5.f && submittedGeometry[2].x==6.f,
+              "a cached decal without its extra quads draws only its first quad");
+        // T-1112: the cached writer (plain loops) and the per-quad Quad/QuadUV
+        // path write the same vertex bytes, textured and untextured, with extras.
+        for(const bool textured:{true,false}) {
+            CachedQuad quads[4]{};
+            for(int i=0;i<4;++i)for(int k=0;k<4;++k) {
+                quads[i].corners[k]={static_cast<float>(i*7+k),static_cast<float>(k)*.5f-1.f,static_cast<float>(i)+.25f*k};
+                quads[i].uv[k][0]=.125f*static_cast<float>(i+k);quads[i].uv[k][1]=1.f-.0625f*static_cast<float>(k+2*i);
+            }
+            const float tint[4]={.2f,.4f,.6f,.8f};
+            submittedGeometry.clear();
+            vrv::combatvisuals::Batch direct{0x4444,0,.375f,.625f};
+            for(const auto& q:quads) {
+                if(textured)direct.QuadUV(q.corners[0],q.corners[1],q.corners[2],q.corners[3],tint,q.uv);
+                else direct.Quad(q.corners[0],q.corners[1],q.corners[2],q.corners[3],tint);
+            }
+            Check(direct.Flush() && vrv::combatvisuals::FlushCombined(),"per-quad reference flushes");
+            const auto reference=submittedGeometry;
+            submittedGeometry.clear();
+            vrv::combatvisuals::Batch replay{0x4444,0,.375f,.625f};
+            replay.AppendCachedQuads(quads[0],quads+1,4,textured,tint);
+            Check(replay.Flush() && vrv::combatvisuals::FlushCombined(),"cached replay flushes");
+            Check(!reference.empty() && submittedGeometry.size()==reference.size() &&
+                  !std::memcmp(submittedGeometry.data(),reference.data(),reference.size()*sizeof(Vertex)),
+                  textured?"cached textured quads write the same vertex bytes as QuadUV":"cached plain quads write the same vertex bytes as Quad");
+        }
         recordGeometry=false;nativeRoomLimit=2048;
     }
     std::printf("PASS: %d command marker checks.\n",checks);

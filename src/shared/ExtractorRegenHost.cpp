@@ -18,6 +18,7 @@ namespace {
 // T-980: the upgraded extractor's aura. The full rate near the tower,
 // nothing at the horizon; between the two it falls off linearly.
 const int kTAG = 0x32584552; // "REX2"
+const int kTAG_MORE = 0x33584552; // "REX3": the same block, then another (T-1105)
 // Rates are in thousandths of the per-step percent: kSELF_RATE 2000 means
 // 2% of the maximum every step. (Percent * 1000 / 1000 == percent.)
 const int kSELF_RATE = 2000; // own hull: 2% per step
@@ -106,6 +107,7 @@ void ExtractorRegenHost::Init(void)
 	memset(m_Upgraded, 0, sizeof(m_Upgraded));
 	for(int i = 0; i < MAX_EXTRACTORS; ++i) m_LastHit[i] = -1;
 	m_Turn = 0;
+	m_More = false;
 }
 
 bool ExtractorRegenHost::Find(Handle h, int &slot) const
@@ -299,9 +301,9 @@ void ExtractorRegenHost::Execute(int TPS)
 	}
 }
 
-bool ExtractorRegenHost::Save(void)
+bool ExtractorRegenHost::Save(bool more)
 {
-	int tag = kTAG;
+	int tag = more ? kTAG_MORE : kTAG;
 	return Write(&tag, 1) &&
 		Write(m_Handle, MAX_EXTRACTORS) &&
 		Write(m_LastHit, MAX_EXTRACTORS) &&
@@ -314,7 +316,7 @@ bool ExtractorRegenHost::Load(void)
 {
 	Init();
 	int tag = 0;
-	if(!Read(&tag, 1) || tag != kTAG) return false;
+	if(!Read(&tag, 1) || (tag != kTAG && tag != kTAG_MORE)) return false;
 	if(!Read(m_Handle, MAX_EXTRACTORS) ||
 		!Read(m_LastHit, MAX_EXTRACTORS) ||
 		!Read(m_Elapsed, MAX_EXTRACTORS) ||
@@ -332,6 +334,7 @@ bool ExtractorRegenHost::Load(void)
 			m_Elapsed[i] = 0;
 			m_Upgraded[i] = false;
 		}
+	m_More = (tag == kTAG_MORE);
 	return true;
 }
 

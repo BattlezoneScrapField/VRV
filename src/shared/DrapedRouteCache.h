@@ -16,6 +16,15 @@
 
 namespace vrv { namespace satrts {
 
+// T-1112: MSVC compiles std::isfinite(float) to an out-of-line CRT call
+// (_fdtest/_fdclass); the exponent test gives the same answer for every
+// float, inline. Used on the per-vertex terrain height path of order rings.
+inline bool FiniteBits(float v) {
+    std::uint32_t b = 0;
+    std::memcpy(&b, &v, sizeof(b));
+    return (b & 0x7f800000u) != 0x7f800000u;
+}
+
 struct ViewBounds2D {
     float minX   = 0.0f;
     float minZ   = 0.0f;
@@ -153,7 +162,7 @@ struct TerrainCellCache {
             else if (victim->epoch == epoch) ++stats->terrainCellEvictions;
         }
         const float h = fetch(gx, gz);
-        if (std::isfinite(h)) {
+        if (FiniteBits(h)) {
             victim->gx         = sx;
             victim->gz         = sz;
             victim->epoch      = epoch;

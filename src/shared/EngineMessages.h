@@ -7,6 +7,7 @@
 #pragma pop_macro("RGB")
 #include <cstdint>
 #include <cstring>
+#include "NativePatch.h"
 
 namespace vrv { namespace messages {
 // Public BZCC 2.0.185, x86. Addresses are RVAs: Steam/ASLR changes the base.
@@ -55,12 +56,13 @@ inline unsigned char* VerifiedImage(HMODULE module)
     return image;
 }
 
-inline unsigned char* TextAddress(HMODULE module)
+inline unsigned char* TextAddress(HMODULE module,bool allowPatched=false)
 {
     auto* image=VerifiedImage(module);
     if(!image) return nullptr;
     auto* entry=image+TextRva;
-    if(!Readable(entry,TextExitOffset+sizeof(TextExit)) || std::memcmp(entry,TextEntry,sizeof(TextEntry)) ||
+    if(!Readable(entry,TextExitOffset+sizeof(TextExit)) ||
+       (!allowPatched && std::memcmp(entry,TextEntry,sizeof(TextEntry))) ||
        std::memcmp(entry+TextExitOffset,TextExit,sizeof(TextExit))) return nullptr;
     MEMORY_BASIC_INFORMATION region={};
     VirtualQuery(entry,&region,sizeof(region));
@@ -68,12 +70,13 @@ inline unsigned char* TextAddress(HMODULE module)
     return entry;
 }
 
-inline unsigned char* TriggerAddress(HMODULE module)
+inline unsigned char* TriggerAddress(HMODULE module,bool allowPatched=false)
 {
     auto* image=VerifiedImage(module);
     if(!image) return nullptr;
     auto* entry=image+TriggerRva;
-    if(!Readable(entry,0x4c) || std::memcmp(entry,TriggerEntry,sizeof(TriggerEntry)) ||
+    if(!Readable(entry,0x4c) ||
+       (!allowPatched && std::memcmp(entry,TriggerEntry,sizeof(TriggerEntry))) ||
        std::memcmp(entry+5,TriggerCheck,sizeof(TriggerCheck)) || entry[0x4b]!=0xc3) return nullptr;
     MEMORY_BASIC_INFORMATION region={};
     VirtualQuery(entry,&region,sizeof(region));
@@ -93,23 +96,98 @@ inline void Jump(unsigned char* instruction,const void* destination)
 // and after PostRun. Text has a complete non-relative prologue; the Betty
 // trigger's relative CALL is rebuilt at its trampoline address. Neither
 // trampoline contains pointers into the DLL.
+// T-1108 (docs/NATIVE_PATCH_AUDIT.md): each filter entry is owned by one
+// nativepatch::PageTransaction, with one permanent trampoline + state page
+// pinned to the DLL so off-thread or post-removal calls remain safe.
 template<bool Trigger> class PresentationFilter {
+    static constexpr DWORD EntryRva=Trigger?TriggerRva:TextRva;
     static constexpr size_t EntrySize=Trigger?sizeof(TriggerEntry):sizeof(TextEntry);
     static const unsigned char* Original() {return Trigger?TriggerEntry:TextEntry;}
+    struct SharedState {
+        volatile LONG enabled;
+        volatile LONG active;
+        volatile LONG calls;
+        volatile LONG offThread;
+        DWORD mainThread;
+    };
+    static void __stdcall ObserveCall(SharedState* state) {
+        if(!state || !state->active) return;
+        InterlockedIncrement(&state->calls);
+        if(GetCurrentThreadId()!=state->mainThread) InterlockedIncrement(&state->offThread);
+    }
+public:
+    using Site=vrv::nativepatch::PageTransaction<1,EntrySize>;
+private:
+    Site site_{};
     unsigned char* entry_=nullptr;
     unsigned char* code_=nullptr;
-    volatile LONG* enabled_=nullptr;
-    unsigned char patch_[EntrySize]={};
+    SharedState* state_=nullptr;
+    bool installed_=false;
+
+    bool BuildTrampoline(unsigned char* entry) {
+        if(code_) return entry==entry_;
+        HMODULE owner=nullptr;
+        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&ObserveCall),&owner)) return false;
+        auto* code=static_cast<unsigned char*>(VirtualAlloc(nullptr,8192,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        if(!code) return false;
+        // A separate writable page owns the local presentation switch and D4
+        // counters. Turning text/triggers on/off never rewrites executable code.
+        auto* state=reinterpret_cast<SharedState*>(code+4096);
+        state->enabled=Trigger?1:0;
+        state->active=0;
+        state->calls=0;
+        state->offThread=0;
+        state->mainThread=GetCurrentThreadId();
+        // Preserve flags + all GPRs across the counter helper before select/prologue.
+        const unsigned char observe[]={
+            0x9c,0x60,0x68,0,0,0,0,0xb8,0,0,0,0,0xff,0xd0,0x61,0x9d
+        };
+        std::memcpy(code,observe,sizeof(observe));
+        const auto stateAddress=reinterpret_cast<std::uintptr_t>(state);
+        const auto observeAddress=reinterpret_cast<std::uintptr_t>(&ObserveCall);
+        std::memcpy(code+3,&stateAddress,4);
+        std::memcpy(code+8,&observeAddress,4);
+        const unsigned char select[]={0x83,0x3d,0,0,0,0,0,0x75,1,0xc3};
+        std::memcpy(code+sizeof(observe),select,sizeof(select));
+        const auto enabledAddress=reinterpret_cast<std::uintptr_t>(&state->enabled);
+        std::memcpy(code+sizeof(observe)+2,&enabledAddress,4);
+        constexpr size_t prologue=sizeof(observe)+sizeof(select);
+        std::memcpy(code+prologue,Original(),EntrySize);
+        if constexpr(Trigger) {
+            // The queue prologue is one relative CALL. Relocate its target;
+            // copying the displacement would jump into unrelated memory.
+            std::int32_t relative=0;std::memcpy(&relative,TriggerEntry+1,4);
+            Jump(code+prologue,entry+5+relative);code[prologue]=0xe8;
+        }
+        Jump(code+prologue+EntrySize,entry+EntrySize);
+        DWORD previous=0;
+        if(!VirtualProtect(code,4096,PAGE_EXECUTE_READ,&previous) ||
+           !FlushInstructionCache(GetCurrentProcess(),code,128)) {
+            VirtualFree(code,0,MEM_RELEASE);
+            return false;
+        }
+        entry_=entry;
+        code_=code;
+        state_=state;
+        return true;
+    }
 public:
+    bool Active() const {return installed_ && site_.Applied() && site_.Matches(true);}
+    vrv::nativepatch::State Current() const {return site_.Current();}
+    const Site& Transaction() const {return site_;}
+    long Calls() const {return state_?state_->calls:0;}
+    long OffThreadCalls() const {return state_?state_->offThread:0;}
     void SetEnabled(bool enabled) {
-        if(enabled_) InterlockedExchange(enabled_,enabled?1:0);
+        if(!Active() || !state_) return;
+        InterlockedExchange(&state_->enabled,enabled?1:0);
         if constexpr(Trigger) if(!enabled) ClearPending();
     }
     // Discard only unplayed Betty ring entries. Leave the current sound and
     // its completion callback alone, so ordinary radio/audio cannot be cut.
     bool ClearPending() {
         if constexpr(!Trigger) return false;
-        if(!entry_ || !Readable(entry_,EntrySize) || std::memcmp(entry_,patch_,EntrySize)) return false;
+        if(!Active() || !entry_ || !Readable(entry_,EntrySize)) return false;
         auto* image=entry_-TriggerRva;
         auto* head=reinterpret_cast<volatile LONG*>(image+QueueHeadRva);
         auto* tail=reinterpret_cast<volatile LONG*>(image+QueueTailRva);
@@ -131,63 +209,60 @@ public:
     bool Install(HMODULE module)
     {
         static_assert(sizeof(void*)==4,"Betty text filter requires x86");
-        if(entry_) return std::memcmp(entry_,patch_,sizeof(patch_))==0;
+        static_assert((EntryRva&0xfffU)+EntrySize<=0x1000U,"Betty filter crosses page boundary");
+        vrv::nativepatch::LivePage io;
+        if(site_.Applied()) {
+            // Reclaim a filter whose jump stayed in place after a removal without write access.
+            auto* candidate=Trigger?TriggerAddress(module,true):TextAddress(module,true);
+            site_.Recover(io);
+            if(site_.Applied() && !site_.Owes() && candidate && candidate==entry_) {
+                if(!installed_) {
+                    InterlockedExchange(&state_->enabled,Trigger?1:0);
+                    state_->mainThread=GetCurrentThreadId();
+                    InterlockedExchange(&state_->active,1);
+                    installed_=true;
+                }
+                return true;
+            }
+            if(!candidate || candidate!=entry_) return false;
+        }
+        if(!Remove()) return false;
         auto* entry=Trigger?TriggerAddress(module):TextAddress(module);
         if(!entry) return false;
-        auto* code=static_cast<unsigned char*>(VirtualAlloc(nullptr,8192,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
-        if(!code) return false;
-        // A separate writable page owns the local presentation switch. Turning
-        // text on/off never rewrites executable instructions during gameplay.
-        auto* enabled=reinterpret_cast<volatile LONG*>(code+4096);
-        *enabled=Trigger?1:0;
-        const unsigned char select[]={0x83,0x3d,0,0,0,0,0,0x75,1,0xc3};
-        std::memcpy(code,select,sizeof(select));
-        const auto enabledAddress=reinterpret_cast<std::uintptr_t>(enabled);std::memcpy(code+2,&enabledAddress,4);
-        std::memcpy(code+10,Original(),EntrySize);
-        if constexpr(Trigger) {
-            // The queue prologue is one relative CALL. Relocate its target;
-            // copying the displacement would jump into unrelated memory.
-            std::int32_t relative=0;std::memcpy(&relative,TriggerEntry+1,4);
-            Jump(code+10,entry+5+relative);code[10]=0xe8;
-        }
-        Jump(code+10+EntrySize,entry+EntrySize);
-        DWORD previous=0;
-        if(!VirtualProtect(code,4096,PAGE_EXECUTE_READ,&previous) || !FlushInstructionCache(GetCurrentProcess(),code,64)) {
-            VirtualFree(code,0,MEM_RELEASE); return false;
-        }
-        // Construct the relative jump at its actual execution address.
+        if(!BuildTrampoline(entry)) return false;
         unsigned char patch[EntrySize];
         std::memset(patch,0x90,sizeof(patch));
-        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(code)-
+        const auto relative=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(code_)-
             reinterpret_cast<std::uintptr_t>(entry+5));
-        patch[0]=0xe9; std::memcpy(patch+1,&relative,sizeof(relative));
-        DWORD protection=0;
-        if(!VirtualProtect(entry,sizeof(patch),PAGE_EXECUTE_READWRITE,&protection)) {
-            VirtualFree(code,0,MEM_RELEASE); return false;
+        patch[0]=0xe9;std::memcpy(patch+1,&relative,sizeof(relative));
+        const DWORD pageRva=EntryRva&~DWORD(0xfff);
+        unsigned char* page=(entry-EntryRva)+pageRva;
+        const size_t offset=EntryRva-pageRva;
+        site_.Clear();
+        if(!site_.AddKnown(page,offset,Original(),patch,EntrySize)) return false;
+        InterlockedExchange(&state_->enabled,Trigger?1:0);
+        state_->mainThread=GetCurrentThreadId();
+        InterlockedExchange(&state_->active,1);
+        if(!site_.Apply(io)) {
+            InterlockedExchange(&state_->active,0);
+            InterlockedExchange(&state_->enabled,1);
+            return false;
         }
-        std::memcpy(entry,patch,sizeof(patch));
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry,sizeof(patch))!=FALSE;
-        DWORD ignored=0;
-        const bool protectedAgain=VirtualProtect(entry,sizeof(patch),protection,&ignored)!=FALSE;
-        entry_=entry; code_=code; enabled_=enabled;std::memcpy(patch_,patch,sizeof(patch));
-        if(!flushed || !protectedAgain) { Remove(); return false; }
+        installed_=true;
         return true;
     }
     bool Remove()
     {
-        if(!entry_) return true;
-        // Another mod may have chained this entry. Do not overwrite it or
-        // free the DLL-independent code while that chain may still use it.
-        if(!Readable(entry_,sizeof(patch_)) || std::memcmp(entry_,patch_,sizeof(patch_))) return false;
-        DWORD protection=0;
-        if(!VirtualProtect(entry_,EntrySize,PAGE_EXECUTE_READWRITE,&protection)) return false;
-        std::memcpy(entry_,Original(),EntrySize);
-        const bool flushed=FlushInstructionCache(GetCurrentProcess(),entry_,EntrySize)!=FALSE;
-        DWORD ignored=0;
-        const bool restored=VirtualProtect(entry_,EntrySize,protection,&ignored)!=FALSE;
-        VirtualFree(code_,0,MEM_RELEASE);
-        entry_=nullptr; code_=nullptr;enabled_=nullptr;
-        return flushed && restored;
+        // Mark pass-through and inert before reverting so even a failed unlock
+        // leaves the engine running the original prologue unmodified.
+        installed_=false;
+        if(state_) {
+            InterlockedExchange(&state_->active,0);
+            InterlockedExchange(&state_->enabled,1);
+        }
+        if(site_.Idle()) return true;
+        vrv::nativepatch::LivePage io;
+        return site_.Revert(io) && site_.Idle();
     }
 };
 using TextFilter=PresentationFilter<false>;

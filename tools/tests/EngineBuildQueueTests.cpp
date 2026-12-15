@@ -148,11 +148,18 @@ int main(int argc,char** argv) {
     Check(Caught(InvokeStart,object) && cancelled==3,"empty queue does not fabricate another cancellation");
     *reinterpret_cast<void**>(object+0x860)=recipe;*reinterpret_cast<int*>(object+0x870)=1;
     Check(Caught(InvokeStart,object) && started==2,"next valid production works after invalid queue cancellation");
-    image[0x12bb29]^=1;Check(!hook.Remove(),"foreign patch is never overwritten");image[0x12bb29]^=1;
     Check(hook.Remove() && hook.Remove() && !std::memcmp(image+0x12b9db,start,sizeof(start)) &&
         !std::memcmp(image+0x12bb29,refund,sizeof(refund)),"remove restores both exact original boundaries");
     std::memcpy(image+0x12bb65,clear,sizeof(clear));
     Check(hook.Install(module) && hook.Remove(),"next mission can reinstall the guard");
+    // T-1108: a site another writer changed is a Conflict and is never written
+    // again, even when its bytes later look like the guard once more.
+    Check(hook.Install(module),"install for the conflict check");
+    image[0x12bb29]^=1;Check(!hook.Remove() && image[0x12bb29]==0xe8,"foreign patch is never overwritten");
+    image[0x12bb29]^=1;
+    Check(!hook.Remove() && hook.Current()==vrv::nativepatch::State::Conflict &&
+        image[0x12b9db]==0xe9 && image[0x12bb29]==0xe9,
+        "a site another writer changed stays a conflict and every site is left alone");
     VirtualFree(image,0,MEM_RELEASE);std::printf("PASS: %d native production queue checks.\n",checks);
     // Explicit: falling off the end left printf's character count in EAX and
     // the runner rejected a passing fixture with exit code 41 (T-404).

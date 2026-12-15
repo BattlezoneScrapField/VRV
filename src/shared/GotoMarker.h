@@ -203,7 +203,7 @@ using IconMesh = vrv::marker::Mesh;
 // the exact stock VRV 0.4.9 green 8-segment holographic marker.
 struct Style {
     bool  enabled        = true;
-    int   scope          = 0;     // 0=Move (final), 1=Waypt (all queued), 2=All (move+attack+build+pool)
+    int   scope          = 0;     // 0=Move (final, pool trips too), 1=Waypt (all queued), 2=All (move+attack+build+pool); MarksLeg
     int   sizePct        = 100;   // 25..300 % overall scale
     int   alphaPct       = 100;   // 10..100 % master opacity
     int   unpickedPct    = 85;    // 0..100 % opacity for unselected units (0=selected only)
@@ -241,6 +241,20 @@ struct Style {
     int   labelLiftPct   = 100;   // 40..250 % F1..F10 altitude
     int   labelBackPct   = 36;    // 0..100 % dark legibility badge opacity
 };
+
+// Route legs, numbered as OverlayUnitPath::PathKind in SatelliteRtsHost.cpp.
+enum LegKind { kLegGoTo = 0, kLegPool = 1, kLegBuild = 2 };
+
+// Which route legs get the 3D mark (Style::scope). Move: the last ground
+// point of a Go To and of a scavenger's trip to a scrap pool (T-1093); Waypt:
+// every queued ground point of those; All: any ground point, build sites too.
+// A leg aimed at a unit never gets one.
+inline bool MarksLeg(int scope, int kind, bool finalLeg, bool unitTarget) {
+    if (unitTarget) return false;
+    if (scope == 2) return true;
+    if (kind != kLegGoTo && kind != kLegPool) return false;
+    return scope == 1 || finalLeg;
+}
 
 inline void ResolveColorRgb(int colorIndex, int routeKind, float out[3]) {
     float rgba[4]{};

@@ -148,7 +148,7 @@ Handle instantMission::BuildStartingVehicleNear(int aTeam, int aRace, const char
 		if(!RaceVariantODF(TempODF, sizeof(TempODF), aRace, ODF2, nullptr) || IsBuildingODF(TempODF))
 			return 0;
 	}
-	return BuildObject(TempODF, aTeam, GroundNear(near, MinRadius, MaxRadius));
+	return BuildObject(TempODF, aTeam, StartGroundNear(near, MinRadius, MaxRadius));
 }
 
 

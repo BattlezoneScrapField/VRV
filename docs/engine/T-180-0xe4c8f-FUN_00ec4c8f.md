@@ -1,0 +1,81 @@
+# FUN_00ec4c8f (0xe4c8f)
+
+- Ticket: T-180
+- RVA: `0xe4c8f` / VA: `0xec4c8f` (image-base-relative VA recorded in scout)
+- Capture: `public-2.0.185-live.exe` (SHA256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`)
+- Size: 69 bytes, decoded 69 bytes, 24 instructions
+- Body SHA256: `aacd572eb4bf8b26f6975a01ebb99739b03a64cd3ef540806f505a386047f24e`
+
+## Evidence
+- Scout: `evidence/deep/coverage/scout-T-180-0xe4c8f.json`
+- Retained disassembly: `evidence/deep/coverage/capture-disassembly-0xe4c8f.txt`
+
+<!-- procedure-contracts: 0xe4c8f -->
+
+## Observed static contract
+- Branches: calls_direct:5, calls_indirect:0, jumps_conditional:1, jumps_direct:0, returns:1
+- Direct callees observed: 0x739f5 (__EH_prolog3), 0x32c613 (FUN_0110c613), 0x7458d (memset), 0xe3343 (FUN_00ec3343), 0x739be (__EH_epilog3)
+- Direct callers observed (2 total, sample): 0xe21c7 (FUN_00ec20fe), 0xe23f1 (FUN_00ec2328)
+- Mnemonic profile (top): mov:8, push:6, call:5, xor:1, test:1, je:1, add:1, ret:1
+- SSE/FPU mnemonics observed: none
+- Stack/frame memory operands: 2
+- Image immediates referenced (sample): 0x111f253, 0xe539f5, 0x110c613, 0xec4cce, 0xe5458d, 0xec3343, 0xe539be
+
+## Supported behavioral claims
+This body a 24-instruction object constructor wrapper. It logs through 0xe539f5 with token 0x111f253, allocates a 0x158-byte object via 0x110c613 with class pointer 0x14b3b88, zeroes it with 0xe5458d and calls constructor 0xec3343 with the ecx argument. The scout census records 5 direct call sites and no observed callers.
+
+These claims are static instruction-level observations over the full decoded body, retained
+disassembly and scout census. No literal string is quoted: the absolute data references in
+this family did not resolve to readable NUL-terminated text in this capture, so every claim
+rests on decoded operands, call targets and mnemonics only. No claim is made about behavior
+at runtime. The shared helpers named above are only identified by their call edges; their
+own semantics are not claimed here.
+
+The twelve bodies form a directly observed interface-action object and selection-mask family. Five small wrappers 0xe4c8f, 0xe4cd4, 0xe4d1f, 0xe5918 and 0xe595c allocate 0x158-byte objects through 0x110c613 with distinct class pointers, zero them via 0xe5458d and call their own constructors. Two initializers 0xe6ab8 and 0xe6bc0 share 0xe81910, 0xdf1409 and 0xec3ee5, with 0xe6bc0 adding field copies from [ebx + 0x478]. The dispatcher 0xe4f28 calls the in-set helpers 0xe595c, 0xe4d1f and 0xe5918 and performs virtual dispatch; 0xe50eb applies float bounds with comiss before virtual calls. The selection routines 0xe5d58, 0xe882e and 0xe9679 walk mask arrays at [object + 0xac] bounded by [object + 0xa8], resolving entries with 0xf14818 and 0xf146cb and reporting through virtuals. All groupings rest on observed call edges, operands and mnemonics from the retained disassembly and scout census, with no runtime game behavior claimed.
+
+## Unknowns
+- The internal structure layouts and exact argument types are not established from bytes
+  alone; only observed operands and call targets are reported.
+- No stack layout, calling-convention detail beyond observed operands, or return-value
+  contract is inferred where the disassembly does not show it.
+- The absolute data references could not be read as text; no message or file tag is claimed.
+- No runtime observation, allocation-size semantic or GPU/runtime equivalence is claimed.
+
+## Disassembly excerpt (first 32 instructions of 24)
+```asm
+00ec4c8f push 4
+00ec4c91 mov eax 0x111f253
+00ec4c96 call 0xe539f5
+00ec4c9b mov edi ecx
+00ec4c9d mov ebx 0x158
+00ec4ca2 mov ecx 0x14b3b88
+00ec4ca7 push ebx
+00ec4ca8 call 0x110c613
+00ec4cad mov esi eax
+00ec4caf mov dword ptr [ebp - 0x10] esi
+00ec4cb2 xor eax eax
+00ec4cb4 mov dword ptr [ebp - 4] eax
+00ec4cb7 test esi esi
+00ec4cb9 je 0xec4cce
+00ec4cbb push ebx
+00ec4cbc push eax
+00ec4cbd push esi
+00ec4cbe call 0xe5458d
+00ec4cc3 add esp 0xc
+00ec4cc6 mov ecx esi
+00ec4cc8 push edi
+00ec4cc9 call 0xec3343
+00ec4cce call 0xe539be
+00ec4cd3 ret
+```
+
+## Acceptance
+The per-RVA result in [T-180 acceptance](../../../../_BZ_REA/evidence/deep/coverage/acceptance-t180.json) binds this
+page, the capture, the exact body and an independent instruction-level review.
+`python tools/check_t180.py --record` reproduces the byte, decode, call and page checks; a
+structural PASS is not a semantic acceptance. All twelve pages share one boundary gate run at
+the batch boundary.
+
+## Limits
+No page in this family counts a GPU candidate as accepted semantics; every claim above is
+static instruction-level evidence, and no runtime observation supports any statement here.

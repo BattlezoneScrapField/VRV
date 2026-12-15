@@ -25,7 +25,12 @@ inline Point Add(Point a,Point b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 inline Point Scale(Point a,float s){return {a.x*s,a.y*s,a.z*s};}
 inline float Dot(Point a,Point b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline Point Cross(Point a,Point b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
-inline bool Finite(Point a){return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(a.z);}
+// T-1100: MSVC compiles std::isfinite(float) to a call into the CRT (_fdtest,
+// _fdclass), and the mark loop asks it several times per mark every frame
+// (stack samples of a quarry battle). The exponent test is the same answer.
+inline bool FiniteValue(float v){std::uint32_t b=0;std::memcpy(&b,&v,sizeof(b));return (b&0x7f800000u)!=0x7f800000u;}
+inline bool FiniteValue(double v){std::uint64_t b=0;std::memcpy(&b,&v,sizeof(b));return (b&0x7ff0000000000000ull)!=0x7ff0000000000000ull;}
+inline bool Finite(Point a){return FiniteValue(a.x)&&FiniteValue(a.y)&&FiniteValue(a.z);}
 inline bool Unit(Point& a){const float n=std::sqrt(Dot(a,a));if(!std::isfinite(n)||n<.0001f)return false;a=Scale(a,1/n);return true;}
 // Highest world-space corner of the scaled model box, including pitch/roll.
 inline Point AboveBounds(Point origin,Point right,Point up,Point front,const float* lo,const float* hi) {

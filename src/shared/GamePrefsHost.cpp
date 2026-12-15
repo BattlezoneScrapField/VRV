@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <unordered_map>
 #include "ClassicWrecks.h"
 #include "GamePrefs.h"
 #include "GaugeHud.h"
@@ -38,6 +39,7 @@
 #include "RuntimeSession.h"
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
+#include "EngineMapFog.h"
 #include "MapUtils.h"
 #include <memory>
 
@@ -1787,6 +1789,112 @@ void FollowMapStick()
 		stick.Range(range);
 	}
 	stick.Follow();
+}
+
+// Every UI tick (HudTunerHost): fog of war on the map radar (T-1096,
+// EngineMapFog.h), set on the Routes page. Twice a second the map is
+// repainted from where the local team's and its allies' craft, pilots and
+// buildings stand, each clearing as far as its radar reaches (T-1103), Fog
+// sight m when it has none. It only reads the world and only changes this screen, so
+// a multiplayer game stays in step. A spectator (team 0) sees no fog.
+void FollowMapFog()
+{
+	auto &fog = vrv::mapfog::fog;
+	static bool unavailable = false;
+	if(unavailable) return;
+	const int local = GetLocalPlayerTeamNumber();
+	vrv::mapfog::Settings want;
+	want.on = LiveValue("rroute.fog") != 0.0f && local > 0;
+	want.unseen = static_cast<int>(std::lround(LiveValue("rroute.fogunseen")));
+	want.seen = static_cast<int>(std::lround(LiveValue("rroute.fogseen")));
+	want.sight = static_cast<int>(std::lround(LiveValue("rroute.fogsight")));
+	if(!fog.Installed() && !want.on) return; // the builder's call is taken only once the fog is wanted
+	if(!fog.Configure(want))
+	{
+		unavailable = true;
+		VrvLog("Map radar fog: unavailable on this game build; the map radar stays clear");
+		return;
+	}
+	fog.Team(local); // T-1105: a saved explored map is taken for its own team only
+	// VRV_FOG_TRACE=1 logs the fog every 5 s; =panel also frames from the
+	// panel only, as T-1096 did (the probe's control).
+	static const int trace = [] {
+		char v[16] = "";
+		if(GetEnvironmentVariableA("VRV_FOG_TRACE", v, sizeof(v)) == 0) return 0;
+		return _stricmp(v, "panel") == 0 ? 2 : (v[0] == '1' ? 1 : 0);
+	}();
+	fog.PanelOnly(trace == 2);
+	fog.Tick(GetTickCount(), [local](std::vector<vrv::mapfog::Eye> &eyes) {
+		static std::vector<Handle> all;
+		// T-1103: each eye clears as far as its radar reaches (ODF rangeScan,
+		// EngineMapFog.h RadarRange), read once per ODF; no radar is Fog sight m.
+		struct Reach { float normal = 0.0f, deployed = 0.0f; bool morph = false; };
+		static std::unordered_map<std::string, Reach> reaches;
+		const auto reach = [](Handle h, bool craft) -> float {
+			char cfg[64] = "";
+			if(!GetObjInfo(h, Get_CFG, cfg) || cfg[0] == '\0') return 0.0f;
+			std::string name = cfg;
+			if(name.size() > 4 && _stricmp(name.c_str() + name.size() - 4, ".odf") == 0) name.resize(name.size() - 4);
+			auto it = reaches.find(name);
+			if(it == reaches.end())
+			{
+				if(reaches.size() > 4096) reaches.clear();
+				char cls[64] = "";
+				GetObjInfo(h, Get_GOClass, cls);
+				const auto read = [&name](const char *block, bool inherited) -> std::string {
+					char text[32] = "";
+					if(inherited) GetODFStringInherited(name.c_str(), block, "rangeScan", text, sizeof(text));
+					else
+					{
+						const std::string file = name + ".odf";
+						if(OpenODF(file.c_str()))
+						{
+							GetODFString(file.c_str(), block, "rangeScan", sizeof(text), text, "");
+							CloseODF(file.c_str());
+						}
+					}
+					return text;
+				};
+				Reach r;
+				r.morph = _stricmp(cls, "CLASS_MORPHTANK") == 0;
+				r.normal = vrv::mapfog::RadarRange(cls, craft, false, read);
+				r.deployed = r.morph ? vrv::mapfog::RadarRange(cls, craft, true, read) : r.normal;
+				it = reaches.emplace(name, r).first;
+				if(r.morph) VrvLog("Map radar fog: %s (%s) clears %.0f m, %.0f m deployed (radar)", name.c_str(), cls, r.normal, r.deployed);
+				else if(r.normal > 0.0f) VrvLog("Map radar fog: %s (%s) clears %.0f m (radar)", name.c_str(), cls, r.normal);
+				else VrvLog("Map radar fog: %s (%s) has no radar: Fog sight m", name.c_str(), cls);
+			}
+			return it->second.morph && IsDeployed(h) ? it->second.deployed : it->second.normal;
+		};
+		size_t count = 0;
+		GetAllGameObjectHandles(count, nullptr);
+		if(count == 0 || count > 65536) return;
+		all.resize(count);
+		if(!GetAllGameObjectHandles(count, all.data())) return;
+		for(size_t i = 0; i < count && i < all.size(); ++i)
+		{
+			const Handle h = all[i];
+			if(h == 0 || !IsAround(h)) continue;
+			const int team = GetTeamNum(h);
+			if(team <= 0 || (team != local && !IsTeamAllied(local, team))) continue;
+			const bool craft = IsCraftOrPerson(h);
+			if(!craft && !IsBuilding(h)) continue;
+			const Vector p = GetPosition(h);
+			eyes.push_back({ p.x, p.z, reach(h, craft) });
+		}
+	});
+	unsigned pixels = 0;
+	int savedTeam = 0;
+	const int restored = fog.TakeRestore(pixels, savedTeam);
+	if(restored > 0) VrvLog("Map radar fog: the explored map came back from the save, %u pixels (team %d)", pixels, local);
+	else if(restored < 0) VrvLog("Map radar fog: the save's explored map was for team %d, you are team %d; the map starts unexplored", savedTeam, local);
+	static DWORD lastTrace = 0;
+	if(trace && GetTickCount() - lastTrace >= 5000)
+	{
+		lastTrace = GetTickCount();
+		VrvLog("Map radar fog trace: seen %u px, %u repaints, frames %u from the bounds, %u from the panel, 2D map shown %d%s",
+			fog.Seen(), fog.Repaints(), fog.BoundsFrames(), fog.PanelFrames(), fog.MapShown(), trace == 2 ? " (panel only)" : "");
+	}
 }
 
 float LiveValue(const char *key)

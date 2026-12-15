@@ -555,14 +555,15 @@ constexpr PictureOption kPICTURE_OPTIONS[] = {
 constexpr char kRADAR_X[] = "gameprefs.Edit_MapRadarXDiff";
 constexpr char kRADAR_Y[] = "gameprefs.Edit_MapRadarYDiff";
 
+vrv::lodgate::Protector editorLodWriter;
+
 bool WriteLodLimit(unsigned char *at, unsigned char value)
 {
-	DWORD old = 0;
-	if(!VirtualProtect(at, 1, PAGE_EXECUTE_READWRITE, &old)) return false;
-	*at = value;
-	const bool flushed = FlushInstructionCache(GetCurrentProcess(), at, 1) != FALSE;
-	DWORD unused = 0;
-	return VirtualProtect(at, 1, old, &unused) != FALSE && flushed;
+	// The editor's own LOD-gate writer shares the persistent protector: a
+	// refused protection return is retried instead of taking the RWX as the
+	// original (T-1109).
+	editorLodWriter.SettleAll();
+	return editorLodWriter.Write(at, &value, 1, PAGE_EXECUTE_READWRITE, true);
 }
 
 struct Preview

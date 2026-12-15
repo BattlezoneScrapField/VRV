@@ -532,6 +532,7 @@ void Update(const Keys &keys)
 		vrv::gameprefs::Restore(); // and the settings pages' (GamePrefsHost.h)
 	}
 	vrv::gameprefs::FollowMapStick(); // the map radar's stick at its share of the radar (T-837)
+	vrv::gameprefs::FollowMapFog(); // fog of war on the map radar (T-1096)
 	PickFromPage(s);
 	// The Esc menu draws over the HUD but under the panel: the panel steps
 	// aside while it is open and comes back after.

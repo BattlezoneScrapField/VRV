@@ -46,13 +46,24 @@ inline int ChooseHumanGroup(int native, int team, bool human, bool teamplay, int
 // command panel and by the build itself. Stock chooses an empty group, then
 // a partly filled group of the same type, then returns -1. That last result
 // disables construction even when another visible group has spare seats.
+//
+// T-1108 (docs/NATIVE_PATCH_AUDIT.md): the 6 entry bytes are one
+// nativepatch::PageTransaction. A refused flush or protection call stays owed
+// and the next Remove or Install settles it with the protection the first
+// unlock found (the T-1107 header took RWX for it after a refused restore and
+// forgot the site). A removal without write access keeps the verified jump;
+// the next Install takes it back without writing. A site another writer
+// changed is a Conflict: it is never written again. D4: the bridge is built
+// once per object and never freed (the DLL is pinned), so no thread can be
+// left inside freed code.
 class NativeCapacityHook {
     using NativeChoice = int (__fastcall *)(int, const void*);
+    using Site = vrv::nativepatch::PageTransaction<1,8>;
     inline static NativeCapacityHook* instance_ = nullptr;
-    unsigned char* image_ = nullptr;
-    unsigned char* entry_ = nullptr;
-    unsigned char* bridge_ = nullptr;
-    unsigned char patch_[6] = {};
+    unsigned char* image_ = nullptr;     // the engine image the bridge returns to
+    unsigned char* bridge_ = nullptr;    // the bridge: built once, never freed
+    Site site_{};
+    static constexpr DWORD Rva = 0xe6ce, PageRva = Rva & ~DWORD(0xfff);
     static constexpr unsigned char original_[6] = {0x56,0x57,0x8b,0xfa,0x8b,0xf1};
 
     static unsigned long ClassId(const void* type) {
@@ -81,14 +92,45 @@ class NativeCapacityHook {
             compatible[g]=NativeClassCategory(ClassId(classes[team*10+g]))==category;
         return ChooseHumanGroup(native,team,true,IsTeamplayOn(),maximum,active,pending,compatible);
     }
+    // Builds the bridge for this engine image once. Freeing it here is safe
+    // only because no site jumps to it yet; after Install it is never freed
+    // (D4: the DLL that owns it is pinned, and an engine thread may be inside).
+    bool BuildBridge(unsigned char* image) {
+        if(bridge_) return image_ == image;
+        HMODULE owner = nullptr;
+        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&Choose),&owner)) return false;
+        auto* bridge = static_cast<unsigned char*>(VirtualAlloc(nullptr,16,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+        if(!bridge) return false;
+        std::memcpy(bridge,original_,sizeof(original_));
+        vrv::messages::Jump(bridge+sizeof(original_),image+Rva+sizeof(original_));
+        DWORD old = 0;
+        if(!VirtualProtect(bridge,16,PAGE_EXECUTE_READ,&old) ||
+           !FlushInstructionCache(GetCurrentProcess(),bridge,16)) {
+            VirtualFree(bridge,0,MEM_RELEASE); return false;
+        }
+        bridge_ = bridge; image_ = image;
+        return true;
+    }
 public:
-    bool Active() const { return entry_ != nullptr; }
+    // The entry holds this hook's jump.
+    bool Active() const { return site_.Applied(); }
+    // The permanent bridge: built once, never freed (evidence for D4).
+    const void* BridgeCode() const { return bridge_; }
     bool Install(HMODULE module) {
         using vrv::messages::Readable;
         static_assert(sizeof(void*) == 4,"Native group capacity requires x86");
-        if(entry_) return Readable(entry_,sizeof(patch_)) && !std::memcmp(entry_,patch_,sizeof(patch_));
         if(!module || (instance_ && instance_ != this)) return false;
         auto* image = reinterpret_cast<unsigned char*>(module);
+        vrv::nativepatch::LivePage io;
+        if(site_.Applied()) {
+            // A jump left in place (a removal without write access) still
+            // chooses: nothing to write.
+            site_.Recover(io);
+            if(site_.Applied() && !site_.Owes()) return image == image_;
+        }
+        // Settles what an earlier failure still owes; a Conflict stays.
+        if(!Remove()) return false;
         if(!Readable(image,sizeof(IMAGE_DOS_HEADER))) return false;
         const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
         if(dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew < 64 || dos->e_lfanew > 0x1000) return false;
@@ -98,7 +140,7 @@ public:
            nt->FileHeader.TimeDateStamp != vrv::messages::EngineTimestamp ||
            nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC ||
            nt->OptionalHeader.SizeOfImage != vrv::messages::EngineImageSize) return false;
-        auto* entry = image + 0xe6ce;
+        auto* entry = image + Rva;
         if(!Readable(entry,sizeof(original_)) || std::memcmp(entry,original_,sizeof(original_)) ||
            !Readable(image + 0x4a9b20,MAX_TEAMS*10*sizeof(int)) ||
            !Readable(image + 0x4a9620,MAX_TEAMS*10*sizeof(int)) ||
@@ -107,46 +149,33 @@ public:
         MEMORY_BASIC_INFORMATION region = {};
         if(!VirtualQuery(entry,&region,sizeof(region)) ||
            !(region.Protect & (PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
-        HMODULE owner = nullptr;
-        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
-            reinterpret_cast<LPCWSTR>(&Choose),&owner)) return false;
-        auto* bridge = static_cast<unsigned char*>(VirtualAlloc(nullptr,16,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
-        if(!bridge) return false;
-        std::memcpy(bridge,original_,sizeof(original_));
-        vrv::messages::Jump(bridge+sizeof(original_),entry+sizeof(original_));
-        DWORD old = 0;
-        if(!VirtualProtect(bridge,16,PAGE_EXECUTE_READ,&old) ||
-           !FlushInstructionCache(GetCurrentProcess(),bridge,16)) {
-            VirtualFree(bridge,0,MEM_RELEASE); return false;
-        }
+        if(!BuildBridge(image)) return false;
         unsigned char patch[6] = {0xe9,0,0,0,0,0x90};
         const auto distance = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&Choose) -
             reinterpret_cast<std::uintptr_t>(entry+5));
         std::memcpy(patch+1,&distance,4);
-        if(!VirtualProtect(entry,sizeof(patch),PAGE_EXECUTE_READWRITE,&old)) {
-            VirtualFree(bridge,0,MEM_RELEASE); return false;
+        site_.Clear();
+        if(!site_.AddKnown(image+PageRva,Rva-PageRva,original_,patch,sizeof(patch))) return false;
+        instance_ = this;
+        if(site_.Apply(io)) return true;
+        // Nothing installed and nothing owed: another object may try.
+        if(site_.Idle() && instance_ == this) instance_ = nullptr;
+        return false;
+    }
+    // True once the entry holds its stock bytes and nothing is owed. A
+    // failure keeps the site (and its debts) for the next Remove or Install.
+    bool Remove() {
+        if(site_.Idle()) {
+            if(instance_ == this) instance_ = nullptr;
+            return true;
         }
-        image_ = image; entry_ = entry; bridge_ = bridge; instance_ = this;
-        std::memcpy(patch_,patch,sizeof(patch)); std::memcpy(entry_,patch_,sizeof(patch));
-        const bool flushed = FlushInstructionCache(GetCurrentProcess(),entry_,sizeof(patch)) != FALSE;
-        DWORD ignored = 0;
-        const bool restored = VirtualProtect(entry_,sizeof(patch),old,&ignored) != FALSE;
-        if(!flushed || !restored) { Remove(); return false; }
+        vrv::nativepatch::LivePage io;
+        if(!site_.Revert(io) || !site_.Idle()) return false;
+        if(instance_ == this) instance_ = nullptr;
         return true;
     }
-    bool Remove() {
-        if(!entry_) return true;
-        if(!vrv::messages::Readable(entry_,sizeof(patch_)) || std::memcmp(entry_,patch_,sizeof(patch_))) return false;
-        DWORD old = 0;
-        if(!VirtualProtect(entry_,sizeof(patch_),PAGE_EXECUTE_READWRITE,&old)) return false;
-        std::memcpy(entry_,original_,sizeof(original_));
-        const bool flushed = FlushInstructionCache(GetCurrentProcess(),entry_,sizeof(original_)) != FALSE;
-        DWORD ignored = 0;
-        const bool restored = VirtualProtect(entry_,sizeof(original_),old,&ignored) != FALSE;
-        VirtualFree(bridge_,0,MEM_RELEASE);
-        image_ = entry_ = bridge_ = nullptr; instance_ = nullptr;
-        return flushed && restored;
-    }
+    vrv::nativepatch::State Current() const { return site_.Current(); }
+    const Site& Transaction() const { return site_; }
 };
 inline NativeCapacityHook nativeCapacity;
 

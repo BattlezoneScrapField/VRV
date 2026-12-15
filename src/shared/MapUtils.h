@@ -152,6 +152,56 @@ inline bool IsFlatGround(float x, float z, float RefY = -1.0e9f, float MaxSlope 
 	return true;
 }
 
+// T-1096: a starting unit stands on its recycler's ground, not on a hill, a
+// ridge or a cliff top next to it: the spot is flat, at most kSTART_MAX_RISE
+// above or below the recycler's ground (RefY), and no wall between From and
+// the spot rises kSTART_MAX_WALL over the higher of the two ends.
+const float kSTART_MAX_RISE = 12.0f;
+const float kSTART_MAX_WALL = 20.0f;
+inline bool OnStartGround(const Vector &From, float RefY, float x, float z)
+{
+	if(!IsFlatGround(x, z, RefY, 0.55f, kSTART_MAX_RISE))
+		return false;
+	const float y = TerrainFindFloor(x, z);
+	const float top = ((y > RefY) ? y : RefY) + kSTART_MAX_WALL;
+	for(int i = 1; i < 8; ++i)
+	{
+		const float t = 0.125f * (float)i;
+		if(TerrainFindFloor(From.x + (x - From.x) * t, From.z + (z - From.z) * t) > top)
+			return false;
+	}
+	return true;
+}
+
+// GroundNear for a starting unit (T-1096): random spots between MinRadius and
+// MaxRadius from Near until one is OnStartGround; then the ring halves, twice.
+// None qualifies: the spot nearest the recycler's height. Only the engine's
+// random and the terrain decide, so every machine of a network game agrees.
+inline Vector StartGroundNear(const Vector &Near, float MinRadius, float MaxRadius)
+{
+	const float refY = TerrainFindFloor(Near.x, Near.z);
+	if(MaxRadius <= 0.0f)
+		return Vector(Near.x, refY + kfSPAWN_HEIGHT, Near.z);
+	Vector best(Near.x, refY, Near.z);
+	float bestRise = 1.0e30f;
+	float minR = MinRadius, maxR = MaxRadius;
+	for(int pass = 0; pass < 3; ++pass, minR *= 0.5f, maxR *= 0.5f)
+		for(int i = 0; i < 12; ++i)
+		{
+			const Vector p = GetPositionNear(Near, minR, maxR);
+			const float y = TerrainFindFloor(p.x, p.z);
+			if(OnStartGround(Near, refY, p.x, p.z))
+				return Vector(p.x, y + kfSPAWN_HEIGHT, p.z);
+			if(fabsf(y - refY) < bestRise)
+			{
+				bestRise = fabsf(y - refY);
+				best = Vector(p.x, y, p.z);
+			}
+		}
+	best.y += kfSPAWN_HEIGHT;
+	return best;
+}
+
 // Like GroundNear, but avoids points on steep canyon walls or cliffs.
 inline Vector SafeGroundNear(const Vector &Where, float MinRadius, float MaxRadius)
 {
@@ -597,11 +647,13 @@ inline bool TryBuildingGroundNear(const Vector &Near, float MinRadius, float Max
 	bool found = false;
 	float bestDelta = 1.0e30f;
 	Vector bestPos = Near;
+	// Every caller places a starting building: on its recycler's ground (T-1096).
+	const float refY = TerrainFindFloor(Near.x, Near.z);
 	for(int attempt = 0; attempt < 28; ++attempt)
 	{
 		Vector p = GetPositionNear(Near, MinRadius, MaxRadius);
 		const float floorY = TerrainFindFloor(p.x, p.z);
-		if(floorY < 0.0f)
+		if(floorY < 0.0f || !OnStartGround(Near, refY, p.x, p.z))
 			continue;
 		p.y = floorY;
 		bool blocked = false;
@@ -644,12 +696,13 @@ inline bool TryBuildingGroundNear(const Vector &Near, float MinRadius, float Max
 // so they never raise a 5m terrain plateau.
 inline Vector GroundNearForODF(const char *ODF, const Vector &Near, float MinRadius, float MaxRadius)
 {
+	// Only starting units come here: on the recycler's ground (T-1096).
 	if(!IsBuildingODF(ODF))
-		return GroundNear(Near, MinRadius, MaxRadius);
+		return StartGroundNear(Near, MinRadius, MaxRadius);
 	Vector pos;
 	if(TryBuildingGroundNear(Near, MinRadius, MaxRadius, pos))
 		return pos;
-	pos = (MaxRadius > 0.0f) ? GetPositionNear(Near, MinRadius, MaxRadius) : Near;
+	pos = StartGroundNear(Near, MinRadius, MaxRadius);
 	pos.y = TerrainFindFloor(pos.x, pos.z);
 	return pos;
 }

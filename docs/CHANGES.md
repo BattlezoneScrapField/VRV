@@ -1,5 +1,725 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## 0.5.2 — night shift 3: strict mission provenance and the promoted performance lab (T-1114)
+
+- **`src/shared/CombatBatch.h`** (VRV-819): `BatchPool::Release` keeps a pass
+  buffer's capacity up to `kKeepCapacity` (1 << 20 vertices) instead of
+  dropping any buffer over 65,536 vertices at every release. The next pass
+  reuses it. `vector::_Resize_reallocate` was 1.7 % of the quarry main thread
+  in the fresh T-1114 profile. Oracle `tools/tests/CommandMarkerTests.cpp`:
+  a >65,536-vertex pass keeps its capacity and the next pass reuses it without
+  reallocating; the pre-fix header fails at "a released pass buffer larger
+  than 65,536 vertices keeps its capacity". Geometry bytes unchanged (576638
+  checks, Debug and Release).
+
+- **`tools/VrvMissionProvenance.ps1`** (new): shared mission provenance
+  decision. Expected module set per mission type from the map BZN dll name
+  (`strategy02.dll`, `instant.dll`, `deathmatch01.dll`, `mpinstant.dll`,
+  `stratctf.dll`; `vrvprepare.dll` auxiliary): the scenario-specific mission
+  DLL must be evidenced at the arm's expected SHA-256; an auxiliary module
+  alone, a wrong/stale hash, a partial enumeration, conflicting or duplicate
+  records, a pid/session mismatch or an incomplete capture are rejected with
+  a named code. Also reads the loaded map identity (BZN geometry, mission
+  DLL) and the VRV.log provenance records for the lab.
+- **`tools/Measure-VrvMission.ps1`**: uses the complete decision (the old
+  check passed when any one recognized module was present); records the map
+  mission DLL and the decision in the report.
+- **`tools/Measure-Map-Perf.ps1`, `tools/Run-Abba.ps1`,
+  `tools/Summarize-Perf.py`, `tools/Summarize-Soak.py`,
+  `tools/Get-EngineGlobals.py`, `tools/Sample-VrvThread.py`,
+  `tools/Sample-VrvThreadStacks.py`**: promoted from the T-1112 evidence
+  directory into maintained tooling. Monotonic Stopwatch timing and UTC
+  timestamps; private/virtual memory columns; map identity and mission DLL
+  in the manifest; complete provenance decision in `loaded.json`; the loaded
+  map must equal the requested map (T-1112 `chilli.bzn` PLAY NOW runs loaded
+  four other maps — `vrv_playnow_maps.txt` has no `chilli.bzn` entry);
+  `-DirectMap` for maps outside the PLAY NOW catalogue. `Summarize-Perf.py`
+  parses the engine `Perf window` records (foreground/background/transition
+  classes, percentiles, 1 %/0.1 % low, TPS) and prints its definitions.
+- **`tools/Test-MeasureProvenance.ps1`**: 16 → 45 checks (the complete
+  acceptance decision, not only the banner parser).
+
+## 0.5.1 — night shift 2: recycler teardown settlement, degraded completion journal, lookup benchmark (T-1111)
+
+- **`src/shared/EngineApi.cpp`**: `RestoreRecyclerCanSelect` no longer mistakes
+  its own half-finished teardown for a foreign write. When an earlier restore
+  already wrote the recorded original and only the protection return was
+  refused, the next restore retries the return alone and settles; a value this
+  guard never wrote is preserved and the record settles instead of reporting
+  the same conflict on every mission; a foreign value whose return is still
+  owed keeps the record until the return succeeds. Oracle
+  `tools/tests/EngineApiVtableFaultTests.cpp` (VRV-810): 78 checks Debug and
+  Release, and the pre-fix `RestoreRecyclerCanSelect` fails at "the healed
+  retry settles its own partial teardown".
+- **`src/shared/EngineMeshBuildGuard.h`**: a refused completion-table growth
+  no longer costs a rebuild before every draw. Completed builds are also kept
+  in a bounded 256-entry journal inside the module (no allocation); a build
+  start clears its entry, a completed build sets it, and the bit is published
+  from the journal when the table has no record, including a bit later lost to
+  a stale stock store. A build that never returned leaves no journal entry, so
+  a partly filled mesh is still rebuilt before it is drawn. Oracles: the
+  degraded fixture adds a 1000-draw steady-state check and eight concurrent
+  readers (VRV-812, 187 checks), and the pre-journal header fails at "a
+  completed degraded build publishes its bit from the journal".
+- **`tools/tests/EngineMeshBuildGuardTests.cpp`**: the lookup benchmark
+  (VRV-811) prints the occupancy the fill actually reached next to the
+  requested target (the table grows at 0.7 load, so 95/100% targets land near
+  50%), per-draw p50/p95/p99/p99.9/max for the hot record and a random working
+  set, the no-record build+record path, the one draw that doubles the table,
+  probe length, memory and four-thread first draws.
+- **`tools/Measure-VrvMission.ps1`**: the loaded mission DLL is no longer
+  verified only through `Process.Modules` (that enumeration comes back empty
+  for the game process on this machine, so every run ended "Could not verify
+  the loaded mission DLL"). When the module list is empty, the game's own
+  `VRV provenance:` line in `VRV.log` (module path and sha256, written before
+  RUN) is compared against the candidate; a wrong DLL still fails the hash
+  comparison. Verified with a live `whiteassnow.bzn` run on the packaged
+  candidate.
+
+## 0.5.1 — audit VII: mesh build completion, save-tail oracle, EngineApi debt (T-1109)
+
+- **`src/shared/EngineMeshBuildGuard.h`**: a non-null array pointer no longer
+  proves a finished build. The stock builders store their pointers before they
+  fill the arrays, so a fault during population left a partly initialized mesh
+  that the T-1106 guard trusted and drew. Each `(MeshRoot, bit)` is now recorded
+  as completed only when the builder returns; a non-null array without a record
+  is rebuilt once under the lock, while a bit genuinely lost to a stale stock
+  store is still set again without a rebuild. Builds are marked in progress
+  before the call, so a recycled MeshRoot cannot inherit a completion. The
+  completion table grows from 1024 slots at 0.7 load (no fixed-capacity
+  overflow trust) and is cleared at every mission install, including the
+  verified fast path. If the heap refuses growth, an unrecorded build is
+  rebuilt and its bit is not published, so no reader can hold arrays a later
+  rebuild frees. The mission-end line reports the rebuilds, table occupancy and
+  degraded builds. Oracle
+  `tools/tests/EngineMeshBuildGuardTests.cpp`: faults before allocation, after
+  allocation and during population, same/unrelated mesh, valid build with a
+  lost flag, address reuse and an install-boundary clear, and 8-thread first
+  draws; 244 checks Debug and Release, and the pre-fix T-1106 header fails at
+  "a partly initialized mesh is rebuilt on the next draw, not drawn".
+- **`src/shared/EngineApi.cpp`**: the vtable patch stores the original
+  protection and checks both the install and restore returns;
+  `RestoreRecyclerCanSelect` keeps the slot and its original when the restore
+  is refused, so the next mission retries instead of dropping the debt (audit
+  D2/D3).
+- **`src/shared/EngineEvents.h` and `src/shared/EngineVideoEditing.h`**:
+  `EventHook` and video `Gate` moved to `PageTransaction<1,16>`. A refused
+  flush or protection return stays owed and settles at the next Remove or
+  Install; the dispatch trampoline is built once per object and never freed
+  (D4; a changed callback/site builds a new one and keeps the old); a site
+  another writer changed is a permanent `Conflict`. Oracle
+  `EngineLifecycleFaultTests.cpp` / `Test-EngineLifecycleFault.ps1` (49 checks,
+  15 refused calls, Debug and Release); the preimage pair fails at "EventHook
+  settles with stock bytes and PAGE_EXECUTE_READ". `Test-EngineEvents` (1684)
+  and `Test-VideoEditing` (2266 + 3401) stay green.
+- **`src/shared/EngineApi.cpp` lifecycle**: `PatchRecyclerCanSelect` stores the
+  original protection and retries the return three times; `RestoreRecyclerCanSelect`
+  keeps the slot, original and protection when the return is refused or the
+  saved slot is unreadable, instead of claiming a restore. Oracle
+  `EngineApiVtableFaultTests.cpp` / `Test-EngineApiVtableFault.ps1` (31 checks,
+  Debug and Release).
+- **`src/shared/EngineLodGate.h` `Protector`**: the LOD gate byte and the
+  editor brush lift now keep the first protection found and hold a refused
+  return as a debt for the next write, so a failed restore cannot leave the page
+  writable across calls or mistake the RWX for the original. Oracle
+  `EngineLodGateDebtTests.cpp` / `Test-EngineLodGateDebt.ps1` (24 checks).
+- **Mesh completion capacity/lookup**: the completion table grows from 1024
+  slots at 0.7 load (no fixed-capacity trust); if the heap refuses growth, an
+  unrecorded build is rebuilt and its bit is not published (degraded mode).
+  Capacity oracle: 16385 distinct roots then a faulted new root, 182 checks
+  (`Test-EngineMeshBuildGuardCapacity.ps1`); the fixed-16384 preimage fails at
+  "capacity exhaustion still rebuilds a partly initialized mesh, never trusts
+  it". Lookup cost: `Test-EngineMeshBuildGuardLookup.ps1`, ~30-67 ns per draw
+  at 25-100% target occupancy (actual used/capacity printed), 12 bytes/slot, no per-frame scan.
+- **`tools/tests/MapFogSaveTests.cpp`** (new, run by `Test-MapFog.ps1`): the
+  `FOG1` explored-map tail round trip, empty block, wrong tag, negative and
+  oversized counts, truncated payload, unusable dimensions, network (empty)
+  block, a hardcoded known-byte layout and re-save byte identity; 26 checks
+  Debug and Release. The team/size
+  refusal in the field itself stays covered by `MapFogTests.cpp`.
+
+## 0.5.1 — native MPI order stream and player group guard on the shared patch transaction (T-1108)
+
+- **`src/shared/EngineOrderStream.h`**: the first per-mission writer moved
+  to `nativepatch::PageTransaction`, per `docs/NATIVE_PATCH_AUDIT.md`. The
+  player group disconnect guard is `<1,16>` (the 10 bytes at RVA 0x1c38fc,
+  page 0x1c3000); the two MPI order boundaries are `<1,8>` each (archive, 6
+  bytes at 0x1db934; replay, 5 bytes at 0x1dc677). D1, D2 and D3 are gone: a
+  refused flush or protection return stays owed and the next `Remove()` or
+  `Install()` settles it with the protection the first unlock found (the
+  T-1107 header took `PAGE_EXECUTE_READWRITE` for it after a refused restore,
+  forgot the site after a failed removal and ignored the boundary's flush
+  result). D4: the guard and each trampoline are built once per object and
+  never freed. A site another writer changed is a `Conflict`, never written
+  again.
+- `EngineStream::Remove()` now clears its image first, so both observers are
+  inert after any removal, also one that could not take a jump out (the
+  T-1107 stream kept its image, and so its live observers, unless both
+  removals succeeded). `Install()` takes back a boundary left in place by
+  such a removal: the fault oracle found that the old pre-check (stock bytes
+  at both sites) refused it.
+- The observers count their calls and those off the installing thread
+  (`DllBase.cpp` logs "Native MPI order stream observations this process" at
+  mission end); install and removal failures log each site's state.
+- Oracle: `tools/tests/NativeOrderStreamTests.cpp` (`Test-NativeOrderStream.ps1
+  -Preimage`, `-FixtureDefine VRV_ORDERS_STREAM_FIRST`) injects refused
+  unlocks, flushes and protection returns on the three `PAGE_EXECUTE_READ`
+  site pages: eight scenarios each, a 72-schedule sweep each (216), the
+  inert-observer check, trampoline reuse, the off-thread counter and the
+  Conflict tail; 3400 checks, 273 refused calls, PASS Debug and Release. The
+  T-1107 header FAILS both ways at "player group guard: a refused protection
+  at install is settled by the next removal", and with the stream first at
+  "archive boundary: ..." as well.
+- **`src/shared/EngineMessages.h`**: the Betty presentation text and radio
+  trigger filters moved to `<1,EntrySize>` transactions. D1, D2, D3 and D4
+  are gone: a refused flush or protection return stays owed until a healed
+  `Remove()` settles it with the protection the first unlock found; a removal
+  without write access leaves the jump pass-through and inert; the trampoline
+  and its switch/counter page are built once and never freed; a site another
+  writer changed is a `Conflict`, never written again. The filters count
+  calls and those off the installing thread. Oracle:
+  `tools/tests/EngineMessagesTests.cpp` / `Test-EngineMessages.ps1
+  -Preimage`, 195 checks and 27 refused calls, PASS Debug and Release; the
+  T-1107 header FAILS both ways at "a refused protection at install is
+  settled by the next removal".
+- **`src/shared/EngineDetour.h`** (new): the Satellite RTS host's
+  `InlineDetour6` (camera and command hooks) and `MidFunctionObserver6`
+  (the WASD gate observer) moved out of `SatelliteRtsHost.cpp` into one
+  shared header on `PageTransaction<1,8>`. Defects D1, D2 and D4 are gone:
+  debts are settled by a healed removal, a jump left by a removal without
+  write access is taken back by the next install without writing, and the
+  bridge/stub pages are built once and never freed. Both hooks count entries
+  and those off the installing thread; `RemoveHooks()` logs all three at
+  mission end ("SatelliteRTS native hooks this process: ..."). Oracle:
+  `tools/tests/EngineDetourTests.cpp` / `Test-EngineDetour.ps1 -Preimage`,
+  114 checks and 34 refused calls, PASS Debug and Release; the extracted
+  T-1107 implementation FAILS both ways at "a refused protection at install
+  is settled by the next removal". `Test-SatelliteRts.ps1` stays green
+  (676 settings, 809 input, 58 native view and 81 order checks).
+- **D3 single-byte writers**: `WorkshopBootstrap.cpp` (`ApplyLocalLodGate`'s
+  LOD gate callback) and `EditorPreviewHost.cpp` (`Put`'s brush lift) now
+  check the flush and protection-return results instead of always reporting
+  success; a failed restore is reported to `lodgate::SetLimit`, which puts
+  both bytes back. T-1109 added `lodgate::Protector`: it keeps the first
+  protection found and holds a refused return as a debt for the next write, so
+  the page cannot stay writable across calls; the EngineApi vtable slot likewise
+  keeps its record when a restore is refused or the saved slot is unreadable.
+  Oracles: `EngineLodGateDebtTests.cpp` (24 checks) and
+  `EngineApiVtableFaultTests.cpp` (31 checks).
+- **The other six audited writers** moved to `nativepatch::PageTransaction`,
+  each with a fault-injection oracle whose pre-migration header FAILS both
+  ways at "a refused protection at install is settled by the next removal":
+  `EngineBuildQueue.h` (`<2,8>`, both producer-queue sites, 431 checks / 108
+  refused calls), `EngineWorldMotion.h` (`<1,8>`, the 5-byte StepWorld CALL,
+  525 / 108), `EngineRadarGrid.h` (`<1,8>`, the 5-byte grid CALL; the private
+  render copies are never freed under a call site that can still reach them,
+  85 / 33), `EngineGroupCapacity.h` (`<1,8>`, the 6-byte group-choice jump,
+  85 / 36), `EngineCommandMarker.h` (`<1,8>`, the 5-byte terrain CALL, 177 /
+  36) and `EngineEditorBrush.h` (`<1,8>` per page, the three 6-byte brush
+  CALLs, 86 / 33). All keep their trampolines for the process lifetime (or
+  allocate none), settle debts at the next healed removal and never write a
+  `Conflict` site again. The functional fixtures stay green:
+  `Test-EngineBuildQueue` 28, `Test-RadarGrid` 140 (270 with the captured
+  public185 image), `Test-EngineGroupCapacity` 32, `Test-CommandMarker`
+  368780, `Test-EditorPath` 1314 + 1620, `Test-EnginePhysics` 65844.
+
+## 0.5.1 — native wreck crash, chunk bounce and command input hooks on the shared patch transaction (T-1107)
+
+- **`src/shared/EngineWreck.h`**: the first legacy writer moved to
+  `nativepatch::PageTransaction` (`<1,8>`, the 7 bytes at RVA 0x153046 on
+  page 0x153000), per `docs/NATIVE_PATCH_AUDIT.md`. Defects D1 and D2 are
+  gone: a refused flush or protection return at install or removal stays
+  owed (`Pending`) and the next `Remove()`/`Install()` settles it with the
+  protection the first unlock found; the T-1106 header took
+  `PAGE_EXECUTE_READWRITE` for the original protection after a refused
+  restore and forgot the site. A removal without write access keeps the
+  verified hook with its callback off; the next mission's `Install()` arms it
+  again without writing. D4: the trampoline is built once per process and
+  never freed (the DLL is pinned), so it cannot be freed under a thread that
+  runs the site. A site changed by another writer is a `Conflict` for the
+  rest of the process and is never written again (the T-1106 fixture
+  restored it).
+- **`src/shared/EngineChunkBounce.h`**: the second one (`<1,8>`, the 8 entry
+  bytes at RVA 0x1352f1 on page 0x135000, originals from the verified contact
+  block). Same D1/D2/D4 repair and Conflict contract. `Contact` reads the rule
+  once and counts contacts off the installing thread. `StartMission` now
+  removes and then installs regardless of the removal: a verified hook that
+  could not be taken out gets the new mission's settings without a write
+  (the T-1106 `Remove() && Install()` left it unarmed). Oracle
+  `tools/tests/EngineChunkBounceTests.cpp` / `Test-EngineChunkBounce.ps1
+  -Preimage`: 204 checks, 37 refused calls, PASS Debug and Release; the T-1106
+  header FAILS both ways at the same first check as the wreck hook.
+- **`src/shared/EngineCommandInput.h`**: the third one (`<1,8>`, the 6 entry
+  bytes of the `control.command` handler at RVA 0x19df30, page 0x19d000).
+  Same repair and contract; since several `CommandHook` objects may exist, a
+  hook gives up ownership once its site is stock and nothing is owed, and one
+  that still owes something keeps it (no other hook installs over it). The
+  destructor drops ownership after its removal; a hook left in place then
+  dispatches to the engine. Oracle `tools/tests/EngineCommandInputTests.cpp` /
+  `Test-EngineCommandInput.ps1 -Preimage`: 143 checks, 34 refused calls, PASS
+  Debug and Release; the T-1106 header FAILS both ways at the same first check.
+- **`src/shared/DllBase.cpp`**: the wreck, chunk and command hooks log their site state when they are
+  unavailable or cannot be restored, and at mission end the number of crash
+  decisions (contacts) in this process and how many came off the main thread
+  (D4 evidence: "Native wreck crash decisions this process", "Native chunk
+  bounce contacts this process", "Native command input dispatches this
+  process").
+- **Oracle** (`tools/tests/EngineWreckTests.cpp`, `tools/Test-EngineWreck.ps1`,
+  now Debug and Release, `-Preimage <header>`): the site page is
+  `PAGE_EXECUTE_READ`; refused unlocks, flushes and protection returns are
+  injected at install and removal, transient and persistent (34 refused
+  calls); 191 checks PASS both ways (839 with the VERIFY adversarial schedule below). Against the T-1106 header it FAILS both
+  ways at "a refused protection at install is settled by the next removal".
+  With `/O2` the inline-asm probe is inlined into `main`, which then returned
+  EAX (printf's count, 51); `main` now returns 0 explicitly.
+- **Verified**: `build.cmd native` exit 0 (buildId
+  `0.5.1+native.c83144adb4a6-dirty.20261214T005959Z`), `Test-TacticalOrders
+  -Affected` PASS (153 scripts), local package `Build-Latest.ps1 -SkipArt` (no
+  upload) with DLLs hash-equal to `build/native`. Quarry smoke: all three
+  hooks active at both installs, no restore failure; at mission end 18 wreck
+  crash decisions and 434 chunk contacts, 0 of them off the main thread.
+  Evidence: `.saipen/evidence/T-1107` (`smoke.md`).
+- **Adversarial (VERIFY)**: each of the three fixtures now sweeps 72 fault
+  schedules (unlock, protection return or flush refused from its 1st..6th
+  call, for 1, 2, 3 or all later calls) across an install and a removal:
+  the site is never half written, a hook in the image is always owned (for
+  commands, no rival hook displaces it), the callback is live exactly when
+  the install succeeded and off after any removal, and one Remove settles
+  every schedule once it heals. 839 / 852 / 1007 checks PASS, Debug and
+  Release; no product defect found. The command fixture's register probe
+  moved into its own function: once `main` grew, `/O2` addressed its frame
+  through EBX, which the probe loads (C4731).
+
+## 0.5.1 — one native patch transaction; BZEA 4 journal; mesh build guard repair (T-1106, audit VI)
+
+- **`src/shared/NativePatch.h`** (new): `nativepatch::PageTransaction<MaxSpans,
+  SpanWide>`, the T-1094/T-1100 render store transaction made generic (spans
+  of one 4 KiB page, states Inactive/Active/Pending/Conflict, protection and
+  flush debts, `LivePage` backend with `query`). The spans and their
+  original bytes are recorded before the first write. New for a ledger
+  owner: generations, a write-ahead journal (`Opened`/`Recorded`/`TookOver`,
+  `MayWrite`: with a ledger in use no byte is written unless this object's
+  own journal is open), and a journal takeover in which the page bytes
+  decide the state (replacement: Active with its debts; original: Pending;
+  anything else: Conflict). An adopted pessimistic debt takes write access
+  again before any write (`held`). If the protection a journal recorded is
+  not the one the unlock finds, nothing is written.
+- **`src/shared/EngineRenderStores.h`** (BZEA 4): the process ledger record
+  carries a generation and a journal flag. A journal (both debts owed, the
+  protection to restore) is written before every byte write, and a commit
+  record after it. `Sync` keeps the local transaction when the ledger record
+  has its own generation, so an older record can no longer overwrite a newer
+  local debt. The audit VI repro (journal refused, `Pending` with protection
+  0x40 owed, then a stale record) left `owed=0` with the page writable; it
+  now ends `restored, inactive, owed=0, protection=20`. A refused commit no
+  longer reverts: the journal stands for the next DLL. New result
+  `Unsettled`: the replacement is in place, a debt is still owed and the
+  rollback was refused.
+- **`src/shared/EngineMeshBuildGuard.h`**: each site is a
+  `PageTransaction<1,32>` (group page 0x2eb000, edge page 0x2ec000). The
+  T-1101 `Write` left the replacement in place when the flush or the
+  protection call failed, and it recorded ownership only after success, so
+  `Active()` said false over patched bytes, and a failed removal could never
+  be retried. Now the original bytes go back and the debt is retried. If the
+  second site fails, the first is rolled back; a refused rollback stays
+  `Partial`. `Active()` is true while any byte or debt of the guard remains.
+  `Current()` names Inactive, Active, Partial, Pending or Conflict, and
+  `Refused()` says why an install stopped (Engine, Signature, OtherGuard,
+  Pin, Write, Held). The DLL is pinned once, before the first write. A site
+  that holds another module's guard is left alone and named. A site another
+  writer changed is never written again.
+  Wave IV: other stock code writes `[root+0x328]` without a lock. These are
+  the bit 0x20 build at 2ede04–2ede14 and 2ee2f5–2ee2fe (load, `or`, store;
+  reached from collision and query code) and `or [edi+328h],10h` at 2e674a.
+  (The xor-and-xor at 2e30a3/2e348e sets bit 2 on a MeshRoot the constructor
+  has just made, before any draw.) Such a store can write back a value read
+  before the guard set its bit, so the bit is lost and the next draw would
+  rebuild, freeing the arrays under a reading thread. Only the builders, the
+  constructor and the destructor store the array pointers
+  (`[root+0x404]`/`[root+0x598]`), and only the two guarded sites call the
+  builders (raw scan of the capture). So under the lock, a clear bit over a
+  non-null array pointer is a lost bit: it is set again without a rebuild
+  and counted (`lostBits`, logged at mission end and by `huntend`). The bit
+  0x20 build itself (2ecce0) stays stock and unguarded. Whether its callers
+  run at the same time as the render helper's draws is not measured.
+- **`src/shared/DllBase.cpp`**: the guard's log lines name the refusal and
+  the state. `VRV_MESHBUILD=0` also undoes what an earlier mission of the
+  same DLL left.
+- **Oracles**: `Test-RenderStores.ps1` passes 354 checks in Debug and
+  Release. `-PreimageLevel t1100` must fail (it does: 6 of 316, the audit VI
+  repro), and the t1094 and t1089 controls still fail. `Test-EngineMeshBuildGuard.ps1`
+  passes 230 checks in Debug and Release on PAGE_EXECUTE_READ pages. They
+  include 44 refused VirtualProtect, FlushInstructionCache and pin calls
+  (first site, second site, rollback, removal, transient retry, an install
+  after a failed one) and a stale-writer stress: a thread stores flags it
+  read before the build, while four threads draw. Every mesh is built once,
+  with 11–21 lost bits set again. `-Preimage <T-1101 header>` must fail both
+  ways, and it does: with faults, a refused flush leaves an unowned
+  replacement; with `--no-faults`, a lost bit is rebuilt (under the stress,
+  one mesh was built 4 times). `-StockControl` still fails
+  the race (11 overlapping builds, 161 + 80 early draws in the last run).
+  Evidence: `.saipen/evidence/T-1106`.
+- **Builder fault (VERIFY, adversarial)**: an access violation inside the
+  stock builder (the 0x2ecc65 kind) unwound through `Build` with the lock
+  held. If the engine catches such a fault and goes on, every later first
+  draw of a mesh would have blocked for good. The lock is now released in a
+  `__finally`. The faulted mesh is not built again: the arrays it stored make
+  the next draw take the lost-bit path, as in stock, where the bit was already
+  set. The new fixture case failed on the previous header ("a builder fault
+  does not leave the lock held: another mesh still builds") and passes now
+  (230 checks).
+- Docs: the claim that the patch "never overwrites another mod's bytes" now
+  states its limit. The bytes are compared before every write, but a writer
+  on another thread between the comparison and the write is not excluded.
+  The T-1101 entry now describes the race it closes; that the race caused
+  the 0x2ecc65 crash is not proved. The ~70 % synthetic gain is no longer
+  advertised; the real-map result (median +24.4 %, 13 of 15 pairs) stands.
+- **Save format, REX3/FOG1 (wave XI)** — `src/shared/MapFogSave.h`. A
+  network join receives the host's `Save(false)`, so the host's explored map
+  (FOG1) reached every joining machine, and no joiner's team is the host's.
+  In a network game the block is now written empty (`FOG1`, count 0). The
+  layout stays, and the loader already takes 0 as "nothing to restore". Test:
+  `Test-MapFog.ps1` (78 checks plus the new wiring check). Reviewed and left
+  as they are:
+  - REX2 saves end before the fog, and VRV 0.0.1 saves read no tail.
+  - The fog never reaches the simulation, so the lockstep worlds cannot
+    diverge on it.
+  - `UnpackSeen`/`MergeSaved` refuse a block of the wrong size or team.
+  - UNVERIFIED: a FOG1 head that does not read (wrong tag, count above
+    `kSAVE_MAX`) leaves its ints unread. The block is last, so no other VRV
+    block can misalign, but whether the engine refuses a save with unread
+    DLL data is not proved. Raising `kMAX_SIDE` would make older builds stop
+    at a newer save's larger block.
+- **Native writers audit (wave III)** — `docs/NATIVE_PATCH_AUDIT.md`. Of 41
+  files with 157 `VirtualProtect` calls, only BZEA and the mesh build guard
+  use `NativePatch.h`. The legacy writers share four defect classes:
+  - D1: a failed restore makes `Remove()` take RWX as the original
+    protection (13 install paths read line by line).
+  - D2: a failed removal drops its state.
+  - D3: unchecked results.
+  - D4: a trampoline is freed with no quiescence (thread per site UNVERIFIED).
+
+  None is shown to cause a crash: no log has a refused `VirtualProtect` on an
+  image page. Nothing was migrated in this ticket; the page sets the order,
+  one hook at a time, each with a fault-injection fixture.
+- Hygiene: stray `.pz.cpp`, `.pz.out`, `.tr.out` and an empty tracked `0` in
+  the repository root removed; `.gitignore` and `AGENTS.md` (Scratch files)
+  keep them out.
+
+## 0.5.1 — computer hunters stop beside scrap (T-1104)
+
+- **`src/shared/AiDispatch.cpp`** `Hunt`: a computer hunter (`ROLE_HUNT`)
+  now drives to flat ground 25-45 m from a random piece of scrap
+  (`SafeGroundNear`, `kHUNT_SCRAP_MIN`/`kHUNT_SCRAP_MAX`; no flat spot: the
+  scrap's own place), no longer `Goto` on the scrap object. Traced on VSRPhazon (test `strategy02.dll`, scenario
+  `scraptrace`, three runs of 360-480 s): besides scavengers, only these
+  hunters (`ivscout_vsr`, `ivscout12smartvsr`, CMD_GO) had loose scrap
+  (`npscr1`/`2`/`3`, `npscr1_b`) as the object of their order and went
+  straight at single pieces; none of them fired on the way (ammo read every
+  turn), and nothing targeted the invisible `magma` flare mines.
+  After the fix (two runs, 450 s each): no craft but scavengers has scrap
+  as its order or target; the scouts end their hunt Gotos 10-36 m from scrap.
+- **`tools/Test-Defense.ps1`**, **`tools/tests/DefenseTests.cpp`**: `Hunt`
+  is built into the defense fixture (stubs `PriorityEnemy` and the object
+  `Goto` of the old code); check: a hunter's order never names the piece of
+  scrap. Red control `.saipen/evidence/T-1104/red_control.py` (the old
+  `Goto(h, scrap, 1)` fails it).
+- **`src/shared/VrvTestHooks.h`** (test builds only): scenario `scraptrace`
+  logs every craft whose target or order is scrap or a neutral object, and
+  every shot of a craft on its way to scrap
+  (`.saipen/evidence/T-1104/Run-ScrapTrace.ps1`, `Quick-TestStrategy02.ps1`).
+
+## 0.5.1 — map fog in saves and under the cockpit radar (T-1105)
+
+- **`src/shared/EngineMapFog.h`**: the bitmap's pixel under a world point
+  now comes from the map's bounds (`kBOUNDS` RVA 483dd8: maxZ, minZ, maxX,
+  minX): `MapRadar_Init` (1aa6fb) has the builder paint the square of side
+  max(x span, z span) around their centre, row 0 north, and sets WorldToMap's
+  scale to panel width / that side, so `BoundsFrame` is the panel's frame
+  without the panel; the panel stays the fallback. `MapRadar_Init` frees the
+  bitmap and makes a new one each run, so a new map picture of the same
+  mission no longer forgets what was seen (only the mission's end does).
+  `PackSeen`/`UnpackSeen`/`MergeSaved`: the explored map as team, size and
+  a bit per pixel; `Fog::Snapshot`/`Restore`/`TakeRestore` carry it through a
+  save, applied at the next repaint for the team it was seen for only.
+- **`src/shared/MapFogSave.h`** (new): the `FOG1` block (tag, count, ints).
+- **`src/shared/ExtractorRegenHost`**: `Save(true)` tags the block `REX3`, the
+  same layout with another block after it; `Load` takes `REX2` and `REX3` and
+  `More()` says which. **`CpuDirector::SaveTail`** writes regen with `REX3`
+  and then the fog block; `LoadTail` reads it only after a `REX3` block, so
+  older saves load as before.
+- **`GamePrefsHost.cpp` `FollowMapFog`** names the local team, logs the
+  restore; `VRV_FOG_TRACE=1` logs the fog every 5 s with the engine's 2D-map
+  flag (`Fog::MapShown`, RVA 4a776f), `=panel` also frames from the panel
+  only (the probe's control). **`DllBase.cpp`** logs repaints, map pictures
+  and frame sources at the mission's end; `MapFogSave.h` logs each save.
+- **`VrvTestHooks.h`**: test scenarios `fogsave` (four hops, then
+  `game.quicksave`) and `fogload` (the seen count for 30 s after the load).
+  Live: 3932 pixels saved, the same 3932 back in a new process. Quarry
+  PLAY NOW, cockpit radar shown (engine flag 0) until R: the explored map
+  grew 8629 -> 9440 px from the bounds and the 2D map showed it after R
+  (`.saipen/evidence/T-1105/Probe-Cockpit.ps1`). The panel-only control
+  also grew there, and R keeps the same bitmap, so neither explains what
+  the T-1096 build did under the cockpit radar (not reproduced).
+- **Tests**: `MapFogTests.cpp` 78 checks (bounds frame equals the panel's, a
+  non-square map, pack/unpack, merge by team and size), `Test-MapFog.ps1`
+  wiring, `ExtractorRegenHostTests.cpp` REX3 continuation, `Test-ExtractorRegen.ps1`.
+
+## 0.5.1 — map fog by radar range (T-1103)
+
+- **`src/shared/EngineMapFog.h`**: an `Eye` carries its radar's reach
+  (`metres`); `Sight` clears that far, or Fog sight m when the eye has no
+  radar, kept to 50..2000 m. `RadarRange(goClass, craft, deployed, read)`
+  reads the reach as ODF.md describes: craft and pilots `[CraftClass]
+  rangeScan` (200 when unset); a deployed morph tank its own `[MorphTankClass]
+  rangeScan` first (not inherited); a comm vehicle the larger of that and
+  `[CommVehicleClass]`/`[CommVehicleHClass]` (300 when unset); comm bunkers
+  `[CommBunkerClass]` (300), comm towers `[CommTowerClass]`, motion sensors
+  `[MotionSensorClass]` (500). Other buildings and a rangeScan of 0 have no
+  radar.
+- **`src/shared/GamePrefsHost.cpp` `FollowMapFog`**: reads each ODF's reach
+  once (by `Get_CFG`, class from `Get_GOClass`, `GetODFStringInherited`
+  through the classLabel chain), logs it to `VRV.log`, and passes it with
+  every eye; a deployed morph tank (`IsDeployed`) uses its deployed reach.
+- **`src/shared/GamePrefs.h`**: Fog sight m help names it the sight of units
+  and buildings without a radar.
+- **`tools/tests/MapFogTests.cpp`**, `Test-MapFog.ps1`: 58 checks (sight per
+  eye, the class and ODF rules, inheritance, morph tank own block only) and
+  the wiring.
+
+## 0.5.1 — mesh build guard (T-1101)
+
+- **`src/shared/EngineMeshBuildGuard.h`** (new): MeshRoot drawing (vtable
+  slot 11, RVA 2eb860) runs on the main and the render helper thread, and
+  its two lazy per-mesh builds set their bit in `[root+0x328]` before
+  building, without a lock (2eb8f4 bit 0x40 -> 2ecb40, the per-group index
+  arrays; 2ec570 bit 0x80 -> 2ec6f0). Both sites now call `Build`: the bit
+  is tested again under one SRW lock and set with `_InterlockedOr` only
+  after the stock builder returns. The group data the builder indexes is
+  checked first (at most 32 groups, every face's group in range and within
+  its index count); a bad mesh is counted and written to `VRV.log` at once.
+  `VRV_MESHBUILD=0` keeps the stock code. Install checks the engine image,
+  both sites and both builder prologues; PostRun logs the counters and puts
+  the exact bytes back.
+- **`src/shared/DllBase.cpp`**: `PrepareMeshBuildGuard` in `InitialSetup`
+  and `Load`; counters and restore in `PostRun`.
+- **`tools/tests/EngineMeshBuildGuardTests.cpp`**, `Test-EngineMeshBuildGuard.ps1`
+  (also in `build.cmd` and the suite): 49 checks on a relocated fake image
+  that runs the real site bytes; eight threads meet each new mesh. With
+  `-StockControl` the stock sequence fails: 2 overlapping builds, 166 + 84
+  draws before the build finished, one mesh built 3 times.
+- **`src/shared/VrvTestHooks.h`**: `huntend` logs the guard's counters each
+  second.
+
+## 0.5.1 — AutoBuild fallback, start ground, turret road side, map fog (T-1096), pool mark (T-1093), Defend reach (T-1095)
+
+- **`src/shared/GotoMarker.h` `MarksLeg`** (T-1093): the 3D mark's choice of
+  route legs moved out of `SatelliteRtsHost.cpp` into a pure function. Move
+  and Waypt now also mark a scavenger's pool trip (`PathPool`); All, unit
+  targets and build sites are as before. A `static_assert` ties
+  `OverlayUnitPath::PathKind` to `LegKind`. `SessionFixesTests.cpp`: 12 new
+  checks; with the old rule the pool check fails.
+- **`src/shared/DefendReach.h`** (new, T-1095): `Reach` gives a Defend
+  turret's outer limit from the standing defences ahead of the base (within
+  60 degrees of the front): with fewer than 6 of them inside mid-map + 150 m,
+  or the farthest linked one (another within 220 m) short of 75 % of mid-map,
+  it is mid-map; else the farthest linked one + 150 m, at most the enemy
+  base's ground edge. `UnitDefense::PlaceBaseTurret` passes powered towers
+  and deployed turrets on station, and uses the reach where it used the
+  frontier. `UnitDefense::PoolsSecured` (no free pool, own and allied
+  holders at least as many as the rest): `StartSecureTurrets` in Side and
+  Mid then gives the turrets it cannot send to a pool `StartRingTurrets`
+  before `ResumeTurretDefend`. `DefenseTests.cpp`: 22 new checks (pure
+  reach, five versus six towers, ring when secured, no ring with a free
+  unsafe pool or an enemy majority); without the rules 5 fail;
+  `Test-DefenseDiff` still finds HEAD's 1703 commands.
+- **`src/shared/UnitOrders.cpp` `AutoBuildStep`**: an unaffordable pick no
+  longer holds the factory at once. The fallback walk skips every item the
+  team cannot pay for now (in all modes) and remembers whether the pick, or
+  any skipped item, fits the team's scrap limit; with no affordable fallback an
+  Immediate factory waits only when that is so. `AutomationTests.cpp`: 166
+  checks, 3 of them new.
+- **`src/shared/MapUtils.h`**: `kSTART_MAX_RISE` 12 m, `kSTART_MAX_WALL` 20 m,
+  `OnStartGround` (flat, within 12 m of the recycler's ground, no ridge on the
+  way 20 m over the higher end), `StartGroundNear` (rings out from the spot,
+  else the spot nearest the recycler's height); `TryBuildingGroundNear` and
+  `GroundNearForODF` use them. `CpuDirector.cpp`, `MPInstant.cpp` and
+  `StartKit.cpp` place start units through them. New
+  `tools/tests/StartGroundTests.cpp` and `tools/Test-StartGround.ps1` (11
+  checks).
+- **`src/shared/UnitDefense.cpp` `PlaceBaseTurret`**: `DefenseEngineRoute`
+  asks the engine for its path (`FindAiPath`, read through the AiPath image:
+  count +0x8, XZ pairs +0xc, type +0x10, 3 = BAD_PATH; `FreeAiPath` after).
+  `RoadBearing` turns the turret's direction to where that path crosses the
+  defence ring (85 m, or the base's extent + 65 m, at most the turret's
+  maximum). Candidates are ranked by score; the first of the best 12 whose
+  engine route is not a detour (a point near the enemy base, over 1.5 times
+  the straight length + 120 m, or farther out than the ring + 150 m) wins;
+  all detours leave the turret's order as it was. No path or BAD_PATH keeps
+  the old plan. `DefenseTests.cpp` scripts the engine path (`FixtureAiPath`);
+  9 new checks, `Test-DefenseDiff` still finds the 1703 traced commands of
+  HEAD.
+- **`src/shared/EngineMapFog.h`** (new): fog of war on the map radar. The
+  builder of the 128 x 128 map picture calls `Bitmap::EndEdit` at RVA
+  `0x1a7530`; VRV's catcher keeps the finished map, then hands the call on.
+  Twice a second the map is written back through the engine's own
+  `BeginEdit`/`EndEdit` (`0x2c1fa0`/`0x2c20a0`) with ground never seen
+  darkened by unseen % and ground seen before by seen %. The pixel under a
+  world point comes from the map panel (`0x4aa0d8`) and WorldToMap
+  (`0x828100`). A map built before VRV took the call is rebuilt by setting
+  the byte `MapRadar_Draw` tests (`0x4aa0c2`). Every address and prologue is
+  checked in the verified 2.0.185 image first; `Remove` gives the call back.
+- **`src/shared/GamePrefs.h`**: Routes page rows 12-15: `rroute.fog`,
+  `rroute.fogunseen`, `rroute.fogseen`, `rroute.fogsight`, with help.
+  **`GamePrefsHost.cpp`** `FollowMapFog` reads them and gathers the local
+  team's and allies' craft, pilots and buildings only when the map is
+  repainted; **`HudTunerHost.cpp`** runs it every UI tick; **`DllBase.cpp`**
+  removes it at the mission's end. New `tools/tests/MapFogTests.cpp` and
+  `tools/Test-MapFog.ps1` (33 checks plus wiring).
+
+## 0.5.1 — render store ownership and ledger, on by default (T-1100, BZEA audit V)
+
+- **`src/shared/EngineRenderStores.h`** (BZEA 3): `Apply` compares the spans
+  with the reviewed originals before and after the unlock and writes nothing
+  if any of them changed (a conflict either way); `Restore`
+  writes back only when every span still holds this patch's replacement,
+  otherwise the state is `Conflict` and the debts stay. After every flush
+  and protection call, failed or not, `Pending` spans are read again; a
+  change makes it `Conflict`. The original span
+  bytes are constants from the public185 capture (`kBeforeA`..`kBeforeD`),
+  so a DLL that did not write the patch can still undo it. State and debts
+  (state, saved protection, unlock and flush owed, installing thread) live in
+  the process environment variable `VRV_BZEA_LEDGER`, stamped with the
+  process id (a child process inherits the environment block; another
+  process's ledger reads as none); every `Install` and
+  `Remove` reads it first and the next mission's DLL takes over what an
+  unloaded one left. A ledger this build cannot parse, or one for another
+  page, is `ForeignLedger` and nothing is touched; so is an entry whose
+  state no transaction leaves (Inactive or Active with a debt, an owed
+  protection without the one it replaced). `Install` writes the ledger
+  before the page and undoes its write when the ledger refuses the record
+  after it (`LedgerFailed`); `Remove` takes the page from this process image,
+  not from the ledger, and reports a refused record. `Remove` refuses
+  (`WrongThread`) unless it runs on the engine main thread or on the thread
+  that installed. `Install` with the request off undoes a live patch through
+  the ledger and leaves no new obligation when nothing was there. `Pending`
+  is reported as "original bytes back, unverified", never as native.
+  `VRV_BZEA` accepts exactly `1`, `0`, `on`, `off` (case ignored); any other
+  value is ignored and logged. `kDefaultRequested = true` (owner,
+  13 December 2026).
+- **`src/shared/DllBase.cpp`**: the install line logs the requested state
+  and its source (`VRV_BZEA`, build default, or build default with the
+  ignored value) apart from the result.
+- **`tools/tests/RenderStoreTests.cpp`**: foreign writes injected during
+  unlock, write, flush, protection restore and rollback; request parsing;
+  ledger format, parse, rejection and a real environment round trip; the
+  lifecycle across two simulated mission DLLs, a debt that outlives its DLL,
+  request off, wrong thread, sticky conflict and a foreign ledger; a ledger
+  inherited from another process reads as none; inconsistent ledgers, a
+  remove for another page and a ledger that refuses writes. 305 checks
+  in Debug and Release. The T-1094 header fails 16 of 174 checks
+  (`Test-RenderStores.ps1 -Preimage <h> -PreimageLevel t1094`), the T-1089
+  header 12 of 115.
+- **Frame work found by a main-thread profile** (T-1100 Wave VIII; profile in
+  `docs/PERFORMANCE.md`):
+  - `src/shared/SatelliteRtsHost.cpp` `FocusedEdit`: reads the engine's UI
+    focus reference (image+0xa891bc) under an access-violation guard, as
+    MenuKeys `ControlAt` does, instead of three `messages::Readable`
+    (`VirtualQuery`) calls twice a frame. `SatelliteInputHostTests.cpp`: an
+    unreadable control or generation slot is no text input; with the guard
+    answering true the first check fails.
+  - `src/shared/EngineMeshPose.h` `ReadableRegions`: 32 cached regions
+    instead of 8. `MeshSkinTests.cpp`: 20 regions visited three times cost
+    20 queries (60 with 8 slots, which fails the check).
+  - `src/shared/CombatBatch.h`: pass buffers use `PassVertices`, a vector
+    whose growth default-initializes (no memset); `AppendCachedQuads` with no
+    extra quads adds only the first quad. `CommandMarkerTests.cpp`: without
+    that guard the check fails.
+  - `src/shared/CombatVisuals.h` `FiniteValue` (float, double): exponent-bit
+    test used by `Finite(Point)`, `DecalClip::Outside`/`OutsideBox`,
+    `FadeFast` and `VisibilityFadeFast` instead of the CRT's `std::isfinite`.
+    `CombatVisualsTests.cpp`: equal to `std::isfinite` on zero, denormals,
+    extremes, infinities and NaNs; a wrong mask fails it.
+  - `src/shared/EngineMeshPose.h` `BurstRegions` and
+    `src/shared/DeathRagdollHost.h` `DrawRegions`: corpse draws in one render
+    frame share one `ReadableRegions`, reset when `perf::RenderFrameEpoch()`
+    moves, 1 ms after it was filled, or when the clock goes back.
+    `ReadRig` takes the shared cache as an optional argument (death capture
+    keeps its own). `MeshSkinTests.cpp`: removing any of the three resets
+    fails a check.
+
+## 0.5.1 — render store patch transaction (T-1094, BZEA audit III)
+
+- **`src/shared/EngineRenderStores.h`**: `Patch` is a transaction with states
+  `Inactive`, `Active`, `Pending` and `Conflict` (invariants next to the enum).
+  The page backend is `unlock(page, previous)`, `lock(page, protection)` and
+  `flush(page)`; the protection found by the unlock that opens a write is put
+  back and never replaced by a retry; writes happen only while unlocked;
+  flush is tried before the protection returns; a failure after the first
+  write rolls the captured bytes back under write access; refusals are
+  retried 3 times, then owed and retried by `Recover` on every later
+  `Install`/`Remove`; bytes are read again after the protection returns; a
+  span changed by someone else is a conflict for the rest of the process;
+  `Clear` and `Add` refuse while anything is owed. `Install`/`Remove` return
+  a `Result` with a log text; `InstallOn`/`RemoveOn` take the page backend.
+  `Install` runs only when `VRV_BZEA=1`/`on` (`kDefaultRequested = false`)
+  and only on the thread that owns the game window.
+- **`src/shared/DllBase.cpp`**: one log line per install (BZEA version,
+  request source, engine identity, result, state, owed protection and flush)
+  and one per restore unless nothing was applied.
+- **`tools/tests/RenderStoreTests.cpp`**: failure oracle on a real
+  `VirtualAlloc` page (PAGE_EXECUTE_READ, also R and RWX) with injected
+  transient and persistent unlock, protection and flush failures, racing
+  writers, SEH-caught access violations, five lifecycles, partial tables,
+  main-thread check, and the install/remove lifecycle on the captured
+  public185 loops. 199 checks in Debug and Release; the T-1089 header fails
+  12 of them (`Test-RenderStores.ps1 -Preimage`).
+- **`tools/Test-RenderStores.ps1`**: builds and runs Debug and Release, passes
+  the public185 capture when present, `-Preimage <header>` expects failure.
+
+## 0.5.1 — render store accelerator (T-1089, SRC-955)
+
+- **`src/shared/EngineRenderStores.h`** (new): the T-1088 experiment becomes a
+  VRV adapter. Four spans in the two counted loops of the render-preparation
+  routine at RVA `0x226368` clear 16 bytes of a render buffer through
+  read-and-write-to-memory `AND` instructions. The reviewed spans clear the
+  same bytes with direct zero stores: same length, same branches, no calls and
+  no reference to DLL memory. `Install` verifies the image with
+  `VerifiedApiImage`, hashes both loops (loop B with its five absolute operands
+  normalized for the image base) and refuses a page that differs, so another
+  build, a changed hook or a different version leaves the engine untouched.
+  `Remove` restores the exact bytes it found. The patch is in memory only; no
+  file on disk changes.
+- **`src/shared/DllBase.cpp`**: installs the adapter after the runtime boost in
+  `InitialSetup` and `Load`, logs `Render store accelerator: active` or the
+  reason it is unavailable, and restores it in `PostRun`.
+- **`tools/tests/RenderStoreTests.cpp`** (new) and
+  **`tools/Test-RenderStores.ps1`** (new, wired into `build.cmd`): 61 checks
+  that the spans add, apply, revert to the exact bytes, refuse overlap, refuse
+  an out-of-range span, refuse a second page, refuse a page that changed under
+  the patch, and that the 56 reviewed replacement bytes keep their digest.
+
+## 0.5.1 — service truck rows 6-8 (T-1091)
+
+- **`tools/New-KeyBindings.ps1`**: the medic rows are `VrvCommand6Medic`
+  (Medics, 6), `VrvCommand7Medic` (Defend medics, 7) and `VrvCommand8Medic`
+  (Base medics, 8, `Pos(10, 245)`); `VrvCommand5Medic` is gone, so nothing
+  covers the native 5, which `canRescue = true` makes Pick Me Up on a service
+  truck. Row count stays 21.
+- **`src/shared/UnitOrders.cpp`**: a medic panel publishes keys 6, 7 and 8
+  (5 is no longer published); keys 6/7/8 map to `MODE_MEDICS`, `MODE_DEFEND`,
+  `MODE_BASE` in `UpdateCommandPanel`, `PollTacticalInput`, `PanelKey`; the
+  Secure trigger (key 8) accepts the medic role (mask 18) and captures the
+  trucks themselves (`CapturePanelCommand` skips the fighter filter for role
+  16); key 8 with role 16 is a role order in the local and MPI paths. The
+  native caption under row 8 is hidden while Base medics owns it; row 5's
+  caption is never hidden.
+- **`src/shared/DrivableCraft.h`**: `NeedsPickupRow` is constructors only; a
+  service truck uses the native Pick Me Up.
+- Fixtures: `CommandUiTests` (T-1002 block: 5 stays native, 6/7/8 by keyboard,
+  click and MPI, one truck's 8 is Base medics and never a pickup),
+  `RuntimeUiTests`, `Test-KeyBindings.ps1`.
+
 ## 0.5.1 — drivable support craft (T-1081, T-1082, T-1083)
 
 - **ODF projection** (`src/shared/RuntimeFx.h` `ProjectDrivable`, called from
@@ -123,8 +843,8 @@
   engine's own effect.)
 - **`src/shared/UnitOrders.cpp`**: VRV order stream tags 11 (rig build), 12
   (Pick Me Up), 13 (repair), validated against sender team and the player's
-  own craft; command rows 8 Pick Me Up (constructors on the root page,
-  service trucks) and 7 Repair (AI constructor); `UpdateRigMenu` (the
+  own craft; command rows 8 Pick Me Up (constructors on the root page) and
+  7 Repair (AI constructor); `UpdateRigMenu` (the
   list shows while the rig is deploying or deployed, C toggles it only on a rig
   that drives, digits build while deployed, F repairs); one-line seat hints
   (`UpdateSeatFire`); race voice line

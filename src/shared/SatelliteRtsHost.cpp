@@ -6,6 +6,7 @@
 
 #include "SatelliteRtsHost.h"
 #include "EngineCommandInput.h"
+#include "EngineDetour.h"
 #include "EngineEvents.h"
 #include "EngineCommandMarker.h"
 #include "EngineMessages.h"
@@ -37,6 +38,9 @@
 #pragma comment(lib, "user32.lib")
 
 namespace vrv { namespace satrts {
+
+using vrv::enginehook::InlineDetour6;
+using vrv::enginehook::MidFunctionObserver6;
 
 namespace {
 
@@ -130,151 +134,6 @@ constexpr unsigned char kPrologue6Std[6] = { 0x55, 0x8b, 0xec, 0x83, 0xe4, 0xf0 
 constexpr unsigned char kReg3DSig[5]     = { 0x8b, 0xc1, 0x8b, 0x0d };
 constexpr unsigned char kSatelliteControlEntry[8] = { 0x55, 0x8b, 0xec, 0xb8, 0x2f, 0x92, 0x6b, 0x3a };
 
-struct InlineDetour6 {
-    unsigned char *entry  = nullptr;
-    unsigned char *bridge = nullptr;
-    unsigned char  saved[6] = {};
-    unsigned char  patch[6] = {};
-
-    bool Install(unsigned char *target, const unsigned char expected[6], const void *detourFn) {
-        using vrv::messages::Readable;
-        if (entry) return Readable(entry, 6) && !std::memcmp(entry, patch, 6);
-        if (!target || !detourFn || !Readable(target, 6) || std::memcmp(target, expected, 6))
-            return false;
-        MEMORY_BASIC_INFORMATION region = {};
-        if (!VirtualQuery(target, &region, sizeof(region)) ||
-            !(region.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
-            return false;
-        HMODULE owner = nullptr;
-        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                                reinterpret_cast<LPCWSTR>(detourFn), &owner))
-            return false;
-        auto *tramp = static_cast<unsigned char *>(VirtualAlloc(nullptr, 32, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-        if (!tramp) return false;
-        std::memcpy(tramp, expected, 6);
-        vrv::messages::Jump(tramp + 6, target + 6);
-        DWORD oldProt = 0;
-        if (!VirtualProtect(tramp, 32, PAGE_EXECUTE_READ, &oldProt) ||
-            !FlushInstructionCache(GetCurrentProcess(), tramp, 32)) {
-            VirtualFree(tramp, 0, MEM_RELEASE);
-            return false;
-        }
-        unsigned char jmpPatch[6] = { 0xe9, 0, 0, 0, 0, 0x90 };
-        const auto rel = static_cast<std::uint32_t>(
-            reinterpret_cast<std::uintptr_t>(detourFn) - reinterpret_cast<std::uintptr_t>(target + 5));
-        std::memcpy(jmpPatch + 1, &rel, 4);
-        if (!VirtualProtect(target, 6, PAGE_EXECUTE_READWRITE, &oldProt)) {
-            VirtualFree(tramp, 0, MEM_RELEASE);
-            return false;
-        }
-        std::memcpy(saved, expected, 6);
-        std::memcpy(patch, jmpPatch, 6);
-        entry  = target;
-        bridge = tramp;
-        std::memcpy(entry, patch, 6);
-        const bool flushed = FlushInstructionCache(GetCurrentProcess(), entry, 6) != FALSE;
-        DWORD ignored = 0;
-        const bool restored = VirtualProtect(entry, 6, oldProt, &ignored) != FALSE;
-        if (!flushed || !restored) {
-            Remove();
-            return false;
-        }
-        return true;
-    }
-
-    bool Remove() {
-        if (!entry) return true;
-        if (!vrv::messages::Readable(entry, 6) || std::memcmp(entry, patch, 6)) return false;
-        DWORD oldProt = 0;
-        if (!VirtualProtect(entry, 6, PAGE_EXECUTE_READWRITE, &oldProt)) return false;
-        std::memcpy(entry, saved, 6);
-        const bool flushed = FlushInstructionCache(GetCurrentProcess(), entry, 6) != FALSE;
-        DWORD ignored = 0;
-        const bool restored = VirtualProtect(entry, 6, oldProt, &ignored) != FALSE;
-        VirtualFree(bridge, 0, MEM_RELEASE);
-        entry = bridge = nullptr;
-        return flushed && restored;
-    }
-};
-
-// Mid-function observer hook for RVA 0x1958c4 (mov cl, [image+0x8062e8]).
-// Preserves all GPRs, EFLAGS, and x87/XMM registers via FXSAVE/FXRSTOR, calls
-// a void __cdecl observer, then executes the relocated 6-byte instruction.
-struct MidFunctionObserver6 {
-    unsigned char *entry = nullptr;
-    unsigned char *code  = nullptr;
-    unsigned char  saved[6] = {};
-    unsigned char  patch[6] = {};
-
-    bool Install(unsigned char *target, const unsigned char expected[6], void (__cdecl *observerFn)()) {
-        using vrv::messages::Readable;
-        if (entry) return Readable(entry, 6) && !std::memcmp(entry, patch, 6);
-        if (!target || !observerFn || !Readable(target, 6) || std::memcmp(target, expected, 6))
-            return false;
-        HMODULE owner = nullptr;
-        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                                reinterpret_cast<LPCWSTR>(observerFn), &owner))
-            return false;
-        auto *buf = static_cast<unsigned char *>(VirtualAlloc(nullptr, 96, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-        if (!buf) return false;
-        // pushfd; pushad; mov ebp, esp; sub esp, 0x210; and esp, 0xfffffff0; fxsave [esp];
-        // mov eax, imm32; call eax; fxrstor [esp]; mov esp, ebp; popad; popfd; <saved6>; jmp target+6
-        const unsigned char stub[] = {
-            0x9c, 0x60, 0x8b, 0xec, 0x81, 0xec, 0x10, 0x02, 0x00, 0x00,
-            0x83, 0xe4, 0xf0, 0x0f, 0xae, 0x04, 0x24,
-            0xb8, 0, 0, 0, 0, 0xff, 0xd0,
-            0x0f, 0xae, 0x0c, 0x24, 0x8b, 0xe5, 0x61, 0x9d
-        };
-        std::memcpy(buf, stub, sizeof(stub));
-        const auto fnAddr = reinterpret_cast<std::uintptr_t>(observerFn);
-        std::memcpy(buf + 18, &fnAddr, 4);
-        std::memcpy(buf + sizeof(stub), expected, 6);
-        vrv::messages::Jump(buf + sizeof(stub) + 6, target + 6);
-
-        DWORD oldProt = 0;
-        if (!VirtualProtect(buf, 96, PAGE_EXECUTE_READ, &oldProt) ||
-            !FlushInstructionCache(GetCurrentProcess(), buf, 96)) {
-            VirtualFree(buf, 0, MEM_RELEASE);
-            return false;
-        }
-        unsigned char jmpPatch[6] = { 0xe9, 0, 0, 0, 0, 0x90 };
-        const auto rel = static_cast<std::uint32_t>(
-            reinterpret_cast<std::uintptr_t>(buf) - reinterpret_cast<std::uintptr_t>(target + 5));
-        std::memcpy(jmpPatch + 1, &rel, 4);
-        if (!VirtualProtect(target, 6, PAGE_EXECUTE_READWRITE, &oldProt)) {
-            VirtualFree(buf, 0, MEM_RELEASE);
-            return false;
-        }
-        std::memcpy(saved, expected, 6);
-        std::memcpy(patch, jmpPatch, 6);
-        entry = target;
-        code  = buf;
-        std::memcpy(entry, patch, 6);
-        const bool flushed = FlushInstructionCache(GetCurrentProcess(), entry, 6) != FALSE;
-        DWORD ignored = 0;
-        const bool restored = VirtualProtect(entry, 6, oldProt, &ignored) != FALSE;
-        if (!flushed || !restored) {
-            Remove();
-            return false;
-        }
-        return true;
-    }
-
-    bool Remove() {
-        if (!entry) return true;
-        if (!vrv::messages::Readable(entry, 6) || std::memcmp(entry, patch, 6)) return false;
-        DWORD oldProt = 0;
-        if (!VirtualProtect(entry, 6, PAGE_EXECUTE_READWRITE, &oldProt)) return false;
-        std::memcpy(entry, saved, 6);
-        const bool flushed = FlushInstructionCache(GetCurrentProcess(), entry, 6) != FALSE;
-        DWORD ignored = 0;
-        const bool restored = VirtualProtect(entry, 6, oldProt, &ignored) != FALSE;
-        VirtualFree(code, 0, MEM_RELEASE);
-        entry = code = nullptr;
-        return flushed && restored;
-    }
-};
-
 struct OverlayUnitPath {
     enum PathKind { PathNormal, PathPool, PathBuild };
     struct Route {
@@ -291,6 +150,10 @@ struct OverlayUnitPath {
     WaypointNode nodes[16] = {};
     Route        routes[16] = {};
 };
+static_assert(OverlayUnitPath::PathNormal == vrv::gotomarker::kLegGoTo &&
+              OverlayUnitPath::PathPool == vrv::gotomarker::kLegPool &&
+              OverlayUnitPath::PathBuild == vrv::gotomarker::kLegBuild,
+              "gotomarker::MarksLeg reads path kinds by number");
 
 struct GroundOrderWatch {
     struct Unit {
@@ -525,16 +388,23 @@ Settings ReadLiveSettings() {
 // generation word, its generation slot, then the focused IControl. A focused
 // ICEdit owns the typed characters; the ordinary Satellite Nav Name box is
 // one even while the native command menu is closed.
+// The engine's own weak-reference check (0x16fb9, as MenuKeys ControlAt reads
+// it) under an access-violation guard. T-1100: CaptureContext runs twice a
+// frame, and the three VirtualQuery calls this used were ~3% of the main
+// thread in a quarry battle (stack samples, .saipen/evidence/T-1100/profile).
 bool FocusedEdit(const unsigned char *image) {
-    using vrv::messages::Readable;
-    if (!image || !Readable(image + kRvaUiKeyFocus, 12)) return false;
-    const unsigned char *ref = image + kRvaUiKeyFocus;
-    const unsigned *slot = *reinterpret_cast<const unsigned *const *>(ref + 4);
-    if (!slot || !Readable(slot, sizeof(unsigned)) ||
-        *slot != *reinterpret_cast<const unsigned *>(ref)) return false;
-    const unsigned char *control = *reinterpret_cast<unsigned char *const *>(ref + 8);
-    if (!control || !Readable(control, sizeof(unsigned))) return false;
-    return *reinterpret_cast<const unsigned *>(control) - reinterpret_cast<unsigned>(image) == kRvaEditVtable;
+    if (!image) return false;
+    __try {
+        const unsigned char *ref = image + kRvaUiKeyFocus;
+        const unsigned *slot = *reinterpret_cast<const unsigned *const *>(ref + 4);
+        if (!slot || *slot != *reinterpret_cast<const unsigned *>(ref)) return false;
+        const unsigned char *control = *reinterpret_cast<unsigned char *const *>(ref + 8);
+        return control &&
+               *reinterpret_cast<const unsigned *>(control) - reinterpret_cast<unsigned>(image) == kRvaEditVtable;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                  : EXCEPTION_CONTINUE_SEARCH) {
+        return false;
+    }
 }
 
 ContextSnapshot CaptureContext(unsigned char *image) {
@@ -2071,7 +1941,7 @@ float PathTerrainHeight(const unsigned char *image, float x, float z) {
                 std::memcmp(image + 0x27254d, sig, sizeof(sig)) == 0;
             checkedImage = image;
         }
-        if (directOk && std::isfinite(x) && std::isfinite(z)) {
+        if (directOk && FiniteBits(x) && FiniteBits(z)) {
             const float sx = x * 0.5f, sz = z * 0.5f;
             if (sx >= -2048.0f && sx < 2047.0f && sz >= -2048.0f && sz < 2047.0f) {
                 const int gx = static_cast<int>(std::floor(sx));
@@ -2086,12 +1956,12 @@ float PathTerrainHeight(const unsigned char *image, float x, float z) {
                     const float h10 = cells.Get(gx + 1, gz,     fetch, st, cellNowUs);
                     const float h01 = cells.Get(gx,     gz + 1, fetch, st, cellNowUs);
                     const float h11 = cells.Get(gx + 1, gz + 1, fetch, st, cellNowUs);
-                    if (std::isfinite(h00) && std::isfinite(h10) && std::isfinite(h01) && std::isfinite(h11)) {
+                    if (FiniteBits(h00) && FiniteBits(h10) && FiniteBits(h01) && FiniteBits(h11)) {
                         const float fx = sx - static_cast<float>(gx);
                         const float fz = sz - static_cast<float>(gz);
                         const float y = (h00 + (h10 - h00) * fx) * (1.0f - fz) +
                                         (h01 + (h11 - h01) * fx) * fz;
-                        if (std::isfinite(y)) return y;
+                        if (FiniteBits(y)) return y;
                     }
                 }
             }
@@ -3031,9 +2901,7 @@ void __cdecl RenderWaypointOverlays() {
 
             // Full customizable 3D Goto Marker at ground destinations (Ctrl+. > 3DMark).
             const bool isFinalWp = (n == up.count - 1);
-            const bool g3dKindOk = (g3d.scope == 2)
-                ? (wp.target == 0)
-                : ((g3d.scope == 1 ? true : isFinalWp) && wp.target == 0 && up.kind == OverlayUnitPath::PathNormal);
+            const bool g3dKindOk = vrv::gotomarker::MarksLeg(g3d.scope, up.kind, isFinalWp, wp.target != 0);
             const bool g3dUnitVis = selected || (g3d.unpickedPct > 0);
             if (drawGround && g3d.enabled && g3dKindOk && g3dUnitVis) {
                 const vrv::marker::Point markerCam = haveCamPt
@@ -3231,6 +3099,13 @@ void RemoveHooks() {
     h.cmdProcessHook.Remove();
     h.satUpdateHook.Remove();
     h.wasdHook.Remove();
+    // T-1108 D4 evidence: hook entries the engine made off the thread that
+    // installed them. The trampolines stay resident, so these counts can be
+    // read after removal without a freed-code hazard.
+    VrvLog("SatelliteRTS native hooks this process: camera %ld calls/%ld off-thread, command %ld/%ld, wasd %ld/%ld",
+        h.satUpdateHook.Calls(), h.satUpdateHook.OffThreadCalls(),
+        h.cmdProcessHook.Calls(), h.cmdProcessHook.OffThreadCalls(),
+        h.wasdHook.Calls(), h.wasdHook.OffThreadCalls());
     h.mouseDrag.Reset();
     h.latch.Reset();
     h.exitState.Reset();

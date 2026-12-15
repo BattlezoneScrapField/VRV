@@ -114,6 +114,7 @@ static void Run(int TPS) {
     Check(host.Save(), "save writes the regen block");
     host.Init();
     Check(host.Load(), "load reads the regen block");
+    Check(!host.More(), "a REX2 block says nothing follows it");
     host.PostLoad();
     for (int s = 0; s < 29; ++s) for (int t = 0; t < TPS; ++t) host.Execute(TPS);
     Check(Find(7)->health == 5400, "the loaded timer still waits the rest of the 30 seconds");
@@ -225,7 +226,26 @@ static void RunAura(int TPS) {
     Check(Find(31)->health == nearHealth, "a dead aura heals nobody");
 }
 
+// T-1105: "REX3" is the same block with another (the explored map radar)
+// after it; REX2 saves still load and end there.
+static void RunMore() {
+    g_World.clear(); g_BlobLen = g_BlobAt = 0; g_AddCalls = 0; g_LogLines = 0;
+    ExtractorRegenHost more;
+    Check(more.Save(true), "save writes the REX3 block");
+    int trailing = 0x31474f46;
+    Check(Write(&trailing, 1), "another block follows it");
+    more.Init();
+    Check(!more.More(), "Init says nothing follows");
+    Check(more.Load() && more.More(), "load reads REX3 and says another block follows");
+    int next = 0;
+    Check(Read(&next, 1) && next == 0x31474f46, "the block after it is read in place");
+    g_BlobLen = g_BlobAt = 0;
+    int other = 0x34584552; // "REX4": no build wrote it
+    Check(Write(&other, 1) && !more.Load() && !more.More(), "an unknown tag is not read");
+}
+
 int main() {
+    RunMore();
     Run(10);
     Run(20);
     RunAura(10);

@@ -4,9 +4,11 @@
 #include "EngineApiProfile.h"
 #include "EngineEvents.h"
 #include "EngineMeshPose.h"
+#include "FrameGuard.h"
 #include "VrvLog.h"
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -132,9 +134,21 @@ inline void OnBlast(Vector center, float radius, float damage) {
     blastCount = (std::min)(blastCount + 1, static_cast<unsigned>(blasts.size()));
 }
 
+// T-1100: every corpse drawn re-read its rig with a fresh region cache, so
+// each draw paid its own VirtualQuery calls (~2 % of the main thread in a
+// quarry battle). Corpses drawn in one render frame share one cache
+// (`meshpose::BurstRegions`: dropped when the frame epoch moves or 1 ms after
+// it was filled).
+inline meshpose::ReadableRegions& DrawRegions() {
+    static thread_local meshpose::BurstRegions burst;
+    return burst.For(perf::RenderFrameEpoch(), std::chrono::steady_clock::now());
+}
+
 inline bool ReadRig(const unsigned char* entity, std::vector<meshskin::Matrix>& raw,
-                    std::vector<const unsigned char*>& nodes, std::vector<int>* parents = nullptr) {
-    meshpose::ReadableRegions readable;
+                    std::vector<const unsigned char*>& nodes, std::vector<int>* parents = nullptr,
+                    meshpose::ReadableRegions* shared = nullptr) {
+    meshpose::ReadableRegions own;
+    auto& readable = shared ? *shared : own;
     if(!readable(entity, 0x26c)) return false;
     const auto count = *reinterpret_cast<const unsigned*>(entity + 0x260);
     if(count < 4 || count > Body::MaxJoints || !meshpose::ReadWith(entity, count, raw, readable, &nodes)) return false;
@@ -437,7 +451,7 @@ inline bool __fastcall Draw(unsigned char* entity, void*, void* context, void* c
     std::vector<meshskin::Matrix> raw;
     std::vector<const unsigned char*> nodes;
     std::vector<int> parents;
-    if(!ReadRig(entity, raw, nodes, fresh ? &parents : nullptr)) {
+    if(!ReadRig(entity, raw, nodes, fresh ? &parents : nullptr, &DrawRegions())) {
         if(!carried) return render(entity, context, camera);
         if(carrier->second.primed) return false;
         // Some carriers initialize their FamilyNode pose only when the

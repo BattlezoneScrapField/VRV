@@ -108,7 +108,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x1c637a` | `FUN_00fa637a` | 14 | explicit topic scope | [T-307-0x1c637a-FUN_00fa637a; explicit](../../engine/T-307-0x1c637a-FUN_00fa637a.md) |
 | `0x1c6388` | `FUN_00fa6388` | 48 | explicit topic scope | [T-314-0x1c6388-FUN_00fa6388; explicit](../../engine/T-314-0x1c6388-FUN_00fa6388.md) |
 | `0x1c63b8` | `FUN_00fa63b8` | 26 | unresolved | — |
-| `0x1c63d2` | `FUN_00fa63d2` | 18 | unresolved | — |
+| `0x1c63d2` | `FUN_00fa63d2` | 18 | explicit topic scope | [T-566-0x1c63d2-FUN_00fa63d2; explicit](../../engine/T-566-0x1c63d2-FUN_00fa63d2.md) |
 | `0x1c63e4` | `FUN_00fa63e4` | 39 | unresolved | — |
 | `0x1c640b` | `FUN_00fa640b` | 39 | unresolved | — |
 | `0x1c6432` | `FUN_00fa6432` | 62 | explicit topic scope | [T-508-0x1c6432-FUN_00fa6432; explicit](../../engine/T-508-0x1c6432-FUN_00fa6432.md) |

@@ -13,6 +13,7 @@
 #include "WeaponChoiceHost.h"
 #include "DeployWatch.h"
 #include "WorldObjectIndex.h"
+#include "MapFogSave.h"
 
 #include <AiCmds.h>
 #include <stdio.h>
@@ -593,7 +594,7 @@ void CpuDirector::BuildStartingForce(int k, const Vector &Base)
 		}
 		else
 		{
-			spawnPos = GroundNear(Base, units[u].minR, units[u].maxR);
+			spawnPos = StartGroundNear(Base, units[u].minR, units[u].maxR);
 		}
 		if(BuildObject(odf, team, spawnPos) != 0)
 			++built;
@@ -1416,7 +1417,9 @@ bool CpuDirector::SaveTail(bool missionSave)
 		ret = ret && m_Mines.Save();
 		ret = ret && m_Tactics.Save();
 		// T-972: extractor regen is last, so an older tail simply ends here.
-		ret = ret && m_Regen.Save();
+		// T-1105: its "REX3" tag says the explored map radar follows it.
+		ret = ret && m_Regen.Save(true);
+		ret = ret && vrv::mapfog::SaveBlock();
 	}
 	return ret;
 }
@@ -1470,6 +1473,10 @@ bool CpuDirector::LoadTail(bool missionSave)
 	// the timers empty. A bad block costs only those timers, not the game.
 	if(m_TacticsLoaded)
 		m_RegenLoaded = m_Regen.Load();
+	// T-1105: the explored map radar, only after a "REX3" regen block. Its
+	// own block: a bad one leaves the map unexplored, the game loads.
+	if(m_RegenLoaded && m_Regen.More() && !vrv::mapfog::LoadBlock())
+		VrvLog("Load: the explored map radar block did not read; the map starts unexplored");
 	// The loaded game keeps its own APC wait (the default in older saves).
 	m_Orders.SetApcWaitSeconds(m_Ai.ApcWaitSeconds());
 	if(!missionSave)

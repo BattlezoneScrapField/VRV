@@ -27,7 +27,8 @@ static bool TryBuildingGroundNear(const Vector& center,float,float max,Vector& p
     p={center.x,0,center.z+max};
     return buildingSite;
 }
-static Vector GroundNear(const Vector& center,float min,float) { return {center.x+min,5,center.z}; }
+// MapUtils StartGroundNear on flat ground: the first random spot is start ground (T-1096).
+static Vector StartGroundNear(const Vector& center,float min,float) { return {center.x+min,5,center.z}; }
 
 struct instantMission {
     Handle BuildStartingVehicleNear(int,int,const char*,const char*,const char*,Handle,float,float);

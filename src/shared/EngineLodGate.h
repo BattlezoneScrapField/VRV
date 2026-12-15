@@ -6,6 +6,11 @@
 // most. Raising the limit to 3 opens both places. Drawing only: the level a far
 // object draws at takes no part in the simulation, and nothing is restored at
 // the end because no pointer into the DLL stays behind.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <cstddef>
 #include <cstring>
 
 namespace vrv { namespace lodgate {
@@ -20,6 +25,63 @@ inline bool IsSite(const unsigned char *at) {
     return !std::memcmp(at, kStock, kLimitAt) && (at[kLimitAt] == kStock[kLimitAt] || at[kLimitAt] == kOpen);
 }
 
+// T-1109: a small persistent owner for a one-byte/one-word engine write. It
+// keeps the protection found by the first unlock (never the RWX a failed
+// restore left behind) and, when a restore is refused, holds the debt for the
+// next Write to retry. Up to four sites; the callers are mission-boundary or
+// main-thread writers.
+class Protector {
+    struct Site {unsigned char* at=nullptr;DWORD protect=0;bool owed=false,flushOwed=false;std::size_t count=0;};
+    Site sites_[4];
+    static bool Settle(Site& site) {
+        bool ok=true;
+        if(site.flushOwed) {
+            if(FlushInstructionCache(GetCurrentProcess(),site.at,site.count)) site.flushOwed=false;
+            else ok=false;
+        }
+        if(site.owed) {
+            DWORD ignored=0;
+            if(VirtualProtect(site.at,site.count,site.protect,&ignored)) site.owed=false;
+            else ok=false;
+        }
+        return ok;
+    }
+    Site* Find(unsigned char* at) {
+        for(auto& site:sites_) if(site.at==at) return &site;
+        for(auto& site:sites_) if(!site.at) {site.at=at;return &site;}
+        return nullptr;
+    }
+public:
+    bool Write(unsigned char* at,const void* bytes,std::size_t count,DWORD writable=PAGE_EXECUTE_READWRITE,bool flushCode=true) {
+        if(!at||!bytes||!count) return false;
+        Site* site=Find(at);
+        if(!site) return false;
+        site->count=count;
+        if(!Settle(*site)) return false;
+        DWORD found=0;
+        if(!VirtualProtect(at,count,writable,&found)) return false;
+        if(!site->protect) site->protect=found;
+        std::memcpy(at,bytes,count);
+        if(flushCode) site->flushOwed=FlushInstructionCache(GetCurrentProcess(),at,count)==FALSE;
+        DWORD ignored=0;
+        if(!VirtualProtect(at,count,site->protect,&ignored)) {
+            site->owed=true;
+            return false;
+        }
+        return !site->flushOwed;
+    }
+    // Retries every owed protection/flush without writing; the next mission or
+    // frame calls it even when no new value needs a write.
+    bool SettleAll() {
+        bool ok=true;
+        for(auto& site:sites_) if(site.at) ok=Settle(site)&&ok;
+        return ok;
+    }
+    bool Owed(const void* at) const {
+        for(const auto& site:sites_) if(site.at==at) return site.owed||site.flushOwed;
+        return false;
+    }
+};
 // Protect makes the byte writable and puts the protection back.
 template <typename Protect>
 bool SetLimit(unsigned char *image, unsigned char limit, const Protect &write) {

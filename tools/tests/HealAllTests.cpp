@@ -452,7 +452,7 @@ int main()
 	h.Plan(1,10,defense);
 	Check(h.m_Truck[0].role==HealAll::ROLE_MEDIC&&h.m_Truck[0].patient==450,
 		"Medics mode preserves the field heavy's only truck before answering base calls");
-	// T-1002: per-truck mode overrides (5 Medics, 6 Defend medics, 7 Base medics)
+	// T-1002: per-truck mode overrides (6 Medics, 7 Defend medics, 8 Base medics, T-1091)
 	// allow mixed medic roles on one team simultaneously.
 	{
 		Reset(h);

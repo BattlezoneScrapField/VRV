@@ -261,18 +261,15 @@ int ProjectParallelScrap(const std::map<std::string,std::string>& sourceOdfs,std
     VrvLog("Parallel extractors: %d scrap-making ODF(s), %d section(s) pay their scrap at the same time",files,sections);
     return files;
 }
+namespace { vrv::lodgate::Protector lodGateWriter; }
+
 bool ApplyLocalLodGate(bool wantLods)
 {
+    lodGateWriter.SettleAll();
     if(auto* image=vrv::messages::VerifiedImage(GetModuleHandleW(nullptr))) {
         const unsigned char targetLimit=wantLods?vrv::lodgate::kOpen:vrv::lodgate::kStock[vrv::lodgate::kLimitAt];
         return vrv::lodgate::SetLimit(image,targetLimit,[](unsigned char* at,unsigned char value) {
-            DWORD old=0;
-            if(!VirtualProtect(at,1,PAGE_EXECUTE_READWRITE,&old)) return false;
-            *at=value;
-            FlushInstructionCache(GetCurrentProcess(),at,1);
-            DWORD ignored=0;
-            VirtualProtect(at,1,old,&ignored);
-            return true;
+            return lodGateWriter.Write(at,&value,1,PAGE_EXECUTE_READWRITE,true);
         });
     }
     return false;
@@ -2136,7 +2133,7 @@ void EnsureWorkshopRuntimeUi()
     LogInputBindings("after UI");
     // Every added row: a root loaded here reads as active but is not drawn
     // until an Activate call, and the panel activates only inactive rows.
-    for(const auto* name:{"VrvCommand4","VrvCommand5Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc","VrvCommand6Scout","VrvCommand8Pickup","VrvCommand7Repair",
+    for(const auto* name:{"VrvCommand4","VrvCommand8Medic","VrvCommand6","VrvCommand6Turret","VrvCommand6Medic","VrvCommand6Scavenger","VrvCommand6Apc","VrvCommand6Scout","VrvCommand8Pickup","VrvCommand7Repair",
                          "VrvCommand7","VrvCommand7Medic","VrvCommand8","VrvCommand9","VrvCommand9On","VrvCommand0Pod","VrvCommand0PodOn","VrvCommand0Off","VrvCommand0On","VrvCommandFOff","VrvCommandFOn",
                          "VrvEscapeAces","VrvEscapeGraphic","VrvEscapeOrders","VrvEscapeHeal","VrvEscapeScreen","VrvEscapeJet","VrvEscapeKeys","VrvEscapeCrosshair","VrvEscapeExtras","VrvEscapeNetwork","VrvEscapeHover"}) IFace_Deactivate(name);
     if(DoesFileExist("vrv_satellite_button.cfg")) {

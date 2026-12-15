@@ -110,18 +110,20 @@ if ($nativePanel) {
 	#   Slot 9: Y = 86 + 176 = 262
 	# Direct Pos(10, Y) matches the native geometry without relying on Align.
 	$rows = "`r`n// VRV COMMAND ROOTS BEGIN`r`n"
+	# T-1091: a service truck's native slot 5 is Pick Me Up (canRescue), so its
+	# three medic orders take 6, 7 and 8.
 	foreach ($row in @(@{ Key = 4; PosY = 177; Text = 'AutoDeploy'; Suffix = '' },
-		@{ Key = 5; PosY = 194; Text = 'Medics'; Suffix = 'Medic' },
 		@{ Key = 6; PosY = 211; Text = 'Hunt'; Var = 'hunttrigger'; Suffix = '' },
 		@{ Key = 6; PosY = 211; Text = 'Defend Pools'; Var = 'hunttrigger'; Suffix = 'Turret' },
-		@{ Key = 6; PosY = 211; Text = 'Defend medics'; Var = 'hunttrigger'; Suffix = 'Medic' },
+		@{ Key = 6; PosY = 211; Text = 'Medics'; Var = 'hunttrigger'; Suffix = 'Medic' },
 		@{ Key = 6; PosY = 211; Text = 'Find Pool'; Var = 'hunttrigger'; Suffix = 'Scavenger' },
 		@{ Key = 6; PosY = 211; Text = 'Air Raid'; Var = 'hunttrigger'; Suffix = 'Apc' },
 		@{ Key = 6; PosY = 211; Text = 'Build Empty Scout 20'; Suffix = 'Scout' },
 		@{ Key = 7; PosY = 228; Text = 'Defend'; Var = 'bool30'; Suffix = '' },
-		@{ Key = 7; PosY = 228; Text = 'Base medics'; Var = 'bool30'; Suffix = 'Medic' },
+		@{ Key = 7; PosY = 228; Text = 'Defend medics'; Var = 'bool30'; Suffix = 'Medic' },
 		@{ Key = 7; PosY = 228; Text = 'Repair'; Suffix = 'Repair' },
 		@{ Key = 8; PosY = 245; Text = 'Secure Pools'; Var = 'bool29'; Suffix = '' },
+		@{ Key = 8; PosY = 245; Text = 'Base medics'; Var = 'bool29'; Suffix = 'Medic' },
 		@{ Key = 8; PosY = 245; Text = 'Pick Me Up'; Suffix = 'Pickup' },
 		@{ Key = 9; PosY = 262; Text = 'Auto Pod'; Var = 'bool23'; Suffix = '' })) {
 		$trigger = "script.vrv.tactical.key$($row.Key)"

@@ -41,7 +41,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2e83c4` | `FUN_010c83c4` | 665 | explicit topic scope | [T-313-0x2e83c4-FUN_010c83c4; explicit](../../engine/T-313-0x2e83c4-FUN_010c83c4.md) |
 | `0x2e865d` | `FUN_010c865d` | 4363 | explicit topic scope | [CORE-MESH-READ-REST; explicit](../../engine/CORE-MESH-READ-REST.md); [CORE-MESHREAD; explicit](../../engine/CORE-MESHREAD.md) |
 | `0x2e9769` | `FUN_010c9769` | 281 | explicit topic scope | [T-313-0x2e9769-FUN_010c9769; explicit](../../engine/T-313-0x2e9769-FUN_010c9769.md) |
-| `0x2e9882` | `FUN_010c9882` | 202 | unresolved | — |
+| `0x2e9882` | `FUN_010c9882` | 202 | explicit topic scope | [T-564-0x2e9882-FUN_010c9882; explicit](../../engine/T-564-0x2e9882-FUN_010c9882.md) |
 | `0x2e994c` | `FUN_010c994c` | 425 | explicit topic scope | [T-313-0x2e994c-FUN_010c994c; explicit](../../engine/T-313-0x2e994c-FUN_010c994c.md) |
 | `0x2e9af5` | `FUN_010c9af5` | 431 | explicit topic scope | [CORE-MESH-CHUNKS; explicit](../../engine/CORE-MESH-CHUNKS.md); [CORE-MESHREAD; explicit](../../engine/CORE-MESHREAD.md) |
 | `0x2e9ca5` | `FUN_010c9ca5` | 341 | explicit topic scope | [CORE-MESH-CHUNKS; explicit](../../engine/CORE-MESH-CHUNKS.md); [CORE-MESHREAD; explicit](../../engine/CORE-MESHREAD.md) |
@@ -54,7 +54,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2eb14d` | `FUN_010cb14d` | 158 | explicit topic scope | [T-426-0x2eb14d-FUN_010cb14d; explicit](../../engine/T-426-0x2eb14d-FUN_010cb14d.md) |
 | `0x2eb1eb` | `FUN_010cb1eb` | 134 | explicit topic scope | [T-438-0x2eb1eb-FUN_010cb1eb; explicit](../../engine/T-438-0x2eb1eb-FUN_010cb1eb.md) |
 | `0x2eb280` | `FUN_010cb280` | 1494 | unresolved | — |
-| `0x2ec550` | `FUN_010cc550` | 412 | unresolved | — |
+| `0x2ec550` | `FUN_010cc550` | 412 | explicit topic scope | [T-562-0x2ec550-FUN_010cc550; explicit](../../engine/T-562-0x2ec550-FUN_010cc550.md) |
 | `0x2ec6f0` | `FUN_010cc6f0` | 1101 | explicit topic scope | [T-324-0x2ec6f0-FUN_010cc6f0; explicit](../../engine/T-324-0x2ec6f0-FUN_010cc6f0.md) |
 | `0x2ecb40` | `FUN_010ccb40` | 409 | explicit topic scope | [T-324-0x2ecb40-FUN_010ccb40; explicit](../../engine/T-324-0x2ecb40-FUN_010ccb40.md) |
 | `0x2ecce0` | `FUN_010ccce0` | 2142 | module anchor only | — |

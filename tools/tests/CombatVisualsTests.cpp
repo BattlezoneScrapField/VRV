@@ -41,6 +41,19 @@ struct BulkSink : Geometry {
 };
 int main(){
     {
+        // T-1100: the exponent test answers what std::isfinite answers.
+        const float inf=std::numeric_limits<float>::infinity(),nan=std::numeric_limits<float>::quiet_NaN();
+        for(float v:{0.f,-0.f,1.f,-1e30f,std::numeric_limits<float>::max(),std::numeric_limits<float>::lowest(),
+                     std::numeric_limits<float>::denorm_min(),std::numeric_limits<float>::min(),inf,-inf,nan,-nan,
+                     std::numeric_limits<float>::signaling_NaN()})
+            Check(FiniteValue(v)==std::isfinite(v),"float exponent test equals std::isfinite");
+        const double dinf=std::numeric_limits<double>::infinity(),dnan=std::numeric_limits<double>::quiet_NaN();
+        for(double v:{0.,-0.,1e300,-1e-300,std::numeric_limits<double>::max(),std::numeric_limits<double>::denorm_min(),dinf,-dinf,dnan,-dnan,
+                      std::numeric_limits<double>::signaling_NaN()})
+            Check(FiniteValue(v)==std::isfinite(v),"double exponent test equals std::isfinite");
+        Check(!Finite(Point{1,nan,2}) && !Finite(Point{inf,0,0}) && Finite(Point{1,2,3}),"a point is finite only when every coordinate is");
+    }
+    {
         StaticDecalCache cache(2);cache.BeginFrame();
         Mark mark;mark.point={4,2,10};mark.radius=1;mark.seed=17;mark.decal=kSCORCH_MARK;mark.grid=true;
         for(int i=0;i<25;++i)mark.lift[i]=static_cast<signed char>(i%2?127:-127);

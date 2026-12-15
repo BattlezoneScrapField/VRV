@@ -142,6 +142,10 @@ namespace StartKit
 			pos.x += rightX * out - Front.x * back;
 			pos.z += rightZ * out - Front.z * back;
 			pos.y = TerrainFindFloor(pos.x, pos.z) + kfSPAWN_HEIGHT;
+			// A formation slot on a hill or past a cliff edge: a scattered spot
+			// on the recycler's ground instead (T-1096).
+			if(!OnStartGround(Where, TerrainFindFloor(Where.x, Where.z), pos.x, pos.z))
+				pos = StartGroundNear(Where, kScatterMin, kScatterMax);
 
 			const Handle h = BuildEntry(i, Team, TeamRace, pos, Variant);
 			FaceMapCenter(h);

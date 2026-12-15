@@ -362,7 +362,8 @@ manual orders cancel the trip; repair Off keeps the turret on duty.
 and 8 apply on the main combat-unit menu; nav and production menus keep
 their own entries. Recycler and factory build slots, including 7/8/9,
 remain available; Recycler 9 is VRV's Auto Pod toggle. Service trucks keep
-their medic commands without combat Defend/Secure rows. Version 0.3.19 carries
+their medic commands without combat Defend/Secure rows: 5 Pick Me Up (the
+game's own), 6 Medics, 7 Defend medics, 8 Base medics. Version 0.3.19 carries
 these custom orders in native player input history. Another player joining no
 longer disables the rows. Live paired gameplay/late-join acceptance remains due.
 
@@ -377,7 +378,7 @@ AutoPod switches belong to each team. Forced Go To modifiers remain local.
 |---|---|---|
 | Combat craft | **6 Hunt** | Hunts by itself and attacks any enemy that comes within 250 m on the way, instead of driving past it to a target far away; then hunts on. |
 | Scavenger | **6 Find Pool** | Drives to the nearest free scrap pool (one without enemies near it first) and deploys. Scavengers ordered together each take their own pool; one that cannot deploy tries another, up to three. The ones left without a pool scavenge. |
-| Service truck | **6 Heal All** | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow behind the fighting line and repair their craft and nearby allies, a hurt truck first. A truck whose craft dies takes another one at once or falls back behind the friendly front. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
+| Service truck | **6 Medics** (7 Defend medics, 8 Base medics) | Medic: your Heal All trucks spread evenly over your combat craft, heavy craft in the field first (assault tanks, rocket tanks, walkers, artillery: two trucks each before the others get one), follow behind the fighting line and repair their craft and nearby allies, a hurt truck first. A truck whose craft dies takes another one at once or falls back behind the friendly front. When your recycler or factory falls below the health you set, part of the trucks drive home and repair it. Settings: Esc > VRV Orders > Heal All. |
 | Turret | **6 Defend Pools** | Turrets prioritize unfortified allied deployed pools, skipping the one next to the recycler, and deploy facing the enemy. Powered towers count by reach and visibility; spare guards move to unfortified pools unless their current pool is under attack. |
 | APC | **6 Air Raid** | The APCs you order together split into squads of two or three and each squad raids a target of its own (see [APCs](#apcs)). |
 

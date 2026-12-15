@@ -400,6 +400,9 @@ private:
 	// Aggressive Secure Pools: posts on a ring around every live enemy base,
 	// and the turret indices (m_Turret) that took them, marked in Done.
 	int StartRingTurrets(int Team, const int *Idx, int Count, char *Done, int Limit);
+	// T-1095: no listed pool is free, and the team and its allies hold at
+	// least as many of them as everyone else (at least one).
+	bool PoolsSecured(int Team, const Handle *Pools, int NumPools) const;
 	int StartSecureNav(int Team, const int *Idx, int Count, char *Done, int Limit, bool Turrets);
 	int StartRingUnits(int Team, const int *Idx, int Count, char *Done);
 	int SecureNavTier(int Team, Handle Nav) const;

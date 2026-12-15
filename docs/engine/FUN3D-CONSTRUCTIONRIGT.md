@@ -59,7 +59,7 @@ Direct call edges:
 | `0xb98d5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb995d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xb99e5` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
-| `0xb9a0a` | `0x225407` | FUN_01005407 | — |
+| `0xb9a0a` | `0x225407` | FUN_01005407 | [T-556-0x225407-FUN_01005407.md](T-556-0x225407-FUN_01005407.md) |
 | `0xb9a4e` | `0x225c62` | FUN_01005c62 | [T-309-0x225c62-FUN_01005c62.md](T-309-0x225c62-FUN_01005c62.md) |
 | `0xb9aa4` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
 | `0xb9adb` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |

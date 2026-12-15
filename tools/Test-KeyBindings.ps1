@@ -69,8 +69,12 @@ CreateControl("CommandPanel", "WINDOW")
 		Assert (([regex]::Matches($prefix, '\{')).Count -eq ([regex]::Matches($prefix, '\}')).Count) "Custom row $key must be a root, outside the engine-owned CommandPanel."
 	}
 	Assert ([regex]::Matches($panel, 'CreateControl\("VrvCommand9On"').Count -eq 1) "Custom row 9 [ON] must occur once."
-	Assert ($panel.Contains('Pos(10, 194);') -and $panel.Contains('CreateControl("VrvCommand5Medic", "STATIC")') -and $panel.Contains('Text("Medics");')) 'Medic row 5 (Medics) matches native slot 5.'
-	Assert ($panel.Contains('Pos(10, 228);') -and $panel.Contains('CreateControl("VrvCommand7Medic", "STATIC")') -and $panel.Contains('Text("Base medics");')) 'Custom row 7 matches native slot 7 including Base medics.'
+	# T-1091: a service truck's native 5 is Pick Me Up; the medic rows are 6, 7 and 8.
+	Assert (-not $panel.Contains('VrvCommand5Medic') -and -not $panel.Contains('Pos(10, 194);')) 'No VRV row covers native slot 5 (Pick Me Up).'
+	Assert ($panel.Contains('Pos(10, 228);') -and $panel.Contains('CreateControl("VrvCommand7Medic", "STATIC")') -and $panel.Contains('Text("Defend medics");')) 'Medic row 7 (Defend medics) matches native slot 7.'
+	$baseMedic = [regex]::Match($panel, '(?s)CreateControl\("VrvCommand8Medic", "STATIC"\)\s*\{\s*Pos\(10, (\d+)\);.*?Text\("([^"]+)"\);.*?OnEvent\("Press"\) \{ Cmd\("([^"]+)"\); \}')
+	Assert ($baseMedic.Success -and $baseMedic.Groups[1].Value -eq '245' -and $baseMedic.Groups[2].Value -eq '8' -and $baseMedic.Groups[3].Value -eq 'script.vrv.tactical.key8') 'Medic row 8 (Base medics) sits on native slot 8 and sends key8.'
+	Assert ($panel.Contains('Text("Base medics");')) 'Medic row 8 is captioned Base medics.'
 	Assert ($panel.Contains('Pos(10, 177);') -and $panel.Contains('Text("AutoDeploy");')) 'AutoDeploy is a visible row in native slot 4.'
 	Assert (!$panel.Contains('VrvCommand4Satellite') -and !$panel.Contains('Text("Satellite View");')) 'Satellite belongs on the base bar.'
 	$iconPath = Join-Path (Split-Path $PSScriptRoot -Parent) 'mod\Data\vrv_bzcsat64.dds'
@@ -86,7 +90,7 @@ CreateControl("CommandPanel", "WINDOW")
 		$panel.Contains('Text("Build Empty Scout 20");') -and
 		$scoutBlock -eq 'script.vrv.tactical.key6') 'Constructor Scout row uses the script key6 adapter so a click builds.'
 	$pickupBlock = [regex]::Match($panel, '(?s)CreateControl\("VrvCommand8Pickup", "STATIC"\).*?OnEvent\("Press"\) \{ Cmd\("([^"]+)"\); \}').Groups[1].Value
-	Assert ($panel.Contains('Text("Pick Me Up");') -and $pickupBlock -eq 'script.vrv.tactical.key8') 'T-1081: constructor/service Pick Me Up row 8 uses the script key8 adapter so a click sends it.'
+	Assert ($panel.Contains('Text("Pick Me Up");') -and $pickupBlock -eq 'script.vrv.tactical.key8') 'T-1081: constructor Pick Me Up row 8 uses the script key8 adapter so a click sends it.'
 	$repairBlock = [regex]::Match($panel, '(?s)CreateControl\("VrvCommand7Repair", "STATIC"\).*?OnEvent\("Press"\) \{ Cmd\("([^"]+)"\); \}').Groups[1].Value
 	Assert ($panel.Contains('Text("Repair");') -and $repairBlock -eq 'script.vrv.tactical.key7') 'T-1081: constructor Repair row 7 uses the script key7 adapter so a click sends it.'
 	Assert ($panel.Contains('VrvCommand0Pod') -and $panel.Contains('VrvCommand0PodOn') -and ([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.autopod"\);\s*\}')).Count -eq 2) 'Slot 0 AutoPod fallback states must exist with their dedicated autopod click adapter.'
@@ -95,7 +99,7 @@ CreateControl("CommandPanel", "WINDOW")
 	Assert (([regex]::Matches($panel, 'OnEvent\("Press"\)\s*\{\s*Cmd\("script\.vrv\.tactical\.key0"\);\s*\}')).Count -eq 4) 'All AutoBuild buttons must use their own adapter without the native command hook.'
 	Assert (-not [regex]::IsMatch($panel, 'OnEvent\("Button::Press"\)')) 'A control never handles Button::Press itself: the press is raised to its parent.'
 	Assert (([regex]::Matches($panel, 'NotifyParent\("Button::Press", "Press"\);')).Count -eq 21) 'Every added row button raises its press to the row container.'
-	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Defend medics'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
+	foreach($role in @(@{Name='Turret';Text='Defend Pools'},@{Name='Medic';Text='Medics'},@{Name='Scavenger';Text='Find Pool'},@{Name='Apc';Text='Air Raid'})) {
 		Assert ($panel.Contains('CreateControl("VrvCommand6'+$role.Name+'", "STATIC")') -and $panel.Contains('Text("'+$role.Text+'");')) 'Network role6 control is missing its dedicated caption.'
 	}
 	foreach($key in @(5,6,7,8,9)) {

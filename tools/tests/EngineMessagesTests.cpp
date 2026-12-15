@@ -1,8 +1,61 @@
-#include "EngineMessages.h"
-bool GetOutputPath(size_t&,wchar_t*) {return false;}
-#include "BettyPreferences.h"
+// Betty text/trigger filters: the production x86 hooks against a relocated
+// synthetic PE.
+//
+// T-1108 (T-1106 wave III, defects D1-D4 in docs/NATIVE_PATCH_AUDIT.md): the
+// site pages are PAGE_EXECUTE_READ like engine code, and the filters'
+// VirtualProtect and FlushInstructionCache calls go through a fault injector
+// (macros around the header include): a refused unlock, flush or protection
+// return at install and in removal, transient and persistent. A filter never
+// leaves a half-written site, a removal without write access leaves the hook
+// pass-through and inert, and once the fault heals one Remove settles it with
+// the exact stock bytes and PAGE_EXECUTE_READ. Built with VRV_MESSAGES_PREIMAGE
+// against the T-1107 header the fixture must fail (that header takes RWX for
+// the original protection after a refused restore, forgets the site and frees
+// the trampoline).
+#include <Windows.h>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+
+namespace fault {
+// A rule refuses calls on one page: `skip` matching calls pass first, then
+// `fail` calls are refused (-1: until healed). A refused call changes nothing.
+struct Rule {const void* page=nullptr;int skip=0,fail=0;};
+static Rule unlock,restore,flush;
+static int refused=0;
+static bool Hit(Rule& rule,const void* at) {
+    if(!rule.fail) return false;
+    if(rule.page && (reinterpret_cast<std::uintptr_t>(at)&~std::uintptr_t(0xfff))!=reinterpret_cast<std::uintptr_t>(rule.page)) return false;
+    if(rule.skip>0) {--rule.skip;return false;}
+    if(rule.fail>0) --rule.fail;
+    ++refused;
+    return true;
+}
+static void Heal() {unlock=restore=flush=Rule{};}
+}
+static BOOL WINAPI FaultVirtualProtect(LPVOID at,SIZE_T size,DWORD protection,PDWORD previous) {
+    if(fault::Hit(protection==PAGE_EXECUTE_READWRITE?fault::unlock:fault::restore,at)) {SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
+    return VirtualProtect(at,size,protection,previous);
+}
+static BOOL WINAPI FaultFlushInstructionCache(HANDLE process,LPCVOID at,SIZE_T size) {
+    if(fault::Hit(fault::flush,at)) {SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
+    return FlushInstructionCache(process,at,size);
+}
+#define VirtualProtect FaultVirtualProtect
+#define FlushInstructionCache FaultFlushInstructionCache
+#include "EngineMessages.h"
+#undef VirtualProtect
+#undef FlushInstructionCache
+
+#ifdef VRV_MESSAGES_PREIMAGE
+#define NEW_ONLY(statement)
+#else
+#define NEW_ONLY(statement) statement
+#endif
+
+bool GetOutputPath(size_t&,wchar_t*) {return false;}
+#include "BettyPreferences.h"
 
 using namespace vrv::messages;
 using Handle=int;
@@ -30,6 +83,11 @@ void Check(bool condition,const char* message)
 {
     ++checks;
     if(!condition) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
+}
+static DWORD Protection(const void* at)
+{
+    MEMORY_BASIC_INFORMATION region={};
+    return VirtualQuery(at,&region,sizeof(region))?region.Protect:0;
 }
 
 struct EngineImage {
@@ -75,16 +133,48 @@ struct EngineImage {
     }
     HMODULE Module() const { return reinterpret_cast<HMODULE>(image); }
     void Protect(DWORD protection) { DWORD old=0; Check(VirtualProtect(entry,0x10d,protection,&old)!=FALSE,"protect text page"); }
-    DWORD Protection() const { MEMORY_BASIC_INFORMATION region={}; VirtualQuery(entry,&region,sizeof(region)); return region.Protect; }
+    DWORD Protection() const { return ::Protection(entry); }
     void Byte(size_t offset,unsigned char value) { Protect(PAGE_EXECUTE_READWRITE); entry[offset]=value; Protect(PAGE_EXECUTE_READ); }
     int Emit(int event,int* count) const { return reinterpret_cast<int (__fastcall*)(int,int*)>(entry)(event,count); }
     int Betty(int event,int* count) const { return reinterpret_cast<int (__fastcall*)(int,int*)>(image+TriggerRva)(event,count); }
     ~EngineImage() { VirtualFree(image,0,MEM_RELEASE); }
 };
 
+struct Site {
+    unsigned char* at;
+    size_t wide;
+    const unsigned char* original;
+};
+static bool Stock(const Site& site) {return !std::memcmp(site.at,site.original,site.wide);}
+// The text jump is rel32 padded with NOPs; the Betty queue entry is the same
+// five-byte CALL form as the stock prologue, so only its opcode is fixed.
+static bool Hooked(const Site& site)
+{
+    if(site.at[0]!=0xe9) return false;
+    for(size_t i=5;i<site.wide;++i) if(site.at[i]!=0x90) return false;
+    return true;
+}
+static bool Settled(const Site& site) {return Stock(site)&&Protection(site.at)==PAGE_EXECUTE_READ;}
+static unsigned char* JumpTarget(const Site& site)
+{
+    std::int32_t relative=0;std::memcpy(&relative,site.at+1,4);
+    return site.at+5+relative;
+}
+static DWORD WINAPI TextOnAnotherThread(LPVOID argument)
+{
+    auto* engine=static_cast<EngineImage*>(argument);
+    int count=0;
+    engine->Emit(4,&count);
+    return 0;
+}
+
 int main()
 {
     EngineImage engine;
+    const Site text{engine.entry,sizeof(TextEntry),TextEntry};
+    const Site trigger{engine.image+TriggerRva,sizeof(TriggerEntry),TriggerEntry};
+    unsigned char* const textPage=engine.image+(TextRva&~0xfffU);
+    unsigned char* const queuePage=engine.image+(TriggerRva&~0xfffU);
     Check(TextAddress(engine.Module())==engine.entry,"locate by RVA at relocated base");
     TextFilter filter;
     Check(!filter.Install(nullptr),"reject null image");
@@ -150,14 +240,123 @@ int main()
         count=0; engine.Emit(4,&count); engine.Emit(5,&count); engine.Emit(6,&count); engine.Emit(7,&count); engine.Emit(8,&count);
         Check(count==0,"subsequent mission suppresses all Betty text");
     }
-    Check(!std::memcmp(engine.entry,TextEntry,sizeof(TextEntry)),"DLL-lifetime destructor restores entry");
-    Check(filter.Install(engine.Module()),"install for ownership test");
-    unsigned char owned[sizeof(TextEntry)]; std::memcpy(owned,engine.entry,sizeof(owned));
-    engine.Byte(8,0xcc);
-    Check(!filter.Remove(),"refuse to overwrite another owner's change");
-    Check(engine.entry[8]==0xcc,"preserve another owner's bytes");
-    engine.Byte(8,owned[8]);
-    Check(filter.Remove(),"restore after original ownership returns");
+    Check(Settled(text),"the last mission's destructor restores the entry");
+
+    // --- refused page calls at install and removal ---------------------------
+    {
+        // A protection return refused for good at install leaves the page
+        // writable and the original bytes back; the same owner settles it.
+        TextFilter failed;
+        fault::restore=fault::Rule{textPage,0,-1};
+        Check(!failed.Install(engine.Module()),"install fails while its page protection cannot be given back");
+        Check(Stock(text),"a failed install leaves the exact original bytes");
+        Check(Protection(text.at)==PAGE_EXECUTE_READWRITE,"the refused protection is still owed to the page");
+        NEW_ONLY(Check(failed.Current()==vrv::nativepatch::State::Pending,"the refused protection is a pending debt"));
+        count=0;engine.Emit(4,&count);
+        Check(count==1,"a failed install does not leave text suppressed");
+        fault::Heal();
+        Check(failed.Remove(),"the removal after a refused protection succeeds once healed");
+        Check(Settled(text),"a refused protection at install is settled by the next removal");
+    }
+    {
+        // A flush refused for good at install: bytes are back, the flush and
+        // the original protection are still owed, and a healed Remove settles.
+        TextFilter failed;
+        fault::flush=fault::Rule{textPage,0,-1};
+        Check(!failed.Install(engine.Module()),"install fails while the instruction cache cannot be flushed");
+        Check(Stock(text),"a refused flush leaves the exact original bytes");
+        Check(Protection(text.at)==PAGE_EXECUTE_READ,"a refused flush still returns the page protection");
+        NEW_ONLY(Check(failed.Current()==vrv::nativepatch::State::Pending,"the refused flush is a pending debt"));
+        fault::Heal();
+        Check(failed.Remove(),"the removal after a refused flush succeeds once healed");
+        Check(Settled(text),"a refused flush at install is settled by the next removal");
+    }
+    {
+        // No write access at install: nothing is written, nothing is owed.
+        TextFilter failed;
+        fault::unlock=fault::Rule{textPage,0,-1};
+        Check(!failed.Install(engine.Module()),"install fails without write access");
+        Check(Settled(text),"a refused unlock at install writes nothing");
+        count=0;engine.Emit(4,&count);
+        Check(count==1,"a refused unlock leaves the stock text path running");
+        fault::Heal();
+        Check(failed.Remove(),"nothing is owed after a refused unlock");
+    }
+    {
+        // A protection return refused for good in removal: the original bytes
+        // are back, the page is still writable, and the next Remove settles.
+        TextFilter failed;
+        Check(failed.Install(engine.Module()),"install on a healthy page");
+        fault::restore=fault::Rule{textPage,0,-1};
+        Check(!failed.Remove(),"removal reports a protection it could not give back");
+        Check(Stock(text),"a failed removal leaves the exact original bytes");
+        Check(Protection(text.at)==PAGE_EXECUTE_READWRITE,"a failed removal leaves the protection owed");
+        fault::Heal();
+        Check(failed.Remove(),"the next removal succeeds once healed");
+        Check(Settled(text),"a refused protection at removal is settled by the next removal");
+    }
+    {
+        // No write access in removal: the hook stays, but it is pass-through,
+        // and the next install takes it back without writing.
+        TextFilter failed;
+        Check(failed.Install(engine.Module()),"install for a removal without write access");
+        fault::unlock=fault::Rule{textPage,0,-1};
+        Check(!failed.Remove(),"removal without write access reports failure");
+        Check(Hooked(text)&&Protection(text.at)==PAGE_EXECUTE_READ,"the jump it could not take out is still the whole jump");
+        count=0;engine.Emit(4,&count);
+        Check(count==1,"a hook left by a failed removal runs the original text path");
+        fault::Heal();
+        Check(failed.Install(engine.Module()),"the next install takes the hook left in place back");
+        count=0;engine.Emit(4,&count);
+        Check(count==0,"the filter taken back suppresses text again");
+        Check(failed.Remove(),"and is removed");
+        Check(Settled(text),"a removal without write access is settled by the next removal");
+    }
+    {
+        // D4: the trampoline is built once and never freed, so no thread can
+        // be left inside freed code after a mission.
+        TextFilter owner;
+        Check(owner.Install(engine.Module()),"install for the trampoline lifetime check");
+        unsigned char* code=JumpTarget(text);
+        MEMORY_BASIC_INFORMATION region={};
+        Check(VirtualQuery(code,&region,sizeof(region)) && region.State==MEM_COMMIT && region.Protect==PAGE_EXECUTE_READ,"the installed filter has executable trampoline code");
+        Check(owner.Remove(),"remove before the trampoline lifetime check");
+        Check(VirtualQuery(code,&region,sizeof(region)) && region.State==MEM_COMMIT && region.Protect==PAGE_EXECUTE_READ,"a removed filter keeps its trampoline code");
+        Check(owner.Install(engine.Module())&&JumpTarget(text)==code,"a reinstalled filter reuses the same trampoline");
+        Check(owner.Remove(),"remove after the trampoline lifetime check");
+        Check(Settled(text),"the trampoline lifetime check leaves the entry settled");
+    }
+    {
+        // D4: calls are counted, and those off the installing thread apart.
+        TextFilter owner;
+        Check(owner.Install(engine.Module()),"install for the off-thread counter check");
+        NEW_ONLY(const long calls=owner.Calls(); const long off=owner.OffThreadCalls();
+            Check(calls==0&&off==0,"a fresh filter has not dispatched"));
+        count=0;engine.Emit(4,&count);
+        NEW_ONLY(Check(owner.Calls()==calls+1&&owner.OffThreadCalls()==off,"a text call on the installing thread is counted on it"));
+        HANDLE thread=CreateThread(nullptr,0,TextOnAnotherThread,&engine,0,nullptr);
+        Check(thread!=nullptr&&WaitForSingleObject(thread,10000)==WAIT_OBJECT_0,"a text call runs on another thread");
+        CloseHandle(thread);
+        NEW_ONLY(Check(owner.Calls()==calls+2&&owner.OffThreadCalls()==off+1,"a text call off the installing thread is counted apart"));
+        Check(owner.Remove(),"remove after the counter check");
+        Check(Settled(text),"the counter check leaves the entry settled");
+    }
+    // A site another writer changed is a conflict for the rest of the
+    // process: it is never written again, even when the bytes look ours.
+    {
+        TextFilter conflict;
+        Check(conflict.Install(engine.Module()),"install for the conflict check");
+        unsigned char owned[sizeof(TextEntry)];std::memcpy(owned,engine.entry,sizeof(owned));
+        engine.Byte(8,0xcc);
+        Check(!conflict.Remove(),"a site another writer changed is a conflict");
+        Check(engine.entry[8]==0xcc,"the conflicting byte is left alone");
+        engine.Byte(8,owned[8]);
+        Check(!conflict.Remove(),"a conflict stays even when the original bytes come back");
+        Check(!conflict.Install(engine.Module()),"a conflicting site is never written again");
+        NEW_ONLY(Check(conflict.Current()==vrv::nativepatch::State::Conflict,"the site keeps its conflict state"));
+    }
+    Check(engine.entry[0]==0xe9,"the conflicting tail leaves the foreign owner's jump in place");
+
     TriggerFilter triggers;
     count=0;Check(engine.Betty(3,&count)==3&&count==1,"baseline Betty event reaches the separate radio queue");
     Check(triggers.Install(engine.Module()),"install guarded Betty trigger filter");
@@ -195,8 +394,24 @@ int main()
     Check(otherPresentation==1&&count==2,"the Betty queue gate leaves an unrelated native entry point callable");
     Check(triggers.Remove()&&!std::memcmp(engine.image+TriggerRva,TriggerEntry,sizeof(TriggerEntry)),"mission end restores the original Betty queue entry");
     Check(engine.Betty(7,&count)==7&&count==3,"stock Betty queue returns after removal");
+    {
+        // The same per-mission debt repair covers the trigger site.
+        TriggerFilter failed;
+        fault::restore=fault::Rule{queuePage,0,-1};
+        Check(!failed.Install(engine.Module()),"trigger install fails while its protection cannot be given back");
+        Check(!std::memcmp(engine.image+TriggerRva,TriggerEntry,sizeof(TriggerEntry)),"a failed trigger install leaves the original CALL");
+        fault::Heal();
+        Check(failed.Remove(),"the trigger removal after a refused protection succeeds once healed");
+        Check(Protection(engine.image+TriggerRva)==PAGE_EXECUTE_READ,"a refused trigger protection is settled by the next removal");
+        unsigned char* code=nullptr;
+        Check(failed.Install(engine.Module()),"trigger install for the trampoline lifetime check");
+        code=JumpTarget(trigger);
+        Check(failed.Remove(),"trigger remove before the trampoline lifetime check");
+        MEMORY_BASIC_INFORMATION region={};
+        Check(VirtualQuery(code,&region,sizeof(region))&&region.State==MEM_COMMIT&&region.Protect==PAGE_EXECUTE_READ,"a removed trigger filter keeps its trampoline code");
+    }
     engine.Byte(TriggerRva-TextRva+5,0x90);
     Check(!triggers.Install(engine.Module()),"unknown Betty queue signature is rejected");
     engine.Byte(TriggerRva-TextRva+5,TriggerCheck[0]);
-    std::printf("PASS: %d Betty text/trigger checks (executed x86 trampolines).\n",checks);
+    std::printf("PASS: %d Betty text/trigger checks (executed x86 trampolines, %d refused page calls).\n",checks,fault::refused);
 }

@@ -1,1 +1,1 @@
-VRV - Vacuum Recycler Variant 0.5.1
+VRV - Vacuum Recycler Variant 0.5.2

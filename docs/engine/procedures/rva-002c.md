@@ -9,7 +9,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2c0c30` | `FUN_010a0c30` | 338 | unresolved | — |
 | `0x2c0f60` | `FUN_010a0f60` | 147 | explicit topic scope | [T-335-0x2c0f60-FUN_010a0f60; explicit](../../engine/T-335-0x2c0f60-FUN_010a0f60.md) |
 | `0x2c1010` | `FUN_010a1010` | 492 | explicit topic scope | [T-335-0x2c1010-FUN_010a1010; explicit](../../engine/T-335-0x2c1010-FUN_010a1010.md) |
-| `0x2c1210` | `FUN_010a1210` | 57 | unresolved | — |
+| `0x2c1210` | `FUN_010a1210` | 57 | explicit topic scope | [T-544-0x2c1210-FUN_010a1210; explicit](../../engine/T-544-0x2c1210-FUN_010a1210.md) |
 | `0x2c1250` | `FUN_010a1250` | 57 | unresolved | — |
 | `0x2c1290` | `FUN_010a1290` | 446 | explicit topic scope | [T-335-0x2c1290-FUN_010a1290; explicit](../../engine/T-335-0x2c1290-FUN_010a1290.md) |
 | `0x2c1450` | `FUN_010a1450` | 57 | unresolved | — |
@@ -22,7 +22,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2c18f0` | `FUN_010a18f0` | 210 | explicit topic scope | [T-509-0x2c18f0-FUN_010a18f0; explicit](../../engine/T-509-0x2c18f0-FUN_010a18f0.md) |
 | `0x2c19d0` | `FUN_010a19d0` | 310 | explicit topic scope | [T-169-0x2c19d0-FUN_010a19d0; explicit](../../engine/T-169-0x2c19d0-FUN_010a19d0.md) |
 | `0x2c1b30` | `FUN_010a1b30` | 101 | unresolved | — |
-| `0x2c1ba0` | `FUN_010a1ba0` | 53 | unresolved | — |
+| `0x2c1ba0` | `FUN_010a1ba0` | 53 | explicit topic scope | [T-546-0x2c1ba0-FUN_010a1ba0; explicit](../../engine/T-546-0x2c1ba0-FUN_010a1ba0.md) |
 | `0x2c1be0` | `FUN_010a1be0` | 496 | explicit topic scope | [T-335-0x2c1be0-FUN_010a1be0; explicit](../../engine/T-335-0x2c1be0-FUN_010a1be0.md) |
 | `0x2c1dd0` | `FUN_010a1dd0` | 198 | explicit topic scope | [T-169-0x2c1dd0-FUN_010a1dd0; explicit](../../engine/T-169-0x2c1dd0-FUN_010a1dd0.md) |
 | `0x2c1ea0` | `FUN_010a1ea0` | 52 | explicit topic scope | [T-467-0x2c1ea0-FUN_010a1ea0; explicit](../../engine/T-467-0x2c1ea0-FUN_010a1ea0.md) |
@@ -64,7 +64,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2c59d0` | `FUN_010a59d0` | 87 | explicit topic scope | [T-536-0x2c59d0-FUN_010a59d0; explicit](../../engine/T-536-0x2c59d0-FUN_010a59d0.md) |
 | `0x2c5a30` | `FUN_010a5a30` | 404 | explicit topic scope | [T-333-0x2c5a30-FUN_010a5a30; explicit](../../engine/T-333-0x2c5a30-FUN_010a5a30.md) |
 | `0x2c5bd0` | `FUN_010a5bd0` | 498 | explicit topic scope | [T-159-0x2c5bd0-FUN_010a5bd0; explicit](../../engine/T-159-0x2c5bd0-FUN_010a5bd0.md) |
-| `0x2c5de0` | `FUN_010a5de0` | 67 | unresolved | — |
+| `0x2c5de0` | `FUN_010a5de0` | 67 | explicit topic scope | [T-564-0x2c5de0-FUN_010a5de0; explicit](../../engine/T-564-0x2c5de0-FUN_010a5de0.md) |
 | `0x2c5e30` | `FUN_010a5e30` | 277 | explicit topic scope | [T-485-0x2c5e30-FUN_010a5e30; explicit](../../engine/T-485-0x2c5e30-FUN_010a5e30.md) |
 | `0x2c5f50` | `FUN_010a5f50` | 93 | explicit topic scope | [T-335-0x2c5f50-FUN_010a5f50; explicit](../../engine/T-335-0x2c5f50-FUN_010a5f50.md) |
 | `0x2c5fb0` | `FUN_010a5fb0` | 44 | unresolved | — |
@@ -136,7 +136,7 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2c9ad0` | `FUN_010a9ad0` | 759 | explicit topic scope | [T-291-0x2c9ad0-FUN_010a9ad0; explicit](../../engine/T-291-0x2c9ad0-FUN_010a9ad0.md) |
 | `0x2c9dd0` | `FUN_010a9dd0` | 104 | explicit topic scope | [T-291-0x2c9dd0-FUN_010a9dd0; explicit](../../engine/T-291-0x2c9dd0-FUN_010a9dd0.md) |
 | `0x2c9e40` | `FUN_010a9e40` | 183 | explicit topic scope | [T-168-0x2c9e40-FUN_010a9e40; explicit](../../engine/T-168-0x2c9e40-FUN_010a9e40.md) |
-| `0x2c9f00` | `FUN_010a9f00` | 168 | unresolved | — |
+| `0x2c9f00` | `FUN_010a9f00` | 168 | explicit topic scope | [T-569-0x2c9f00-FUN_010a9f00; explicit](../../engine/T-569-0x2c9f00-FUN_010a9f00.md) |
 | `0x2c9fb0` | `FUN_010a9fb0` | 318 | explicit topic scope | [T-159-0x2c9fb0-FUN_010a9fb0; explicit](../../engine/T-159-0x2c9fb0-FUN_010a9fb0.md) |
 | `0x2ca0f0` | `FUN_010aa0f0` | 44 | explicit topic scope | [T-175-0x2ca0f0-FUN_010aa0f0; explicit](../../engine/T-175-0x2ca0f0-FUN_010aa0f0.md) |
 | `0x2ca190` | `FUN_010aa190` | 116 | explicit topic scope | [T-168-0x2ca190-FUN_010aa190; explicit](../../engine/T-168-0x2ca190-FUN_010aa190.md) |
@@ -166,9 +166,9 @@ Spans are inventory measurements, not proof of complete function boundaries.
 | `0x2cbdf0` | `FUN_010abdf0` | 277 | explicit topic scope | [T-175-0x2cbdf0-FUN_010abdf0; explicit](../../engine/T-175-0x2cbdf0-FUN_010abdf0.md) |
 | `0x2cbf40` | `FUN_010abf40` | 68 | unresolved | — |
 | `0x2cbf90` | `FUN_010abf90` | 362 | explicit topic scope | [T-291-0x2cbf90-FUN_010abf90; explicit](../../engine/T-291-0x2cbf90-FUN_010abf90.md) |
-| `0x2cc100` | `FUN_010ac100` | 60 | unresolved | — |
+| `0x2cc100` | `FUN_010ac100` | 60 | explicit topic scope | [T-564-0x2cc100-FUN_010ac100; explicit](../../engine/T-564-0x2cc100-FUN_010ac100.md) |
 | `0x2cc140` | `FUN_010ac140` | 63 | unresolved | — |
-| `0x2cc180` | `FUN_010ac180` | 51 | unresolved | — |
+| `0x2cc180` | `FUN_010ac180` | 51 | explicit topic scope | [T-549-0x2cc180-FUN_010ac180; explicit](../../engine/T-549-0x2cc180-FUN_010ac180.md) |
 | `0x2cc1c0` | `FUN_010ac1c0` | 175 | explicit topic scope | [CORE-INDEXBUFFER; explicit](../../engine/CORE-INDEXBUFFER.md) |
 | `0x2cc270` | `FUN_010ac270` | 105 | explicit topic scope | [CORE-INDEXBUFFER; explicit](../../engine/CORE-INDEXBUFFER.md) |
 | `0x2cc2e0` | `FUN_010ac2e0` | 450 | explicit topic scope | [CORE-INDEXBUFFER; explicit](../../engine/CORE-INDEXBUFFER.md) |
