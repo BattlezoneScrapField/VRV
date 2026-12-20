@@ -1691,9 +1691,12 @@ Handle AiDispatch::PickRaidTarget(int u, const Vector &From) const
 		if(claims >= kAPC_RAID_MAX_SQUADS)
 			tier += 4;
 		const float score = (float)tier * kAPC_RAID_TIER + (float)claims * kAPC_RAID_CLAIM + distance;
-		// Ties go by position, never by handle: handles differ after a join.
-		if((best == 0) || (score < bestScore) || ((score == bestScore) &&
-			((pos.x < bestPos.x) || ((pos.x == bestPos.x) && (pos.z < bestPos.z)))))
+		// Ties go by synchronized place, then shared sequence; local handles differ after a join.
+		const unsigned sa = static_cast<unsigned>(h) & 0xfffffu, sb = static_cast<unsigned>(best) & 0xfffffu;
+		const bool tieBefore = (pos.x < bestPos.x) || ((pos.x == bestPos.x) &&
+			((pos.z < bestPos.z) || ((pos.z == bestPos.z) &&
+			((pos.y < bestPos.y) || ((pos.y == bestPos.y) && (sa != sb ? sa < sb : h < best))))));
+		if((best == 0) || (score < bestScore) || ((score == bestScore) && tieBefore))
 		{
 			best = h;
 			bestScore = score;

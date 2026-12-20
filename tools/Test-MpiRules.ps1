@@ -93,6 +93,30 @@ Assert ($orders.Contains('m_RescueUnit[Team]')) 'Players must have independent p
 $pickup = [regex]::Match($orders, '(?s)void UnitOrders::UpdatePickMeUp\(.*?\n\}').Value
 Assert ($pickup.Contains('kPICKUP_HEALTHY') -and $pickup.Contains('kPICKUP_MIN')) 'Pickup must rank whole craft above barely-alive ones.'
 Assert ($pickup.Contains('if(tier[i] < bestTier)')) 'Pickup must drop lower health tiers before scoring distance.'
+Assert ($pickup.Contains('std::sort(rescue.begin(), rescue.end(), before)') -and
+	$pickup.Contains('(score == bestScore) && before(h, best)')) 'Pick Me Up must rank and restore equal candidates by shared object sequence, never by scan order.'
+$drivable = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\DrivableCraft.h'))
+Assert ($drivable.Contains('inline bool HandleBefore(Handle a, Handle b)') -and
+	$drivable.Contains('HandleBefore(all[i], best)') -and
+	$drivable.Contains('std::sort(born.begin(), born.end(), HandleBefore)') -and
+	$drivable.Contains('HandleBefore(s.apc, owner->apc)')) 'Driven service patients, newborn squads and squad owners must tie-break by shared sequence.'
+$drivableUpdate = [regex]::Match($orders, '(?s)void UnitOrders::UpdateDrivable\(.*?\n\}').Value
+Assert ($drivableUpdate.Contains('std::sort(all.begin(), all.end(), HandleBefore)')) 'Empty-flyer landing scans must run in shared sequence order.'
+Assert ($hunt.Contains('if(!t.unique) continue;')) 'Heavy Hunt move-fire must defer coincident indistinguishable targets instead of picking one by scan order.'
+$pilotRetreat = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\PilotRetreat.h'))
+Assert ($pilotRetreat.Contains('(gap==best && SequenceBefore(foe.handle,target))')) 'Pilot retreat must tie-break equal-distance enemies by shared sequence.'
+$wrecks = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\ClassicWrecks.cpp'))
+Assert ($wrecks.Contains('static_cast<unsigned>(a.h) & 0xfffffu') -and $wrecks.Contains('return (sa != sb) ? (sa < sb) : (a.h < b.h);')) 'Wreck bump neighbours must tie-break by shared sequence.'
+$scouts = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\ArmoryScouts.h'))
+Assert ($scouts.Contains('static_cast<unsigned>(a.handle)&0xfffffu') -and $scouts.Contains('return sa!=sb?sa<sb:a.handle<b.handle;')) 'Free pod/scout sites must order coincident sites by shared sequence.'
+$portals = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\Portals.cpp'))
+Assert ($portals.Contains('PortalHandleBefore(m_Portal[p], m_Portal[nearest])') -and
+	$portals.Contains('PortalHandleBefore(m_Portal[value], m_Portal[candidates[b - 1]])')) 'Portal nearest/random selection must use shared sequence order.'
+$carriers = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\Carriers.cpp'))
+Assert ($carriers.Contains('std::sort(order, order + n, [this](int a, int b) { return HandleBefore(m_Drone[a], m_Drone[b]); })') -and
+	$carriers.Contains('HandleBefore(carrier, m_Carrier[best])')) 'Carrier random wave draws and nearest ties must use shared sequence order.'
+Assert ($orders.Contains('RelocateIdleTurret(h, vrv::orders::TeamValue(team,17,m_DefendDeepness))') -and
+	$orders.Contains('SetDefendDepth(vrv::orders::TeamValue(Team,17,m_DefendDeepness))')) 'Idle Defend relocation and Secure Pools fallback must use the team''s shared Defend Deepness.'
 $panelMethod = [regex]::Match($orders, '(?s)void UnitOrders::UpdateCommandPanel\(.*?\n\}').Value
 Assert (-not $panelMethod.Contains('IFace_SetString(')) 'Custom rows must not fight native caption updates.'
 Assert ($panelMethod.Contains('if(IFace_IsActive(names[i]) == show)')) 'Stable controls must not be reactivated; stale activity must still be reconciled.'
@@ -403,7 +427,7 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 	foreach($signature in @('static std::uint64_t &MenuCloseEpoch(', 'static void CloseTacticalMenu(', 'static void FlushTacticalMenuClose(')) {$uiImplementation += "`n" + (Method $orders $signature)}
 	if($orders.Contains('static std::string ConstructorScoutFor(')) {
 		$uiImplementation += "`n#define FIXTURE_CONSTRUCTOR_SCOUT 1`n"
-		foreach($signature in @('static std::string ConstructorScoutFor(', 'static bool ConstructorRootMenu(', 'void UnitOrders::StartConstructorScout(', 'void UnitOrders::UpdateConstructorScouts(')) {
+		foreach($signature in @('static std::string ConstructorScoutFor(', 'static bool ConstructorScoutListed(', 'static bool ConstructorRootMenu(', 'void UnitOrders::StartConstructorScout(', 'void UnitOrders::UpdateConstructorScouts(')) {
 			$uiImplementation += "`n" + (Method $orders $signature)
 		}
 	}
@@ -434,6 +458,11 @@ if($orders.Contains('static bool &PodToggleRequest(')) { $uiImplementation += "`
 		"`n" + (Method $orders 'void UnitOrders::PanelKey(') + "`n" + (Method $orders 'void UnitOrders::DefendSelected(') +
 		"`n" + (Method $orders 'void UnitOrders::SecureSelected(') + "`n" + (Method $orders 'void UnitOrders::RoleOrderSelected(')
 	if($orders.Contains('int UnitOrders::StartHuntOrder(')) { $uiImplementation += "`n" + (Method $orders 'int UnitOrders::StartHuntOrder(') }
+	if($orders.Contains('void UnitOrders::UpdatePickMeUp(')) {
+		$uiImplementation += "`n" + [regex]::Match($orders,'(?m)^static const float kPICKUP_HEALTHY[^\r\n]+;').Value
+		$uiImplementation += "`n" + [regex]::Match($orders,'(?m)^static const float kPICKUP_MIN[^\r\n]+;').Value
+		$uiImplementation += "`n" + (Method $orders 'void UnitOrders::UpdatePickMeUp(')
+	}
 	foreach($signature in @('int UnitOrders::StartDefendOrder(', 'int UnitOrders::StartSecureOrder(')) {
 		if($orders.Contains($signature)) { $uiImplementation += "`n" + (Method $orders $signature) }
 	}

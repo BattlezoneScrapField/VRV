@@ -1,8 +1,14 @@
 # IA-to-MPI parity: current findings
 
-The current implementation is incomplete. `MPI_FIXES.md` records shipped
-behavior and gameplay checks. This file records the remaining engineering
-questions; it is not evidence that those questions have been solved.
+> Historical planning notes: the transport sections below predate the native
+> engine order stream (`EngineOrderStream.h`/`NativeOrderStream.h`) and the
+> 0.4/0.5 controllers. For the 2026-12-20 static audit and current feature
+> status see [MPI_FULL_AUDIT.md](MPI_FULL_AUDIT.md); this file is kept as
+> engineering history, not as the current status.
+
+The 0.3.x implementation was incomplete. `MPI_FIXES.md` records shipped
+behavior and gameplay checks. This file records the engineering questions of
+that period; it is not evidence that those questions have been solved.
 
 The post-0.3.0 architecture and staged validation plan is
 [MPI_PARITY_PLAN.md](MPI_PARITY_PLAN.md). It preserves the full IA feature scope

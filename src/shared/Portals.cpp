@@ -15,6 +15,15 @@ static const float kGOTO_TOLERANCE = 25.0f;
 
 static const char *kEffectKeys[3] = { "PortalEffectIn", "PortalEffectOut", "PortalEffectVehicle" };
 
+// Shared object sequence first, local handle bits last: equal-distance portals
+// and random candidate order must not follow a peer's registration order.
+static bool PortalHandleBefore(Handle a, Handle b)
+{
+	if(a == b) return false;
+	const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+	return (sa != sb) ? (sa < sb) : (a < b);
+}
+
 static float Distance3(const Vector &a, const Vector &b)
 {
 	const float dx = a.x - b.x;
@@ -135,7 +144,7 @@ void Portals::SwitchChannel(Handle h, const char *File)
 		Vector portalPos;
 		GetPosition(m_Portal[p], portalPos);
 		const float d = Distance3(pos, portalPos);
-		if(d < nearestDist)
+		if(d < nearestDist || (d == nearestDist && nearest >= 0 && PortalHandleBefore(m_Portal[p], m_Portal[nearest])))
 		{
 			nearestDist = d;
 			nearest = p;
@@ -217,7 +226,7 @@ int Portals::PickDestination(int From, Handle Traveller) const
 			Vector pos;
 			GetPosition(m_Portal[p], pos);
 			const float d = Distance3(fromPos, pos);
-			if(d < nearestDist)
+			if(d < nearestDist || (d == nearestDist && nearest >= 0 && PortalHandleBefore(m_Portal[p], m_Portal[nearest])))
 			{
 				nearestDist = d;
 				nearest = p;
@@ -227,6 +236,19 @@ int Portals::PickDestination(int From, Handle Traveller) const
 			continue;
 		if(!random)
 			return nearest;
+		// One random draw per non-empty search, with candidates in a shared
+		// sequence order so every peer maps the draw to the same portal.
+		for(int a = 1; a < numCandidates; ++a)
+		{
+			const int value = candidates[a];
+			int b = a;
+			while(b > 0 && PortalHandleBefore(m_Portal[value], m_Portal[candidates[b - 1]]))
+			{
+				candidates[b] = candidates[b - 1];
+				--b;
+			}
+			candidates[b] = value;
+		}
 		int i = (int)GetRandomFloat((float)numCandidates);
 		if(i >= numCandidates)
 			i = numCandidates - 1;

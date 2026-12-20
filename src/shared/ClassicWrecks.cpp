@@ -508,7 +508,9 @@ int NearUnits(const Vector &Centre, vrv::wreck::Hull *Out)
 		if(a.distance != b.distance) return a.distance < b.distance;
 		if(a.p.x != b.p.x) return a.p.x < b.p.x;
 		if(a.p.z != b.p.z) return a.p.z < b.p.z;
-		return a.p.y < b.p.y;
+		if(a.p.y != b.p.y) return a.p.y < b.p.y;
+		const unsigned sa = static_cast<unsigned>(a.h) & 0xfffffu, sb = static_cast<unsigned>(b.h) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (a.h < b.h);
 	});
 	int used = 0;
 	for(int i = 0; i < count && used < kNEAR_UNITS; ++i)

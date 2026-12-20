@@ -414,8 +414,8 @@ Snapshot AtSource(int owner,int source,std::string id={}){
     }
     return snap;
 }
-void OnShot(int owner,const char*ord,float lifespan){if(GetCurWorld()!=0||!S().settings.On(Enabled)||IsNetworkOn())return;const auto id=NativeOdfId(ord);if(!id.empty())S().attribution.Fire(owner,id,AtShot(owner,id),GetTime(),lifespan);}
-void OnOrdnance(int owner,int victim,const char*ord){if(GetCurWorld()!=0||IsNetworkOn()||!S().settings.On(Enabled))return;
+void OnShot(int owner,const char*ord,float lifespan){if(GetCurWorld()!=0||!S().settings.On(Enabled))return;const auto id=NativeOdfId(ord);if(!id.empty())S().attribution.Fire(owner,id,AtShot(owner,id),GetTime(),lifespan);}
+void OnOrdnance(int owner,int victim,const char*ord){if(GetCurWorld()!=0||!S().settings.On(Enabled))return;
     auto&a=S().attribution;const auto id=NativeOdfId(ord);const auto now=GetTime();
     const bool observed=a.HasShot(owner,id,now);a.Hit(owner,victim,id,now);
     // The native hit itself supplies the actual ordnance even if no bullet
@@ -426,7 +426,7 @@ void OnOrdnance(int owner,int victim,const char*ord){if(GetCurWorld()!=0||IsNetw
     if(!observed&&!id.empty())a.Source(owner,victim,AtShot(owner,id),now);
 }
 void OnDamage(int owner,int victim,int source,float value){
-    if(GetCurWorld()!=0||IsNetworkOn()||!S().settings.On(Enabled)||value==0)return;
+    if(GetCurWorld()!=0||!S().settings.On(Enabled)||value==0)return;
     auto& attribution=S().attribution;
     const auto now=GetTime();
     if(!std::isfinite(value)||value<0){attribution.Damage(owner,victim,{},now,value);return;}
@@ -467,10 +467,12 @@ void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCu
         return;}
     Entry e;e.event=k;e.victim=Capture(victim);e.combo=combo;
     if(network){
-        // The local death itself is known; attacker equipment and hidden AI
-        // identity are deliberately omitted until a public-visibility contract exists.
-        e.killer.name="Unknown cause";
-        if(k.killer.human&&k.killer.id)e.killer.name=Capture(killer).name;
+        // Eligibility limits network rows to the local player's confirmed
+        // death or bailout; that player's killer and weapon are shared world-0
+        // evidence, while hidden remote deaths are never shown.
+        e.killer=s.attribution.Kill(victim,killer,k.time);
+        if(!e.killer.known){e.killer=k.killer.id?AtSource(killer,0):Snapshot();if(!k.killer.id){e.killer.name="Environment";e.killer.craftIcon=s.icons.Find("craft.environment");}}
+        if(e.killer.name.empty()) e.killer.name=k.killer.human&&k.killer.id?Capture(killer).name:"Unknown cause";
     }else {
         e.killer=s.attribution.Kill(victim,killer,k.time);
         // The confirmed callback still identifies its killer object when a
@@ -478,7 +480,7 @@ void OnKill(const combat::Kill&event,int victim,int killer){State&s=S();if(GetCu
         // craft icon; never invent a weapon or read the selected weapon mask.
         if(!e.killer.known){e.killer=k.killer.id?AtSource(killer,0):Snapshot();if(!k.killer.id){e.killer.name="Environment";e.killer.craftIcon=s.icons.Find("craft.environment");}}
     }
-    if(!network&&k.credit.id){const int h=GetPlayerHandle(k.credit.team);if(h&&IsPlayer(h))e.killer.name=Capture(h).name;}
+    if(k.credit.id){const int h=GetPlayerHandle(k.credit.team);if(h&&IsPlayer(h))e.killer.name=Capture(h).name;}
     // T-1078: the first kill of a kind with no picture reads its mesh and
     // rasterizes it (15-172 ms, measured). The frame guard's contract already
     // lists a generated Killfeed icon among the work that never runs on a
@@ -661,7 +663,10 @@ void WarmSheets(bool networkOnly=false){State&s=S();const auto style=(!networkOn
     for(const auto&sheet:unique){const auto&raster=SheetRaster(sheet);if(raster.bytes.empty()||raster.bytes.size()>64*1024*1024-bytes)continue;bytes+=raster.bytes.size();++sheets;}
     VrvLog("Killfeed: prepared %zu reticle sheets, %zu bytes in %llu ms (style %s)",sheets,bytes,GetTickCount64()-started,style.c_str());}
 bool BuildHud(const Layout&layout,const std::vector<int>&fitWidths){State&s=S();
-    const bool networkOnly=IsNetworkOn()&&s.preview.rows.empty();
+    // Eligibility already limits network rows to the local player's death or
+    // bailout; render the full row set for those rows instead of pruning
+    // killer/weapon/reticle controls.
+    const bool networkOnly=false;
     WarmSheets(networkOnly);s.buildFailed=false;const auto started=GetTickCount64();const auto cfg="vrv_killfeed_hud"+std::to_string(s.generation+1)+".cfg";
     // Textures depend on the settings and the selected pack/tint, never on the
     // team palette: a new team re-emits the CFG but reuses every indexed sheet.
@@ -774,7 +779,7 @@ void Prepare(){State&s=S();
     // feed appears even on a machine that never recovers; after that the mounted
     // feed keeps drawing itself and a new kind or style waits for the frames.
     if(vrv::perf::Slow() && s.ready) return;
-    const bool networkOnly=IsNetworkOn()&&s.preview.rows.empty();
+    const bool networkOnly=false;
     const bool usesReticles=!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
     const auto style=usesReticles?crosshair::ReticleStyle():std::string();
     // The first UI tick may precede Crosshairs loading its profile. The
@@ -805,7 +810,7 @@ void Render(){State&s=S();const Queue&queue=s.preview.rows.empty()?s.queue:s.pre
     if(!vrv::hostpolicy::SessionEffective(vrv::hostpolicy::Killfeed)&&s.preview.rows.empty()){HideRows();return;}
     if(queue.rows.empty()){HideRows();if(s.ready&&!s.buildFailed&&s.icons.entries.size()!=s.builtIcons&&GetTime()-s.metAt>=kMET_SETTLE)s.dirty=true;Prepare();return;}
     if(IFace_GetInteger("options.entered")||IFace_IsActive("EditMenu")){HideRows();return;}
-    const bool networkOnly=IsNetworkOn()&&s.preview.rows.empty();
+    const bool networkOnly=false;
     const bool usesReticles=!networkOnly&&s.settings.On(WeaponReticle)&&s.settings.On(WeaponIcon);
     const auto style=usesReticles?crosshair::ReticleStyle():std::string();
     if(usesReticles&&style!=s.reticleStyle){s.reticleStyle=style;s.dirty=true;}

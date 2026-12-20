@@ -161,12 +161,12 @@ A mark is shown only for the local player's own craft or person
 team) and only against a hostile victim. Friendly damage, self damage,
 environmental damage and AI attacks are not marked.
 
-**Marks stay off in a network game** (`IsNetworkOn()`), whatever the client
-toggle says: a mark would confirm damage the player cannot see — an enemy
-behind a hill, a hit past the fog. Local Instant Action and local MPI (not
-networked) keep them. The suppression is logged once per mission. This is the
-conservative policy the handoff requires until paired-client evidence exists;
-network marks are unverified.
+In a network game marks follow the host-policy `Hitmarkers`/`HitSounds`
+switches and remain restricted to the local player's own visible hostile
+targets: `Hostile()` requires `IsVisibleTo(Victim, localTeam)`, so hidden
+targets (behind terrain or past fog) produce no mark or sound. Local Instant
+Action and local MPI (not networked) keep all hostile targets. Paired-client
+live acceptance of network marks still remains unverified.
 
 ## Drawing
 

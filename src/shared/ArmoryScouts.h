@@ -25,7 +25,9 @@ struct State {
     template<class Stock,class Spawn> void Step(int now,int tps,std::vector<Site> sites,Stock stock,Spawn spawn,int seconds=kSeconds,int cap=kCap) {
         if(now<0 || tps<=0 || tps>1000 || seconds<=0 || seconds>3600 || cap<=0)return;
         std::sort(sites.begin(),sites.end(),[](const Site& a,const Site& b){
-            if(a.x!=b.x)return a.x<b.x;if(a.z!=b.z)return a.z<b.z;if(a.y!=b.y)return a.y<b.y;return a.team<b.team;
+            if(a.x!=b.x)return a.x<b.x;if(a.z!=b.z)return a.z<b.z;if(a.y!=b.y)return a.y<b.y;if(a.team!=b.team)return a.team<b.team;
+            const unsigned sa=static_cast<unsigned>(a.handle)&0xfffffu,sb=static_cast<unsigned>(b.handle)&0xfffffu;
+            return sa!=sb?sa<sb:a.handle<b.handle;
         });
         timers.erase(std::remove_if(timers.begin(),timers.end(),[&](const Timer& t){
             return std::none_of(sites.begin(),sites.end(),[&](const Site& s){return s.handle==t.handle;});

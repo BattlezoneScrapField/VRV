@@ -611,6 +611,7 @@ void HuntTactics::HeavyMoveFire()
 		if(!chosen) {
 			float bestScore=0.0f;
 			for(const Target& t:targets) {
+				if(!t.unique) continue;
 				if(t.team==team || IsTeamAllied(team,t.team)) continue;
 				const float d=DistanceXZ(pos,t.pos);
 				if(d>range || !HuntClearShot(pos,t.pos)) continue;

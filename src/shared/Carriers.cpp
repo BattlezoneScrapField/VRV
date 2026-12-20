@@ -4,6 +4,7 @@
 
 #include <AiCmds.h>
 
+#include <algorithm>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +12,15 @@
 // A drone with RandomTargetRange picks another enemy near the wave's
 // target with this chance.
 static const float kRANDOM_TARGET_CHANCE = 0.5f;
+
+// Shared object sequence first, local handle bits last: RNG draws and ties
+// must not depend on a peer's object registration order.
+static bool HandleBefore(Handle a, Handle b)
+{
+	if(a == b) return false;
+	const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+	return (sa != sb) ? (sa < sb) : (a < b);
+}
 
 static float Distance(Handle a, Handle b)
 {
@@ -136,6 +146,8 @@ int Carriers::NearestCarrier(Handle Drone, int Team, bool WithinReach) const
 		const float d = Distance(Drone, carrier);
 		if((d > bestDist) || (WithinReach && (d > Reach(m_ControlRange[c], m_DefendRange[c]))))
 			continue;
+		if(d == bestDist && best >= 0 && !HandleBefore(carrier, m_Carrier[best]))
+			continue;
 		if(m_MaxDrones[c] > 0)
 		{
 			int active = 0;
@@ -165,10 +177,15 @@ void Carriers::LaunchWave(int c, Handle Target)
 	Vector targetPos;
 	GetPosition(Target, targetPos);
 	int launched = 0;
+	int order[MAX_DRONES];
+	int n = 0;
 	for(int d = 0; d < m_NumDrones; ++d)
+		if((m_Drone[d] != 0) && (m_DroneCarrier[d] == c) && (m_DroneState[d] == DRONE_IDLE))
+			order[n++] = d;
+	std::sort(order, order + n, [this](int a, int b) { return HandleBefore(m_Drone[a], m_Drone[b]); });
+	for(int k = 0; k < n; ++k)
 	{
-		if((m_Drone[d] == 0) || (m_DroneCarrier[d] != c) || (m_DroneState[d] != DRONE_IDLE))
-			continue;
+		const int d = order[k];
 		Handle target = Target;
 		if((m_RandomTargetRange[d] > 0.0f) && (GetRandomFloat(1.0f) < kRANDOM_TARGET_CHANCE))
 		{
@@ -328,27 +345,39 @@ void Carriers::Execute(int TPS)
 	while((m_NumCarriers > 0) && (m_Carrier[m_NumCarriers - 1] == 0))
 		--m_NumCarriers;
 
+	int droneOrder[MAX_DRONES];
+	int droneCount = 0;
+	for(int d = 0; d < m_NumDrones; ++d)
+		if(m_Drone[d] != 0) droneOrder[droneCount++] = d;
+	std::sort(droneOrder, droneOrder + droneCount, [this](int a, int b) { return HandleBefore(m_Drone[a], m_Drone[b]); });
+
 	// maxDrones: the drones beyond it rest.
 	for(int c = 0; c < m_NumCarriers; ++c)
 	{
 		if((m_Carrier[c] == 0) || (m_MaxDrones[c] <= 0))
 			continue;
 		int active = 0;
-		for(int d = 0; d < m_NumDrones; ++d)
+		for(int k = 0; k < droneCount; ++k)
 		{
-			if((m_Drone[d] == 0) || (m_DroneCarrier[d] != c) || (m_DroneState[d] == DRONE_DORMANT))
+			const int d = droneOrder[k];
+			if((m_DroneCarrier[d] != c) || (m_DroneState[d] == DRONE_DORMANT))
 				continue;
 			if(++active > m_MaxDrones[c])
 				SetDormant(d);
 		}
 	}
 
+	int carrierOrder[MAX_CARRIERS];
+	int carrierCount = 0;
 	for(int c = 0; c < m_NumCarriers; ++c)
-		if(m_Carrier[c] != 0)
-			UpdateCarrier(c);
+		if(m_Carrier[c] != 0) carrierOrder[carrierCount++] = c;
+	std::sort(carrierOrder, carrierOrder + carrierCount, [this](int a, int b) { return HandleBefore(m_Carrier[a], m_Carrier[b]); });
+	for(int k = 0; k < carrierCount; ++k)
+		UpdateCarrier(carrierOrder[k]);
 
-	for(int d = 0; d < m_NumDrones; ++d)
+	for(int k = 0; k < droneCount; ++k)
 	{
+		const int d = droneOrder[k];
 		if(m_Drone[d] == 0)
 			continue;
 		if(!IsAlive2(m_Drone[d]))

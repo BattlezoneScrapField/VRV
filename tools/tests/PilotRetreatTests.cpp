@@ -12,14 +12,14 @@ enum {CMD_NONE,CMD_RECYCLE,CMD_GO,CMD_ATTACK,CMD_STOP,CMD_GET_IN};
 enum ObjectInfoType {Get_GOClass,Get_CFG,Get_Weapon0Config,Get_Weapon1Config,Get_Weapon2Config,Get_Weapon3Config,Get_Weapon4Config,
     Get_Weapon0GOClass,Get_Weapon1GOClass,Get_Weapon2GOClass,Get_Weapon3GOClass,Get_Weapon4GOClass};
 static const int DLL_TEAM_SLOT_RECYCLER=1;
-static Handle fixturePilot=1,fixtureRecycler=3,fixtureHome=3,fixtureEnemy=6,fixtureSlot=3;
+static Handle fixturePilot=1,fixtureRecycler=3,fixtureHome=3,fixtureEnemy=6,fixtureEnemy2=0,fixtureSlot=3;
 static int fixtureCommand=CMD_NONE,shots=0,checks=0,terrain=0,reads=0;
 static bool fixturePlayer=false,person=true,alive=true,homeAlive=true,allied=false,aimed=false;
 static bool fixtureWrongSteer=false;
 static int enemyTeam=2;static Handle gone=0;
 static long mask=1;
 static Matrix fixturePose;
-static Vector fixtureBase{0,1,200},fixtureTarget{0,1,-40},fixtureVelocity;
+static Vector fixtureBase{0,1,200},fixtureTarget{0,1,-40},fixtureTarget2,fixtureVelocity;
 static constexpr Handle craftA=10,craftB=11;
 static bool offerCraft=false,occupied=false;
 static int boardingOrders=0;
@@ -29,7 +29,7 @@ static bool IsPlayer(Handle h){return h==fixturePilot && fixturePlayer;}
 static bool IsPerson(Handle h){return h==fixturePilot && person;}
 static bool IsAlive2(Handle h){return h && h!=gone && h!=craftA && h!=craftB && (h!=fixturePilot || alive) && (h!=fixtureRecycler || homeAlive);}
 static bool IsAround(Handle h){return h!=0;}
-static int GetTeamNum(Handle h){return h==fixtureEnemy || h==8?enemyTeam:h==craftA?0:1;}
+static int GetTeamNum(Handle h){return h==fixtureEnemy || h==fixtureEnemy2 || h==8?enemyTeam:h==craftA?0:1;}
 static int GetCurrentCommand(Handle){return fixtureCommand;}
 static Handle GetCurrentWho(Handle){return fixtureHome;}
 static Handle GetObjectByTeamSlot(int,int){return fixtureSlot;}
@@ -37,6 +37,7 @@ static void GetPosition(Handle,Matrix& out){out=fixturePose;}
 static Vector GetPosition(Handle h){
     if(h==craftA)return craftPos;
     if(h==craftB)return Vector(-craftPos.x,craftPos.y,craftPos.z);
+    if(h==fixtureEnemy2)return fixtureTarget2;
     return h==fixtureRecycler?fixtureBase:h==8?Vector(fixturePose.posit.x,fixturePose.posit.y,fixturePose.posit.z-5):fixtureTarget;
 }
 static Vector GetVelocity(Handle){return fixtureVelocity;}
@@ -52,8 +53,9 @@ static int GetCurHealth(Handle h){return h==gone?0:100;}
 static bool HasPilot(Handle h){return h==craftA && occupied;}
 static void GetIn(Handle,Handle target,int){++boardingOrders;boarded=target;}
 static bool GetAllGameObjectHandles(size_t& count,Handle* data){
-    const Handle all[]={fixturePilot,fixtureRecycler,fixtureBuoy,fixtureEnemy,craftB,craftA};
-    const size_t size=offerCraft?6:4;
+    Handle all[7]={fixturePilot,fixtureRecycler,fixtureBuoy,fixtureEnemy,craftB,craftA,0};
+    size_t size=offerCraft?6:4;
+    if(fixtureEnemy2){all[size++]=fixtureEnemy2;}
     if(!data){count=size;return true;}
     if(count<size)return false;
     std::memcpy(data,all,size*sizeof(Handle));count=size;return true;
@@ -445,5 +447,13 @@ int main(int argc,char** argv){
     Check(Control(fixturePilot,Clear) && boarding.empty(),"an empty craft beyond the boarding range does not divert the pilot");
     offerCraft=false;
     fixturePilot=-3;fixtureEnemy=-6;fixtureSlot=-3;fixtureRecycler=-3;fixtureHome=-3;Check(Control(fixturePilot,Clear),"negative native pilot and enemy handles remain valid");
+    {
+        fixturePilot=1;fixtureRecycler=3;fixtureHome=3;fixtureSlot=3;fixtureEnemy=80;fixtureEnemy2=7;
+        fixtureTarget=Vector(0,1,-40);fixtureTarget2=Vector(40,1,0);
+        shots=0;firedAt=0;
+        Check(Control(fixturePilot,Clear) && firedAt==fixtureEnemy2,
+            "equal-distance enemies pick shared sequence order, not object enumeration order");
+        fixtureEnemy=6;fixtureEnemy2=0;fixtureTarget=Vector(0,1,-40);fixtureTarget2=Vector(0,1,0);
+    }
     std::printf("PASS: %d native pilot retreat/fire policy checks.\n",checks);
 }

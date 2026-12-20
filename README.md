@@ -28,7 +28,9 @@ Variant (VSR)**. Its five mission DLLs are built from the public Battlezone II
 1.3 mission sources and new VRV code. You can read and build the source here.
 
 **0.5.2 is the current local candidate: fog of war on the map radar, Defend posts that move out as the ground is held, AutoBuild that falls back to a cheaper rank, and the render speed patch on. 0.5.1 brought drivable constructors, APCs, bombers, Archers and service trucks.** Subscribe through Workshop and select VRV in Mods.
-Workshop handles setup. Full IA-to-MPI parity remains future work.
+Workshop handles setup. The modern MPI path uses the engine's native
+player-order history for tactical orders, settings and automation; live
+two-client and late-join acceptance remain open.
 Third-person settings now include surface aim rings, matching hitmarkers,
 vertical aiming and a stabilized cockpit camera that follows craft roll while
 hovering; death ragdolls articulate knees, elbows and a slumping neck, and an
@@ -84,11 +86,18 @@ has the checklist and log locations.
 
 Known limitations:
 
-- MPI acceptance is limited to one host/client; two-client and late-join checks remain open.
-- Custom tactical inputs, live Esc settings, AutoBuild and automatic Service
-  Pods still need verified network transport. MPI runs shared unit automation;
-  full IA parity and two-client/late-join verification remain open.
-- See [MPI verification](docs/MPI_FIXES.md) for the current coverage and
+- Live two-client, late-join, resync and performance acceptance remain open;
+  the static audit is in [MPI paper audit](docs/MPI_FULL_AUDIT.md).
+- Tactical orders, live Esc settings, AutoBuild and automatic Service Pods
+  travel through the engine's native order stream in MPI. Constructor
+  `Build Empty Scout` row 6 works in IA and MPI for every stock/VSR/VRV-projected
+  Constructor whose native Build list carries Empty Scout; the direct fallback
+  for third-party rigs that fill all ten build slots stays IA-only. BZ2 classic
+  effects are disabled with more than one player for asset parity; Killfeed
+  network rows cover the local death with shared killer/weapon attribution, while
+  global remote kill coverage stays out of scope until a public-visibility
+  contract exists.
+- See [MPI verification](docs/MPI_FIXES.md) for historical coverage and
   [release notes](CHANGELOG.md) for changes by version.
 
 ## Build and contribute

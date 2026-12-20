@@ -195,7 +195,7 @@ never reaches a save or other players.
 | **4** | Enter Com Bunker / Satellite if a powered bunker exists and the FPS command panel does not own the key. Click the Satellite icon beside Armory to enter from the base bar. A build item, Upgrade or other row on 4 keeps the key there (Armory on a constructor's Build page). In Satellite, press 4 to exit, including over the panel's Hold. Logout also restores the previous view after a sessionless entry. | All games |
 | **Alt** | Jet: your hover craft pushes off along its own up; the keys are set on Esc > Play > Jet >>. | Local games |
 | **Spec. Weapon** | Jet in a network game: the game's Special Weapon key, on a craft without a special weapon. | Network games |
-| **6** | Hunt or the unit's role order. Scavengers use Find Pool, service trucks use Heal All, turrets use Defend Pools, and APCs use Air Raid. In IA, select a Constructor and press 6 to build an empty Scout on nearby level ground. | IA and MPI |
+| **6** | Hunt or the unit's role order. Scavengers use Find Pool, service trucks use Heal All, turrets use Defend Pools, and APCs use Air Raid. Select a Constructor and press 6 to build an empty Scout: in MPI this opens/triggers the native Build placement for the Empty Scout slot (all stock/VSR/VRV-projected constructors); the direct field-assembly fallback for third-party rigs with all ten build slots occupied stays IA-only. | IA and MPI |
 | **7** | Defend: craft guard pools, scavengers and base; turrets take perimeter stations. | IA and MPI |
 | **8** | Secure Pools: craft and turrets take the forward pools (mode in Esc > VRV Orders). | IA and MPI |
 | **9** | With your recycler selected: Auto Service Pod on / off. | IA and MPI |
@@ -371,7 +371,8 @@ MPI still runs Heal All, Find Pool, Hunt, turret Defend Pools, reactive Go To,
 new-unit jobs, scavenger autonomy and group recovery for every human team.
 New units use the shared rules. Live VRV rules, Heal All, Jet and hover ace
 settings are shared and controlled by the host. Production choices and AutoBuild/
-AutoPod switches belong to each team. Forced Go To modifiers remain local.
+AutoPod switches belong to each team. Forced Go To modifiers are captured on
+the local machine and synchronized through the native order history in MPI.
 ## Command slot 6
 
 | Unit | Slot reads | What it does |
@@ -480,7 +481,8 @@ that an enemy shoots first turns on the shooter. When the fight is over it
 drives on to its destination, answering every attacker on the way. Turrets
 on their way to a pool (Defend Pools) answer a shooter at once, then go on
 to their place. Use Ctrl+Space or Ctrl with Go To Nav when the units must
-not stop. The forced modifiers are local-game inputs; ordinary reactive Go To also runs in MPI.
+not stop. The forced modifiers and ordinary reactive Go To both run in MPI;
+the modifier is captured locally and sent through the native order history.
 
 ## Defend (7)
 
@@ -610,7 +612,8 @@ the new-game preferences; subsequent edits update only the options you change.
 AutoBuild defaults to **Factory 3 (Tank)**. An explicit different choice,
 including **Off**, is remembered. Menu edits are captured when saving or quitting.
 MPI uses the shared automation defaults and new-unit jobs. Live settings,
-AutoBuild and automatic pods still need verified network transport.
+AutoBuild and automatic pods use per-team state and travel through the
+engine's native order history, with pending edits held until acknowledgement.
 
 ## Instant Action settings
 
@@ -693,8 +696,9 @@ the selected target's shield and hull bars follow its camera view. These
 replace the proposed extra bar over each unit's native health bar.
 **Screen >>** controls the faint flash when your shield returns.
 
-The current multiplayer validation boundary is in [MPI fixes](MPI_FIXES.md).
-Two-client synchronization and late join still need gameplay acceptance.
+The current static multiplayer audit is in [MPI paper audit](MPI_FULL_AUDIT.md);
+historical fixes are in [MPI fixes](MPI_FIXES.md). Two-client synchronization
+and late join still need gameplay acceptance.
 
 ## Multiplayer variables
 
@@ -722,8 +726,8 @@ mode, each computer's base and plan, and VRV's orders: `Hunt: ... attacks
 (`Panel <odf>: 1 ... | 2 ...`). Close the game before you open it.
 ## Hunt modes
 
-In a local game, choose Chaos, Group or Adaptive in Esc > VRV Orders, then
-select combat units and use Hunt (6 or the command-panel row). The heading and
+In Instant Action or MPI, choose Chaos, Group or Adaptive in Esc > VRV Orders,
+then select combat units and use Hunt (6 or the command-panel row). The heading and
 short captions on the Orders page explain which buttons belong to Hunt.
 Chaos continuously circles the field in
 several lanes and both directions, intercepts nearby enemies and resumes
@@ -734,8 +738,8 @@ Group keeps a distinct formation for each order;
 selecting F1 and F2 together creates one group. Adaptive puts fast scouts ahead,
 light flankers to the sides and heavy units in the main force. Separate orders
 remain independent; a later manual command releases only the affected units.
-Modes and active groups survive saves. Local selection commands are not yet
-synchronized in MPI.
+Modes and active groups survive saves. In MPI, each team has its own mode and
+selection snapshot transported through the native order history.
 
 ## Escape landing
 

@@ -58,6 +58,7 @@ inline int GetTeamNum(Handle h) { return IsAround(h)?1:0; }
 inline bool IsPowered(Handle h) { return IsAround(h); }
 inline bool IsPlayer(Handle) { return false; }
 static std::string ConstructorScoutFor(Handle) { return {}; }
+static bool ConstructorScoutListed(Handle) { return false; }
 inline bool GetObjInfo(Handle h, int, char *out) { if(!IsAround(h))return false;strcpy_s(out,64,"CLASS_COMMBUNKER");return true; }
 // The panel's slot-4 satellite row asks the field-entry rule; this fixture
 // exercises preferences, not the satellite, so the row stays out.
@@ -195,6 +196,7 @@ namespace vrv { namespace avionics { static void Begin(){} template<class Reader
 // T-1081 DrivableCraft.h: the mission start clears the drivable jobs and the
 // load converts their handles; this fixture holds none.
 namespace vrv { namespace drivable { static void Reset(){} template<class C> static void ConvertAll(C){} } }
+namespace vrv { namespace portable { static void Update(bool) {} } }
 bool UnitOrders::TransferDrivable(bool, bool, bool, bool) { return true; }
 float UnitOrders::TargetShieldFraction(Handle) const {return -1.0f;}
 static int announcerBegins=0,announcerUpdates=0,announcerReleases=0;

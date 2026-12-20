@@ -282,7 +282,7 @@ bool Control(Handle pilot,Clear clear,int world=0,int turn=-1,Motion* motion=nul
         if(foe.handle==home || foe.handle==pilot || foe.team==team || IsTeamAllied(team,foe.team))continue;
         const float gap=std::hypot(foe.at.x-start.x,foe.at.z-start.z);
         if(!std::isfinite(gap) || gap>kSIGHT)continue;
-        if(!target || gap<best){target=foe.handle;best=gap;}
+        if(!target || gap<best || (gap==best && SequenceBefore(foe.handle,target))){target=foe.handle;best=gap;}
     }
     // The shared list is from earlier in this turn: the target must still live.
     if(!target || !IsAround(target) || !IsAlive2(target)){reason=kNO_TARGET;return false;}

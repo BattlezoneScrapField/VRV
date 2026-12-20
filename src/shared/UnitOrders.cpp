@@ -88,6 +88,7 @@
 #include <string>
 
 static std::string ConstructorScoutFor(Handle rig);
+static bool ConstructorScoutListed(Handle rig);
 static void CloseTacticalMenu(std::uint64_t ExpectedEpoch);
 
 // Scavenger orders are looked at every this many turns.
@@ -934,12 +935,12 @@ bool UnitOrders::EscapeCommand(unsigned long CRC)
 			if(!(vrv::input::QueuedKeys() & vrv::input::KEY7)) vrv::input::QueueKey(7);
 			return true;
 		}
-		if(key==6 && !IsNetworkOn() && m_ConstructorScoutOffer) {
+		if(key==6 && m_ConstructorScoutOffer) {
 			const Handle rig = m_ConstructorScoutOffer;
 			UpdateCommandPanel();
-			if(!m_ConstructorScoutOffer && rig && IsAround(rig) && IsAlive2(rig) &&
+			if(!m_ConstructorScoutOffer && rig && CanUseTacticalInput() && IsAround(rig) && IsAlive2(rig) &&
 				GetTeamNum(rig)==GetLocalPlayerTeamNumber() && !IsPlayer(rig) &&
-				!ConstructorScoutFor(rig).empty()) {
+				(IsNetworkOn() ? ConstructorScoutListed(rig) : !ConstructorScoutFor(rig).empty())) {
 				m_ConstructorScoutOffer = rig;
 			}
 			if(m_ConstructorScoutOffer) {
@@ -1905,10 +1906,11 @@ void UnitOrders::AddObject(Handle h, const char *ObjClass)
 	}
 	else if(IsClass(ObjClass, "CLASS_SCAVENGER") || IsClass(ObjClass, "CLASS_SCAVENGERH"))
 	{
-		if(IsHumanTeam(GetTeamNum(h)))
+		const int team = GetTeamNum(h);
+		if(IsHumanTeam(team))
 		{
-			m_AutoScavPendingSpawn = 0;
-			m_LastAutoScavTurn = 0;
+			m_AutoScavPendingSpawn[team] = 0;
+			m_LastAutoScavTurn[team] = 0;
 		}
 		const int s = FreeSlot(m_Scav, m_NumScavs, MAX_SCAVS);
 		if(s >= 0)
@@ -2550,6 +2552,23 @@ static std::vector<Handle> CaptureLocalSelection(int Team)
 	return selected;
 }
 
+static bool ConstructorScoutListed(Handle rig)
+{
+	char cls[64] = {}, cfg[64] = {};
+	if(!GetObjInfo(rig, Get_GOClass, cls) ||
+		(!IsClass(cls,"CLASS_CONSTRUCTIONRIG") && !IsClass(cls,"CLASS_CONSTRUCTIONRIGT")) ||
+		!GetObjInfo(rig, Get_CFG, cfg) || !cfg[0]) return false;
+	for(char &c:cfg) if(c>='A' && c<='Z') c=static_cast<char>(c-'A'+'a');
+	const CachedODFInfo *info = GetCachedODFInfo(cfg);
+	if(!info || !info->exists) return false;
+	for(int slot = 1; slot <= 10; ++slot)
+		for(const char *listed : { info->buildItems[slot], info->upgradedBuildItems[slot] })
+			if(listed && listed[0] && vrv::constructorscout::IsAlias(listed) &&
+				DoesFileExist((std::string(listed) + ".odf").c_str()))
+				return true;
+	return false;
+}
+
 static std::string ConstructorScoutFor(Handle rig)
 {
 	char cls[64] = {}, cfg[64] = {};
@@ -2562,11 +2581,11 @@ static std::string ConstructorScoutFor(Handle rig)
 	// buildItem1..10 (injected by ProjectConstructorBuildItems or shipped by a
 	// mod) so native placement hologram, build laser and Recycler buildTime run.
 	if(const CachedODFInfo *rigInfo = GetCachedODFInfo(cfg); rigInfo && rigInfo->exists) {
-		for(int slot = 1; slot <= 10; ++slot) {
-			if(rigInfo->buildItems[slot][0] && vrv::constructorscout::IsAlias(rigInfo->buildItems[slot]) &&
-				DoesFileExist((std::string(rigInfo->buildItems[slot]) + ".odf").c_str()))
-				return rigInfo->buildItems[slot];
-		}
+		for(int slot = 1; slot <= 10; ++slot)
+			for(const char *listed : { rigInfo->buildItems[slot], rigInfo->upgradedBuildItems[slot] })
+				if(listed && listed[0] && vrv::constructorscout::IsAlias(listed) &&
+					DoesFileExist((std::string(listed) + ".odf").c_str()))
+					return listed;
 	}
 	const bool vsr=strstr(cfg,"vsr")!=nullptr;
 	const std::string race(1,cfg[0]);
@@ -2631,7 +2650,7 @@ static bool ConstructorRootMenu()
 void UnitOrders::StartConstructorScout()
 {
 	const Handle rig=m_ConstructorScoutOffer;
-	if(IsNetworkOn() || m_ConstructorScoutPending || m_ConstructorScoutMenuRig || m_ConstructorScoutFallbackRig ||
+	if(m_ConstructorScoutPending || m_ConstructorScoutMenuRig || m_ConstructorScoutFallbackRig ||
 		!rig || !IsAround(rig) || !IsAlive2(rig) ||
 		GetTeamNum(rig)!=GetLocalPlayerTeamNumber() || IsPlayer(rig))return;
 	const auto scout=ConstructorScoutFor(rig);
@@ -2666,6 +2685,13 @@ void UnitOrders::StartConstructorScout()
 	// Primary path: open the Constructor's native Build placement preview for
 	// the Empty Scout slot so the player chooses the exact location and the
 	// rig performs its full laser build animation with Recycler buildTime.
+	// In MPI this is the normal native Build command path; the direct
+	// BuildObject fallback stays local-only and is refused here.
+	if(IsNetworkOn() && listedSlot == 0) {
+		VrvLog("Constructor: rig %d lists no Empty Scout slot; MPI uses the native Build menu only", rig);
+		ShowVrvMessage("Build Empty Scout: this constructor's Build menu has no Empty Scout slot.");
+		return;
+	}
 	if(listedSlot >= 1 && listedSlot <= 10) {
 		const auto isBuildCaption = [](const char *caption) {
 			if(!caption || !caption[0]) return false;
@@ -2997,7 +3023,7 @@ int UnitOrders::StartSecureOrder(int Team, const std::vector<Handle> &Units, int
 	if(previousShare < kTURRET_SECURE_SHARE_MIN || previousShare > kTURRET_SECURE_SHARE_MAX)
 		previousShare = kTURRET_SECURE_SHARE_DEFAULT;
 	m_Defense.SetTurretSecureShare(TurretShare);
-	m_Defense.SetDefendDepth(m_DefendDeepness);
+	m_Defense.SetDefendDepth(vrv::orders::TeamValue(Team,17,m_DefendDeepness));
 	int accepted = 0;
 	if(!turrets.empty()) accepted += m_Defense.StartSecureTurrets(Team, turrets.data(), (int)turrets.size(), m_Pool, m_NumPools);
 	if(!combat.empty()) accepted += m_Defense.StartSecureUnits(Team, combat.data(), (int)combat.size(), m_Pool, m_NumPools);
@@ -4260,8 +4286,10 @@ void UnitOrders::UpdateCommandPanel(bool UiEvent)
 	const int localTeam = GetLocalPlayerTeamNumber();
 	const bool panelUp=IFace_IsVisible("|CommandPanel");
 	const auto selection=panelUp?CaptureLocalSelection(localTeam):std::vector<Handle>{};
-	const Handle constructor=!IsNetworkOn() && m_HealVars && selection.size()==1 && ConstructorRootMenu() &&
-		!ConstructorScoutFor(selection.front()).empty()?selection.front():0;
+	const bool constructorScoutReady = CanUseTacticalInput() && selection.size()==1 &&
+		(IsNetworkOn() ? ConstructorScoutListed(selection.front()) : !ConstructorScoutFor(selection.front()).empty());
+	const Handle constructor=m_HealVars && selection.size()==1 && ConstructorRootMenu() &&
+		constructorScoutReady?selection.front():0;
 	// Only local UI events publish this presentation state. Several selected
 	// groups, an ungrouped member or a closed panel retain the stock marker.
 	unsigned markerMask=0;
@@ -5195,16 +5223,23 @@ void UnitOrders::UpdatePickMeUp(int Team, int TPS)
 	if(!vrv::worldindex::CopyHandles(handles, [](size_t &c, Handle *p) { return GetAllGameObjectHandles(c, p); }))
 		return;
 	const size_t count = handles.size();
-	Handle rescue[64];
-	int numRescue = 0;
-	for(size_t i = 0; (i < count) && (numRescue < 64); ++i)
+	const auto before = [](Handle a, Handle b) {
+		const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+		return (sa != sb) ? (sa < sb) : (a < b);
+	};
+	std::vector<Handle> rescue;
+	rescue.reserve(16);
+	for(size_t i = 0; i < count; ++i)
 	{
 		const Handle h = handles[i];
 		if((h == player) || (GetTeamNum(h) != Team) || !IsCraftButNotPerson(h) || !IsAlive2(h))
 			continue;
 		if(GetCurrentCommand(h) == CMD_RESCUE)
-			rescue[numRescue++] = h;
+			rescue.push_back(h);
 	}
+	std::sort(rescue.begin(), rescue.end(), before);
+	if(rescue.size() > 64) rescue.resize(64);
+	const int numRescue = static_cast<int>(rescue.size());
 	if(numRescue == 0)
 	{
 		if((m_RescueUnit[Team] != 0) && (m_TurnCounter > m_RescueWindowUntil[Team]))
@@ -5233,7 +5268,7 @@ void UnitOrders::UpdatePickMeUp(int Team, int TPS)
 	GetPosition(player, ppos);
 	Handle best = 0;
 	float bestScore = 1.0e30f;
-	int tier[64];
+	std::vector<int> tier(rescue.size(), 0);
 	int bestTier = 0;
 	for(int i = 0; i < numRescue; ++i)
 	{
@@ -5265,7 +5300,7 @@ void UnitOrders::UpdatePickMeUp(int Team, int TPS)
 			if(IsClass(objClass, "CLASS_HOVER") || IsClass(objClass, "CLASS_ASSAULTHOVER"))
 				score -= 90.0f;
 			score -= GetHealth(h) * 120.0f;
-			if((best == 0) || (score < bestScore))
+			if((best == 0) || (score < bestScore) || ((score == bestScore) && before(h, best)))
 			{
 				best = h;
 				bestScore = score;
@@ -5569,6 +5604,8 @@ void UnitOrders::UpdateDrivable(int TPS)
 		GetAllGameObjectHandles(count, NULL);
 		std::vector<Handle> all(count);
 		if(count && GetAllGameObjectHandles(count, all.data()))
+		{
+			std::sort(all.begin(), all.end(), HandleBefore);
 			for(size_t i = 0; i < count && i < all.size(); ++i)
 			{
 				const Handle h = all[i];
@@ -5576,6 +5613,7 @@ void UnitOrders::UpdateDrivable(int TPS)
 				if(!NeedsLanding(KindOf(h)) || HeightOf(h) <= 3.0f * kLAND_CLEARANCE) continue;
 				StartLanding(h, m_TurnCounter, TPS);
 			}
+		}
 	}
 	UpdateDemolitions(m_TurnCounter, [local](const DemolishNote &note)
 	{
@@ -7239,10 +7277,11 @@ void UnitOrders::ToggleAutoPods(void)
 	}
 	m_Tail.podTeam = team;
 	m_Tail.podNext = 0;
+	const int podSeconds = vrv::orders::TeamValue(team, 2, m_Tail.settings.PodSeconds);
 	char text[96];
-	sprintf_s(text, "Recycler: a Service Pod every %d s.", m_Tail.settings.PodSeconds);
+	sprintf_s(text, "Recycler: a Service Pod every %d s.", podSeconds);
 	TellOwner(recy, text);
-	VrvLog("Auto pods: on, team %d builds %s every %d s", team, odf, m_Tail.settings.PodSeconds);
+	VrvLog("Auto pods: on, team %d builds %s every %d s", team, odf, podSeconds);
 }
 
 // While the recycler is deployed and idle, the team has the pod's scrap and
@@ -7299,7 +7338,10 @@ void UnitOrders::UpdateBaseNav(void)
 			if(count && GetAllGameObjectHandles(count,handles.data())) for(Handle h:handles) if(repairing(h)) {
 				Vector at;GetPosition(h,at);const float distance=DistanceXZ(at,base);
 				Vector old(0,0,0);if(service) GetPosition(service,old);
-				if(!service || distance<best || (distance==best && (at.x<old.x || (at.x==old.x && at.z<old.z)))) {service=h;best=distance;}
+				const unsigned sa=static_cast<unsigned>(h)&0xfffffu,sb=static_cast<unsigned>(service)&0xfffffu;
+				const bool before=(at.x<old.x) || (at.x==old.x && (at.z<old.z ||
+					(at.z==old.z && (sa!=sb ? sa<sb : h<service))));
+				if(!service || distance<best || (distance==best && before)) {service=h;best=distance;}
 			}
 		}
 		if(service) GetPosition(service,base);
@@ -7874,12 +7916,12 @@ void UnitOrders::AutoBuildStep(int TPS)
 			producer = planned;
 			break;
 		}
-		if(m_Build.kind == AUTOBUILD_RECYCLER && m_AutoScavPendingSpawn)
+		if(m_Build.kind == AUTOBUILD_RECYCLER && m_AutoScavPendingSpawn[team])
 		{
 			const CachedODFInfo *doneInfo = GetCachedODFInfo(m_Build.odf);
 			if(doneInfo && doneInfo->exists &&
 				(IsClass(doneInfo->baseClassLabel, "scavenger") || IsClass(doneInfo->baseClassLabel, "scavengerh")))
-				m_LastAutoScavTurn = m_TurnCounter;
+				m_LastAutoScavTurn[team] = m_TurnCounter;
 		}
 		m_Build.state = BUILD_IDLE;
 		VrvLog("AutoBuild: %s finished %s", kPRODUCER_NAME[m_Build.kind], m_Build.odf);
@@ -7930,7 +7972,7 @@ void UnitOrders::AutoBuildStep(int TPS)
 		const bool affordable = (scavengerCost <= 0) || (haveScrap >= scavengerCost);
 		const bool recyclerFree = (recy != 0) && (!IsBuilding(recy) || IsPowered(recy)) && ProducerIdle(recy);
 		const int rawScavengers = CountScavengers(team);
-		const bool justFinishedScav = m_AutoScavPendingSpawn && (m_LastAutoScavTurn > 0) && (m_TurnCounter >= m_LastAutoScavTurn) && ((m_TurnCounter - m_LastAutoScavTurn) < 2 * TPS);
+		const bool justFinishedScav = m_AutoScavPendingSpawn[team] && (m_LastAutoScavTurn[team] > 0) && (m_TurnCounter >= m_LastAutoScavTurn[team]) && ((m_TurnCounter - m_LastAutoScavTurn[team]) < 2 * TPS);
 		const int scavengers = rawScavengers + (justFinishedScav ? 1 : 0);
 		const int minScavengers = vrv::autobuild::ClampedMinimum(m_MinScavengers);
 		const vrv::autobuild::Opening opening = vrv::autobuild::OpeningStep(static_cast<int>(GetTime()), scavengers,
@@ -7947,8 +7989,8 @@ void UnitOrders::AutoBuildStep(int TPS)
 			m_Build.state = BUILD_QUEUED;
 			m_Build.stateTurn = m_TurnCounter;
 			m_Build.checked = 0;
-			m_AutoScavPendingSpawn = 1;
-			m_LastAutoScavTurn = 0;
+			m_AutoScavPendingSpawn[team] = 1;
+			m_LastAutoScavTurn[team] = 0;
 			strcpy_s(m_Build.odf, scavenger);
 			VrvLog("AutoBuild: team %d has %d scavenger(s), recycler queues %s (scrap %d/%d)", team, scavengers, buildArg,
 				haveScrap, scavengerCost);
@@ -11267,8 +11309,7 @@ bool UnitOrders::Load(bool missionSave)
 		m_ConstructorScoutMenuAge=0;
 		m_ConstructorScoutFallbackRig=0;
 		m_ConstructorScoutFallbackDoneTurn=0;
-		m_AutoScavPendingSpawn=0;
-		m_LastAutoScavTurn=0;
+		for(int t=0;t<MAX_TEAMS;++t) { m_AutoScavPendingSpawn[t]=0; m_LastAutoScavTurn[t]=-10000; }
 		m_ConstructorScoutDeliveries.clear();
 		m_IdleDefend.Clear();
 		m_FpsShiftGroundKeyDown = false;
@@ -12635,7 +12676,7 @@ void UnitOrders::UpdateIdleAutoDefend(int TPS)
 		}
 		else
 		{
-			if(m_Defense.RelocateIdleTurret(h, m_DefendDeepness))
+			if(m_Defense.RelocateIdleTurret(h, vrv::orders::TeamValue(team,17,m_DefendDeepness)))
 			{
 				m_IdleDefend.ResetUnit(h, m_TurnCounter, 60, TPS);
 				VrvLog("Idle Auto-Defend: turret %d quiet in safety 5 min -> Defend", h);

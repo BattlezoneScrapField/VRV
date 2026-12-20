@@ -340,15 +340,17 @@ files are released; a failed unmount retains indexed files and retry state.
 ## Multiplayer boundary
 
 **Competitive 5v5** excludes routine AI spam. The current network adapter shows
-only the local player's confirmed human death. It hides remote kill
-confirmations, AI killer identity and attacker equipment. Public human killer
-names can be used, but private craft/weapon data are omitted. Spectator rows
-are suppressed in a network game regardless of preset. All Events cannot
-override this boundary. There is no new replication, packet format or gameplay
-save data.
+only the local player's confirmed human death or own accepted bailout. It hides
+remote kill confirmations and hidden enemy events. For that observable local
+death, the shared world-0 shot/ordnance/damage evidence supplies the killer
+craft/name and weapon/reticle attribution, using the same unknown fallback
+when evidence is ambiguous. Spectator rows are suppressed in a network game
+regardless of preset. All Events cannot override this boundary. There is no new
+replication, packet format or gameplay save data.
 
 Global teammate/enemy kill coverage requires a trustworthy public-visibility
-contract that this engine adapter does not yet provide. No paired-client,
+contract that this engine adapter does not yet provide; that global coverage is
+an explicit out-of-scope boundary, not an attribution gap. No paired-client,
 host-migration or full 5v5 verification is claimed.
 
 ## Validation and acceptance

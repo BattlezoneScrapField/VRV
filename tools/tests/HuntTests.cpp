@@ -689,6 +689,18 @@ int main() {
             Check(moveFireTarget[walker]==nearFoe,"a Hunt Walker fires during CMD_FOLLOW/FORMATION/DEFEND within 200 m");
         }
     }
+    {
+        Reset();hunt.Init();
+        const Handle heavy=Add(1,"CLASS_ASSAULTTANK",0,0);
+        Add(2,"CLASS_WINGMAN",120,0);Add(2,"CLASS_WINGMAN",120,0);
+        hunt.Start(1,{heavy},HuntTactics::GROUP,0,10,defense,10);
+        world[heavy].cmd=CMD_GO;world[heavy].goal=Vector(60,0,40);
+        MemberOf(hunt,heavy).lastCmd=CMD_GO;MemberOf(hunt,heavy).target=0;
+        moveFireTarget[heavy]=0;moveFireCount=0;
+        hunt.HeavyMoveFire();
+        Check(moveFireCount==0 && moveFireTarget[heavy]==0,
+            "HeavyMoveFire defers coincident indistinguishable targets instead of choosing by scan order");
+    }
     printf("%s: %d executed Hunt checks.\n",failures?"FAIL":"PASS",checks);
     return failures?1:0;
 }

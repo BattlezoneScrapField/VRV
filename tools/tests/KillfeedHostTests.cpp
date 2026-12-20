@@ -225,8 +225,12 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
     units[4].cls="CLASS_SCRAP";combat::Publish(Event(2),4,1);Check(S().queue.rows.size()==1,"scrap collection callback is not a combat kill");
     world=1;combat::Publish(Event(3),2,1);Check(S().queue.rows.size()==1,"prediction replay cannot render");world=0;
     Reset();mockNetwork=true;combat::Publish(Event(4),2,1);Check(S().queue.rows.empty(),"mockNetwork AI confirmations fail closed");
-    kill=Event(5);kill.victim={1,true,true,true,1};kill.killer={2,false,false,false,6};kill.humanDeath=true;combat::Publish(kill,1,2);
-    Check(S().queue.rows.size()==1&&S().queue.rows[0].killer.name=="Unknown cause"&&S().queue.rows[0].killer.craftIcon==0,"own mockNetwork death hides private attacker equipment and AI identity");mockNetwork=false;
+    units[2].odf="ivtank";units[2].weapons[0]="gmini";units[3].odf="bolt";
+    combat::Shot(2,"bolt",3);combat::Ordnance(2,1,"bolt");
+    kill=Event(5);kill.victim={1,true,true,true,1};kill.killer={2,true,false,false,6};kill.humanDeath=true;combat::Publish(kill,1,2);
+    Check(S().queue.rows.size()==1&&S().queue.rows[0].killer.craftIcon==S().icons.Find("craft.ivtank")&&
+          S().queue.rows[0].killer.weapon=="Minigun"&&S().queue.rows[0].killer.reticle=="gminigun",
+          "own network death shows the shared killer craft and weapon attribution");mockNetwork=false;
     mockTime=12;Reset();S().section=6;auto rows=PanelRows();int preview=-1;for(size_t i=0;i<rows.size();++i)if(rows[i].action=="preview")preview=static_cast<int>(i);
     combat::Publish(Event(900),2,1);Check(S().queue.rows.size()==1&&S().queue.rows[0].killer.craftIcon==S().icons.Find("craft.ivtank")&&S().queue.rows[0].killer.craftIcon!=0,"missing weapon evidence retains the confirmed killer craft instead of a question mark");
     Reset();
@@ -591,8 +595,9 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         Check(mounts == beforeMounts && cachedExecutions == beforeCached,
               "P1-07: already-live layout reuses persistent controls with 0 mounts and 0 cached CFG executions");
     }
-    // P1-05: Network-only mode prunes unreachable killer/weapon/reticle/own-highlight controls
-    // and skips reticle sheet decoding, while Preview in network mode seamlessly mounts full HUD.
+    // P1-05: Network mode keeps the full row controls for the local player's
+    // observable death/bailout (attribution comes from shared world-0 events),
+    // while Eligibility still hides remote AI/player deaths.
     {
         Release();
         mockNetwork = true;
@@ -601,20 +606,22 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         S().settings.Set(Enabled, 1);
         S().settings.Set(FadeIn, 0);
         SyncHooks();
-        const int readsBeforeNet = sheetReads;
         mockTime = 2000;
         Update();
-        Check(S().ready && S().builtNetworkOnly, "P1-05: network mode mounts pruned network-only HUD");
-        Check(sheetReads == readsBeforeNet, "P1-05: network mode decodes zero reticle sheets");
-        Check(mounted.find("CreateControl(\"OwnLeft\"") == std::string::npos &&
-              mounted.find("CreateControl(\"Ret0\"") == std::string::npos &&
-              mounted.find("CreateControl(\"W") == std::string::npos &&
+        Check(S().ready && !S().builtNetworkOnly, "P1-05: network mode mounts the full HUD for observable rows");
+        Check(!S().sheetRasters.empty(), "P1-05: network mode prepares the configured reticle sheets for the full HUD");
+        Check(mounted.find("CreateControl(\"OwnLeft\"") != std::string::npos &&
+              mounted.find("CreateControl(\"Ret0\"") != std::string::npos &&
+              mounted.find("CreateControl(\"W") != std::string::npos &&
               mounted.find("CreateControl(\"K0\"") != std::string::npos &&
-              mounted.find("CreateControl(\"K1\"") == std::string::npos,
-              "P1-05: network-only mounted CFG omits Own/Ret/W/K1+ controls");
-        // Hostile human kills local player in network mode: renders K0 + V* + Death cleanly.
+              mounted.find("CreateControl(\"K1\"") != std::string::npos,
+              "P1-05: network HUD keeps Own/Ret/W/K controls for local death rows");
+        // Hostile human kills local player in network mode: attributed weapon,
+        // killer craft and victim render in the full HUD.
         units[1] = Unit{}; units[1].odf = "ivscout"; units[1].human = true; units[1].person = true; units[1].name = "Owner"; units[1].team = 1;
-        units[2] = Unit{}; units[2].odf = "ivtank"; units[2].human = true; units[2].name = "EnemyPlayer"; units[2].team = 6;
+        units[2] = Unit{}; units[2].odf = "ivtank"; units[2].human = true; units[2].name = "EnemyPlayer"; units[2].weapons[0] = "gmini"; units[2].team = 6;
+        units[3].odf = "bolt";
+        combat::Shot(2, "bolt", 3); combat::Ordnance(2, 1, "bolt");
         auto netDeath = Event(11001);
         netDeath.time = mockTime;
         netDeath.victim = {1, true, true, true, 1};
@@ -623,10 +630,10 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         combat::Publish(netDeath, 1, 2);
         mockTime += 0.1;
         Update();
-        Check(active.count("VrvKillfeed.R0P3.K0") && active.count("VrvKillfeed.R0P3.Death") &&
+        Check(ActivePrefix("VrvKillfeed.R0P3.KName") && ActivePrefix("VrvKillfeed.R0P3.Ret") &&
+              S().queue.rows.size() == 1 && S().queue.rows[0].killer.reticle == "gminigun" &&
               active.count("VrvKillfeed.R0P3.V" + std::to_string(CanonicalIconControl(S().icons, 2, static_cast<size_t>(S().queue.rows[0].victim.craftIcon)))),
-              "P1-05: network hostile death renders K0, canonical victim icon, and Death skull cleanly");
-        // Preview inside network mode upgrades to full HUD with reticles & OwnLeft, then returns when cleared.
+              "P1-05: network hostile death renders killer, reticle, and victim icon cleanly");
         S().section = 6;
         auto pRows = PanelRows();
         int previewIdx = -1, clearIdx = -1;
@@ -642,7 +649,7 @@ int main(int argc,char**argv){if(argc<2||argc>3)return 2;{std::ifstream in(argv[
         Action(clearIdx, 1);
         mockTime += 0.1;
         Update();
-        Check(S().builtNetworkOnly, "P1-05: clearing Preview in network mode returns to pruned network HUD");
+        Check(!S().builtNetworkOnly, "P1-05: clearing Preview in network mode keeps the full HUD");
         mockNetwork = false;
         Release();
     }

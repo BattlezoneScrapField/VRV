@@ -29,7 +29,7 @@
 void UnitOrders::ApplyFormationOrder(int, const std::vector<int>&, bool) {}
 bool GetOutputPath(size_t& size,wchar_t*) {size=0;return false;}
 
-struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; bool empty=false; const char *cfg = ""; };
+struct Object { int team; const char *cls; bool selected; bool alive = true, player = false; int group = 0, command=0; int who=0; bool empty=false; const char *cfg = ""; float x=0.0f, z=0.0f, health=1.0f; };
 static std::vector<Object> objects;
 static std::map<std::string, int> values;
 static std::map<std::string, bool> active;
@@ -40,6 +40,7 @@ static bool server = true;
 static int players = 2;
 static int world = 0;
 static bool distinctWorldHandles = false;
+static bool reverseObjectScan = false;
 static Handle HandleFor(int sequence) { return sequence | (distinctWorldHandles ? (world + 1) << 20 : 0); }
 static Object &ObjectFor(Handle h) { return objects[(h & 0xFFFFF) - 1]; }
 static std::vector<Handle> roleOrders;
@@ -158,7 +159,7 @@ static float GetAmmo(Handle) {return fixtureAmmo;}
 static Handle GetWhoShotMe(Handle) {return HandleFor(1);}
 static Vector GetCurrentCommandWhere(Handle) {return Vector(forcedWhere,0,0);}
 static void GetPosition(Handle,Vector& p) {p=Vector();}
-static Vector GetPosition(Handle) {return Vector(0,0,0);}
+static Vector GetPosition(Handle h) { const auto &o=ObjectFor(h); return Vector(o.x,0.0f,o.z); }
 static Vector GetFront(Handle) {return Vector(0,0,1);}
 static bool levelSite=true;
 static float TerrainFindFloor(float,float) {return 15.0f;}
@@ -262,7 +263,7 @@ static bool GetODFStringInherited(const char*,const char *section,const char *ke
 static bool GetAllGameObjectHandles(size_t &Count, Handle *Out)
 {
 	Count = objects.size();
-	if(Out) for(size_t i = 0; i < Count; ++i) Out[i] = HandleFor((int)i + 1);
+	if(Out) for(size_t i = 0; i < Count; ++i) Out[i] = HandleFor((int)(reverseObjectScan ? Count - i : i + 1));
 	return true;
 }
 static bool IsClass(const char *Class, const char *Name) { return _stricmp(Class, Name) == 0; }
@@ -271,6 +272,10 @@ static bool IsTurretCraft(Handle h) { return IsClass(ObjectFor(h).cls, "CLASS_TU
 static float CraftSpeed(Handle) { return 24.0f; }
 static bool IsHeavyCraft(const char *, float) { return false; }
 static void VrvLog(const char *, ...) {}
+static float GetHealth(Handle h) { return ObjectFor(h).health; }
+static float DistanceXZ(const Vector &a, const Vector &b) { return std::hypot(a.x - b.x, a.z - b.z); }
+static std::vector<Handle> restoredPickupOrders;
+void UnitOrders::RestorePreviousOrder(Handle h) { restoredPickupOrders.push_back(h); }
 static void AddToMessagesBox(const char *) {}
 static void ShowVrvMessage(const char *) {}
 static std::vector<std::string> audioMessages;
@@ -549,6 +554,41 @@ int main()
 		Check(!active["VrvCommand6Scout"] && !vrv::input::RowListed(6),
 			"Upgrade submenu header on item~ suppresses Build Empty Scout");
 		rowTilde="";
+		// MPI: the row is available when the constructors' projected/native Build
+		// list carries Empty Scout; digit 6 opens the native Build placement UI,
+		// which the engine transports as a normal native Build command.
+		row1="Follow Me";row2="Go To Nav";row3="Build";
+		constructorRecipe=true;constructorHasListedSlot=true;modEmptyScout=false;
+		network=true;world=0;fixtureScrap=40;commands.clear();
+		objects={{1,"CLASS_CONSTRUCTIONRIGT",true,true,false,0,CMD_NONE,0,false,"ivcons_vsr"}};
+		visible["|CommandPanel"]=visible["|CommandPanel.Command2"]=visible["|CommandPanel.Command3"]=true;
+		row2="Go To Nav";row3="Build";row6="";row7="";row8="";
+		players=1;
+		owner->m_ConstructorScoutOffer=0;owner->m_ConstructorScoutPending=0;owner->m_ConstructorScoutMenuRig=0;
+		owner->UpdateCommandPanel();
+		Check(active["VrvCommand6Scout"] && vrv::input::RowListed(6),
+			"MPI Constructor with a native Empty Scout build slot exposes row 6");
+		NativeCommandInput(commandCRC[1]);
+		owner->ApplyTacticalInput(10);
+		Check(!commands.empty() && commands.front()=="control.command.item3.trigger",
+			"MPI digit 6 opens the native Build menu through the same UI adapter");
+		owner->ApplyTacticalInput(10);
+		Check(commands.size()>=2 && commands.back()=="control.command.item8.trigger",
+			"MPI next turn triggers the listed Empty Scout slot for native placement and buildTime");
+		// MPI direct fallback (third-party rig with no Empty Scout in its ten
+		// build slots) is refused instead of mutating local-only state.
+		constructorRecipe=false;constructorHasListedSlot=false;modEmptyScout=true;
+		row2="Go To Nav";row3="Build";row8="Empty Scout";
+		objects={{1,"CLASS_CONSTRUCTIONRIGT",true,true,false,0,CMD_NONE,0,false,"ivcons_vsr"}};
+		owner->m_ConstructorScoutOffer=0;owner->m_ConstructorScoutPending=0;owner->m_ConstructorScoutMenuRig=0;
+		owner->m_ConstructorScoutFallbackRig=0;owner->m_ConstructorScoutFallbackDoneTurn=0;
+		owner->UpdateCommandPanel();
+		Check(!active["VrvCommand6Scout"],"MPI Constructor without a listed Empty Scout slot hides the fallback-only row");
+		gotoCalls=0;spawnedFallbackOdf.clear();
+		NativeCommandInput(commandCRC[1]);owner->ApplyTacticalInput(10);
+		Check(gotoCalls==0 && owner->m_ConstructorScoutFallbackRig==0 && spawnedFallbackOdf.empty(),
+			"MPI never runs the local-only BuildObject fallback");
+		network=false;world=0;players=2;
 		row1="Follow Me";row2="Go To Nav";row3="";constructorRecipe=false;constructorHasListedSlot=false;levelSite=true;fixtureScrap=40;
 		objects.clear();visible.clear();active.clear();vrv::input::NativeContextChanged();
 	}
@@ -2118,6 +2158,19 @@ int main()
 			!vrv::orders::CanEdit(VrvPreferences::MIN_SCAVENGERS,false,false),
 			"AutoBuild delay and minimum scavengers are Commander-scoped in MPI");
 		medicUi.ClearTacticalInput();vrv::orders::stream.Clear();
+	}
+	{
+		network=true;world=0;players=2;reverseObjectScan=true;
+		objects={{1,"CLASS_WINGMAN",false,true,true},{1,"CLASS_WINGMAN",false,true,false,0,CMD_RESCUE},
+			{1,"CLASS_WINGMAN",false,true,false,0,CMD_RESCUE}};
+		restoredPickupOrders.clear();
+		UnitOrders pickupUi;pickupUi.m_TurnCounter=100;
+		pickupUi.UpdatePickMeUp(1,10);
+		Check(pickupUi.m_RescueUnit[1]==HandleFor(2),
+			"MPI Pick Me Up picks the lower shared sequence on an equal score, not scan order");
+		Check(restoredPickupOrders==std::vector<Handle>({HandleFor(3)}),
+			"MPI Pick Me Up restores the other rescuer in canonical order");
+		reverseObjectScan=false;objects.clear();restoredPickupOrders.clear();network=false;
 	}
 	printf("PASS: %d executed slider-boundary, native MPI and command-panel transition checks.\n", checks);
 }

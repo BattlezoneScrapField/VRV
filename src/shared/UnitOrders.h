@@ -714,8 +714,8 @@ private:
 	Handle m_ConstructorScoutFallbackRig = 0;
 	int m_ConstructorScoutFallbackDoneTurn = 0;
 	char m_ConstructorScoutFallbackOdf[64] = {};
-	int m_LastAutoScavTurn = -10000;
-	int m_AutoScavPendingSpawn = 0;
+	int m_LastAutoScavTurn[MAX_TEAMS] = {};
+	int m_AutoScavPendingSpawn[MAX_TEAMS] = {};
 	std::vector<Handle> m_ConstructorScoutDeliveries;
 	vrv::idledefend::Tracker m_IdleDefend;
 };

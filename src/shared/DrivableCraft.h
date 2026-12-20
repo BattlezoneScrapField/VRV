@@ -43,6 +43,15 @@
 
 namespace vrv { namespace drivable {
 
+// Shared object sequence first, local handle bits last: a tie between equal
+// candidates must not depend on this peer's object-scan order.
+inline bool HandleBefore(Handle a, Handle b)
+{
+	if(a == b) return false;
+	const unsigned sa = static_cast<unsigned>(a) & 0xfffffu, sb = static_cast<unsigned>(b) & 0xfffffu;
+	return (sa != sb) ? (sa < sb) : (a < b);
+}
+
 enum Kind { NONE = 0, RIG, APC, BOMBER, ARTILLERY, SERVICE };
 
 inline Kind KindOfClass(const char *cls)
@@ -1435,7 +1444,10 @@ inline void UpdateDrivenService(int turn, int tps, int every, Served served)
 					float reach = 0.0f;
 					const float need = ServiceNeed(me, team, terms, all[i], reach);
 					if(need <= 0.0f || distance > reach) continue;
-					if(!best || need > bestNeed + 0.001f || (need > bestNeed - 0.001f && distance < bestDistance))
+					const bool better = !best || need > bestNeed + 0.001f ||
+						(need > bestNeed - 0.001f &&
+							(distance < bestDistance || (distance == bestDistance && HandleBefore(all[i], best))));
+					if(better)
 					{
 						best = all[i]; bestNeed = need; bestDistance = distance;
 					}
@@ -1691,6 +1703,7 @@ inline void UpdateSquads(int turn, int tps, int every, Report report)
 	if(tps <= 0 || every <= 0) return;
 	auto &list = Squads();
 	auto &born = Newborns();
+	std::sort(born.begin(), born.end(), HandleBefore);
 	for(const Handle h : born)
 	{
 		if(!h || !IsAround(h) || !IsPerson(h)) continue;
@@ -1703,7 +1716,7 @@ inline void UpdateSquads(int turn, int tps, int every, Report report)
 		{
 			if(s.team != team || !Intact(s.apc) || _stricmp(SquadTermsOf(s.apc).soldier, cfg)) continue;
 			const float d = SpaceDistance(h, s.apc);
-			if(d <= best) { best = d; owner = &s; }
+			if(d <= best && (!owner || d < best || HandleBefore(s.apc, owner->apc))) { best = d; owner = &s; }
 		}
 		if(!owner) continue;
 		// The engine releases a squad on the player's Deploy, landing or lifting
