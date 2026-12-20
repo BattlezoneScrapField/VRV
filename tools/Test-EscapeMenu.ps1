@@ -167,6 +167,7 @@ try {
 	# T-1018 (SRC-891): Experimental (IA Only) Ragdoll and Tactical Radar toggles exist, default Off,
 	# and appear on both Esc -> Play (VrvEscapeAces) and Main Menu -> Options -> Play (VrvShellPlay).
 	Assert ($varsPage.Contains('CreateInteger("vrv.exp.ragdoll", 0);') -and $varsPage.Contains('CreateInteger("vrv.exp.radar", 0);')) 'Experimental switches exist and default Off.'
+	Assert ($varsPage.Contains('CreateInteger("vrv.exp.markbatch", 0);') -and $varsPage.Contains('SetIntegerRange("vrv.exp.markbatch", 0, 1);')) 'Experimental batched dirty-bounds switch exists and defaults Off.'
 	# Pixel-sharp HUD & Menu vs bilinear switch on Esc > Graphic (VrvEscapeGraphic) and Main Menu > Options > Graphic (VrvShellGraphic).
 	Assert ($varsPage.Contains('CreateInteger("vrv.graphics.hudsharp", 1);') -and $varsPage.Contains('SetIntegerRange("vrv.graphics.hudsharp", 0, 1);')) 'HUD/MapRadar/Menu pixel-sharp variable exists and defaults On.'
 	$graphicPage = [IO.File]::ReadAllText((Join-Path $work 'Escape/vrv_escape_graphic.cfg'))

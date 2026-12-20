@@ -2130,3 +2130,54 @@ Full record: `vrv/docs/SAIHANDOFF_XVII_20261218.md` and
   `0.5.2+native.77ea725f82a7-dirty.20261218T173816Z` (timestamp
   2026-12-18T17:38:16Z); package `dist/VRV.zip` and hashes recorded in
   `docs/evidence/SAIHANDOFF-XVII/release-package.txt`.
+
+## SAIHANDOFF XVIII — experimental batched dirty-bounds recompute (20 December 2026)
+
+Full record: `vrv/docs/SAIHANDOFF_XVIII_20261220.md` and
+`vrv/docs/evidence/SAIHANDOFF-XVIII/`.
+
+- **Change.** `CombatVisuals::Marks` gained `SetDeferredBounds(bool)` (off by
+  default). When on, the mutators (`Expire`, capacity eviction in `Push`,
+  `Remove`, `DropParent`, `DropParentHandle`) only mark dirty cells, regions
+  and parent groups; `FlushDirty()` runs once at the start of the next
+  `Nearby()` (or when the switch is turned off, or `Clear()` discards pending
+  work). The bounds passed to `acceptCell`/`acceptParent`, the reject counters,
+  the sorted `(distance, head)` ground visit order and every early-exit budget
+  cut are identical to the eager path; only the number of recomputes drops.
+  Region erasure timing can reorder `regions_` and so the `acceptCell` call
+  order, never the draw order.
+- **Switch and default.** `vrv.exp.markbatch` (in `vrv_heal_vars.cfg` and the
+  `New-InstantPages.ps1` generator, default `0`, range `0..1`) is read each
+  `Turn()` by `CombatVisualsHost`; test builds (`VRV_TEST_HOOKS`) also read
+  `VRV_MARK_BATCH=1` from the environment for same-DLL A/B probes. The feature
+  is off by default and can be disabled at any time (state flushes on off).
+- **Offline verification.** `CombatMarksBenchAndDiffTests`: 80,450 differential
+  checks PASS (dense single-cell capacity bursts, 500-step adversarial mixed
+  workload, group-radius dirtiness, `Clear()` with pending work, toggle
+  off/on, exact acceptCell/acceptParent bound equality). Microbenchmark (one
+  dense 1024-mark cell, 60 evicting pushes + one query per frame, 200 frames):
+  EAGER 44.30 ms, 12,000 recomputes, 12,276,000 visited marks; BATCHED
+  3.55 ms, 200 recomputes, 204,800 visited marks. `CombatVisualsTests`
+  579,809 checks (Debug and Release), `CombatDraw` 136,597 checks,
+  `Test-EscapeMenu` 4,413 checks PASS.
+- **Why the 40 s sustained campaign does not exercise it.** Sparse marks clamp
+  at 16,384; a 40 s 120v120 record reaches ~7,900 holes and every one of the
+  30 XVII campaign runs logged `bounds(recomp=0 vis=0)`. The 30/60-minute XVI
+  endurance runs did hit the cap: 30-min 40v40 `bounds(recomp=374701
+  vis=186577830)`, 60-min 20v20 `bounds(recomp=549506 vis=406469503)`. The
+  quiet-machine probe must therefore run long enough to hit the cap:
+  `bzea/lab/Run-MarkBatchCampaign.ps1` (same test `Instant.dll`, arm A
+  `VRV_MARK_BATCH` unset, arm B `VRV_MARK_BATCH=1`, default 120v120 for 240 s,
+  per-run `Wait-IdleCpu.ps1` gate, arm proven from `VRV.log` `deferred=on/off`,
+  A/A + ABBA per size).
+- **Other CPU overhead candidates, not applied.** The latest available fresh
+  profile (Quarry, 90 s, T-1114) puts VRV's exclusive items at
+  `StaticDecalCache::Emit<Batch>` 6.4 %, `memcpy` 1.6 %,
+  `TerrainCellCache::Get` 1.4 %, `Marks::Nearby` 1.4 % and
+  `RibbonGeometryCache::EmitSpan` 0.6 %. No speculative change was made to
+  them in this pass; they need a fresh profile on the final build and an
+  oracle before touching them. The batched bounds change targets the
+  producer-side eviction recompute measured in the endurance logs above.
+- **Status.** `PERFORMANCE_VERIFIED` remains `NOT_VERIFIED` / INCONCLUSIVE; the
+  experiment stays off by default because no qualified live measurement has
+  been made on a quiet machine yet.

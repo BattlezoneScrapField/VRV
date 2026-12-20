@@ -82,6 +82,50 @@
   revision prior build `0.5.2+native.77ea725f82a7-dirty.20261218T060446Z`
   recorded in `docs/evidence/SAIHANDOFF-XVII/`.
 
+## 0.5.2 — SAIHANDOFF XVIII: experimental batched dirty-bounds recompute (20 December 2026)
+
+- **`src/shared/CombatVisuals.h` (`Marks`)**: experimental batched dirty-bounds
+  recompute, off by default. `SetDeferredBounds(true)` makes `Expire`, `Push`
+  eviction, `Remove`, `DropParent` and `DropParentHandle` only mark dirty
+  cells, regions and parent groups; `FlushDirty()` runs once at the start of
+  the next `Nearby()` (or when batching is turned off, or `Clear()` discards
+  pending work). Bounds handed to `acceptCell`/`acceptParent`, reject
+  counters, visit order and early-exit budget cuts are identical to the eager
+  path; only the number of recomputes drops. Region erasure timing can reorder
+  `regions_` (and with it the `acceptCell` call order) but never the sorted
+  `(distance, head)` ground visit order.
+- **Switch**: `vrv.exp.markbatch` (created in
+  `mod/Data/Config/Escape/vrv_heal_vars.cfg` and in the
+  `tools/New-InstantPages.ps1` generator, default `0`, range `0..1`), read
+  every `Turn()` by `CombatVisualsHost`. Test builds (`VRV_TEST_HOOKS`) also
+  accept `VRV_MARK_BATCH=1` from the environment for same-DLL A/B probes.
+  Off by default: no live FPS gain is claimed until a quiet-machine
+  measurement confirms one.
+- **Tests**: `tools/tests/CombatMarksBenchAndDiffTests.cpp` adds
+  `RunBatchedBoundsSuite()` and `VerifyBatchedParity()` — dense single-cell
+  capacity bursts, 500-step adversarial mixed workload (attached/ground,
+  sparse, removes, expirations, parent drops, toggle off/on), group-radius
+  dirtiness, `Clear()` with pending work, and exact acceptCell/acceptParent
+  bound equality. **80,450 differential checks PASS**; microbenchmark (one
+  dense 1024-mark cell, 60 evicting pushes + query per frame, 200 frames):
+  eager 44.30 ms / 12,000 recomputes / 12,276,000 visited marks vs batched
+  3.55 ms / 200 recomputes / 204,800 visited marks. `Test-EscapeMenu` asserts
+  the switch exists and defaults Off.
+- **Why the 40 s sustained campaign shows no effect**: the fixture's sparse
+  mark cap is 16,384 and a 40 s 120v120 record reaches ~7,900 holes
+  (`bounds(recomp=0)` in all 30 XVII campaign runs). The 30/60-minute XVI
+  endurance logs did hit the cap: 30-min 40v40 `bounds(recomp=374701
+  vis=186577830)`, 60-min 20v20 `bounds(recomp=549506 vis=406469503)`. The
+  future quiet-machine probe therefore uses the same test DLL with
+  `VRV_MARK_BATCH=1` and `bzea/lab/Run-MarkBatchCampaign.ps1` (default 120v120,
+  240 s); arm identity is verified from each run's `VRV.log` (`deferred=on/off`).
+- **P0 tree hygiene**: `vrv` source work of SAIHANDOFF XV–XVII and this
+  experiment is committed; `docs/evidence/` (receipts, logs, traces) is ignored
+  by git and shipped in the source pack; stale prunable worktrees were removed
+  after preserving the only out-of-main commit (`bb2abd5c`, branch
+  `preserve/t516-fresh`); a stray `vrv-metadata.json` moved into
+  `docs/evidence/SAIHANDOFF-XVII/stray/`.
+
 ## 0.5.2 — night shift 3: strict mission provenance and the promoted performance lab (T-1114)
 
 - **`src/shared/CombatBatch.h`** (VRV-819): `BatchPool::Release` keeps a pass

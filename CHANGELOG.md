@@ -11,6 +11,14 @@ Status: **OFFLINE_VERIFIED (suite 168/168) / portable map export and cross-mod
 mission loads verified / strict-provenance local smoke probe verified / full
 campaign, owner play and two-machine MPI UNVERIFIED**.
 
+- **Experimental batched dirty-bounds recompute** (`CombatVisuals.h`,
+  `CombatVisualsHost.h`). Off by default behind `vrv.exp.markbatch` (test builds
+  also read `VRV_MARK_BATCH=1`). Decal cell/region bounds recompute once at the
+  next draw query instead of once per eviction; draw order and bounds are
+  identical to the eager path (80,450 differential checks). On a synthetic
+  dense 1024-mark cell with 60 evicting pushes per frame it cuts recomputes
+  from 12,000 to 200 (44.3 ms -> 3.6 ms); no live FPS gain is claimed until a
+  quiet-machine measurement confirms it.
 - **Portable map export** (`PortableMap.h`, `PortableMapHost.cpp`, `MyMaps.h`,
   `MapPreparation.cpp`, `MapCreator.h`, `EditorSave.h`, T-954). The Map Editor
   has a **Portable** tab with `Export portable map...`: it shows the map's
