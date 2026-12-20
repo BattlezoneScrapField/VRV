@@ -2156,8 +2156,10 @@ Full record: `vrv/docs/SAIHANDOFF_XVIII_20261220.md` and
   workload, group-radius dirtiness, `Clear()` with pending work, toggle
   off/on, exact acceptCell/acceptParent bound equality). Microbenchmark (one
   dense 1024-mark cell, 60 evicting pushes + one query per frame, 200 frames):
-  EAGER 44.30 ms, 12,000 recomputes, 12,276,000 visited marks; BATCHED
-  3.55 ms, 200 recomputes, 204,800 visited marks. `CombatVisualsTests`
+  EAGER 39.35 ms, 12,000 recomputes, 12,276,000 visited marks; BATCHED
+  2.71 ms, 200 recomputes, 204,800 visited marks (captured in
+  `docs/evidence/SAIHANDOFF-XVIII/offline-tests.txt`; an earlier run 44.30 /
+  3.55 ms). `CombatVisualsTests`
   579,809 checks (Debug and Release), `CombatDraw` 136,597 checks,
   `Test-EscapeMenu` 4,413 checks PASS.
 - **Why the 40 s sustained campaign does not exercise it.** Sparse marks clamp

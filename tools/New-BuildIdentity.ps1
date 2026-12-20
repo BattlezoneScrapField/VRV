@@ -10,6 +10,7 @@ param(
     [string]$OutDir,
     [string]$BuildId,
     [string]$Timestamp,
+    [string]$GitRev,
     [switch]$AllowPartial
 )
 
@@ -29,6 +30,11 @@ try {
         $gitRev = if ($dirty) { "$($rev.Trim())-dirty" } else { $rev.Trim() }
     }
 } catch {}
+
+# Manifest mode runs after the compile, when the freshly generated
+# GeneratedBuildIdentity.h itself makes the working tree look changed. build.cmd
+# passes the rev captured together with the header so both agree.
+if ($GitRev) { $gitRev = $GitRev }
 
 if (-not $Timestamp) {
     $Timestamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -64,6 +70,7 @@ if ($Mode -eq 'Header') {
     [IO.File]::WriteAllText($headerPath, $content, [Text.Encoding]::ASCII)
     Write-Output "BUILD_ID=$BuildId"
     Write-Output "TIMESTAMP=$Timestamp"
+    Write-Output "GIT_REV=$gitRev"
     exit 0
 }
 

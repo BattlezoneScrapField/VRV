@@ -108,8 +108,10 @@
   dirtiness, `Clear()` with pending work, and exact acceptCell/acceptParent
   bound equality. **80,450 differential checks PASS**; microbenchmark (one
   dense 1024-mark cell, 60 evicting pushes + query per frame, 200 frames):
-  eager 44.30 ms / 12,000 recomputes / 12,276,000 visited marks vs batched
-  3.55 ms / 200 recomputes / 204,800 visited marks. `Test-EscapeMenu` asserts
+  eager 39.35 ms / 12,000 recomputes / 12,276,000 visited marks vs batched
+  2.71 ms / 200 recomputes / 204,800 visited marks (captured in
+  `docs/evidence/SAIHANDOFF-XVIII/offline-tests.txt`; an earlier run measured
+  44.30 / 3.55 ms). `Test-EscapeMenu` asserts
   the switch exists and defaults Off.
 - **Why the 40 s sustained campaign shows no effect**: the fixture's sparse
   mark cap is 16,384 and a 40 s 120v120 record reaches ~7,900 holes

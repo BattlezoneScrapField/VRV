@@ -17,7 +17,7 @@ campaign, owner play and two-machine MPI UNVERIFIED**.
   next draw query instead of once per eviction; draw order and bounds are
   identical to the eager path (80,450 differential checks). On a synthetic
   dense 1024-mark cell with 60 evicting pushes per frame it cuts recomputes
-  from 12,000 to 200 (44.3 ms -> 3.6 ms); no live FPS gain is claimed until a
+  from 12,000 to 200 (39.4 ms -> 2.7 ms on a loaded host); no live FPS gain is claimed until a
   quiet-machine measurement confirms it.
 - **Portable map export** (`PortableMap.h`, `PortableMapHost.cpp`, `MyMaps.h`,
   `MapPreparation.cpp`, `MapCreator.h`, `EditorSave.h`, T-954). The Map Editor

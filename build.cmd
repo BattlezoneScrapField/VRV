@@ -128,9 +128,11 @@ set "OUT=%HERE%build\%CONFIG%"
 rem P0-01: generate unique compile-time build identity header before compiling.
 set "VRV_BUILD_ID="
 set "VRV_BUILD_TS="
+set "VRV_GIT_REV="
 for /f "usebackq tokens=1,* delims==" %%A in (`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\New-BuildIdentity.ps1" -Mode Header -Config "%CONFIG%"`) do (
   if "%%A"=="BUILD_ID" set "VRV_BUILD_ID=%%B"
   if "%%A"=="TIMESTAMP" set "VRV_BUILD_TS=%%B"
+  if "%%A"=="GIT_REV" set "VRV_GIT_REV=%%B"
 )
 if not defined VRV_BUILD_ID (
   echo ERROR: Failed to generate build identity header.
@@ -186,7 +188,7 @@ if defined FAILED (
   echo FAILED:%FAILED%
   exit /b 1
 )
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\New-BuildIdentity.ps1" -Mode Manifest -Config "%CONFIG%" -OutDir "%OUT%" -BuildId "%VRV_BUILD_ID%" -Timestamp "%VRV_BUILD_TS%" || exit /b 1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%HERE%tools\New-BuildIdentity.ps1" -Mode Manifest -Config "%CONFIG%" -OutDir "%OUT%" -BuildId "%VRV_BUILD_ID%" -Timestamp "%VRV_BUILD_TS%" -GitRev "%VRV_GIT_REV%" || exit /b 1
 echo Built into %OUT%:%TARGETS%
 exit /b 0
 
