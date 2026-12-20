@@ -121,6 +121,20 @@
   future quiet-machine probe therefore uses the same test DLL with
   `VRV_MARK_BATCH=1` and `bzea/lab/Run-MarkBatchCampaign.ps1` (default 120v120,
   240 s); arm identity is verified from each run's `VRV.log` (`deferred=on/off`).
+- **Pre-build guard flake repaired**: `tools/tests/EngineMeshBuildGuardTests.cpp`
+  could fail (~1/50 Release runs, observed twice in clean-worktree builds) at
+  "an unrecorded non-null array is rebuilt before it is drawn" when `new
+  FakeRoot` reused the address of an earlier freed root whose completed record
+  was still in the guard's table. The unrecorded-array and pre-install
+  subtests now call the idempotent `guard.Install(module)` (mission boundary,
+  clears completion records) before allocating their roots. Result: 246 checks
+  PASS Debug+Release; 0/200 standalone Release runs fail (was 1/50).
+- **Build identity consistency**: `build.cmd` now passes the `GIT_REV` captured
+  together with the compile-time header to `New-BuildIdentity.ps1 -Mode
+  Manifest` (`-GitRev`), so a build from a clean commit reports the same clean
+  revision in `GeneratedBuildIdentity.h` and in `vrv-build-manifest.json`
+  instead of a `-dirty` manifest (the regenerated header itself made the tree
+  look changed at manifest time).
 - **P0 tree hygiene**: `vrv` source work of SAIHANDOFF XV–XVII and this
   experiment is committed; `docs/evidence/` (receipts, logs, traces) is ignored
   by git and shipped in the source pack; stale prunable worktrees were removed

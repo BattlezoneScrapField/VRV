@@ -22,19 +22,21 @@ if (Test-Path -LiteralPath $versionPath -PathType Leaf) {
     $version = (Get-Content -LiteralPath $versionPath -TotalCount 1).Trim()
 }
 
-$gitRev = 'unknown'
+$computedRev = 'unknown'
 try {
     $rev = (& git -C $repo rev-parse --short=12 HEAD 2>$null)
     if ($LASTEXITCODE -eq 0 -and $rev) {
         $dirty = (& git -C $repo status --porcelain 2>$null)
-        $gitRev = if ($dirty) { "$($rev.Trim())-dirty" } else { $rev.Trim() }
+        $computedRev = if ($dirty) { "$($rev.Trim())-dirty" } else { $rev.Trim() }
     }
 } catch {}
 
 # Manifest mode runs after the compile, when the freshly generated
 # GeneratedBuildIdentity.h itself makes the working tree look changed. build.cmd
-# passes the rev captured together with the header so both agree.
-if ($GitRev) { $gitRev = $GitRev }
+# passes the rev captured together with the header (-GitRev) so both agree.
+# (Not $gitRev directly: PowerShell names are case-insensitive and the
+# computation above would overwrite the parameter.)
+$gitRev = if ($GitRev) { $GitRev } else { $computedRev }
 
 if (-not $Timestamp) {
     $Timestamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
