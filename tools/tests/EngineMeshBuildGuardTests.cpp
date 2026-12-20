@@ -803,6 +803,10 @@ int main(int argc,char** argv) {
         // A non-null array this guard never recorded (built before install, or
         // by stock while the guard was out) is rebuilt once; the record then
         // makes a later lost bit a bit loss, not a rebuild.
+        // Earlier subtests freed FakeRoots whose addresses stay recorded as
+        // completed; a new FakeRoot can reuse one and would not be unrecorded.
+        // A mission boundary clears those records before this case.
+        Check(guard.Install(module),"records from earlier roots clear before the unrecorded case");
         auto* seeded=new FakeRoot;
         *reinterpret_cast<void* volatile*>(seeded->bytes+0x404)=seeded->bytes;
         NEW_ONLY(const LONG reclaimedBefore=Guard::Counters().reclaimed;)
@@ -832,7 +836,10 @@ int main(int argc,char** argv) {
 
         // A mission install clears the records even on its verified fast path;
         // a completed build from the previous mission is rebuilt once, not
-        // trusted across a possible address reuse.
+        // trusted across a possible address reuse. recycled just released an
+        // address with a completed record, so clear first: cleared must build
+        // on its first draw.
+        Check(guard.Install(module),"records clear before the pre-install root is built");
         auto* cleared=new FakeRoot;
         drawGroups(cleared->bytes);
         Check(cleared->groupBuilds==1 && cleared->groupDone,"the pre-install root built");
