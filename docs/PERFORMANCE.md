@@ -2183,3 +2183,18 @@ Full record: `vrv/docs/SAIHANDOFF_XVIII_20261220.md` and
 - **Status.** `PERFORMANCE_VERIFIED` remains `NOT_VERIFIED` / INCONCLUSIVE; the
   experiment stays off by default because no qualified live measurement has
   been made on a quiet machine yet.
+- **Clean build and package (20 December).** `build.cmd native` from a detached
+  clean worktree at `acc9454e338b` passed every pre-build guard (640 PASS
+  lines, 0 FAIL, one expected skip) and produced
+  `0.5.2+native.acc9454e338b.20261220T052940Z` with `gitRev acc9454e338b`
+  (clean in both `GeneratedBuildIdentity.h` and `vrv-build-manifest.json`);
+  `dist/VRV.zip` sha256
+  `8264172fb1e42b8c1717a372bda3efce0c026fc6c600aac34f5dbbcea6ab1397` (258,359,199
+  bytes, 7,456 files), packaged DLL hashes 6/6 MATCH the native manifest, no
+  test-hook markers in the packaged `Instant.dll`, `vrv.exp.markbatch 0` in
+  the packaged `Config/Escape/vrv_heal_vars.cfg`. Package/provenance tests:
+  WorkshopSetup 44, WorkshopOutputs 13, PackageData 20,497, BuildProvenance
+  43 + 16, DefaultsPackaged exit 0. Test arm `build/test/Instant.dll`
+  `0.5.2+test.b283c843bcc0.20261220T054754Z` sha256 `a7f8e092...`.
+  Receipts: `docs/evidence/SAIHANDOFF-XVIII/build-native.log`,
+  `release-package.txt`.

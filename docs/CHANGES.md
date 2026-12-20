@@ -135,6 +135,16 @@
   revision in `GeneratedBuildIdentity.h` and in `vrv-build-manifest.json`
   instead of a `-dirty` manifest (the regenerated header itself made the tree
   look changed at manifest time).
+- **Clean build and package**: buildId `0.5.2+native.acc9454e338b.20261220T052940Z`
+  (rev `acc9454e338b` clean in header and manifest); `dist/VRV.zip` sha256
+  `8264172fb1e42b8c1717a372bda3efce0c026fc6c600aac34f5dbbcea6ab1397` (258,359,199
+  bytes, 7,456 files); packaged DLL hashes 6/6 MATCH the native manifest; no
+  test-hook markers in the packaged `Instant.dll`; `vrv.exp.markbatch 0` in
+  the packaged `Config/Escape/vrv_heal_vars.cfg`; WorkshopSetup 44,
+  WorkshopOutputs 13, PackageData 20,497, BuildProvenance 43+16,
+  DefaultsPackaged exit 0; test arm `build/test/Instant.dll`
+  `0.5.2+test.b283c843bcc0.20261220T054754Z` (sha256 `a7f8e092...`). Evidence:
+  `docs/evidence/SAIHANDOFF-XVIII/`.
 - **P0 tree hygiene**: `vrv` source work of SAIHANDOFF XV–XVII and this
   experiment is committed; `docs/evidence/` (receipts, logs, traces) is ignored
   by git and shipped in the source pack; stale prunable worktrees were removed
