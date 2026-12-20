@@ -47,7 +47,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x2e3cfd` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2e3d10` | `0x7458d` | memset | — |
-| `0x2e3d1a` | `0x5138a` | FUN_00e3138a | — |
+| `0x2e3d1a` | `0x5138a` | FUN_00e3138a | [T-619-0x5138a-FUN_00e3138a.md](T-619-0x5138a-FUN_00e3138a.md) |
 | `0x2e3d62` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2e3d7b` | `0x404e8` | FUN_00e204e8 | [T-331-0x404e8-FUN_00e204e8.md](T-331-0x404e8-FUN_00e204e8.md) |
 | `0x2e3d85` | `0x2e3e16` | FUN_010c3e16 | — |
@@ -121,7 +121,7 @@ Direct call edges:
 | `0x2e72dd` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |
 | `0x2e72fe` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x2e730d` | `0x7458d` | memset | — |
-| `0x2e7317` | `0x5138a` | FUN_00e3138a | — |
+| `0x2e7317` | `0x5138a` | FUN_00e3138a | [T-619-0x5138a-FUN_00e3138a.md](T-619-0x5138a-FUN_00e3138a.md) |
 | `0x2e7361` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2e7378` | `0x404e8` | FUN_00e204e8 | [T-331-0x404e8-FUN_00e204e8.md](T-331-0x404e8-FUN_00e204e8.md) |
 | `0x2e7380` | `0x525d9` | FUN_00e325d9 | [T-167-0x525d9-FUN_00e325d9.md](T-167-0x525d9-FUN_00e325d9.md) |

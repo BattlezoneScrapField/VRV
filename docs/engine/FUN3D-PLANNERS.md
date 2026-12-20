@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **2 / 8,858 bytes** of
 them bound to `planners.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -75,7 +75,7 @@ Direct call edges:
 | `0x28d91c` | `0x28aac6` | FUN_0106aac6 | [T-436-0x28aac6-FUN_0106aac6.md](T-436-0x28aac6-FUN_0106aac6.md) |
 | `0x28d933` | `0x21dea7` | FUN_00ffdea7 | [T-337-0x21dea7-FUN_00ffdea7.md](T-337-0x21dea7-FUN_00ffdea7.md) |
 | `0x28d946` | `0x21dfa2` | FUN_00ffdfa2 | [T-335-0x21dfa2-FUN_00ffdfa2.md](T-335-0x21dfa2-FUN_00ffdfa2.md) |
-| `0x28d954` | `0x2892b3` | FUN_010692b3 | — |
+| `0x28d954` | `0x2892b3` | FUN_010692b3 | [T-626-0x2892b3-FUN_010692b3.md](T-626-0x2892b3-FUN_010692b3.md) |
 | `0x28d9ac` | `0x21e08b` | FUN_00ffe08b | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x28da1b` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
 | `0x28da54` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -84,7 +84,7 @@ Direct call edges:
 | `0x28db42` | `0x16b037` | FUN_00f4b037 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x28db8a` | `0x28cb6b` | FUN_0106cb6b | [AIP-IDLE-LOG-0x28cb6b.md](AIP-IDLE-LOG-0x28cb6b.md) |
 | `0x28dbaf` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
-| `0x28dbb9` | `0x28b2ed` | FUN_0106b2ed | — |
+| `0x28dbb9` | `0x28b2ed` | FUN_0106b2ed | [T-661-0x28b2ed-FUN_0106b2ed.md](T-661-0x28b2ed-FUN_0106b2ed.md) |
 | `0x28dbc8` | `0x28c515` | FUN_0106c515 | [T-503-0x28c515-FUN_0106c515.md](T-503-0x28c515-FUN_0106c515.md) |
 | `0x28dc2d` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
 | `0x28dc3f` | `0xa0d22` | FUN_00e80d22 | [OBJECT-MOTION.md](OBJECT-MOTION.md) |
@@ -98,13 +98,13 @@ Direct call edges:
 | `0x28de13` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
 | `0x28de33` | `0x16ace9` | FUN_00f4ace9 | [FUN3D-PARAMETERDB.md](FUN3D-PARAMETERDB.md) |
 | `0x28de4c` | `0x28d54a` | FUN_0106d54a | [T-142-0x28d54a-FUN_0106d54a.md](T-142-0x28d54a-FUN_0106d54a.md) |
-| `0x28de65` | `0x1a54a` | FUN_00dfa54a | — |
+| `0x28de65` | `0x1a54a` | FUN_00dfa54a | [T-639-0x1a54a-FUN_00dfa54a.md](T-639-0x1a54a-FUN_00dfa54a.md) |
 | `0x28de7a` | `0xc1e0` | FUN_00dec1e0 | [T-160-0xc1e0-FUN_00dec1e0.md](T-160-0xc1e0-FUN_00dec1e0.md) |
 | `0x28deb0` | `0x17051` | FUN_00df7051 | [T-335-0x17051-FUN_00df7051.md](T-335-0x17051-FUN_00df7051.md) |
 | `0x28decd` | `0xc1e0` | FUN_00dec1e0 | [T-160-0xc1e0-FUN_00dec1e0.md](T-160-0xc1e0-FUN_00dec1e0.md) |
 | `0x28def3` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x28df06` | `0x16ac31` | FUN_00f4ac31 | [ODF-STRINGCOPY-0x16ac31.md](ODF-STRINGCOPY-0x16ac31.md) |
-| `0x28df66` | `0x464db` | FUN_00e264db | — |
+| `0x28df66` | `0x464db` | FUN_00e264db | [T-640-0x464db-FUN_00e264db.md](T-640-0x464db-FUN_00e264db.md) |
 | `0x28df79` | `0xc1e0` | FUN_00dec1e0 | [T-160-0xc1e0-FUN_00dec1e0.md](T-160-0xc1e0-FUN_00dec1e0.md) |
 | `0x28df9f` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x28dfe7` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
@@ -252,7 +252,7 @@ Direct call edges:
 | `0x28f629` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x28f69b` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x28f6ca` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
-| `0x28f6f2` | `0x288cf2` | FUN_01068cf2 | — |
+| `0x28f6f2` | `0x288cf2` | FUN_01068cf2 | [T-635-0x288cf2-FUN_01068cf2.md](T-635-0x288cf2-FUN_01068cf2.md) |
 | `0x28f723` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x28f74c` | `0x72e5d` | FUN_00e52e5d | [OPERATOR-NEW-0x72e5d.md](OPERATOR-NEW-0x72e5d.md) |
 | `0x28f7b3` | `0x2900fd` | FUN_010700fd | [AIP-PLANNER-ERROR-0x2900fd.md](AIP-PLANNER-ERROR-0x2900fd.md) |

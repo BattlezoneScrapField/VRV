@@ -44,6 +44,15 @@ try {
 		$maps -notmatch 'OnEvent\("ShowMine"\)\s*\{[^}]*Activate\("\|VrvMyMaps"\);') { throw 'Map Creator''s My maps does not show the list or open its row (New-MainMenu.ps1).' }
 	# T-1011: the list's integer variable is the selected row's 0-based index.
 	if ($prep -notmatch 'RowFromSelection\(IFace_GetInteger\("vrv\.maps\.open"\)\)') { throw 'OpenMyMap must turn the list selection (0-based) into the 1-based row (MyMaps.h RowFromSelection).' }
+	# SAIHANDOFF XVII: the Export portable button and its trip.
+	$exportTrip = [regex]::Match([IO.File]::ReadAllText((Join-Path $repo 'src/shared/MyMaps.h')), 'kEXPORT_TRIP = (\d+);').Groups[1].Value
+	if (-not $exportTrip -or $maps -notmatch 'CreateControl\("Export", "BUTTON"\)[^\r\n]*Text\("Export portable map"\)[^\r\n]*NotifyParent\("Button::Press", "Export"\)' -or
+		$maps -notmatch ('OnEvent\("Export"\)\s*\{[^}]*Cmd\("vrv\.play\.trip ' + $exportTrip + '"\);[^}]*Cmd\("shell\.single\.launch vrv_trip\.bzn"\);') -or
+		$maps -notmatch 'ExecOptional\("vrv_mymaps_export\.cfg"\);') { throw 'My maps has no Export portable button or its trip (New-MainMenu.ps1).' }
+	$vars = [IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Shell/vrv_maps_vars.cfg'))
+	if ($vars -notmatch 'CreateString\("vrv\.maps\.portable\.status", ""\);' -or $vars -notmatch 'CreateString\("vrv\.maps\.portable\.dep2", ""\);') { throw 'My maps does not create its portable status variables.' }
+	if ($prep -notmatch 'mode==vrv::mymaps::kEXPORT_TRIP\?vrv::mymaps::ReadTable\(\)' -or $prep -notmatch 'ExportMyMap\(projected,exportMaps\)' -or
+		$prep -notmatch 'vrv::portable::ShellCfgForMenu\(result\)' -or $prep -notmatch 'vrv_mymaps_export\.cfg') { throw 'The menu trip does not export the picked My maps row and publish its status.' }
 	$vars = [IO.File]::ReadAllText((Join-Path $repo 'mod/Data/Config/Shell/vrv_maps_vars.cfg'))
 	if ($vars -notmatch 'CreateInteger\("vrv\.maps\.open", 0\);') { throw 'vrv.maps.open is the list selection index: it must default to 0 (the first row).' }
 	if ($maps -notmatch 'Cmd\("vrv\.maps\.open 0"\);') { throw 'ShowMine must pick the first row by its index (0), not 1 (New-MainMenu.ps1).' }

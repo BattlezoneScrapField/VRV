@@ -40,6 +40,16 @@ foreach ($m in [regex]::Matches($terrain, '\{ "(vrv\.editor\.[a-z.]+)", (-?\d+),
 Assert ($initial.Count -eq 16) "EditorTerrain.h names 16 variables (found $($initial.Count))."
 Assert ($cfg -match 'UseVar\("vrv\.editor\.sym\.live"\)') 'the Mirror window turns the live brush on and off.'
 Assert ($cfg -match 'UseVar\("vrv\.editor\.autosave\.on"\)' -and $cfg -match 'UseVar\("vrv\.editor\.autosave\.minutes"\)' -and $cfg -match 'UseVar\("vrv\.editor\.autosave\.keep"\)') 'the AutoSave window binds on, minutes and keep.'
+# SAIHANDOFF XVII: the Portable tab, its export press and its status lines.
+$portableHeader = [IO.File]::ReadAllText((Join-Path $repo 'src\shared\PortableMapHost.h'))
+$portablePage = [int][regex]::Match($portableHeader, 'kPORTABLE_PAGE = (\d+);').Groups[1].Value
+Assert ($portablePage -eq 19) "PortableMapHost.h gives the Portable tab page 19 (found $portablePage)."
+Assert ($cfg -match 'CreateControl\("Portable", "BUTTON"\)') 'the editor tab bar has a Portable tab.'
+Assert ($cfg -match ('Value\(' + $portablePage + '\); UseVar\("editor\.page"\); NotifyParent\("Button::Select", "Portable"\)')) 'the Portable tab selects its page.'
+Assert ($cfg -match 'Activate\("\|VrvEditorPortable"\);') 'the Portable tab shows its window.'
+foreach ($v in @('vrv.editor.portable.status', 'vrv.editor.portable.detail', 'vrv.editor.portable.output') + @(1..6 | ForEach-Object { "vrv.editor.portable.dep$_" })) { Assert ($cfg -match ('UseVar\("' + [regex]::Escape($v) + '"\)')) "the Portable window shows $v." }
+Assert ($cfg.Contains('OnEvent("PortExport")') -and $cfg.Contains('Cmd("vrv.editor.portable.press 1");')) 'the Portable button presses the export action.'
+Assert ($cfg.Contains('Cmd("vrv.editor.portable.press 0");')) 'the cfg puts the export press back to 0.' 
 $strings = @([regex]::Match($terrain, 'kSTATUS_VARS\[2\] = \{ "([^"]+)", "([^"]+)" \}').Groups[1, 2].Value) + [regex]::Match($terrain, 'kSOURCE_VAR = "([^"]+)"').Groups[1].Value +
 	[regex]::Match($terrain, 'kLIVE_VAR = "([^"]+)"').Groups[1].Value
 Assert (@($strings | Where-Object { $_ -like 'vrv.editor.*' }).Count -eq 4) "EditorTerrain.h names 4 text lines ($($strings -join ', '))."
@@ -56,6 +66,7 @@ $extraRanges = @{
 	'vrv.editor.projects.refresh' = @(0, 1)
 	'vrv.editor.projects.prev' = @(0, 1)
 	'vrv.editor.projects.next' = @(0, 1)
+	'vrv.editor.portable.press' = @(0, 1)
 }
 # T-838: the Sounds tab's sliders, each with SoundPoints.h's range and first value.
 $soundHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\SoundPoints.h'))
@@ -70,7 +81,8 @@ foreach ($m in [regex]::Matches($soundHeader, 'static const Range k([A-Z]+) = \{
 Assert ($soundSeen -eq 6) "SoundPoints.h gives the Sounds tab's 6 sliders ($soundSeen)."
 $initial['vrv.editor.snd.hear'] = 1
 foreach ($k in $extraRanges.Keys) { Assert (-not $ranges.ContainsKey($k)) "$k is an extra editor variable."; $ranges[$k] = $extraRanges[$k] }
-$extraStrings = @('vrv.editor.snd.file', 'vrv.editor.snd.status', 'vrv.editor.snd.pageinfo', 'vrv.editor.projects.pageinfo') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" }) + @(1..8 | ForEach-Object { "vrv.editor.snd.row$_" })
+$extraStrings = @('vrv.editor.snd.file', 'vrv.editor.snd.status', 'vrv.editor.snd.pageinfo', 'vrv.editor.projects.pageinfo') + @(1..10 | ForEach-Object { "vrv.editor.projects.row$_" }) + @(1..8 | ForEach-Object { "vrv.editor.snd.row$_" }) +
+	@('vrv.editor.portable.status', 'vrv.editor.portable.detail', 'vrv.editor.portable.output') + @(1..6 | ForEach-Object { "vrv.editor.portable.dep$_" })
 $saveStrings += $extraStrings
 
 # Made in the cfg, in range, and nothing else made.
@@ -131,7 +143,7 @@ Assert ($header.Contains('kSUN_PAGE = 11, kAIR_PAGE = 12')) 'the DLL keeps Sun o
 Assert ($header.Contains('kWEATHER_PAGE = 15') -and $header.Contains('kWEATHER_WINDOW = "|VrvEditorWeather"')) 'the DLL keeps Weather on page 15 and names its window.'
 Assert ($terrain.Contains('kMIRROR_PAGE = 13, kSHAPE_PAGE = 14, kSAVE_PAGE = 16')) 'the DLL keeps Mirror on page 13, Shape on 14 and Save on 16.'
 Assert ($terrain.Contains('kMIRROR_WINDOW = "|VrvEditorMirror"') -and $terrain.Contains('kSHAPE_WINDOW = "|VrvEditorShape"') -and $terrain.Contains('kSAVE_WINDOW = "|VrvEditorSave"')) 'the DLL names the Mirror, Shape and Save windows.'
-$tabs = @(@('Sun', 11, 'VrvEditorSun'), @('Air', 12, 'VrvEditorAir'), @('Mirror', 13, 'VrvEditorMirror'), @('Shape', 14, 'VrvEditorShape'), @('Weather', 15, 'VrvEditorWeather'), @('Save', 16, 'VrvEditorSave'), @('Sounds', 18, 'VrvEditorSounds'))
+$tabs = @(@('Sun', 11, 'VrvEditorSun'), @('Air', 12, 'VrvEditorAir'), @('Mirror', 13, 'VrvEditorMirror'), @('Shape', 14, 'VrvEditorShape'), @('Weather', 15, 'VrvEditorWeather'), @('Save', 16, 'VrvEditorSave'), @('Sounds', 18, 'VrvEditorSounds'), @('Portable', 19, 'VrvEditorPortable'))
 # T-838: the DLL's Sounds page and window (SoundPointsHost.cpp), every press a button.
 $soundHost = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\SoundPointsHost.cpp'))
 Assert ($soundHost.Contains('kPAGE = 18') -and $soundHost.Contains('kWINDOW = "VrvEditorSounds"')) 'the DLL keeps Sounds on page 18 and names its window.'
@@ -174,7 +186,7 @@ foreach ($part in $parts) {
 		}
 	}
 }
-Assert ($windowsSeen -eq 9) "the tabs, seven windows and the live brush line are read ($windowsSeen)."
+Assert ($windowsSeen -eq 10) "the tabs, eight windows and the live brush line are read ($windowsSeen)."
 # The live brush's line lies under the Height page's window (0, 65, 160 x 425), the
 # DLL shows it (EditorTerrain.h kLIVE_WINDOW).
 $liveWindow = [regex]::Match($cfg, 'CreateControl\("VrvEditorLive", "WINDOW"\)\s*\{\s*Pos\((\d+), (\d+)\);\s*Size\((\d+), (\d+)\);')

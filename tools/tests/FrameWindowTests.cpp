@@ -245,6 +245,27 @@ int main() {
         Check(s.presents == 0 && s.sumUs == 0, "quiescent window is empty after Reset");
     }
 
+    // -----------------------------------------------------------------------
+    // 6. SAIHANDOFF XV P0-05: re-arming a recording trace must not clear
+    //    FrameWindow. Update() calls ArmPerformance() every mission turn; the
+    //    old ResetTelemetry() path left 1-3 frames per 10 s window and
+    //    10,000+ TPS. Only Configured -> Recording may reset telemetry.
+    // -----------------------------------------------------------------------
+    {
+        PresentTrace trace;
+        trace.Configure(std::filesystem::path("unused-frame-window-test.csv"), 10);
+        Check(trace.Arm(), "first Arm transitions Configured -> Recording");
+        frameWindow.SetForeground(true);
+        for (int i = 0; i < 37; ++i) frameWindow.Record(10000);
+        Check(!trace.Arm(), "second Arm is a no-op while Recording");
+        Check(!trace.Arm(), "repeated Arm is a no-op while Recording");
+        Check(trace.Active(), "trace stays active after repeated Arm");
+        auto s = frameWindow.Take();
+        Check(s.presents == 37, "repeated Arm does not clear the accumulated FrameWindow");
+        Check(s.sumUs == 37ull * 10000ull, "repeated Arm preserves the frame sum");
+        Check(s.fps > 99.0 && s.fps < 101.0, "repeated Arm preserves a ~100 fps window");
+    }
+
     std::printf("PASS FrameWindowTests (%d checks)\n", gChecks);
     return 0;
 }

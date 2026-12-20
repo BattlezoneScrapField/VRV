@@ -457,7 +457,15 @@ public:
     }
     bool Arm() noexcept {
         State expected = State::Configured;
-        return state_.compare_exchange_strong(expected, State::Recording);
+        // SAIHANDOFF XV P0-05: re-arming is called from every mission Update()
+        // turn while world 0 is active. Only the Configured -> Recording
+        // transition may reset telemetry; an unconditional ResetTelemetry()
+        // here cleared the FrameWindow every turn (1-3 frames per 10 s window
+        // and impossible 10,000+ TPS). Re-arming an active/complete trace must
+        // leave the accumulated window untouched.
+        if(!state_.compare_exchange_strong(expected, State::Recording)) return false;
+        ResetTelemetry();
+        return true;
     }
     bool Active() const noexcept { return state_.load(std::memory_order_relaxed) == State::Recording; }
     bool Complete() const noexcept { return state_.load(std::memory_order_relaxed) == State::Complete; }

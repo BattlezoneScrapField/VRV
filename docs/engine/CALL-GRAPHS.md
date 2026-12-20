@@ -84,19 +84,19 @@ from the inventory into a sample of P0 exports:
 
 | export | RVA | span | internal callers | callees | catalogue status | first recorded callers |
 |---|---|---|---|---|---|---|
-| `SetCameraPosition` | 0xda755 | 109 | 6 | 3 | legacy topic citation | PlayRecording 0xaeebe, PlayRecording 0xaf09a, FUN_00e8f338 0xaf4e5 |
-| `GetCameraPosition` | 0xda719 | 60 | 5 | 0 | legacy topic citation | FUN_00e8f0ba 0xaf0f9, FUN_00e8f338 0xaf72f, FUN_00e8f338 0xaf8df |
+| `SetCameraPosition` | 0xda755 | 109 | 6 | 3 | explicit topic scope | PlayRecording 0xaeebe, PlayRecording 0xaf09a, FUN_00e8f338 0xaf4e5 |
+| `GetCameraPosition` | 0xda719 | 60 | 5 | 0 | explicit topic scope | FUN_00e8f0ba 0xaf0f9, FUN_00e8f338 0xaf72f, FUN_00e8f338 0xaf8df |
 | `CameraPath` | 0xd6407 | 223 | 0 | 4 | explicit topic scope | — |
 | `CameraObject` | 0xd62b0 | 198 | 0 | 4 | explicit topic scope | — |
 | `FreeCamera` | 0xd650a | 74 | 0 | 1 | explicit topic scope | — |
-| `SetGravity` | 0xd3654 | 33 | 0 | 0 | SDK comment | — |
+| `SetGravity` | 0xd3654 | 33 | 0 | 0 | explicit topic scope | — |
 | `SetVelocity` | 0xd845d | 59 | 0 | 2 | explicit topic scope | — |
 | `GetVelocity` | 0xd45ec | 78 | 0 | 1 | explicit topic scope | — |
-| `SetControls` | 0xd838b | 210 | 0 | 1 | SDK comment | — |
+| `SetControls` | 0xd838b | 210 | 0 | 1 | explicit topic scope | — |
 | `SetPosition` | 0xd657e | 182 | 0 | 3 | explicit topic scope | — |
 | `SetInterpolablePosition` | 0xd2740 | 123 | 0 | 6 | explicit topic scope | — |
 | `TerrainFindFloor` | 0xd5c20 | 30 | 0 | 1 | explicit topic scope | — |
-| `SetCommand` | 0xd36d3 | 136 | 0 | 7 | SDK comment | — |
+| `SetCommand` | 0xd36d3 | 136 | 0 | 7 | explicit topic scope | — |
 
 
 11 of 13 sampled exports have no recorded internal caller: they are boundary leaves that the

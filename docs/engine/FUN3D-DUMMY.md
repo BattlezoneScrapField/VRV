@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **5 / 4,922 bytes** of
 them bound to `dummy.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -124,7 +124,7 @@ Direct call edges:
 | `0x1bd86` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1bd98` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x1bdbd` | `0x336260` | FUN_01116260 | [T-286-0x336260-FUN_01116260.md](T-286-0x336260-FUN_01116260.md) |
-| `0x1bdcf` | `0x3362d0` | FUN_011162d0 | — |
+| `0x1bdcf` | `0x3362d0` | FUN_011162d0 | [T-608-0x3362d0-FUN_011162d0.md](T-608-0x3362d0-FUN_011162d0.md) |
 | `0x1bde9` | `0x336aa0` | FUN_01116aa0 | [T-148-0x336aa0-FUN_01116aa0.md](T-148-0x336aa0-FUN_01116aa0.md) |
 | `0x1be04` | `0x1b088` | FUN_00dfb088 | — |
 | `0x1be4f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |

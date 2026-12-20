@@ -36,6 +36,7 @@
 #include "MapCreatorHost.h"
 #include "EngineCheats.h"
 #include "MyMapsHost.h"
+#include "PortableMapHost.h"
 #include <objbase.h>
 #include <algorithm>
 #include <fstream>
@@ -408,7 +409,7 @@ std::string CreateMap(std::map<std::string,std::string>& projected) {
     const auto folder=addon/choice.name;
     std::filesystem::create_directories(folder);
     for(const auto& file:{std::make_pair(".bzn",&files.bzn),std::make_pair(".trn",&files.trn),std::make_pair(".inf",&files.inf),
-        std::make_pair(".ter",&files.ter),std::make_pair(".sky",&files.sky)}) {
+        std::make_pair(".ter",&files.ter),std::make_pair(".sky",&files.sky),std::make_pair(".vrvmeta",&files.meta)}) {
         Write(folder/(choice.name+file.first),*file.second);
         projected.emplace(choice.name+file.first,*file.second);
     }
@@ -424,6 +425,7 @@ std::string CreateMap(std::map<std::string,std::string>& projected) {
 // name goes with its files into the trip's overlay first. The map then plays
 // as an editing session (vrv.maps.edit, WorkshopBootstrap.cpp
 // NoteMapCreatorStart). Returns the map's launch name.
+std::string gTripListText;
 std::string OpenMyMap(std::map<std::string,std::string>& projected,const std::string& table) {
     // The shell list's integer variable holds the selected row's 0-based
     // index (MyMaps.h RowFromSelection); every row below is 1-based.
@@ -435,8 +437,7 @@ std::string OpenMyMap(std::map<std::string,std::string>& projected,const std::st
     // carries the map's stem, so the row is matched by stem when it can be.
     int pick=row;
     try {
-        std::ifstream listIn(vrv::playnow::MenuFolder()/vrv::mymaps::kLIST,std::ios::binary);
-        const std::string list((std::istreambuf_iterator<char>(listIn)),std::istreambuf_iterator<char>());
+        const std::string& list=gTripListText;
         const auto stem=vrv::mymaps::RowStem(list,row);
         const int byStem=vrv::mymaps::TableRowByStem(table,stem);
         if(byStem>0) pick=byStem;
@@ -468,6 +469,41 @@ std::string OpenMyMap(std::map<std::string,std::string>& projected,const std::st
         edit?"editing, no strategy":"playing as a game");
     return launch;
 }
+// Map Creator's My maps Export button (MyMaps.h kEXPORT_TRIP): the row the
+// player picked, from the table written with the list the menu showed. The
+// native exporter (PortableMapHost.cpp) writes the package and the menu's
+// status cfg; the menu comes back to Map Creator with the result lines.
+std::wstring ExportMyMapPath(const std::string &table) {
+    const int row=vrv::mymaps::RowFromSelection(IFace_GetInteger("vrv.maps.open"));
+    const auto folder=vrv::profile::Folder();
+    if(folder.empty()) throw std::runtime_error("profile path unavailable");
+    int pick=row;
+    try {
+        const std::string& list=gTripListText;
+        const auto stem=vrv::mymaps::RowStem(list,row);
+        const int byStem=vrv::mymaps::TableRowByStem(table,stem);
+        if(byStem>0) pick=byStem;
+    } catch(...) {}
+    auto bzn=vrv::mymaps::Pick((std::filesystem::path(folder)/L"addon").wstring(),table,pick);
+    if(bzn.empty() && pick!=row) bzn=vrv::mymaps::Pick((std::filesystem::path(folder)/L"addon").wstring(),table,row);
+    if(bzn.empty()) throw std::runtime_error("row "+std::to_string(row)+" of My maps is no saved map now");
+    return bzn;
+}
+void ExportMyMap(std::map<std::string,std::string>& projected,const std::string& table) {
+    vrv::portable::MenuExportResult result;
+    try {
+        const auto bzn=ExportMyMapPath(table);
+        result=vrv::portable::ExportForMenu(bzn);
+        VrvLog("Map Creator: My maps portable export %s: %s -> %s",std::filesystem::path(bzn).filename().u8string().c_str(),result.status.c_str(),result.output.c_str());
+    } catch(const std::exception& error) {
+        result.ok=false;result.status="FAILED";result.summary=error.what();
+        VrvLog("Map Creator: My maps portable export FAILED: %s",error.what());
+    }
+    const std::string cfg=vrv::portable::ShellCfgForMenu(result);
+    vrv::playnow::ReplaceFile(vrv::playnow::MenuFolder()/L"vrv_mymaps_export.cfg",cfg);
+    projected.emplace("vrv_mymaps_export.cfg",cfg);
+    projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapCreator));
+}
 void Trip() {
     std::map<std::string,std::string> projected;
     int mode=0;
@@ -477,6 +513,12 @@ void Trip() {
         IFace_SetInteger("vrv.play.trip",0);
         // The rows as the menu showed them, before this trip lists the maps again.
         const std::string myMaps=mode==vrv::mymaps::kTRIP?vrv::mymaps::ReadTable():std::string();
+        const std::string exportMaps=mode==vrv::mymaps::kEXPORT_TRIP?vrv::mymaps::ReadTable():std::string();
+        gTripListText.clear();
+        if(mode==vrv::mymaps::kTRIP || mode==vrv::mymaps::kEXPORT_TRIP) try {
+            std::ifstream listIn(vrv::playnow::MenuFolder()/vrv::mymaps::kLIST,std::ios::binary);
+            gTripListText.assign((std::istreambuf_iterator<char>(listIn)),std::istreambuf_iterator<char>());
+        } catch(...) {}
         const auto saved=vrv::playnow::Persist();
         projected.emplace("vrv_play_values.cfg",saved.play);
         if(!saved.mpi.empty()) projected.emplace("vrv_mpi_values.cfg",saved.mpi);
@@ -535,10 +577,14 @@ void Trip() {
                     IFace_GetInteger("vrv.maps.editload")!=0));
             pendingMap=!map.empty();
         }
+        else if(mode==vrv::mymaps::kEXPORT_TRIP) {
+            // Export the picked row and come back to Map Creator with its status.
+            ExportMyMap(projected,exportMaps);
+        }
         else if(mode>=5 && mode<=10) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::MapPool,vrv::autostart::Mode::None,selected));
         else if(playNow || mode==3) projected.emplace(vrv::autostart::kENTRY,vrv::autostart::Entry(vrv::autostart::Page::Start,
             playNow?vrv::autostart::Mode::PlayNow:vrv::autostart::Mode::MpiNow));
-        if(!(mode>=5 && mode<=10) && mode!=kTRIP_CREATE_MAP && mode!=vrv::mymaps::kTRIP && !vrv::guides::ForTrip(mode))
+        if(!(mode>=5 && mode<=10) && mode!=kTRIP_CREATE_MAP && mode!=vrv::mymaps::kTRIP && mode!=vrv::mymaps::kEXPORT_TRIP && !vrv::guides::ForTrip(mode))
             VrvLog("Menu trip: %s",mode==2?"PLAY NOW drawn from the presets as set":mode==4?"Play Presets' PLAY NOW drawn from the slot on screen":mode==3?"MPI NOW":"presets saved");
     } catch(const std::exception& error) {
         VrvLog("Menu trip FAILED: %s",error.what());
@@ -805,7 +851,7 @@ void DLLAPI Setup() {
                 // A renamed map can retain the original terrain basename too.
                 // Alias only missing companions, preserving the source bytes.
                 const auto from=name.substr(0,name.size()-4),to=alias.substr(0,alias.size()-4);
-                for(const char* suffix:{".inf",".trn",".ter",".sky",".wat",".dds","_load.dds",".des",".odf"}) {
+                for(const char* suffix:{".inf",".trn",".ter",".sky",".wat",".dds","_load.dds",".des",".odf",".vrvmeta"}) {
                     const auto source=from+suffix,destination=to+suffix;
                     if(DoesFileExist(destination.c_str()) || !DoesFileExist(source.c_str())) continue;
                     const auto bytes=Resource(source);
@@ -828,6 +874,17 @@ void DLLAPI Setup() {
                     projected[name] = currentBytes;
                     projected[infName] = vrv::mapcreator::StrategyInf(base);
                     VrvLog("Map preparation: %s projected with Strategy02.dll and generated %s (T-440)", name.c_str(), infName.c_str());
+                }
+            }
+            // Separate VRV metadata sidecar: VRV runtime sees [VRV] and its
+            // ExtraOptions, while the stock .inf on disk stays portable.
+            const auto metaName = base + ".vrvmeta";
+            if(!projected.count(metaName) && DoesFileExist(metaName.c_str()) && (projected.count(infName) || DoesFileExist(infName.c_str()))) {
+                const std::string infBytes = projected.count(infName) ? projected[infName] : Resource(infName);
+                const std::string metaBytes = Resource(metaName);
+                if(infBytes.size() + metaBytes.size() <= 256U * 1024U) {
+                    const std::string merged = vrv::mapcreator::VrvInf(infBytes, metaBytes);
+                    if(merged != infBytes) { projected[infName] = merged; VrvLog("Map preparation: %s merged separate VRV metadata", infName.c_str()); }
                 }
             }
         }

@@ -40,27 +40,44 @@ inline std::filesystem::path NewestInAddon(const std::string &file)
 	return newest;
 }
 
-// The loaded map's .inf ([VRV] section, Inf), or nothing.
+// A file beside the loaded map: the game's indexed files first, then the
+// newest copy under the profile's addon (one saved this session).
+inline std::string MapSidecar(const std::string &file)
+{
+	size_t count = 0;
+	LoadFile(file.c_str(), nullptr, count);
+	if(count > 64U * 1024U) return std::string();
+	if(count)
+	{
+		std::string bytes(count, '\0');
+		if(!LoadFile(file.c_str(), &bytes[0], count)) return std::string();
+		bytes.resize(count);
+		return bytes;
+	}
+	const std::filesystem::path saved = NewestInAddon(file);
+	if(saved.empty()) return std::string();
+	std::ifstream in(saved, std::ios::binary);
+	if(!in) return std::string();
+	std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	return bytes.size() > 64U * 1024U ? std::string() : bytes;
+}
+
+// The loaded map's .inf with its separately stored [VRV] metadata appended
+// ([VRV] section, Inf), or nothing.
 inline std::string MissionInf()
 {
 	const char *mission = GetMissionFilename();
 	const std::string name = mission ? mission : "";
 	if(name.size() < 5 || _stricmp(name.c_str() + name.size() - 4, ".bzn")) return std::string();
-	const std::string inf = name.substr(0, name.size() - 4) + ".inf";
-	size_t count = 0;
-	LoadFile(inf.c_str(), nullptr, count);
-	if(count > 64U * 1024U) return std::string();
-	if(!count)
+	const std::string base = name.substr(0, name.size() - 4);
+	std::string bytes = MapSidecar(base + ".inf");
+	const std::string meta = MapSidecar(base + ".vrvmeta");
+	if(!meta.empty() && VrvSection(bytes).empty())
 	{
-		const std::filesystem::path saved = NewestInAddon(inf);
-		std::ifstream in(saved, std::ios::binary);
-		if(saved.empty() || !in) return std::string();
-		std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		return bytes.size() > 64U * 1024U ? std::string() : bytes;
+		while(!bytes.empty() && (bytes.back() == '\n' || bytes.back() == '\r')) bytes.pop_back();
+		if(!bytes.empty()) bytes += "\r\n\r\n";
+		bytes += meta;
 	}
-	std::string bytes(count, '\0');
-	if(!LoadFile(inf.c_str(), &bytes[0], count)) return std::string();
-	bytes.resize(count);
 	return bytes;
 }
 

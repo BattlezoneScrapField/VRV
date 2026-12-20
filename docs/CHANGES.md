@@ -1,5 +1,87 @@
 # Changes against the BZ2 1.3 public DLL source
 
+## 0.5.2 — SAIHANDOFF XV–XVII: native portable map export, cross-mod runs, sustained campaign, BatchPool live budgets
+
+- **`src/shared/PortableMap.h`, `PortableMapJson.h`, `PortableMapHost.h/.cpp`**
+  (new): the portable map exporter is native C++ inside the mission DLL (no
+  Python or PowerShell is started by the game), following the same resolver,
+  status, conflict and transactional rules as `tools/vrv_portable.py`.
+  Packages are written under `<profile>\Portable Exports\<stem>`; the source
+  map folder is never changed and an existing package is never overwritten
+  (`-2`, `-3` suffixes). Statuses: `STOCK COMPATIBLE`, `PORTABLE WITH INCLUDED
+  ASSETS`, `MOD DEPENDENCY REQUIRED`, `VRV RUNTIME REQUIRED`, `UNVERIFIED`.
+  Map-local and project-owned VRV assets are copied transitively under
+  `assets/`; conflicting names are namespaced `vrvpm_<sha8>_<name>` and text
+  and BZN references are rewritten; VSR and third-party packs are never copied
+  without permission; whole mods and global resources are never copied or
+  overwritten; the staged package is self-verified before the atomic commit.
+  Strict file reads (no silent empty/oversize dependency), absolute/unsafe
+  path checks, 20-char `VRV-only mission DLL` prefix, bounded total output
+  size and UTF-8-safe JSON escaping/surrogate parsing.
+- **`src/shared/MapCreator.h`, `MapCreatorHost.h`, `EditorTerrainHost.cpp`,
+  `tools/New-EditorEnvironment.ps1`, `mod/Data/Config/Editor/vrv_editor_env.cfg`**:
+  Map Editor **Portable** tab (page 19, window `VrvEditorPortable`) with an
+  `Export portable map...` button, compatibility status, detail, output path
+  and six missing-dependency lines (`vrv.editor.portable.*`). Opening the tab
+  analyzes the saved map on disk; Export writes the package, and the tab hides
+  when the native page changes. `MapSidecar` reads the map's `.vrvmeta` from
+  the game's indexed files first, then the newest copy under the profile's
+  addon folder.
+- **`src/shared/MyMaps.h`, `MapPreparation.cpp`, `tools/New-MainMenu.ps1`,
+  `mod/Data/Config/Shell/vrv_shell_maps.cfg`, `vrv_mymaps_list.cfg`**:
+  `Export portable map` button next to Open; `kEXPORT_TRIP = 13`. The export
+  resolves the picked row from the pre-publish `My maps` list snapshot (stem
+  lookup via `RowFromSelection`/`RowStem`/`TableRowByStem`, so a Publish
+  cannot shift the exported row), writes the status cfg
+  `vrv_mymaps_export.cfg` and returns to Map Creator showing status and two
+  dependency lines (`vrv.maps.portable.status/dep1/dep2`). The map extension
+  table includes `.vrvmeta`.
+- **`src/shared/EditorSave.h`, `EditorSaveHost.cpp`, `EditorTerrainHost.cpp`,
+  `MapCompatibility.h`**: a normal editor Save writes stock-clean `.bzn` and
+  `.inf` (no `[VRV]` section or `ExtraOptions`); VRV sandbox/ride/extraOptions
+  metadata lives in the `.vrvmeta` sidecar beside the map; BZN version 1203 is
+  accepted; the project copy carries `.vrvmeta`. Live editor save/reload:
+  source folder unchanged, `.inf` stock-clean, `.vrvmeta` carries `sandbox = 1`,
+  reload enters `[RUN]` with 0 load errors.
+- **`src/shared/GamePrefs.h`, `GamePrefsHost.cpp`, `EngineMapFog.h`**: Fog of
+  war settings and the `game.cheat bzradar` `Cheat fog off` switch (T-1116);
+  regenerated `vrv_shell_prefs.cfg` and `docs/iface/GAMEPREFS.md`.
+- **`src/shared/PerformanceCapture.h`, `CaptureHost.h` (SAIHANDOFF XV-P0-05)**:
+  `PresentTrace::Arm()` resets telemetry only on its Configured → Recording
+  transition; repeated arming from `Update()` no longer clears the FrameWindow
+  every turn (1–3 frames, impossible TPS). `InstantMission.cpp` and
+  `VRVStrat.cpp` log `Mission TPS: <n>` so the summarizer can bind Perf
+  windows to the declared engine rate.
+- **`src/shared/VrvTestHooks.h`**: test-only scenarios for the in-game
+  portable export (`VRV_PORTABLE_TEST_BZN`) and live editor save (`editorsave`);
+  compiled only with `build.cmd test`.
+- **`tools/Test-PortableMapCore.ps1`, `Test-PortableMap.ps1`,
+  `tools/tests/PortableMapTests.cpp`, `tools/tests/test_vrv_portable.py`,
+  `tools/tests/check_portable_parity.py`, `tools/vrv_portable.py`**: 72 native
+  checks (Debug and Release), 12 Python tests, and byte-identical package
+  parity with the Python oracle (13-file Gram map; in-game exports 11 and 12
+  files identical). `Test-PortableMapCore.ps1` is a `build.cmd` guard.
+- **`tools/Test-EditorEnvironment.ps1`, `Test-MyMaps.ps1`,
+  `Test-MapCompatibility.ps1`, `Test-EditorSave.ps1`, `Test-MainMenu.ps1`**:
+  Portable tab wiring and analysis/export host coverage (8536 Editor
+  Environment checks, 36 MyMaps + wiring, 20 MapCompatibility, 73 EditorSave,
+  134 MainMenu files).
+- **`tools/Summarize-Perf.py`, `Run-Abba.ps1`, `Measure-Map-Perf.ps1`,
+  `Measure-VrvMission.ps1`, `VrvMissionProvenance.ps1`, `Test-SummarizePerf.ps1`,
+  `VrvPerfIdentity.ps1`, `tests/test_summarize_perf.py`,
+  `tests/Test-PerfIdentity.ps1`**: strict mission provenance and the promoted
+  performance lab (T-1114); six-pair minimum, 95 % CI, 95 % t-CI and sign test,
+  campaign/block/run/pair identities, protocol rejections, controlled vs
+  reliability receipts. `Test-MeasureProvenance.ps1` 45 → 60 checks.
+- **`tools/tests/CommandMarkerTests.cpp`, `tools/Test-BatchPoolBudget.ps1`**:
+  BatchPool 64 MiB aggregate retention budget, LRU eviction, oversize release,
+  workload hysteresis and the 16/32/64/128 MiB benchmark (VRV-819);
+  CommandMarker 627,574 checks.
+- **Build/package**: `build.cmd native` guards passed (all pre-build scripts)
+  and built the six native DLLs `0.5.2+native.77ea725f82a7-dirty.20261218T173816Z`;
+  revision prior build `0.5.2+native.77ea725f82a7-dirty.20261218T060446Z`
+  recorded in `docs/evidence/SAIHANDOFF-XVII/`.
+
 ## 0.5.2 — night shift 3: strict mission provenance and the promoted performance lab (T-1114)
 
 - **`src/shared/CombatBatch.h`** (VRV-819): `BatchPool::Release` keeps a pass
@@ -5540,3 +5622,87 @@ For every team and game mode of Strategy02 and Instant:
   team its own; the last side standing wins.
 
 The same list, written for the VSR author, is in `BUGFIX_LIST_GBD.md`.
+
+## 0.5.2 — SAIHANDOFF XIII and T-1116: strict lab, BatchPool budget, Fog of War settings
+
+- **`src/shared/CombatBatch.h`**: `BatchPool` now has an aggregate idle
+  retention budget per thread (`kDefaultRetentionBudgetBytes = 64 MiB`,
+  `VRV_BATCHPOOL_BUDGET_BYTES` override), LRU idle-only eviction with never
+  evicting an active buffer, oversize-idle release, 8-small-use workload
+  hysteresis and 256-release idle-age eviction. Adds `BatchPoolStats`
+  (acquire failures, peak busy/retained/aggregate capacity, allocations,
+  copied bytes, evictions), `NoteGrowth` call accounting and thread-pool
+  lifetime counters. `Batch::Flush` releases through `BatchPool::Release`
+  before clearing so pass size/high-water is recorded. VRV-819 regression
+  retained: 17,000-quad pass keeps capacity and reuses it; geometry bytes
+  are unchanged (Test-CommandMarker 624,800 checks Debug+Release).
+- **`tools/Summarize-Perf.py`**: explicit `BENCHMARK_SCHEMAS['map']` required
+  evidence schema with finite/plausible range and identity consistency
+  checks; missing/None/empty/malformed values reject instead of defaulting
+  to success; malformed CSV/JSON isolated per run; `qualification({"status":
+  "COMPLETE"})` returns missing evidence, not `[]`. Separates controlled
+  environmental qualification from inclusive product reliability findings
+  (catch-ups, long stalls, crashes, timeouts, partial captures, TPS
+  degradation, incomplete); writes `protocol-rejections.json`,
+  `controlled-comparison.json`, `reliability-report.json`; strict pair
+  identity binding (campaign/block/pair/positions, baseline/candidate arm
+  manifests, map SHA, dependencies, config/scenario/seed/workload/tool);
+  per-scenario metrics with absolute/relative deltas, 95 % t-CI and sign
+  test, `INSUFFICIENT_PAIRS` below six pairs.
+- **`tools/Run-Abba.ps1`**, **`tools/Measure-Map-Perf.ps1`**,
+  **`tools/VrvPerfIdentity.ps1`** (new): immutable campaign manifest with
+  campaign/block/run/pair identities, exact arm manifests/hashes, planned
+  positions, labels, seed/workload; probe manifests record identities and
+  config/scenario/tool hashes; default 3 blocks (6 pairs), `-MinPairs 6`,
+  `-Control` A/A labels AA1/AA2, `-DirectMapMaps` for Chilli, adaptive
+  stopping on `qualified_pairs >= MinPairs` and CI half-width <=
+  `TargetHalfWidthPercent`.
+- **`tools/VrvMissionProvenance.ps1`**: audited evidence rules: Toolhelp
+  requires positive mission PID and session; provenance-pid requires positive
+  PID matching the mission; missing/foreign session/PID rejected; malformed
+  SHA/source rejected; identical duplicate records accepted and counted
+  (`identicalDuplicates`), conflicting records rejected with
+  `PROVENANCE_CONFLICT`. `Measure-VrvMission.ps1` and `Measure-Map-Perf.ps1`
+  stamp PID/session on Toolhelp records.
+- **`tools/tests/test_summarize_perf.py`** (new, run by new
+  `tools/Test-SummarizePerf.ps1`): 16 red-first tests (schema, ranges,
+  identity contradictions, truncated/malformed captures, absent files,
+  outcome-bias synthetic regression, external contamination classification,
+  pair boundaries/failures/binding, duplicate vs conflict, CLI resilience).
+  `tools/tests/Test-PerfIdentity.ps1`: 27 checks. `Test-MeasureProvenance.ps1`
+  60 checks. Added both suite scripts to `build.cmd` guards.
+- **`tools/tests/CommandMarkerTests.cpp`**, **`tools/Test-BatchPoolBudget.ps1`**
+  (new): BatchPool budget tests and 16/32/64/128 MiB benchmark.
+- **`src/shared/EngineMapFog.h`**: `Enabled()` combines the Fog of war
+  setting, local team and the new Cheat fog off rule for `game.cheat
+  bzradar`.
+- **`src/shared/GamePrefsHost.cpp`**: includes `EngineCheats.h`, reads
+  `vrv::cheats::State("game.cheat bzradar")` and `rroute.fogcheat` each UI
+  tick, logs transitions and drives `want.on` through `Enabled`.
+- **`src/shared/GamePrefs.h`**: Routes page (19) label **Fog of war**
+  (`rroute.fog`, default On), new row 16 **Cheat fog off**
+  (`rroute.fogcheat`, switch default On); help and menu/page notes name the
+  Fog of war rows. Regenerated `mod/Data/Config/Shell/vrv_shell_prefs.cfg`
+  (`tools/New-GamePrefs.ps1`) and `docs/iface/GAMEPREFS.md`
+  (`tools/Get-GamePrefs.py`, counts unchanged).
+- **`tools/tests/GamePrefsTests.cpp`**, **`tools/tests/MapFogTests.cpp`**,
+  **`tools/Test-MapFog.ps1`**: inventory 442 lines with `rroute.fogcheat`,
+  81 fog checks (3 new), wiring checks for `rroute.fogcheat` and the
+  bzradar state. Tests: GamePrefs 2,161,250 checks, Escape 4,412 checks,
+  CommandMarker 624,660 Debug+Release, tactical suite 168/168 scripts.
+- **Build/package**: `build.cmd native` built all six DLLs
+  (`0.5.2+native.77ea725f82a7-dirty.20261217T010239Z`); candidate manifest
+  and evidence in `docs/evidence/SAIHANDOFF-XIII/`. Live 1-block Quarry smoke
+  validated strict identities/provenance and rejected contaminated/partial
+  runs; no performance gain claimed; full campaign/endurance/MPI remain open.
+
+- **Wave VIII review fixes**: sign-test tie handling and df>30 t quantile in
+  `Summarize-Perf.py`; fresh-profile provenance PID rule; pair binding adds
+  package SHA, mission DLL identities and role labels; partial/timeout vs
+  non-zero exit classification; receipt-write errors surfaced; adaptive
+  receipt freshness/exit-code guard in `Run-Abba.ps1`; foreign/malformed PID
+  handling in `VrvMissionProvenance.ps1`/reader; sticky overflow buffer in
+  `CombatBatch.h`; full-state fog transition log in `GamePrefsHost.cpp`;
+  corrected profile/decimal docs and `workshop/STEAM_DESCRIPTION.md`.
+  Final build `0.5.2+native.77ea725f82a7-dirty.20261217T010239Z`; CommandMarker 624,800 checks; provenance
+  60 checks; summarizer 16 tests + 27 identity checks; tactical suite 168/168.

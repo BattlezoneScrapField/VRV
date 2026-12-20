@@ -90,3 +90,7 @@ __pycache__/
 /.pz.*
 /.tr.*
 /0
+
+# Handoff evidence receipts (raw logs, frame CSVs, traces, campaign output):
+# test artifacts shipped in the source pack, kept out of the source history.
+/docs/evidence/

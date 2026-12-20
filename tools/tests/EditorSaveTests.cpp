@@ -66,7 +66,7 @@ int main()
 	Check(out.find("mapTga = \"new.dds\"") != std::string::npos, "inf mapTga");
 	Check(out.find("mapLoadTga = \"new_load.dds\"") != std::string::npos, "inf mapLoadTga");
 	Check(out.find("ivar3 = 1") != std::string::npos, "inf keeps other lines");
-	Check(out.find("sandbox = 1") != std::string::npos, "inf sandbox section");
+	Check(out.find("[VRV]") == std::string::npos && out.find("sandbox") == std::string::npos, "inf stays stock-clean by default");
 	Check(InfName(out) == "New Name", "inf name reads back");
 
 	Check(SizeName(1024.0f) == "Small" && SizeName(2048.0f) == "Medium" && SizeName(4096.0f) == "Large", "size classes");
@@ -121,7 +121,9 @@ int main()
 		bool same = true;
 		Check(vrv::mapcreator::EditingBzn(blank, same) == blank && !same, "an Editing map is left as it is");
 		const std::string sandbox = vrv::mapcreator::SandboxInf("My Map");
-		Check(sandbox.find("[VRV]\r\nsandbox = 1") != std::string::npos && sandbox.find("missionName = \"My Map\"") != std::string::npos, "Editing inf is a sandbox");
+		const std::string sandboxMeta = vrv::mapcreator::SandboxMeta();
+		Check(sandbox.find("[VRV]") == std::string::npos && sandbox.find("missionName = \"My Map\"") != std::string::npos, "Editing inf is stock-clean");
+		Check(vrv::mapcreator::Sandbox(sandboxMeta) && vrv::mapcreator::VrvSection(sandboxMeta).find("sandbox = 1") != std::string::npos, "Editing sandbox lives in .vrvmeta");
 	}
 
 	// T-715: the pool takes the tile's texture from the world's [Texture].

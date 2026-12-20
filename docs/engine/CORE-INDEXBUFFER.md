@@ -101,7 +101,7 @@ Direct call edges:
 | `0x27ba9d` | `0x2c2310` | FUN_010a2310 | [T-169-0x2c2310-FUN_010a2310.md](T-169-0x2c2310-FUN_010a2310.md) |
 | `0x27baf6` | `0x2c2310` | FUN_010a2310 | [T-169-0x2c2310-FUN_010a2310.md](T-169-0x2c2310-FUN_010a2310.md) |
 | `0x27bb27` | `0x2c9440` | FUN_010a9440 | [T-467-0x2c9440-FUN_010a9440.md](T-467-0x2c9440-FUN_010a9440.md) |
-| `0x27bc3c` | `0x1f7f8` | FUN_00dff7f8 | — |
+| `0x27bc3c` | `0x1f7f8` | FUN_00dff7f8 | [T-626-0x1f7f8-FUN_00dff7f8.md](T-626-0x1f7f8-FUN_00dff7f8.md) |
 | `0x27bc53` | `0x335d60` | FUN_01115d60 | [T-148-0x335d60-FUN_01115d60.md](T-148-0x335d60-FUN_01115d60.md) |
 | `0x27bc7d` | `0x2c93e0` | FUN_010a93e0 | [T-465-0x2c93e0-FUN_010a93e0.md](T-465-0x2c93e0-FUN_010a93e0.md) |
 | `0x27bc82` | `0x2c9500` | FUN_010a9500 | [T-159-0x2c9500-FUN_010a9500.md](T-159-0x2c9500-FUN_010a9500.md) |

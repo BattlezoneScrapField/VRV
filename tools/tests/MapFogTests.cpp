@@ -46,6 +46,13 @@ int main()
 	Check(Clamp(wild).sight == 2000, "sight stops at 2000 m");
 	Settings defaults;
 	Check(defaults.on && defaults.unseen == 75 && defaults.seen == 35 && defaults.sight == 250, "defaults: on, unseen 75 %, seen 35 %, sight 250 m");
+	// T-1116: the user switch, the local team and the bzradar cheat rule.
+	Check(!Enabled(false, 1, false, true) && Enabled(true, 1, false, true) && !Enabled(true, 0, false, true),
+		"fog follows its switch and needs a local team");
+	Check(!Enabled(true, 1, true, true) && Enabled(true, 1, true, false) && !Enabled(false, 1, true, false),
+		"game.cheat bzradar clears the fog unless Cheat fog off is off");
+	Check(Enabled(true, 1, false, false) && Enabled(true, 1, false, true),
+		"the bzradar cheat does nothing while it is off");
 
 	// World to bitmap pixel.
 	const Frame f = Panel128();

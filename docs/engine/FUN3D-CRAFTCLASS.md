@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **3 / 17,222 bytes** of
 them bound to `craftclass.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -60,7 +60,7 @@ Direct call edges:
 | `0x141e91` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x141ea3` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x141eeb` | `0x18f32` | FUN_00df8f32 | [T-292-0x18f32-FUN_00df8f32.md](T-292-0x18f32-FUN_00df8f32.md) |
-| `0x141efe` | `0x2b75e0` | FUN_010975e0 | — |
+| `0x141efe` | `0x2b75e0` | FUN_010975e0 | [T-608-0x2b75e0-FUN_010975e0.md](T-608-0x2b75e0-FUN_010975e0.md) |
 | `0x141f22` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x141f46` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x141fc8` | `0x211917` | FUN_00ff1917 | [CORE-UTILITY.md](CORE-UTILITY.md) |
@@ -68,7 +68,7 @@ Direct call edges:
 | `0x141fec` | `0x211917` | FUN_00ff1917 | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x141ffb` | `0x21198f` | FUN_00ff198f | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x14202b` | `0x18f32` | FUN_00df8f32 | [T-292-0x18f32-FUN_00df8f32.md](T-292-0x18f32-FUN_00df8f32.md) |
-| `0x14203e` | `0x2b75e0` | FUN_010975e0 | — |
+| `0x14203e` | `0x2b75e0` | FUN_010975e0 | [T-608-0x2b75e0-FUN_010975e0.md](T-608-0x2b75e0-FUN_010975e0.md) |
 | `0x142065` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x14208c` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x1420fd` | `0x21198f` | FUN_00ff198f | [CORE-UTILITY.md](CORE-UTILITY.md) |
@@ -124,13 +124,13 @@ Direct call edges:
 | `0x142352` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x142364` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x1423a5` | `0x18f32` | FUN_00df8f32 | [T-292-0x18f32-FUN_00df8f32.md](T-292-0x18f32-FUN_00df8f32.md) |
-| `0x1423b8` | `0x2b75e0` | FUN_010975e0 | — |
+| `0x1423b8` | `0x2b75e0` | FUN_010975e0 | [T-608-0x2b75e0-FUN_010975e0.md](T-608-0x2b75e0-FUN_010975e0.md) |
 | `0x1423dc` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x142400` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x142476` | `0x211917` | FUN_00ff1917 | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x142482` | `0x21198f` | FUN_00ff198f | [CORE-UTILITY.md](CORE-UTILITY.md) |
 | `0x1424ab` | `0x18f32` | FUN_00df8f32 | [T-292-0x18f32-FUN_00df8f32.md](T-292-0x18f32-FUN_00df8f32.md) |
-| `0x1424be` | `0x2b75e0` | FUN_010975e0 | — |
+| `0x1424be` | `0x2b75e0` | FUN_010975e0 | [T-608-0x2b75e0-FUN_010975e0.md](T-608-0x2b75e0-FUN_010975e0.md) |
 | `0x1424e5` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x14250c` | `0x2b7b00` | FUN_01097b00 | [T-444-0x2b7b00-FUN_01097b00.md](T-444-0x2b7b00-FUN_01097b00.md) |
 | `0x1425d3` | `0x21198f` | FUN_00ff198f | [CORE-UTILITY.md](CORE-UTILITY.md) |
@@ -446,7 +446,7 @@ Direct call edges:
 | `0x1465e1` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x1465ee` | `0x16979a` | FUN_00f4979a | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
 | `0x146678` | `0x1f3204` | FUN_00fd3204 | [T-211-0x1f3204-FUN_00fd3204.md](T-211-0x1f3204-FUN_00fd3204.md) |
-| `0x146696` | `0x1a54a` | FUN_00dfa54a | — |
+| `0x146696` | `0x1a54a` | FUN_00dfa54a | [T-639-0x1a54a-FUN_00dfa54a.md](T-639-0x1a54a-FUN_00dfa54a.md) |
 | `0x14670c` | `0x1a550` | FUN_00dfa550 | [T-336-0x1a550-FUN_00dfa550.md](T-336-0x1a550-FUN_00dfa550.md) |
 | `0x146776` | `0x1a550` | FUN_00dfa550 | [T-336-0x1a550-FUN_00dfa550.md](T-336-0x1a550-FUN_00dfa550.md) |
 | `0x1467e7` | `0x1a550` | FUN_00dfa550 | [T-336-0x1a550-FUN_00dfa550.md](T-336-0x1a550-FUN_00dfa550.md) |

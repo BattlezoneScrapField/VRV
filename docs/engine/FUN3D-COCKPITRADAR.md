@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **3 / 7,037 bytes** of
 them bound to `cockpitradar.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -76,7 +76,7 @@ Direct call edges:
 |---|---|---|---|
 | `0x199236` | `0xe881` | FUN_00dee881 | [T-335-0xe881-FUN_00dee881.md](T-335-0xe881-FUN_00dee881.md) |
 | `0x199375` | `0x2c73f0` | FUN_010a73f0 | — |
-| `0x199384` | `0x2cd580` | FUN_010ad580 | — |
+| `0x199384` | `0x2cd580` | FUN_010ad580 | [T-615-0x2cd580-FUN_010ad580.md](T-615-0x2cd580-FUN_010ad580.md) |
 | `0x1993a4` | `0x2c7680` | FUN_010a7680 | [T-159-0x2c7680-FUN_010a7680.md](T-159-0x2c7680-FUN_010a7680.md) |
 | `0x1993cb` | `0x2cdcc0` | FUN_010adcc0 | [T-175-0x2cdcc0-FUN_010adcc0.md](T-175-0x2cdcc0-FUN_010adcc0.md) |
 | `0x199528` | `0x27254d` | FUN_0105254d | [T-173-0x27254d-FUN_0105254d.md](T-173-0x27254d-FUN_0105254d.md) |
@@ -123,14 +123,14 @@ Direct call edges:
 | `0x199770` | `0x222cc5` | FUN_01002cc5 | [T-480-0x222cc5-FUN_01002cc5.md](T-480-0x222cc5-FUN_01002cc5.md) |
 | `0x1998c5` | `0x2c4740` | FUN_010a4740 | [T-221-0x2c4740-FUN_010a4740.md](T-221-0x2c4740-FUN_010a4740.md) |
 | `0x1998d2` | `0x2c5bd0` | FUN_010a5bd0 | [T-159-0x2c5bd0-FUN_010a5bd0.md](T-159-0x2c5bd0-FUN_010a5bd0.md) |
-| `0x1998e2` | `0x2be5b0` | FUN_0109e5b0 | — |
+| `0x1998e2` | `0x2be5b0` | FUN_0109e5b0 | [T-608-0x2be5b0-FUN_0109e5b0.md](T-608-0x2be5b0-FUN_0109e5b0.md) |
 | `0x1998ed` | `0x2bcc50` | FUN_0109cc50 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
 | `0x19990b` | `0x2b75b0` | FUN_010975b0 | [T-502-0x2b75b0-FUN_010975b0.md](T-502-0x2b75b0-FUN_010975b0.md) |
 | `0x199964` | `0x199102` | FUN_00f79102 | — |
 | `0x19997e` | `0x2c7680` | FUN_010a7680 | [T-159-0x2c7680-FUN_010a7680.md](T-159-0x2c7680-FUN_010a7680.md) |
 | `0x1999aa` | `0x2cdcc0` | FUN_010adcc0 | [T-175-0x2cdcc0-FUN_010adcc0.md](T-175-0x2cdcc0-FUN_010adcc0.md) |
 | `0x199b11` | `0x336aa0` | FUN_01116aa0 | [T-148-0x336aa0-FUN_01116aa0.md](T-148-0x336aa0-FUN_01116aa0.md) |
-| `0x199b23` | `0x2bc8f0` | FUN_0109c8f0 | — |
+| `0x199b23` | `0x2bc8f0` | FUN_0109c8f0 | [T-626-0x2bc8f0-FUN_0109c8f0.md](T-626-0x2bc8f0-FUN_0109c8f0.md) |
 | `0x199b43` | `0x2c76c0` | FUN_010a76c0 | [T-463-0x2c76c0-FUN_010a76c0.md](T-463-0x2c76c0-FUN_010a76c0.md) |
 | `0x199b4c` | `0x2cde60` | FUN_010ade60 | [CORE-INDEXBUFFER.md](CORE-INDEXBUFFER.md) |
 | `0x199b56` | `0x32df68` | FUN_0110df68 | [T141-0x32df68-FUN_0110df68.md](T141-0x32df68-FUN_0110df68.md) |

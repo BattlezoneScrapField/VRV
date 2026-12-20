@@ -18,7 +18,26 @@ function Remove-VrvJunction([string]$Path) {
     try {Remove-Item -LiteralPath $Path -Force -ErrorAction Stop} catch {[IO.Directory]::Delete($Path,$false)}
 }
 function Write-VrvFixture([string]$Path,[string]$Body) {New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null;[IO.File]::WriteAllText($Path,$Body)}
+# T-1115 (disk incident 2026-12-15): an interrupted earlier run can leave a
+# VRV-publisher-test-* fixture with a junction in TEMP (managed-TEMP
+# quarantine). Sweep stale fixtures first: the junction goes (never its
+# target), then the whole tree.
+function Clear-VrvPublisherFixtures([string]$Root) {
+    if(-not (Test-Path -LiteralPath $Root)) {return}
+    foreach($stale in @(Get-ChildItem -LiteralPath $Root -Directory -Filter 'VRV-publisher-test-*' -ErrorAction SilentlyContinue)) {
+        $staging=Join-Path $stale.FullName 'dist\staging'
+        if(Test-Path -LiteralPath $staging) {
+            foreach($pub in @(Get-ChildItem -LiteralPath $staging -Directory -ErrorAction SilentlyContinue)) {
+                Remove-VrvJunction (Join-Path $pub.FullName 'linked')
+            }
+        }
+        Remove-Item -LiteralPath $stale.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+Clear-VrvPublisherFixtures $tempRoot
 try {
+    $leftover=@(Get-ChildItem -LiteralPath $tempRoot -Directory -Filter 'VRV-publisher-test-*' -ErrorAction SilentlyContinue)
+    Check ($leftover.Count -eq 0) 'no stale VRV-publisher-test-* fixture remains in TEMP'
     Write-VrvFixture (Join-Path $dist 'workshop/VRV/payload.txt') 'current'
     Write-VrvFixture (Join-Path $dist 'VRV.zip') 'zip'
     $archives=@(1..3 | ForEach-Object {Join-Path $dist ('archive/Publisher-20261101-00000'+$_+'-'+('a'*31)+$_)})

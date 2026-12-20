@@ -838,6 +838,10 @@ void Strategy02::Init(void)
 		memset(b_array, 0, b_count*sizeof(bool));
 #ifndef EDITOR
 
+	// SAIHANDOFF XV P0-05: record the engine-selected simulation rate at
+	// runtime (EnableHighTPS sets m_GameTPS) so telemetry validation can bind
+	// each run's Perf windows to a declared nominal rate.
+	VrvLog("Mission TPS: %d", m_GameTPS);
 	StartKit::ReadList();
 
 	m_FriendlySpawnMaxAlly = FRIENDLY_SPAWNPOINT_MAX_ALLY;

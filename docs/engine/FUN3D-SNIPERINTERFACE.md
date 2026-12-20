@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **1 / 2,710 bytes** of
 them bound to `sniperinterface.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -52,13 +52,13 @@ Direct call edges:
 | `0x1b73ec` | `0x1b709d` | FUN_00f9709d | [T-337-0x1b709d-FUN_00f9709d.md](T-337-0x1b709d-FUN_00f9709d.md) |
 | `0x1b7477` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1b7489` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
-| `0x1b74cb` | `0x2b7180` | FUN_01097180 | — |
+| `0x1b74cb` | `0x2b7180` | FUN_01097180 | [T-608-0x2b7180-FUN_01097180.md](T-608-0x2b7180-FUN_01097180.md) |
 | `0x1b74d6` | `0x2bcc50` | FUN_0109cc50 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
 | `0x1b7556` | `0x231f2` | FUN_00e031f2 | — |
-| `0x1b768f` | `0x280901` | FUN_01060901 | — |
+| `0x1b768f` | `0x280901` | FUN_01060901 | [T-624-0x280901-FUN_01060901.md](T-624-0x280901-FUN_01060901.md) |
 | `0x1b76ef` | `0x2be180` | FUN_0109e180 | [T-210-0x2be180-FUN_0109e180.md](T-210-0x2be180-FUN_0109e180.md) |
 | `0x1b772f` | `0x2be0b0` | FUN_0109e0b0 | [T-210-0x2be0b0-FUN_0109e0b0.md](T-210-0x2be0b0-FUN_0109e0b0.md) |
-| `0x1b7740` | `0x2be5b0` | FUN_0109e5b0 | — |
+| `0x1b7740` | `0x2be5b0` | FUN_0109e5b0 | [T-608-0x2be5b0-FUN_0109e5b0.md](T-608-0x2be5b0-FUN_0109e5b0.md) |
 | `0x1b774b` | `0xfb8bf` | FUN_00edb8bf | [T-520-0xfb8bf-FUN_00edb8bf.md](T-520-0xfb8bf-FUN_00edb8bf.md) |
 | `0x1b7761` | `0x2b5f70` | FUN_01095f70 | [T-183-0x2b5f70-FUN_01095f70.md](T-183-0x2b5f70-FUN_01095f70.md) |
 | `0x1b7775` | `0x2b5da0` | FUN_01095da0 | [T-336-0x2b5da0-FUN_01095da0.md](T-336-0x2b5da0-FUN_01095da0.md) |

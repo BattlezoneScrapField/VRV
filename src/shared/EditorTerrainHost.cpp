@@ -172,6 +172,9 @@ Outcome WriteIncrementalBackup(const Visit &visit, AutosaveState &state, bool au
 			const std::string infText = vrv::mapcreator::SavedInf(visit.inf, stem + ".bzn");
 			std::ofstream out(infPath, std::ios::binary | std::ios::trunc);
 			out.write(infText.data(), static_cast<std::streamsize>(infText.size()));
+			const std::string metaText = vrv::mapcreator::SavedMeta(visit.inf);
+			std::ofstream metaOut(addon / (stem + ".vrvmeta"), std::ios::binary | std::ios::trunc);
+			metaOut.write(metaText.data(), static_cast<std::streamsize>(metaText.size()));
 		}
 		state.lastSlot = slot;
 		state.lastStem = stem;
@@ -432,6 +435,11 @@ void DeploySavedMap(Visit &visit, const std::string &mission)
 		if(out.write(text.data(), static_cast<std::streamsize>(text.size())))
 		{
 			visit.inf = text;
+			const std::string metaText = vrv::mapcreator::SavedMeta(text);
+			fs::path meta = inf;
+			meta.replace_extension(L".vrvmeta");
+			std::ofstream metaOut(meta, std::ios::binary | std::ios::trunc);
+			metaOut.write(metaText.data(), static_cast<std::streamsize>(metaText.size()));
 			VrvLog("Editor: %s keeps its .inf (%ls)", mission.c_str(), inf.c_str());
 		}
 	}
@@ -450,7 +458,7 @@ void DeploySavedMap(Visit &visit, const std::string &mission)
 			fs::create_directories(instantDir, error);
 			if(!error)
 			{
-				const wchar_t *const exts[] = { L".bzn", L".inf", L".ter", L".trn", L".sky", L".wat", L".dds", L".des" };
+				const wchar_t *const exts[] = { L".bzn", L".inf", L".ter", L".trn", L".sky", L".wat", L".dds", L".des", L".vrvmeta" };
 				int copied = 0;
 				for(const wchar_t *ext : exts)
 				{

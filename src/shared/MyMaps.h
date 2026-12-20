@@ -38,6 +38,7 @@ static const char kLIST[] = "vrv_mymaps_list.cfg";
 static const wchar_t kTABLE[] = L"VRV-mymaps.txt"; // in the profile folder
 static const char kTABLE_HEAD[] = "VRV my maps 1";
 static const int kTRIP = 12;      // vrv.play.trip of the Open button
+static const int kEXPORT_TRIP = 13; // vrv.play.trip of the Export portable button
 static const int kROWS = 500;     // rows in the menu
 static const int kNAME = 36;      // a launch name's longest stem (AutoStart.h Entry: 40 with .bzn)
 // The list's place over Map Creator's My maps section (New-MainMenu.ps1
@@ -47,7 +48,7 @@ static const int kLIST_X = 82, kLIST_Y = -24, kLIST_W = 624, kLIST_H = 244;
 // DeploySavedMap's copy for Instant Action (EditorTerrainHost.cpp): the same
 // map twice in the list when its original is elsewhere.
 static const wchar_t kSKIRMISH[] = L"missions/instant/vrv skirmish/";
-static const wchar_t *const kEXTS[] = { L".bzn", L".trn", L".ter", L".sky", L".wat", L".inf", L".des" };
+static const wchar_t *const kEXTS[] = { L".bzn", L".trn", L".ter", L".sky", L".wat", L".inf", L".des", L".vrvmeta" };
 
 struct Row
 {
@@ -145,27 +146,41 @@ inline std::string Quote(const std::string &text)
 }
 
 // The menu's list: a root window over the My maps section, one numbered row
-// per map. A double click opens the row through the menu trip.
+// per map, with the portable export result lines under the list. A double
+// click opens the row through the menu trip.
 inline std::string ListFile(const std::vector<Row> &rows)
 {
+	const int boxH = kLIST_H - 36;
 	std::string text = "// VRV: Map Creator's My maps (MyMaps.h; the mission DLL writes the player's own)\r\n";
 	text += "CreateControl(\"VrvMyMaps\", \"WINDOW\")\r\n{\r\n\tGeometry(\"HCENTRE\", \"VCENTRE\");\r\n";
 	text += "\tPosition(" + std::to_string(kLIST_X) + ", " + std::to_string(kLIST_Y) + ");\r\n";
 	text += "\tSize(" + std::to_string(kLIST_W) + ", " + std::to_string(kLIST_H) + ");\r\n\tStyle(\"TRANSPARENT\");\r\n";
 	text += "\tCreateControl(\"List\", \"LISTBOX\")\r\n\t{\r\n\t\tColorGroup(\"VRVBUTTON\");\r\n\t\tGeometry(\"LEFT\", \"TOP\");\r\n\t\tPosition(0, 0);\r\n";
-	text += "\t\tSize(" + std::to_string(kLIST_W) + ", " + std::to_string(kLIST_H) + ");\r\n";
+	text += "\t\tSize(" + std::to_string(kLIST_W) + ", " + std::to_string(boxH) + ");\r\n";
 	text += "\t\tCellSize(" + std::to_string(kLIST_W - 15) + ", 11);\r\n\t\tBorderSize(5);\r\n\t\tBevelSize(0);\r\n\t\tSliderPadding(5);\r\n\t\tFont(\"TINY\");\r\n";
 	if(rows.empty())
 	{
 		text += "\t\tStyle(\"NOSELECTION\", \"VSLIDER\");\r\n\t\tUseVar(\"vrv.maps.open\");\r\n";
-		text += "\t\tAddTextItem(\"0\", \"No saved maps yet: start one on Start a map, then save it in the editor under a name of your own.\");\r\n\t}\r\n}\r\n";
-		return text;
+		text += "\t\tAddTextItem(\"0\", \"No saved maps yet: start one on Start a map, then save it in the editor under a name of your own.\");\r\n";
+		text += "\t}\r\n";
 	}
-	text += "\t\tStyle(\"VSLIDER\");\r\n\t\tCursor(\"Highlight\");\r\n\t\tUseVar(\"vrv.maps.open\");\r\n\t\tNotifyParent(\"ListBox::DblClick\", \"Open\");\r\n";
-	for(size_t i = 0; i < rows.size(); ++i)
-		text += "\t\tAddTextItem(\"" + std::to_string(i + 1) + "\", \"" + Quote(rows[i].label) + "\");\r\n";
-	text += "\t}\r\n\tOnEvent(\"Open\")\r\n\t{\r\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\r\n";
-	text += "\t\tCmd(\"vrv.play.trip " + std::to_string(kTRIP) + "\");\r\n\t\tCmd(\"shell.single.launch vrv_trip.bzn\");\r\n\t}\r\n}\r\n";
+	else
+	{
+		text += "\t\tStyle(\"VSLIDER\");\r\n\t\tCursor(\"Highlight\");\r\n\t\tUseVar(\"vrv.maps.open\");\r\n\t\tNotifyParent(\"ListBox::DblClick\", \"Open\");\r\n";
+		for(size_t i = 0; i < rows.size(); ++i)
+			text += "\t\tAddTextItem(\"" + std::to_string(i + 1) + "\", \"" + Quote(rows[i].label) + "\");\r\n";
+		text += "\t}\r\n\tOnEvent(\"Open\")\r\n\t{\r\n\t\tCmd(\"shell.stopSound mire22_2.wav\");\r\n";
+		text += "\t\tCmd(\"vrv.play.trip " + std::to_string(kTRIP) + "\");\r\n\t\tCmd(\"shell.single.launch vrv_trip.bzn\");\r\n\t}\r\n";
+	}
+	// The last export's compatibility status and dependency lines (PortableMapHost.cpp).
+	auto statusLine = [&](const char *name, const char *var, int y) {
+		text += "\tCreateControl(\"" + std::string(name) + "\", \"STATIC\") { Geometry(\"LEFT\", \"TOP\"); Position(4, " + std::to_string(y) +
+			"); Size(" + std::to_string(kLIST_W - 8) + ", 9); Font(\"TINY\"); Style(\"TRANSPARENT\"); JustifyText(\"LEFT\"); UseVar(\"" + var + "\"); Text(\"%s\"); }\r\n";
+	};
+	statusLine("PortableStatus", "vrv.maps.portable.status", kLIST_H - 33);
+	statusLine("PortableDep1", "vrv.maps.portable.dep1", kLIST_H - 22);
+	statusLine("PortableDep2", "vrv.maps.portable.dep2", kLIST_H - 11);
+	text += "}\r\n";
 	return text;
 }
 
@@ -244,7 +259,7 @@ inline std::wstring Pick(const std::wstring &addon, const std::string &table, in
 	if(row < 1 || addon.empty()) return std::wstring();
 	size_t at = table.find('\n');
 	if(at == std::string::npos) return std::wstring();
-	const size_t head = at > 0 && table[at - 1] == '' ? at - 1 : at;
+	const size_t head = at > 0 && table[at - 1] == '\r' ? at - 1 : at;
 	if(table.compare(0, head, kTABLE_HEAD)) return std::wstring();
 	for(int n = 1; at != std::string::npos; ++n)
 	{

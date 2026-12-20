@@ -53,6 +53,7 @@ int main(int argc, char **argv)
 	Make(addon / "River.TER", 10);
 	Make(addon / "River.TRN", 10);
 	Make(addon / "River.SKY", 10);
+	Make(addon / "River.vrvmeta", 10);
 	Make(addon / "River.txt", 10);
 	Make(addon / "River_autosave_01.bzn", 1);
 	Make(addon / "Missions" / "Instant" / "VRV Skirmish" / "River" / "River.bzn", 2);
@@ -100,7 +101,7 @@ int main(int argc, char **argv)
 
 	// The files a map saved in this run takes into the trip's overlay.
 	const auto river = Siblings((addon / "River.bzn").wstring());
-	Check(river.size() == 4 && river[0].first == "river.bzn" && river[1].first == "river.sky" && river[2].first == "river.ter" && river[3].first == "river.trn",
+	Check(river.size() == 5 && river[0].first == "river.bzn" && river[1].first == "river.sky" && river[2].first == "river.ter" && river[3].first == "river.trn" && river[4].first == "river.vrvmeta",
 		"its map files under lower-case names; not the .txt, not the autosave copy");
 	Check(Siblings((addon / "my map.bzn").wstring()).empty(), "a name the shell cannot take carries nothing");
 
@@ -116,6 +117,9 @@ int main(int argc, char **argv)
 		"one numbered row per map");
 	Check(list.find("NotifyParent(\"ListBox::DblClick\", \"Open\");") != std::string::npos &&
 		list.find("Cmd(\"vrv.play.trip " + std::to_string(kTRIP) + "\");\r\n\t\tCmd(\"shell.single.launch vrv_trip.bzn\");") != std::string::npos, "a double click opens the row by the trip");
+	Check(list.find("UseVar(\"vrv.maps.portable.status\");") != std::string::npos && list.find("UseVar(\"vrv.maps.portable.dep1\");") != std::string::npos &&
+		list.find("UseVar(\"vrv.maps.portable.dep2\");") != std::string::npos, "the list window shows the portable export status and dependency lines");
+	Check(kEXPORT_TRIP == 13 && kEXPORT_TRIP != kTRIP, "the Export portable button has its own menu trip");
 	Check(Quote("a\"b\\c\xe9") == "a?b?c?", "no quote, backslash or non-ASCII reaches the shell");
 	std::vector<Row> many(kROWS + 3);
 	Check(ListFile({}).find("NOSELECTION") != std::string::npos && ListFile({}).find("DblClick") == std::string::npos, "no map: a note, nothing to open");

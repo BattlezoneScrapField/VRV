@@ -998,6 +998,18 @@ inline void Turn() {
     static int hasHealVars=-1;
     if(hasHealVars<0)hasHealVars=DoesFileExist("vrv_heal_vars.cfg")?1:0;
     const bool expRagdoll=!IsNetworkOn() && hasHealVars==1 && IFace_GetInteger("vrv.exp.ragdoll")==1;
+    // Experimental batched dirty-bounds recompute (off by default, vrv.exp.markbatch).
+    // Test builds may also force it with VRV_MARK_BATCH=1 for live A/B probes.
+    bool expMarkBatch=hasHealVars==1 && IFace_GetInteger("vrv.exp.markbatch")==1;
+#ifdef VRV_TEST_HOOKS
+    if(!expMarkBatch) {
+        static const bool fromEnv=[](){
+            char text[8]="";size_t size=0;
+            return getenv_s(&size,text,sizeof(text),"VRV_MARK_BATCH")==0 && text[0]=='1';
+        }();
+        expMarkBatch=fromEnv;
+    }
+#endif
     ragdoll::Turn({state.settings.pilotRagdoll || expRagdoll,state.settings.walkerRagdoll || expRagdoll,state.settings.pilotKick,state.settings.walkerKick}, LoadRagdollSkin);
     if(state.settings.holes){LoadAtlas();if(state.settings.metal)LoadMetal();if(state.settings.scorch || state.settings.blood || state.settings.bloodDrops)LoadDecals();}
     ListBodies();ReadShapes();
@@ -1009,6 +1021,9 @@ inline void Turn() {
     const auto turnWait0=prof?NowUs():0ULL;
     std::lock_guard<std::mutex> lock(stateMutex);
     if(prof)NoteProducerLockWait(NowUs()-turnWait0);
+    const bool wasMarkBatch=state.marks.DeferredBounds();
+    state.marks.SetDeferredBounds(expMarkBatch);
+    if(wasMarkBatch!=expMarkBatch)VrvLog("Combat visuals: batched dirty-bounds %s (experimental, vrv.exp.markbatch)",expMarkBatch?"on":"off");
     const double now=GetTime();
     state.numbers.Turn(now,state.settings,[](int h,long& hp){if(!IsAround(h))return false;hp=GetCurHealth(h);return true;});
     state.alliedBlood.Resolve(now,true,[](int h,long& hp,bool& alive){if(!IsAround(h)){alive=false;return false;}hp=GetCurHealth(h);alive=IsAlive(h);return true;},[](const Mark& m){FinalizeHitBlood(m);},state.settings.bloodCooldown);
@@ -1041,6 +1056,31 @@ inline void End() {
     if(started)VrvLog("Combat visuals: %u offscreen ground decals skipped before geometry submission",clippedDecals);
     if(started)VrvLog("Combat visuals: terrain geometry cache: %llu built, %llu reused, %llu uncached; %zu slots, %zu geometry bytes",
         groundGeometry.builds,groundGeometry.hits,groundGeometry.bypassed,groundGeometry.Size(),groundGeometry.Bytes());
+#ifdef VRV_TEST_HOOKS
+    {
+        const auto& g = TestPoolSnapshot();
+        if (started) VrvLog("BATCHPOOL TEST: budget=%llu retained=%llu total=%llu peakRetained=%llu peakTotal=%llu peakSlot=%llu peakBusy=%llu peakRetainedSlots=%llu acquire=%llu failures=%llu release=%llu allocations=%llu reallocations=%llu copiedBytes=%llu evictions=%llu budgetEvictions=%llu idleAgeEvictions=%llu workloadShrinks=%llu oversizeReleases=%llu",
+            static_cast<unsigned long long>(g.budget.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.retained.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.total.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.peakRetained.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.peakTotal.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.peakSlotCapacityBytes.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.peakBusySlots.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.peakRetainedSlots.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.acquireCalls.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.acquireFailures.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.releaseCalls.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.allocations.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.reallocations.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.copiedBytes.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.evictions.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.budgetEvictions.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.idleAgeEvictions.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.workloadShrinks.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(g.oversizeReleases.load(std::memory_order_relaxed)));
+    }
+#endif
     if(started)VrvLog("Combat visuals profile (ms): mutexWait=%.2f mutexHold=%.2f (acq=%llu cont=%llu drawTid=%lu prodTid=%lu prodWait=%.2f prodCont=%llu) texBind=%.2f attached=%.2f ground=%.2f skin=%.2f geomEmit=%.2f nativeSubmit=%.2f",
         drawTelemetry.mutexWaitUs/1000.0,drawTelemetry.mutexHoldUs/1000.0,
         static_cast<unsigned long long>(drawTelemetry.mutexAcquires),static_cast<unsigned long long>(drawTelemetry.mutexContended),
@@ -1048,7 +1088,7 @@ inline void End() {
         drawTelemetry.producerWaitUs/1000.0,static_cast<unsigned long long>(drawTelemetry.producerContended),
         drawTelemetry.textureBindUs/1000.0,drawTelemetry.attachedTraverseUs/1000.0,drawTelemetry.groundTraverseUs/1000.0,
         drawTelemetry.skinPoseUs/1000.0,drawTelemetry.geomEmitUs/1000.0,drawTelemetry.nativeSubmitUs/1000.0);
-    if(started)VrvLog("Combat visuals counts: attVisited=%llu gndVisited=%llu parents(look=%llu vis=%llu rej=%llu skip=%llu) cull(prof=%llu fade=%llu rng=%llu frust=%llu regRej=%llu cellRej=%llu cohHits=%llu) skin(poses=%llu pts=%llu) bounds(recomp=%llu vis=%llu)",
+    if(started)VrvLog("Combat visuals counts: attVisited=%llu gndVisited=%llu parents(look=%llu vis=%llu rej=%llu skip=%llu) cull(prof=%llu fade=%llu rng=%llu frust=%llu regRej=%llu cellRej=%llu cohHits=%llu) skin(poses=%llu pts=%llu) bounds(recomp=%llu vis=%llu) deferred=%s",
         static_cast<unsigned long long>(drawTelemetry.attachedMarksVisited),static_cast<unsigned long long>(drawTelemetry.groundMarksVisited),
         static_cast<unsigned long long>(drawTelemetry.parentLookups),static_cast<unsigned long long>(drawTelemetry.parentVisible),
         static_cast<unsigned long long>(drawTelemetry.parentRejected),static_cast<unsigned long long>(drawTelemetry.parentMarksSkipped),
@@ -1057,7 +1097,7 @@ inline void End() {
         static_cast<unsigned long long>(state.marks.RegionRejects()),static_cast<unsigned long long>(state.marks.CellRejects()),
         static_cast<unsigned long long>(state.marks.CoherenceHits()),
         static_cast<unsigned long long>(drawTelemetry.skinPosesRead),static_cast<unsigned long long>(drawTelemetry.skinPointsEval),
-        static_cast<unsigned long long>(state.marks.BoundsRecomputes()),static_cast<unsigned long long>(state.marks.BoundsVisitedMarks()));
+        static_cast<unsigned long long>(state.marks.BoundsRecomputes()),static_cast<unsigned long long>(state.marks.BoundsVisitedMarks()),state.marks.DeferredBounds()?"on":"off");
     ShapeTelemetry shapeSnap{};
     {
         std::lock_guard<std::mutex> shapeLock(shapeMutex);

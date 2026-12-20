@@ -264,7 +264,7 @@ Direct call edges:
 | `0x1f14bc` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x1f151d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x1f152c` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
-| `0x1f1589` | `0xe39f` | FUN_00dee39f | — |
+| `0x1f1589` | `0xe39f` | FUN_00dee39f | [T-597-0xe39f-FUN_00dee39f.md](T-597-0xe39f-FUN_00dee39f.md) |
 | `0x1f15b0` | `0xf8a5d` | FUN_00ed8a5d | [T-558-0xf8a5d-FUN_00ed8a5d.md](T-558-0xf8a5d-FUN_00ed8a5d.md) |
 | `0x1f16a3` | `0x739be` | __EH_epilog3 | — |
 
@@ -420,7 +420,7 @@ Direct call edges:
 | `0x1f2d36` | `0x2f9c6` | FUN_00e0f9c6 | [T-191-0x2f9c6-FUN_00e0f9c6.md](T-191-0x2f9c6-FUN_00e0f9c6.md) |
 | `0x1f2d4a` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0x1f2d52` | `0x1bf52b` | FUN_00f9f52b | [T-501-0x1bf52b-FUN_00f9f52b.md](T-501-0x1bf52b-FUN_00f9f52b.md) |
-| `0x1f2d8c` | `0x1f2e3b` | FUN_00fd2e3b | — |
+| `0x1f2d8c` | `0x1f2e3b` | FUN_00fd2e3b | [T-607-0x1f2e3b-FUN_00fd2e3b.md](T-607-0x1f2e3b-FUN_00fd2e3b.md) |
 | `0x1f2dcb` | `0xd656` | FUN_00ded656 | [T-514-0xd656-FUN_00ded656.md](T-514-0xd656-FUN_00ded656.md) |
 | `0x1f2ddd` | `0xd676` | FUN_00ded676 | [T-248-0xd676-FUN_00ded676.md](T-248-0xd676-FUN_00ded676.md) |
 | `0x1f2e2e` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |

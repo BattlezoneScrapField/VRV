@@ -174,7 +174,7 @@ inline Conversion Convert(const std::string& data) {
         }
         return result;
     }
-    if(result.version!=1196 && result.version!=1197 && result.version!=1200) throw std::runtime_error("unreviewed newer BZN version");
+    if(result.version!=1196 && result.version!=1197 && result.version!=1200 && result.version!=1203) throw std::runtime_error("unreviewed newer BZN version");
     if(!std::regex_search(prefix,saveType,savePattern) || saveType[1].str()!="0") throw std::runtime_error("saved-game BZN conversion is forbidden");
     if(isBinary) BinaryChanges(data,start,result);else TextChanges(data,start,result);
     std::sort(result.changes.begin(),result.changes.end(),[](const Change& a,const Change& b){return a.offset<b.offset;});

@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **2 / 2,525 bytes** of
 them bound to `engineflame.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -106,7 +106,7 @@ Direct call edges:
 | `0x227174` | `0x73a29` | __EH_prolog3_GS | — |
 | `0x227199` | `0x2c2310` | FUN_010a2310 | [T-169-0x2c2310-FUN_010a2310.md](T-169-0x2c2310-FUN_010a2310.md) |
 | `0x2271a6` | `0x281ec5` | FUN_01061ec5 | [T-225-0x281ec5-FUN_01061ec5.md](T-225-0x281ec5-FUN_01061ec5.md) |
-| `0x2271fc` | `0x3a96e` | FUN_00e1a96e | — |
+| `0x2271fc` | `0x3a96e` | FUN_00e1a96e | [T-601-0x3a96e-FUN_00e1a96e.md](T-601-0x3a96e-FUN_00e1a96e.md) |
 | `0x227237` | `0x3a91a` | FUN_00e1a91a | [T-331-0x3a91a-FUN_00e1a91a.md](T-331-0x3a91a-FUN_00e1a91a.md) |
 | `0x227308` | `0x1a5b1` | FUN_00dfa5b1 | [T-336-0x1a5b1-FUN_00dfa5b1.md](T-336-0x1a5b1-FUN_00dfa5b1.md) |
 | `0x227325` | `0x3ad75` | FUN_00e1ad75 | [T-331-0x3ad75-FUN_00e1ad75.md](T-331-0x3ad75-FUN_00e1ad75.md) |

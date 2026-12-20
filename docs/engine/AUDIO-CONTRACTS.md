@@ -296,7 +296,7 @@ Direct call edges:
 | `0xf405c` | `0xf4ece` | FUN_00ed4ece | — |
 | `0xf409f` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf40b7` | `0xf4174` | FUN_00ed4174 | — |
-| `0xf40d4` | `0xf3fa9` | FUN_00ed3fa9 | — |
+| `0xf40d4` | `0xf3fa9` | FUN_00ed3fa9 | [T-660-0xf3fa9-FUN_00ed3fa9.md](T-660-0xf3fa9-FUN_00ed3fa9.md) |
 
 Referenced strings (exact):
 

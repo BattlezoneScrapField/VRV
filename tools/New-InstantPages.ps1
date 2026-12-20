@@ -1662,6 +1662,9 @@ function Write-HealVars([string]$Path) {
 	W '`tSetIntegerRange("vrv.exp.ragdoll", 0, 1);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.exp.radar", 0);'.Replace('`t',"`t")
 	W '`tSetIntegerRange("vrv.exp.radar", 0, 1);'.Replace('`t',"`t")
+	# Native rendering experiment, default Off; read by CombatVisualsHost::Turn.
+	W '`tCreateInteger("vrv.exp.markbatch", 0);'.Replace('`t',"`t")
+	W '`tSetIntegerRange("vrv.exp.markbatch", 0, 1);'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.escape.pages.ready", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("script.vrv.escape.refreshready", 0);'.Replace('`t',"`t")
 	W '`tCreateInteger("vrv.escape.observedopen", 0);'.Replace('`t',"`t")

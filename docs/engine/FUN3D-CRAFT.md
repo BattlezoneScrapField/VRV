@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **2 / 3,744 bytes** of
 them bound to `craft.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -138,8 +138,8 @@ Direct call edges:
 | `0x13f358` | `0x24c6a5` | FUN_0102c6a5 | [T-337-0x24c6a5-FUN_0102c6a5.md](T-337-0x24c6a5-FUN_0102c6a5.md) |
 | `0x13f389` | `0x25ba44` | FUN_0103ba44 | [T-224-0x25ba44-FUN_0103ba44.md](T-224-0x25ba44-FUN_0103ba44.md) |
 | `0x13f392` | `0x24c800` | FUN_0102c800 | [T-302-0x24c800-FUN_0102c800.md](T-302-0x24c800-FUN_0102c800.md) |
-| `0x13f3cf` | `0x177937` | FUN_00f57937 | — |
-| `0x13f439` | `0xc81f5` | FUN_00ea81f5 | — |
+| `0x13f3cf` | `0x177937` | FUN_00f57937 | [T-638-0x177937-FUN_00f57937.md](T-638-0x177937-FUN_00f57937.md) |
+| `0x13f439` | `0xc81f5` | FUN_00ea81f5 | [T-626-0xc81f5-FUN_00ea81f5.md](T-626-0xc81f5-FUN_00ea81f5.md) |
 | `0x13f455` | `0x1f358c` | FUN_00fd358c | [T-211-0x1f358c-FUN_00fd358c.md](T-211-0x1f358c-FUN_00fd358c.md) |
 | `0x13f489` | `0x21abe0` | FUN_00ffabe0 | [T-205-0x21abe0-FUN_00ffabe0.md](T-205-0x21abe0-FUN_00ffabe0.md) |
 | `0x13f4ea` | `0x205515` | FUN_00fe5515 | [T-322-0x205515-FUN_00fe5515.md](T-322-0x205515-FUN_00fe5515.md) |

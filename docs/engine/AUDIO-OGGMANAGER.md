@@ -75,7 +75,7 @@ Direct call edges:
 |---|---|---|---|
 | `0xf5af2` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0xf5b12` | `0x126f9` | FUN_00df26f9 | [T-495-0x126f9-FUN_00df26f9.md](T-495-0x126f9-FUN_00df26f9.md) |
-| `0xf5b1d` | `0xf4cf6` | FUN_00ed4cf6 | — |
+| `0xf5b1d` | `0xf4cf6` | FUN_00ed4cf6 | [T-618-0xf4cf6-FUN_00ed4cf6.md](T-618-0xf4cf6-FUN_00ed4cf6.md) |
 | `0xf5b28` | `0xf6148` | FUN_00ed6148 | [AUDIO-CONTRACTS.md](AUDIO-CONTRACTS.md) |
 | `0xf5b6b` | `0x7458d` | memset | — |
 | `0xf5bb3` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |

@@ -121,7 +121,7 @@ Direct call edges:
 | site | target | inventory name | already documented by |
 |---|---|---|---|
 | `0x2e6a7b` | `0x7458d` | memset | — |
-| `0x2e6afb` | `0x2e6b7f` | FUN_010c6b7f | — |
+| `0x2e6afb` | `0x2e6b7f` | FUN_010c6b7f | [T-638-0x2e6b7f-FUN_010c6b7f.md](T-638-0x2e6b7f-FUN_010c6b7f.md) |
 | `0x2e6b51` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x2e6b78` | `0x72e4c` | __security_check_cookie | [SECURITY-CHECK-COOKIE-0x72e4c.md](SECURITY-CHECK-COOKIE-0x72e4c.md) |
 

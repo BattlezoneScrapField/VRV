@@ -1097,21 +1097,43 @@ void Save(const std::string &name, const std::string &description, const std::st
 	// sandbox DLL back. The owner's maps were saved with no switch at all.
 	const bool final = GetInt(kFINAL) != 0;
 	bool projected = false;
+	std::string craftRide;
 	std::string bznBytes = ReadFile(bzn, 64U * 1024U * 1024U);
 	if(!bznBytes.empty())
 	{
 		bool changed = false;
+		bool craftChanged = false;
+		bznBytes = vrv::mapcreator::StockCraftBzn(bznBytes, craftChanged, &craftRide);
 		bznBytes = final ? vrv::mapcreator::EditorStrategyBzn(bznBytes, changed) : vrv::mapcreator::EditingBzn(bznBytes, changed);
-		if(changed && !WriteFile(bzn, bznBytes)) { Say("The map's DLL could not be changed."); VrvLog("Editor save: %ls projection failed", bzn.c_str()); return; }
+		if((changed || craftChanged) && !WriteFile(bzn, bznBytes)) { Say("The map's DLL could not be changed."); VrvLog("Editor save: %ls projection failed", bzn.c_str()); return; }
 		projected = final && changed;
 	}
 	fs::path infPath = bzn;
 	infPath.replace_extension(L".inf");
+	fs::path metaPath = bzn;
+	metaPath.replace_extension(L".vrvmeta");
 	std::string old = ReadFile(infPath);
+	std::string oldMeta = ReadFile(metaPath);
 	if(old.empty()) old = vrv::mapcreator::MissionInf();
-	const bool strategy = projected || old.empty() || vrv::mapcreator::Sandbox(old);
-	const std::string base = final ? (strategy ? vrv::mapcreator::StrategyInf(name) : old) : vrv::mapcreator::SandboxInf(name);
-	if(!WriteFile(infPath, InfText(base, name, stem + ".des", stem, !final || !strategy))) VrvLog("Editor save: %ls failed", infPath.c_str());
+	const std::string combined = old + "\r\n" + oldMeta;
+	const bool strategy = projected || old.empty() || vrv::mapcreator::Sandbox(combined);
+	// The .inf on disk is stock-clean; VRV's own metadata lives in .vrvmeta.
+	const std::string base = final ? (strategy ? vrv::mapcreator::StrategyInf(name, old) : old) : vrv::mapcreator::SandboxInf(name);
+	if(!WriteFile(infPath, InfText(base, name, stem + ".des", stem, false))) VrvLog("Editor save: %ls failed", infPath.c_str());
+	std::string meta = final ? vrv::mapcreator::WithoutVrvSection(vrv::mapcreator::VrvSection(combined)) : std::string();
+	std::string ride = vrv::mapcreator::VrvValue(combined, "ride");
+	if(ride.empty()) ride = craftRide;
+	if(final)
+	{
+		meta = std::string("[VRV]\r\nextraOptions = \"VRV\"\r\n");
+		if(!ride.empty()) meta += "ride = \"" + ride + "\"\r\n";
+	}
+	else
+	{
+		meta = vrv::mapcreator::SandboxMeta();
+		if(!ride.empty()) meta += "ride = \"" + ride + "\"\r\n";
+	}
+	if(!WriteFile(metaPath, meta)) VrvLog("Editor save: %ls failed", metaPath.c_str());
 	VrvLog("Editor save: %s saved as %s%s", stem.c_str(), final ? "Final" : "Editing", projected ? " (Strategy02.dll)" : "");
 	fs::path desPath = bzn;
 	desPath.replace_extension(L".des");

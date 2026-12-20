@@ -489,6 +489,11 @@ class Marks {
     mutable std::uint64_t parentRejects_=0;
     mutable std::uint64_t coherenceHits_=0;
     int oldest_=-1,newest_=-1,count_=0,attachedCount_=0;
+    // Experimental batched dirty-bounds recompute (off by default): mutators
+    // only mark cells/regions/groups dirty and FlushDirty() runs once at the
+    // next Nearby() query (or when batching is turned off). Visit order and
+    // the bounds values handed to acceptCell are identical to the eager path.
+    bool deferBounds_=false;
 
     static Cell At(Point p){return {static_cast<int>(std::floor(p.x/32)),static_cast<int>(std::floor(p.z/32))};}
     static int FloorDiv4(int v){return v>=0?(v>>2):-(((-v)+3)>>2);}
@@ -766,6 +771,14 @@ class Marks {
 public:
     int Count()const{return count_;}
     int Attached()const{return attachedCount_;}
+    // Batched dirty-bounds switch: turning it off flushes any pending bounds.
+    void SetDeferredBounds(bool on) {
+        if(deferBounds_==on)return;
+        deferBounds_=on;
+        if(!on && HasPendingBounds())FlushDirty();
+    }
+    bool DeferredBounds()const{return deferBounds_;}
+    bool HasPendingBounds()const{return !dirtyCells_.empty() || !dirtyRegions_.empty() || !dirtyGroups_.empty();}
     bool HasAttachments()const{return attachedCount_>0;}
     size_t Allocated()const{return slots_.size();}
     size_t RegionCount()const{return regions_.size();}
@@ -811,7 +824,7 @@ public:
         const int dropped=static_cast<int>(dropScratch_.size());
         for(int id:dropScratch_) RemoveUnlink(id,true);
         dropScratch_.clear();
-        FlushDirty();
+        if(!deferBounds_)FlushDirty();
         return dropped;
     }
     // Generation-safe parent drop: removes only marks matching the exact 32-bit handle,
@@ -836,17 +849,17 @@ public:
         const int dropped=static_cast<int>(dropScratch_.size());
         for(int id:dropScratch_) RemoveUnlink(id,true);
         dropScratch_.clear();
-        FlushDirty();
+        if(!deferBounds_)FlushDirty();
         return dropped;
     }
     void Remove(int id){
-        RemoveUnlink(id,false);
-        if(!dirtyRegions_.empty())FlushDirty();
+        RemoveUnlink(id,deferBounds_);
+        if(!deferBounds_ && !dirtyRegions_.empty())FlushDirty();
     }
     void Expire(double now,float life){
         bool any=false;
         while(oldest_>=0 && now-slots_[oldest_].born>=life){RemoveUnlink(oldest_,true);any=true;}
-        if(any)FlushDirty();
+        if(any && !deferBounds_)FlushDirty();
     }
     bool Push(Mark mark,int capacity){
         if(capacity<1 || capacity>1048576 || !Finite(mark.point) || !Unit(mark.normal) ||
@@ -855,7 +868,7 @@ public:
         if(std::fabs(mark.point.x)>1000000 || std::fabs(mark.point.z)>1000000)return false;
         if(count_>=capacity) {
             while(count_>=capacity)RemoveUnlink(oldest_,true);
-            FlushDirty();
+            if(!deferBounds_)FlushDirty();
         }
         int id;
         if(free_.empty()){id=static_cast<int>(slots_.size());slots_.push_back({});}else{id=free_.back();free_.pop_back();}
@@ -961,6 +974,9 @@ public:
     // first with exact (distance, cell.head) tie-breaks.
     template<class Visit,class CellAccept,class ParentAccept>
     void Nearby(Point camera,float range,Visit visit,CellAccept acceptCell,ParentAccept acceptParent,std::uint64_t coherenceKey=0,bool* rejectParentFlag=nullptr)const {
+        // Batched dirty bounds catch up once at the query, before any bounds or
+        // group radius is read; the resulting values equal the eager path's.
+        if(HasPendingBounds())const_cast<Marks*>(this)->FlushDirty();
         if(!attached_.empty()) {
             if constexpr (std::is_same<typename std::decay<ParentAccept>::type,AcceptAllParents>::value) {
                 for(const auto& ref:attached_)

@@ -123,6 +123,8 @@
 #include "ExplosionWave.h"
 #include "RecyclerDeploy.h"
 #include "CombatVisuals.h"
+#include "CombatBatch.h"
+#include "PortableMapHost.h"
 #include "PilotRetreat.h"
 #include "DrivableCraft.h"
 #include "EngineRowState.h"
@@ -3631,6 +3633,171 @@ static inline void VrvTestHuntEnd(int Turn,int TPS)
     }
 }
 
+// SAIHANDOFF XVII Wave I: the native portable exporter run inside the game
+// process against the installed roots (module-derived VRV data, workshop VSR
+// and asset packs, stock resources). VRV_PORTABLE_TEST_BZN is the saved map's
+// path; VRV_SIGNAL_DIR/done.txt ends the run. The result lines are compared
+// with the Python oracle and the standalone C++ CLI.
+static inline void VrvTestPortableExport(int Turn)
+{
+    if(Turn < 1) return;
+    static bool ran=false;
+    if(ran) return;
+    ran=true;
+    const char* env=getenv("VRV_PORTABLE_TEST_BZN");
+    std::string path=env?env:"";
+    std::wstring wide;
+    if(!path.empty()) {
+        const int need=MultiByteToWideChar(CP_UTF8,0,path.c_str(),-1,nullptr,0);
+        if(need>1) { wide.resize(static_cast<size_t>(need-1)); MultiByteToWideChar(CP_UTF8,0,path.c_str(),-1,&wide[0],need); }
+    }
+    vrv::portable::MenuExportResult result=vrv::portable::ExportForMenu(wide);
+    VrvLog("TEST portableexport: ok %d status '%s' summary '%s' output '%s' missing %zu",
+        result.ok?1:0,result.status.c_str(),result.summary.c_str(),result.output.c_str(),result.missing.size());
+    for(const std::string& item:result.missing) VrvLog("TEST portableexport missing: %s",item.c_str());
+    char dir[512]="";size_t size=0;FILE* file=nullptr;
+    if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\done.txt")==0 &&
+        fopen_s(&file,dir,"w")==0 && file) fclose(file);
+}
+
+// SAIHANDOFF XVI Wave I: reproducible sustained workload fixture. A flat
+// vrv_new_blank map, a fixed anchor from the player's first pose, and
+// exactly VRV_SUSTAIN_OURS/VRV_SUSTAIN_THEIRS living craft kept alive by
+// test-only population maintenance: every dead slot is rebuilt at the same
+// deterministic position and sent to Hunt. A warm-up phase, a recorded phase
+// and per-second observations (wall time, turns, active craft, objects, hole
+// decal count, combat-visual frames/draw ms) let a sustained run be compared
+// with the natural huntend battle. VRV_SIGNAL_DIR/done.txt ends the run.
+static inline void VrvTestSustained(int Turn,int TPS)
+{
+    static int first=-1,lastTurn=0;static double slowest=0;
+    static std::chrono::steady_clock::time_point last;
+    static int warmup=10,total=45,ourCount=60,theirCount=60;
+    static std::vector<Handle> ours,theirs;
+    static std::vector<Vector> anchors;
+    static bool anchored=false;
+    static Vector anchor;
+    static int spawns=0;
+    if(first<0)first=Turn;
+    const int at=Turn-first,team=GetLocalPlayerTeamNumber(),enemy=(team==2)?1:2;
+    const Handle me=GetPlayerHandle(team);if(!me)return;
+    const auto signal=[](const char* name) {
+        char dir[260]="";size_t size=0;FILE* file=nullptr;
+        if(getenv_s(&size,dir,sizeof(dir),"VRV_SIGNAL_DIR")==0 && dir[0] && strcat_s(dir,"\\")==0 && strcat_s(dir,name)==0 &&
+            fopen_s(&file,dir,"w")==0 && file)fclose(file);
+    };
+    const auto envInt=[](const char* name,int fallback,int lo,int hi){
+        char v[16]="";size_t size=0;const int n=getenv_s(&size,v,sizeof(v),name)==0 && v[0]?atoi(v):fallback;return (std::clamp)(n,lo,hi);
+    };
+    const auto spot=[&](float ahead,float side) {
+        return Vector(anchor.x+side, TerrainFindFloor(anchor.x+side,anchor.z+ahead)+2.0f, anchor.z+ahead);
+    };
+    if(at==2*TPS && !anchored) {
+        ourCount=envInt("VRV_SUSTAIN_OURS",60,1,120);
+        theirCount=envInt("VRV_SUSTAIN_THEIRS",60,1,120);
+        warmup=envInt("VRV_SUSTAIN_WARMUP",10,1,60);
+        total=envInt("VRV_SUSTAIN_TOTAL",45,warmup+5,3600);
+        // Fixed camera/state: the player is placed at a fixed map coordinate
+        // facing the fixed battle anchor, independent of startup physics.
+        const float py=TerrainFindFloor(0.0f,-300.0f)+4.0f;
+        SetPosition(me,Matrix(Vector(1,0,0),Vector(0,1,0),Vector(0,0,1),Vector(0,py,-300.0f)));
+        anchor=Vector(0.0f,TerrainFindFloor(0.0f,0.0f)+2.0f,0.0f);
+        static const char* const kOurs[]={"ivtank","ivtank","ivscout","ivmisl"};
+        static const char* const kTheirs[]={"fvtank","fvsent","fvscout","fvtank"};
+        const float dx=14.0f,dz=16.0f;
+        for(int i=0;i<ourCount;++i) {
+            const float side=((i%12)-5.5f)*dx, ahead=-((i/12)*dz);
+            const Vector pos=spot(ahead,side);
+            if(const Handle h=BuildObject(kOurs[i%4],team,pos)) { SetCommand(h,CMD_HUNT,0); ours.push_back(h); ++spawns; }
+            else ours.push_back(0);
+        }
+        for(int i=0;i<theirCount;++i) {
+            const float side=((i%12)-5.5f)*dx, ahead=90.0f+((i/12)%10)*1.0f+((i/12)*dz);
+            const Vector pos=spot(ahead,side);
+            if(const Handle h=BuildObject(kTheirs[i%4],enemy,pos)) { SetCommand(h,CMD_HUNT,0); theirs.push_back(h); ++spawns; }
+            else theirs.push_back(0);
+        }
+        anchored=true;
+        last=std::chrono::steady_clock::now();lastTurn=Turn;
+        VrvLog("TEST sustained: setup ours %d theirs %d warmup %d s total %d s anchor %.1f %.1f, holes limit %d draw %d life %.0f, batchpool budget %zu",
+            ourCount,theirCount,warmup,total,anchor.x,anchor.z,vrv::combatvisuals::state.settings.holeLimit,
+            vrv::combatvisuals::state.settings.holeDraw,vrv::combatvisuals::state.settings.decalLife,vrv::combatvisuals::Pool().RetentionBudgetBytes());
+    }
+    if(!anchored)return;
+    // Test-only maintenance: rebuild only dead slots at their deterministic
+    // slot position, maintaining the requested living population.
+    if(at%TPS==0 && at>=2*TPS) {
+        static const char* const kOurs[]={"ivtank","ivtank","ivscout","ivmisl"};
+        static const char* const kTheirs[]={"fvtank","fvsent","fvscout","fvtank"};
+        const float dx=14.0f,dz=16.0f;
+        for(int i=0;i<ourCount;++i) {
+            if(ours[i] && IsAround(ours[i]) && IsAlive2(ours[i])) continue;
+            const float side=((i%12)-5.5f)*dx, ahead=-((i/12)*dz);
+            if(const Handle h=BuildObject(kOurs[i%4],team,spot(ahead,side))) { SetCommand(h,CMD_HUNT,0); ours[i]=h; ++spawns; }
+        }
+        for(int i=0;i<theirCount;++i) {
+            if(theirs[i] && IsAround(theirs[i]) && IsAlive2(theirs[i])) continue;
+            const float side=((i%12)-5.5f)*dx, ahead=90.0f+((i/12)%10)*1.0f+((i/12)*dz);
+            if(const Handle h=BuildObject(kTheirs[i%4],enemy,spot(ahead,side))) { SetCommand(h,CMD_HUNT,0); theirs[i]=h; ++spawns; }
+        }
+        for(Handle h:ours) if(h && IsAround(h) && IsAlive2(h) && GetCurrentCommand(h)!=CMD_HUNT) SetCommand(h,CMD_HUNT,0);
+        for(Handle h:theirs) if(h && IsAround(h) && IsAlive2(h) && GetCurrentCommand(h)!=CMD_HUNT) SetCommand(h,CMD_HUNT,0);
+    }
+    if(at>=2*TPS && at%TPS==0) {
+        const auto now=std::chrono::steady_clock::now();
+        const double wall=std::chrono::duration<double,std::milli>(now-last).count();
+        const int turns=Turn-lastTurn;last=now;lastTurn=Turn;
+        const bool recording=at>=warmup*TPS;
+        if(at>warmup*TPS) slowest=(std::max)(slowest,wall);
+        int mine=0,theirsAlive=0;
+        for(const Handle h:ours) if(h && IsAround(h) && IsAlive2(h)) ++mine;
+        for(const Handle h:theirs) if(h && IsAround(h) && IsAlive2(h)) ++theirsAlive;
+        size_t objects=0;GetAllGameObjectHandles(objects,nullptr);
+        std::vector<Handle> allObjects;
+        if(objects) {
+            allObjects.resize(objects);
+            if(!GetAllGameObjectHandles(objects,allObjects.data())) allObjects.clear();
+            else allObjects.resize(objects);
+        }
+        static unsigned framesBefore=0;static double drawBefore=0;
+        const unsigned frames=vrv::combatvisuals::drawFrames-framesBefore;const double drawing=vrv::combatvisuals::drawMs-drawBefore;
+        framesBefore=vrv::combatvisuals::drawFrames;drawBefore=vrv::combatvisuals::drawMs;
+        int holes=0,attached=0;size_t allocated=0,regions=0,parentGroups=0;
+        {std::lock_guard<std::mutex> lock(vrv::combatvisuals::stateMutex);holes=vrv::combatvisuals::state.marks.Count();
+         attached=vrv::combatvisuals::state.marks.Attached();allocated=vrv::combatvisuals::state.marks.Allocated();
+         regions=vrv::combatvisuals::state.marks.RegionCount();parentGroups=vrv::combatvisuals::state.marks.ParentGroupCount();}
+        const char* phase=recording?"record":"warmup";
+        VrvLog("TEST sustained: t %d s phase %s, %d turns took %.0f ms wall (slowest %.0f), ours %d/%d enemy %d/%d, objects %zu, "
+            "frames %u, hole drawing %.1f ms, holes %d, spawns %d",
+            at/TPS,phase,turns,wall,slowest,mine,ourCount,theirsAlive,theirCount,objects,frames,drawing,holes,spawns);
+        if(const char* telemetry=getenv("VRV_SUSTAIN_TELEMETRY");telemetry && telemetry[0]=='1') {
+            std::map<std::string,int> kinds;
+            for(const Handle h:allObjects) {
+                char cfg[64]="";if(!h || !IsAround(h) || !GetObjInfo(h,Get_CFG,cfg) || !cfg[0]) {
+                    if(h && IsAround(h) && GetObjInfo(h,Get_ODF,cfg) && cfg[0]) {} else std::snprintf(cfg,sizeof(cfg),"(gone)");
+                }
+                for(char& c:cfg) if(c>='A'&&c<='Z') c=static_cast<char>(c-'A'+'a');
+                std::string key(cfg);
+                const size_t dot=key.find_last_of('.');if(dot!=std::string::npos) key.resize(dot);
+                ++kinds[key];
+            }
+            std::vector<std::pair<int,std::string>> order;
+            for(const auto& kv:kinds) order.emplace_back(kv.second,kv.first);
+            std::sort(order.begin(),order.end(),[](const auto& a,const auto& b){return a.first>b.first;});
+            std::string list;
+            for(size_t i=0;i<order.size() && i<16;++i) { if(i) list+="; "; list+=order[i].second+"="+std::to_string(order[i].first); }
+            VrvLog("TEST sustained objects: t %d s marks total %d attached %d ground %d allocated %zu regions %zu parentGroups %zu; objects %zu kinds %zu: %s",
+                at/TPS,holes,attached,holes-attached,allocated,regions,parentGroups,objects,kinds.size(),list.c_str());
+        }
+        static bool ended=false;
+        if(!ended && at>=total*TPS) {
+            ended=true;
+            VrvLog("TEST sustained: done at %d s (recorded from %d s), slowest recorded second %.0f ms, total spawns %d",at/TPS,warmup,slowest,spawns);
+            signal("done.txt");
+        }
+    }
+}
+
 // T-785: how a Scion Empty Scout (fvscoutm_vsr, VSR's recycler buildEmptyItem)
 // becomes a piloted scout and which F-group it lands in. At 14 s (after
 // UnitOrders' start-up sweep): 3 piloted fvscout_vsr (the control: VRV stacks
@@ -5233,6 +5400,12 @@ static inline void VrvTestScenario(int Turn, int TPS)
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "huntend") && !IsNetworkOn() && TPS>0) {
 			VrvTestHuntEnd(Turn,TPS);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "portableexport") && !IsNetworkOn() && TPS>0) {
+			VrvTestPortableExport(Turn);return;
+		}
+		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && !strcmp(which, "sustained") && !IsNetworkOn() && TPS>0) {
+			VrvTestSustained(Turn,TPS);return;
 		}
 		if((getenv_s(&size, which, sizeof(which), "VRV_SCENARIO") == 0) && (!strcmp(which, "pilotswarm") || !strcmp(which,"pilotaim")) && !IsNetworkOn() && TPS>0) {
 			VrvTestPilotSwarm(Turn,TPS,!strcmp(which,"pilotaim"));return;

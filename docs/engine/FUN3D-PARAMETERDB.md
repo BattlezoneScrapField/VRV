@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **7 / 4,404 bytes** of
 them bound to `parameterdb.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -198,7 +198,7 @@ Direct call edges:
 | `0x169dbb` | `0x1e068` | FUN_00dfe068 | [T-330-0x1e068-FUN_00dfe068.md](T-330-0x1e068-FUN_00dfe068.md) |
 | `0x169dc9` | `0x338d13` | FUN_01118d13 | [T-396-0x338d13-FUN_01118d13.md](T-396-0x338d13-FUN_01118d13.md) |
 | `0x169eda` | `0x32dd81` | FUN_0110dd81 | [ODF-PARAM-BLOCK-CTORS.md](ODF-PARAM-BLOCK-CTORS.md) |
-| `0x169ef5` | `0x16a43b` | FUN_00f4a43b | — |
+| `0x169ef5` | `0x16a43b` | FUN_00f4a43b | [T-656-0x16a43b-FUN_00f4a43b.md](T-656-0x16a43b-FUN_00f4a43b.md) |
 | `0x169f1f` | `0xdb5b` | FUN_00dedb5b | [T-248-0xdb5b-FUN_00dedb5b.md](T-248-0xdb5b-FUN_00dedb5b.md) |
 | `0x169f82` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x169f94` | `0x1e36c` | FUN_00dfe36c | [T-330-0x1e36c-FUN_00dfe36c.md](T-330-0x1e36c-FUN_00dfe36c.md) |

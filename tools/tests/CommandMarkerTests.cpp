@@ -1,13 +1,21 @@
 #include "EngineCommandMarker.h"
 #include "CombatBatch.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <memory>
 #include <set>
+#include <thread>
 #include <utility>
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib,"psapi.lib")
 
 using namespace vrv::marker;
 static int checks=0,stockCalls=0,submissions=0,unlocks=0;
+static long long totalDrawVertices=0;
 static int vertexCount=0,indexCount=0,stride=0,seenTexture=0;
 static bool failVertices=false,failIndices=false,failAllocation=false,room=true;
 static unsigned seenEax=0,seenEcx=0,seenEdx=0,seenFlags=0;
@@ -104,6 +112,7 @@ static void __fastcall Material(void* item,void*,int texture,int material,unsign
 static void __fastcall DrawItem(void* item,void*,int vertices,int indices,int firstVertex,int count,int total,int firstIndex,int triangles) {
     Check(item==renderItem && vertices==0x1234 && indices==0x5678 && firstVertex==7 && firstIndex==11 &&
         count==vertexCount && total==count && triangles==indexCount/3,"native indexed draw ABI and ranges");++submissions;
+    totalDrawVertices+=vertexCount;
     if(recordGeometry)for(int i=0;i<indexCount;++i){Check(outputIndices[i]<vertexCount,"combat triangle index stays inside its submitted batch");submittedGeometry.push_back(outputVertices[outputIndices[i]]);}
 }
 static void __fastcall Finish(void* item,void*) {finishedItem=item;}
@@ -162,7 +171,292 @@ static void SetBackend() {
         reinterpret_cast<void*>(Construct),reinterpret_cast<void*>(Material),reinterpret_cast<void*>(DrawItem),
         reinterpret_cast<void*>(Finish),reinterpret_cast<void*>(FindSprite)};
 }
-int main() {
+
+static void FillBudgetQuads(vrv::combatvisuals::Batch& batch,int count,const float* color,float x0=0.0f) {
+    static const float uv[4][2]={{0,0},{1,0},{1,1},{0,1}};
+    for(int q=0;q<count;++q) {
+        const float x=x0+static_cast<float>(q);
+        batch.QuadUV({x,0,0},{x+1,0,0},{x+1,1,0},{x,1,0},color,uv);
+    }
+}
+
+static unsigned long long CurrentPrivateBytes() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb=sizeof(pmc);
+    if(!GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc),sizeof(pmc))) return 0;
+    return static_cast<unsigned long long>(pmc.PrivateUsage);
+}
+
+static unsigned long long CurrentWorkingSetBytes() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb=sizeof(pmc);
+    if(!GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc),sizeof(pmc))) return 0;
+    return static_cast<unsigned long long>(pmc.WorkingSetSize);
+}
+
+static std::size_t LargestFreeVirtualRangeBytes() {
+    SYSTEM_INFO info{};
+    GetSystemInfo(&info);
+    unsigned char* cursor=static_cast<unsigned char*>(info.lpMinimumApplicationAddress);
+    unsigned char* end=static_cast<unsigned char*>(info.lpMaximumApplicationAddress);
+    std::size_t largest=0;
+    MEMORY_BASIC_INFORMATION mbi{};
+    while(cursor<end && VirtualQuery(cursor,&mbi,sizeof(mbi))==sizeof(mbi)) {
+        if(mbi.State==MEM_FREE && mbi.RegionSize>largest) largest=mbi.RegionSize;
+        unsigned char* next=static_cast<unsigned char*>(mbi.BaseAddress)+mbi.RegionSize;
+        if(next<=cursor) break;
+        cursor=next;
+    }
+    return largest;
+}
+
+static void TestBatchPoolBudget() {
+    using namespace vrv::combatvisuals;
+    auto& pool=Pool();
+    const std::size_t savedBudget=pool.RetentionBudgetBytes();
+    const float color[4]={.2f,.4f,.6f,.8f};
+
+    // Multiple simultaneously acquired slots and the overflow buffer path.
+    pool.TrimAllIdle(); pool.ResetStatistics(); totalDrawVertices=0;
+    {
+        std::unique_ptr<Batch> batches[17];
+        for(int i=0;i<17;++i) {
+            batches[i]=std::make_unique<Batch>(0x7000+i,0u,0.0f,0.0f);
+            FillBudgetQuads(*batches[i],50,color,static_cast<float>(i*100));
+        }
+        Check(pool.BusySlots()==BatchPool::kSlots,"sixteen simultaneous batches acquire all sixteen slots");
+        Check(pool.stats.acquireFailures>=1,"the seventeenth simultaneous batch uses the overflow buffer path");
+        Check(pool.stats.peakBusySlots==static_cast<std::uint32_t>(BatchPool::kSlots),"peak concurrent busy slots are measured");
+        for(int i=0;i<17;++i) Check(batches[i]->Flush(),"each simultaneous or overflow batch flushes");
+        Check(FlushCombined(),"combined simultaneous/overflow flush succeeds");
+        Check(totalDrawVertices==17LL*50*4,"simultaneous slots and overflow emit every vertex");
+        Check(pool.BusySlots()==0,"all slots are released after the simultaneous batches flush");
+    }
+    // An empty pass that touched the overflow path must not keep overflowUsed
+    // set after Flush: the next pass can acquire a freed pool slot again.
+    pool.TrimAllIdle(); pool.ResetStatistics(); totalDrawVertices=0;
+    {
+        std::unique_ptr<Batch> hold[16];
+        for(int i=0;i<16;++i) {
+            hold[i]=std::make_unique<Batch>(0x7020+i,0u,0.0f,0.0f);
+            FillBudgetQuads(*hold[i],4,color,static_cast<float>(i*10));
+        }
+        Batch spill{0x70a0,0u,0.0f,0.0f};
+        (void)spill.Buffer();
+        Check(spill.overflowUsed && spill.slot==nullptr,"a 17th empty batch falls back to overflow while all slots are busy");
+        Check(spill.Flush() && !spill.overflowUsed,"flushing an empty overflow pass releases the overflow choice");
+        Check(hold[0]->Flush(),"one held batch releases a pool slot");
+        FillBudgetQuads(spill,10,color,5000.0f);
+        Check(spill.slot!=nullptr && !spill.overflowUsed,"the next pass after an empty overflow Flush acquires a released pool slot");
+        Check(spill.Flush(),"the reacquired pass flushes");
+        for(int i=1;i<16;++i) Check(hold[i]->Flush(),"remaining held batches flush");
+        Check(FlushCombined(),"combined empty-overflow regression flush succeeds");
+        Check(totalDrawVertices==(16LL*4+10LL)*4,"empty-overflow regression emits every vertex exactly once");
+    }
+
+    // A batch that fell back to overflow must stay on overflow after another
+    // slot becomes free, or its earlier vertices would be lost at Flush.
+    pool.TrimAllIdle(); pool.ResetStatistics(); totalDrawVertices=0;
+    {
+        std::unique_ptr<Batch> hold[16];
+        for(int i=0;i<16;++i) {
+            hold[i]=std::make_unique<Batch>(0x7010+i,0u,0.0f,0.0f);
+            FillBudgetQuads(*hold[i],4,color,static_cast<float>(i*10));
+        }
+        Batch overflowing{0x7099,0u,0.0f,0.0f};
+        FillBudgetQuads(overflowing,50,color,900.0f);
+        Check(pool.BusySlots()==BatchPool::kSlots,"all slots busy before the mid-pass release");
+        Check(hold[0]->Flush(),"one busy batch releases its slot");
+        FillBudgetQuads(overflowing,50,color,1000.0f);
+        Check(overflowing.Flush() && FlushCombined(),"overflow batch flushes after the mid-pass slot release");
+        Check(totalDrawVertices==(4LL+100LL)*4,"a batch that used overflow keeps both vertex halves on Flush");
+        for(int i=1;i<16;++i) Check(hold[i]->Flush(),"remaining held batches flush");
+        Check(FlushCombined(),"combined held-batch flush succeeds");
+        Check(totalDrawVertices==(16LL*4+100LL)*4,"all held and overflow vertices are emitted exactly once");
+    }
+
+    // Lowering the budget never frees or relocates an active buffer.
+    pool.TrimAllIdle(); pool.ResetStatistics(); totalDrawVertices=0;
+    {
+        Batch active{0x7101,0u,0.0f,0.0f};
+        FillBudgetQuads(active,2000,color);
+        int activeSlot=-1;
+        for(int i=0;i<BatchPool::kSlots;++i) if(pool.slots[i].busy){activeSlot=i;break;}
+        Check(activeSlot>=0,"an active batch owns one pool slot");
+        const std::size_t activeCapacity=pool.slots[activeSlot].verts.capacity();
+        Check(activeCapacity>=8000,"the active batch grew its buffer");
+        pool.SetRetentionBudgetBytes(64u<<10);
+        Check(pool.slots[activeSlot].busy && pool.slots[activeSlot].verts.capacity()==activeCapacity,
+              "lowering the budget keeps the active buffer's storage and pointer");
+        FillBudgetQuads(active,100,color,5000.0f);
+        Check(active.Flush() && FlushCombined(),"the active batch still flushes after the budget change");
+        Check(totalDrawVertices==2100LL*4,"the active buffer contents survive a budget reduction");
+        Check(pool.RetainedBytes()<=(64u<<10),"retained aggregate respects the lowered budget after release");
+        pool.SetRetentionBudgetBytes(savedBudget);
+    }
+
+    // Maximum retained aggregate capacity for 16/32/64/96/128 MiB budgets.
+    for(std::size_t mib : {16u,32u,64u,96u,128u}) {
+        pool.TrimAllIdle(); pool.SetRetentionBudgetBytes(mib<<20); pool.ResetStatistics();
+        totalDrawVertices=0;
+        {
+            std::unique_ptr<Batch> passes[11];
+            for(int p=0;p<11;++p) {
+                passes[p]=std::make_unique<Batch>(0x7200+p,0u,0.0f,0.0f);
+                FillBudgetQuads(*passes[p],17000,color,static_cast<float>(p*20000));
+            }
+            for(int p=0;p<11;++p) Check(passes[p]->Flush(),"large multi-slot pass flushes");
+            Check(FlushCombined(),"large multi-slot combined flush succeeds");
+            Check(totalDrawVertices==11LL*17000*4,"large multi-slot emission stays exact");
+        }
+        const std::size_t budget=mib<<20;
+        Check(pool.RetainedBytes()<=budget,"maximum retained aggregate capacity stays within the budget");
+        Check(pool.stats.peakRetainedBytes<=budget,"peak retained aggregate capacity stays within the budget");
+        if(mib==16u) Check(pool.stats.budgetEvictions>0,"a tight budget evicts excessive idle capacity");
+    }
+
+    // Repeated high/low workload cycles: retain hot buffers, release capacity
+    // after sustained workload reduction, and keep exact geometry bytes.
+    pool.TrimAllIdle(); pool.SetRetentionBudgetBytes(savedBudget); pool.ResetStatistics();
+    {
+        Batch high{0x7301,0u,0.0f,0.0f};
+        FillBudgetQuads(high,17000,color);
+        Check(high.Flush() && FlushCombined(),"a high-workload pass flushes");
+        const std::size_t highRetained=pool.RetainedBytes();
+        Check(highRetained>=68000u*sizeof(Vertex),"a high-workload pass retains its buffer capacity");
+        for(int cycle=0;cycle<12;++cycle) {
+            Batch low{0x7301,0u,0.0f,0.0f};
+            FillBudgetQuads(low,10,color);
+            Check(low.Flush() && FlushCombined(),"a low-workload pass flushes");
+        }
+        Check(pool.RetainedBytes()<highRetained,"sustained workload reduction releases excessive idle capacity");
+        Check(pool.stats.workloadShrinks>0,"the workload-reduction hysteresis is counted");
+        for(int cycle=0;cycle<3;++cycle) {
+            {
+                Batch again{0x7301,0u,0.0f,0.0f};
+                FillBudgetQuads(again,17000,color);
+                Check(again.Flush() && FlushCombined(),"a repeated high-workload pass flushes");
+            }
+            Check(pool.RetainedBytes()<=pool.RetentionBudgetBytes(),"retained capacity stays bounded across high/low cycles");
+            for(int j=0;j<10;++j) {
+                Batch low{0x7301,0u,0.0f,0.0f};
+                FillBudgetQuads(low,5,color);
+                Check(low.Flush() && FlushCombined(),"a repeated low-workload pass flushes");
+            }
+        }
+    }
+
+    // Exact emitted vertex bytes through the sized/growth path.
+    {
+        submittedGeometry.clear(); recordGeometry=true; totalDrawVertices=0;
+        Batch emitted{0x7401,0u,0.0f,0.0f};
+        FillBudgetQuads(emitted,5000,color);
+        Check(emitted.Flush() && FlushCombined(),"the 5000-quad emission flushes");
+        recordGeometry=false;
+        std::vector<Vertex> expected;
+        expected.reserve(5000*6);
+        const float uv[4][2]={{0,0},{1,0},{1,1},{0,1}};
+        for(int q=0;q<5000;++q) {
+            const float x=static_cast<float>(q);
+            const Point p[4]={{x,0,0},{x+1,0,0},{x+1,1,0},{x,1,0}};
+            for(int i:{0,1,2,0,2,3})
+                expected.push_back({p[i].x,p[i].y,p[i].z,color[0],color[1],color[2],color[3],uv[i][0],uv[i][1]});
+        }
+        Check(submittedGeometry.size()==expected.size() &&
+              !std::memcmp(submittedGeometry.data(),expected.data(),expected.size()*sizeof(Vertex)),
+              "budgeted pool emission preserves every vertex byte and order");
+    }
+
+    // Repeated missions in one process and per-thread pool lifetimes.
+    pool.TrimAllIdle(); pool.SetRetentionBudgetBytes(savedBudget); pool.ResetStatistics();
+    {
+        const int poolsBefore=BatchPool::LivePools();
+        for(int mission=0;mission<25;++mission) {
+            std::unique_ptr<Batch> passes[11];
+            for(int p=0;p<11;++p) {
+                passes[p]=std::make_unique<Batch>(0x7500+p,0u,0.0f,0.0f);
+                FillBudgetQuads(*passes[p],p<2?5000:50,color,static_cast<float>(p*6000));
+            }
+            for(int p=0;p<11;++p) Check(passes[p]->Flush(),"a repeated-mission pass flushes");
+            Check(FlushCombined(),"repeated-mission combined flush succeeds");
+            Check(pool.RetainedBytes()<=pool.RetentionBudgetBytes(),"retained capacity stays bounded across repeated missions");
+        }
+        Check(pool.BusySlots()==0,"repeated missions leave no busy slot behind");
+        Check(BatchPool::LivePools()==poolsBefore,"the mission thread owns a stable pool count");
+        std::thread worker([]{ auto& workerPool=Pool(); workerPool.SetRetentionBudgetBytes(1u<<20); });
+        worker.join();
+        Check(BatchPool::LivePools()==poolsBefore,"a worker thread's pool is counted and destroyed with the thread");
+    }
+
+    // Allocation pressure: tiny budget, oversize releases and idle evictions.
+    pool.TrimAllIdle(); pool.SetRetentionBudgetBytes(256u<<10); pool.ResetStatistics();
+    {
+        for(int frame=0;frame<20;++frame) {
+            Batch pressured{0x7601,0u,0.0f,0.0f};
+            FillBudgetQuads(pressured,(frame%2)?3000:100,color);
+            Check(pressured.Flush() && FlushCombined(),"an allocation-pressure pass flushes");
+            Check(pool.RetainedBytes()<=(256u<<10),"allocation pressure stays within its retained budget");
+        }
+        Check(pool.stats.allocations>0 && pool.stats.reallocations>0,"growth and copy instrumentation records allocations");
+        Check(pool.stats.oversizeReleases>0,"a buffer larger than the whole budget is released on idle");
+        pool.SetRetentionBudgetBytes(savedBudget);
+        pool.TrimAllIdle();
+    }
+
+    // Retained capacity across the whole test must never exceed the default.
+    Check(pool.RetainedBytes()<=pool.RetentionBudgetBytes(),"final retained capacity is bounded");
+}
+
+static int RunBudgetBenchmark() {
+    using namespace vrv::combatvisuals;
+    SetBackend();
+    room=true; failVertices=false; failIndices=false; failAllocation=false; recordGeometry=false; nativeRoomLimit=2048;
+    auto& pool=Pool();
+    const float color[4]={.2f,.4f,.6f,.8f};
+    const int sizes[11]={80000,80000,80000,80000,80000,100,100,100,100,100,100};
+    const int frames=6;
+    std::printf("budget_mib,frames,allocations,reallocations,copied_bytes,cpu_ms,retained_bytes,peak_retained_bytes,peak_total_capacity_bytes,peak_busy_slots,evictions,working_set_bytes,private_bytes,largest_free_va_bytes,acquire_failures\n");
+    for(std::size_t mib : {16u,32u,64u,128u}) {
+        pool.TrimAllIdle();
+        pool.SetRetentionBudgetBytes(mib<<20);
+        pool.ResetStatistics();
+        totalDrawVertices=0;
+        const auto began=std::chrono::steady_clock::now();
+        for(int frame=0;frame<frames;++frame) {
+            std::unique_ptr<Batch> passes[11];
+            for(int p=0;p<11;++p) {
+                passes[p]=std::make_unique<Batch>(0x7800+p,0u,0.0f,0.0f);
+                FillBudgetQuads(*passes[p],sizes[p],color,static_cast<float>(p*90000));
+            }
+            for(int p=0;p<11;++p) passes[p]->Flush();
+            FlushCombined();
+        }
+        const auto ended=std::chrono::steady_clock::now();
+        const double cpuMs=std::chrono::duration<double,std::milli>(ended-began).count();
+        const long long expected=static_cast<long long>(frames)*
+            (80000LL*5+100LL*6)*4;
+        Check(totalDrawVertices==expected,"benchmark emits every vertex at each budget");
+        std::printf("%zu,%d,%llu,%llu,%llu,%.2f,%zu,%llu,%llu,%u,%llu,%llu,%llu,%zu,%llu\n",
+            mib,frames,
+            static_cast<unsigned long long>(pool.stats.allocations),
+            static_cast<unsigned long long>(pool.stats.reallocations),
+            static_cast<unsigned long long>(pool.stats.copiedBytes),
+            cpuMs,pool.RetainedBytes(),
+            static_cast<unsigned long long>(pool.stats.peakRetainedBytes),
+            static_cast<unsigned long long>(pool.stats.peakTotalCapacityBytes),
+            pool.stats.peakBusySlots,
+            static_cast<unsigned long long>(pool.stats.evictions),
+            CurrentWorkingSetBytes(),CurrentPrivateBytes(),LargestFreeVirtualRangeBytes(),
+            static_cast<unsigned long long>(pool.stats.acquireFailures));
+        std::fflush(stdout);
+        pool.TrimAllIdle();
+    }
+    pool.SetRetentionBudgetBytes(BatchPool::kDefaultRetentionBudgetBytes);
+    return 0;
+}
+
+int main(int argc,char** argv) {
+    if(argc>1 && !std::strcmp(argv[1],"--budget-bench")) return RunBudgetBenchmark();
     TestGroundPulse();
     const float color[4]={0.2f,0.4f,1,0.8f};const Point center{0,0,0},camera{0,10,-20};Mesh mesh;
     // Independent glyph oracle: expected filled cells, not the implementation's bit rows.
@@ -392,5 +686,6 @@ int main() {
         }
         recordGeometry=false;nativeRoomLimit=2048;
     }
+    TestBatchPoolBudget();
     std::printf("PASS: %d command marker checks.\n",checks);
 }

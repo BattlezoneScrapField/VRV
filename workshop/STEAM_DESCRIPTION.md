@@ -56,6 +56,7 @@ Requires [url=https://steamcommunity.com/sharedfiles/filedetails/?id=1325933293]
 [*]Defend moves out as towers and turrets hold the ground; base turrets face the enemy's real way in; Secure Pools closes the enemy base.
 [*]AutoBuild builds a lower rank when the pick is too dear; start units stay off hills; computer hunters stop beside scrap.
 [*]Render speed patch on (median +24% FPS; VRV_BZEA=0 off); first-time model drawing race closed; less VRV work per frame.
+[*]Portable map export in the Map Editor and My maps with status and included assets.
 [/list]
 
 [h2]From 0.5.1 / 0.5.0 / 0.4.9b[/h2]
@@ -149,12 +150,13 @@ release is published.
 ```
 [h2]VRV 0.5.2 - map fog, defense that moves out, safer model drawing[/h2]
 [list]
-[*]Fog of war on the map radar: ground never seen is dark, ground seen before but out of sight is dimmed, and each unit clears it as far as its radar reaches. Ctrl+. > Routes sets it; Map fog turns it off. The explored map is saved with the game.
+[*]Fog of war: ground never seen is dark, ground seen before but out of sight is dimmed, and each unit clears it as far as its radar reaches. Ctrl+. > Routes sets it; Fog of war turns it off, and Cheat fog off clears it while game.cheat bzradar is active. The explored map is saved with the game.
 [*]Defend holds your half of the map, then moves out as towers and deployed turrets hold the ground; base turrets face the enemy's real way in. Secure Pools closes the enemy base once the pools are yours.
 [*]AutoBuild builds a lower rank when the pick is too dear; start units stay off the hills; computer hunters stop beside scrap instead of driving at it.
 [*]3D Go To mark for scavengers going to a pool. Service truck orders: 5 Pick Me Up, 6-8 medics.
 [*]Render speed patch on by default (median +24% FPS on six maps; VRV_BZEA=0 turns it off). A race in first-time model drawing is closed (VRV_MESHBUILD=0 turns it off).
-[*]Less VRV work per frame for bullet holes, decals, order rings and the Satellite input check.
+[*]Less VRV work per frame for holes, decals, order rings and Satellite input.
+[*]Portable map export (Map Editor, My maps): status + included assets.
 [/list]
 
 [h2]VRV 0.5.1 - drivable support craft, constructor upgrade, demolish & repair[/h2]

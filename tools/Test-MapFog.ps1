@@ -57,9 +57,11 @@ try {
 	$host_ = & $strip 'src/shared/GamePrefsHost.cpp'
 	$follow = [regex]::Match($host_, '(?s)void FollowMapFog\(\)\s*\{.*?\n\}')
 	if (-not $follow.Success) { throw 'GamePrefsHost must define FollowMapFog().' }
-	foreach ($key in @('"rroute.fog"', '"rroute.fogunseen"', '"rroute.fogseen"', '"rroute.fogsight"')) {
+	foreach ($key in @('"rroute.fog"', '"rroute.fogunseen"', '"rroute.fogseen"', '"rroute.fogsight"', '"rroute.fogcheat"')) {
 		if (-not $follow.Value.Contains("LiveValue($key)")) { throw "FollowMapFog must read $key." }
 	}
+	if (-not $follow.Value.Contains('vrv::cheats::State("game.cheat bzradar")')) { throw 'FollowMapFog must read the game.cheat bzradar cheat state.' }
+	if (-not ($follow.Value -match 'vrv::mapfog::Enabled\(settingOn, local, bzradar == 1, cheatClearsFog\)') -or -not $follow.Value.Contains('const bool settingOn = LiveValue("rroute.fog") != 0.0f;')) { throw 'FollowMapFog must apply the bzradar Cheat fog off rule.' }
 	if (-not ($follow.Value -match '(?s)fog\.Tick\(.*GetAllGameObjectHandles')) { throw 'FollowMapFog must gather the eyes inside the repaint only.' }
 	if (-not ($follow.Value -match 'IsTeamAllied\(local,\s*team\)')) { throw 'Allies must clear the fog too.' }
 	if (-not ($follow.Value -match '!fog\.Installed\(\)\s*&&\s*!want\.on')) { throw 'The builder call must not be taken while the fog is off.' }
@@ -89,7 +91,8 @@ try {
 	$base = & $strip 'src/shared/DllBase.cpp'
 	if (-not $base.Contains('vrv::mapfog::fog.Remove()')) { throw 'DllBase must give the builder call back at the mission end.' }
 	$prefs = & $strip 'src/shared/GamePrefs.h'
-	if (-not ($prefs -match '"rroute\.fog",\s*kSWITCH,\s*kLIVE,\s*19,\s*0,\s*12,\s*SET_SWITCH,\s*0,\s*1,\s*1\s*\}')) { throw 'Map fog is a switch on the Routes page, on by default.' }
+	if (-not ($prefs -match '"rroute\.fog",\s*kSWITCH,\s*kLIVE,\s*19,\s*0,\s*12,\s*SET_SWITCH,\s*0,\s*1,\s*1\s*\}')) { throw 'Fog of war is a switch on the Routes page, on by default.' }
+	if (-not ($prefs -match '"rroute\.fogcheat",\s*kSWITCH,\s*kLIVE,\s*19,\s*0,\s*16,\s*SET_SWITCH,\s*0,\s*1,\s*1\s*\}')) { throw 'Cheat fog off is a switch on the Routes page, on by default.' }
 	if (-not ($prefs -match '"rroute\.fogunseen",\s*kNUMBER,\s*kLIVE,\s*19,\s*0,\s*13,\s*SET_PERCENT,\s*0,\s*100,\s*75\s*\}')) { throw 'Fog unseen % is 0..100, default 75.' }
 	if (-not ($prefs -match '"rroute\.fogseen",\s*kNUMBER,\s*kLIVE,\s*19,\s*0,\s*14,\s*SET_PERCENT,\s*0,\s*100,\s*35\s*\}')) { throw 'Fog seen % is 0..100, default 35.' }
 	if (-not ($prefs -match '"rroute\.fogsight",\s*kNUMBER,\s*kLIVE,\s*19,\s*0,\s*15,\s*SET_RANGE,\s*50,\s*2000,\s*250\s*\}')) { throw 'Fog sight m is 50..2000, default 250.' }

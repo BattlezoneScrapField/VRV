@@ -57,6 +57,13 @@ static const Craft kCRAFTS[] = {
 template<class T, size_t N> constexpr int Count(const T (&)[N]) { return static_cast<int>(N); }
 
 static const char kTEMPLATE[] = "vrv_new_blank";
+inline std::string TrimText(const std::string &s)
+{
+	size_t a = 0, b = s.size();
+	while(a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+	while(b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+	return s.substr(a, b - a);
+}
 
 struct Choice { int size = 1, height = 0, world = 0, craft = 0; std::string name; };
 // A choice out of range (a value from an older menu) is the row's first.
@@ -225,27 +232,106 @@ inline std::string Trn(const std::string &world, const Choice &choice)
 
 // The description: its name in the game's lists and on the loading screen
 // the world's picture is not (a map without one showed a campaign planet).
+// The .inf stays a stock BZCC description file; VRV's own sandbox and ride
+// metadata lives beside it in the .vrvmeta sidecar (Meta below).
 inline std::string Inf(const Choice &choice)
 {
 	const int size = kSIZES[Clamp(choice.size, Count(kSIZES))];
-	const char *ride = kCRAFTS[Clamp(choice.craft, Count(kCRAFTS))].ride;
-	// [VRV] sandbox: Instant.dll plays the map as a sandbox (MapCreatorHost.h).
 	return "[DESCRIPTION]\r\nmissionName = \"" + choice.name + "\"\r\nmapLoadTga = \"intro.dds\"\r\n// VRV Map Creator: " +
-		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n\r\n[VRV]\r\nsandbox = 1\r\n" +
-		(*ride ? std::string("ride = \"") + ride + "\"\r\n" : std::string());
+		kWORLDS[Clamp(choice.world, Count(kWORLDS))].label + ", " + std::to_string(size) + " m\r\n";
 }
+// VRV editor metadata stored separately from the stock .inf.
+inline std::string Meta(const Choice &choice)
+{
+	const char *ride = kCRAFTS[Clamp(choice.craft, Count(kCRAFTS))].ride;
+	return std::string("[VRV]\r\nsandbox = 1\r\n") + (*ride ? std::string("ride = \"") + ride + "\"\r\n" : std::string());
+}
+// The [VRV] section of an .inf or .vrvmeta (empty if none): its lines from
+// [VRV] up to the next section, keeping the original line endings.
+inline std::string VrvSection(const std::string &text)
+{
+	std::string out;
+	bool in = false;
+	for(size_t start = 0; start < text.size();)
+	{
+		size_t end = text.find('\n', start);
+		end = end == std::string::npos ? text.size() : end + 1;
+		const std::string line = text.substr(start, end - start);
+		std::string trimmed;
+		for(char c : line) if(c != ' ' && c != '\t' && c != '\r' && c != '\n') trimmed += c;
+		if(!trimmed.empty() && trimmed[0] == '[') in = !_stricmp(trimmed.c_str(), "[VRV]");
+		if(in) out += line;
+		start = end;
+	}
+	return out;
+}
+
+// The same text without its [VRV] section: the stock-clean .inf.
+inline std::string WithoutVrvSection(const std::string &text)
+{
+	std::string out;
+	bool in = false;
+	for(size_t start = 0; start < text.size();)
+	{
+		size_t end = text.find('\n', start);
+		end = end == std::string::npos ? text.size() : end + 1;
+		const std::string line = text.substr(start, end - start);
+		std::string trimmed;
+		for(char c : line) if(c != ' ' && c != '\t' && c != '\r' && c != '\n') trimmed += c;
+		if(!trimmed.empty() && trimmed[0] == '[') in = !_stricmp(trimmed.c_str(), "[VRV]");
+		if(!in) out += line;
+		start = end;
+	}
+	return out;
+}
+
+// A raw value of a key (case-insensitive, spaces and quotes trimmed) in text.
+inline std::string TextValue(const std::string &text, const std::string &key)
+{
+	std::string lower = text;
+	for(char &c : lower) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	std::string k = key;
+	for(char &c : k) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+	for(size_t start = 0; start < text.size();)
+	{
+		size_t end = text.find('\n', start);
+		end = end == std::string::npos ? text.size() : end + 1;
+		std::string line = text.substr(start, end - start);
+		size_t k0 = 0;
+		while(k0 < line.size() && (line[k0] == ' ' || line[k0] == '\t')) ++k0;
+		if(lower.compare(start + k0, k.size(), k) == 0)
+		{
+			size_t eq = lower.find('=', start + k0 + k.size());
+			if(eq != std::string::npos && eq < end)
+			{
+				std::string value = text.substr(eq + 1, end - eq - 1);
+				const size_t slash = value.find("//");
+				const size_t quote = value.find('"');
+				if(slash != std::string::npos && (quote == std::string::npos || slash < quote)) value.resize(slash);
+				size_t a = 0, b = value.size();
+				while(a < b && (value[a] == ' ' || value[a] == '\t' || value[a] == '\r' || value[a] == '\n' || value[a] == '"')) ++a;
+				while(b > a && (value[b - 1] == ' ' || value[b - 1] == '\t' || value[b - 1] == '\r' || value[b - 1] == '\n' || value[b - 1] == '"')) --b;
+				return value.substr(a, b - a);
+			}
+		}
+		start = end;
+	}
+	return std::string();
+}
+
 // The .inf of a sandbox map saved from the editor under a new name (mission,
-// "name.bzn"): the old one's with the new missionName, or a bare sandbox's.
+// "name.bzn"): a stock-clean description with the new missionName.
 inline std::string SavedInf(const std::string &old, const std::string &mission)
 {
 	const std::string name = mission.size() > 4 ? mission.substr(0, mission.size() - 4) : mission;
-	if(old.empty()) return "[DESCRIPTION]\r\nmissionName = \"" + name + "\"\r\n\r\n[VRV]\r\nsandbox = 1\r\n";
+	if(old.empty()) return "[DESCRIPTION]\r\nmissionName = \"" + name + "\"\r\n";
+	const std::string clean = WithoutVrvSection(old);
 	std::string out;
-	for(size_t start = 0; start < old.size();)
+	for(size_t start = 0; start < clean.size();)
 	{
-		size_t end = old.find('\n', start);
-		end = end == std::string::npos ? old.size() : end + 1;
-		std::string line = old.substr(start, end - start);
+		size_t end = clean.find('\n', start);
+		end = end == std::string::npos ? clean.size() : end + 1;
+		std::string line = clean.substr(start, end - start);
 		size_t k = 0;
 		while(k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
 		if(!_strnicmp(line.c_str() + k, "missionName", 11)) line = "missionName = \"" + name + "\"" + (line.find('\r') != std::string::npos ? "\r\n" : "\n");
@@ -255,24 +341,28 @@ inline std::string SavedInf(const std::string &old, const std::string &mission)
 	return out;
 }
 
+// The VRV metadata to keep beside a saved map: the old [VRV] section, or the
+// bare sandbox marker for a blank map.
+inline std::string SavedMeta(const std::string &old)
+{
+	const std::string vrv = VrvSection(old);
+	return vrv.empty() ? std::string("[VRV]\r\nsandbox = 1\r\n") : vrv;
+}
+
 // T-440: A map saved from the blank keeps dllName VrvPrepare.dll (or Instant.dll with
 // the blank's strategy paths) and has no .inf. Project it with Strategy02.dll and
-// a generated strategy .inf so it shows in Instant Action and plays as a strategy game.
-inline std::string StrategyInf(const std::string &name)
+// a generated stock strategy .inf so it shows in Instant Action. Unknown native
+// lines and sections already in old are preserved; [VRV] moves to the sidecar.
+inline std::string StrategyInf(const std::string &name, const std::string &old = std::string())
 {
-	return "// VRV Map Creator strategy map (generated)\r\n"
-	       "[DESCRIPTION]\r\n"
-	       "missionName = \"" + name + "\"\r\n"
-	       "mapTga = \"intro.dds\"\r\n"
-	       "mapDesc = \"\"\r\n"
-	       "mapLoadTga = \"intro.dds\"\r\n"
+	const std::string defaults =
 	       "Aware_v13 = true\r\n"
 	       "RaceHuman = 105\r\n"
 	       "RaceCPU = 102\r\n"
-	       "ExtraOptions = \"VRV\"\r\n"
 	       "options_instant_bool1 = 1\r\n"
 	       "options_instant_bool2 = 0\r\n"
-	       "options_instant_float0 = 1.0\r\n\r\n"
+	       "options_instant_float0 = 1.0\r\n";
+	const std::string netvars =
 	       "[NetVars]\r\n"
 	       "ivar0 = 0\r\n"
 	       "ivar1 = 0\r\n"
@@ -284,6 +374,92 @@ inline std::string StrategyInf(const std::string &name)
 	       "ivar12 = 1\r\n"
 	       "ivar13 = 102\r\n"
 	       "ivar16 = 0\r\n";
+	if(old.empty())
+		return std::string("// VRV Map Creator strategy map (generated)\r\n") +
+		       "[DESCRIPTION]\r\n"
+		       "missionName = \"" + name + "\"\r\n"
+		       "mapTga = \"intro.dds\"\r\n"
+		       "mapDesc = \"\"\r\n"
+		       "mapLoadTga = \"intro.dds\"\r\n" + defaults + "\r\n" + netvars;
+	const std::string clean = WithoutVrvSection(old);
+	// Update missionName and drop the VRV-only ExtraOptions value; the rest of
+	// the player's/native map .inf is kept byte for byte.
+	std::string out;
+	bool hadName = false, hadAware = false, hadHuman = false, hadCpu = false, hadB1 = false, hadB2 = false, hadF0 = false,
+	     hadNetVars = false;
+	for(size_t start = 0; start < clean.size();)
+	{
+		size_t end = clean.find('\n', start);
+		end = end == std::string::npos ? clean.size() : end + 1;
+		std::string line = clean.substr(start, end - start);
+		size_t k = 0;
+		while(k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+		const char *at = line.c_str() + k;
+		std::string body = TrimText(line);
+		if(!body.empty() && body[0] == '[') hadNetVars = hadNetVars || !_stricmp(body.c_str(), "[NetVars]");
+		if(!_strnicmp(at, "missionName", 11)) { line = "missionName = \"" + name + "\"\r\n"; hadName = true; }
+		else if(!_strnicmp(at, "Aware_v13", 9)) hadAware = true;
+		else if(!_strnicmp(at, "RaceHuman", 9)) hadHuman = true;
+		else if(!_strnicmp(at, "RaceCPU", 7)) hadCpu = true;
+		else if(!_strnicmp(at, "options_instant_bool1", 21)) hadB1 = true;
+		else if(!_strnicmp(at, "options_instant_bool2", 21)) hadB2 = true;
+		else if(!_strnicmp(at, "options_instant_float0", 22)) hadF0 = true;
+		else if(!_strnicmp(at, "ExtraOptions", 12) && !_stricmp(TextValue(line, "ExtraOptions").c_str(), "VRV")) { start = end; continue; }
+		out += line;
+		start = end;
+	}
+	std::string add;
+	if(!hadName) add += "missionName = \"" + name + "\"\r\n";
+	if(!hadAware) add += "Aware_v13 = true\r\n";
+	if(!hadHuman) add += "RaceHuman = 105\r\n";
+	if(!hadCpu) add += "RaceCPU = 102\r\n";
+	if(!hadB1) add += "options_instant_bool1 = 1\r\n";
+	if(!hadB2) add += "options_instant_bool2 = 0\r\n";
+	if(!hadF0) add += "options_instant_float0 = 1.0\r\n";
+	if(!add.empty())
+	{
+		std::string lower = out;
+		for(char &c : lower) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+		const size_t head = lower.find("[description]");
+		const size_t line = head == std::string::npos ? std::string::npos : out.find('\n', head);
+		if(line == std::string::npos) out = "[DESCRIPTION]\r\n" + add + out;
+		else out.insert(line + 1, add);
+	}
+	if(!hadNetVars) out += (out.empty() || out.back() == '\n' ? std::string() : std::string("\r\n")) + netvars;
+	return out;
+}
+
+// Merge a stock .inf with its separate .vrvmeta sidecar for a VRV runtime
+// load only: adds the [VRV] section and restores ExtraOptions = "VRV" if the
+// metadata asks for it. The file on disk stays stock-clean.
+inline std::string VrvInf(const std::string &inf, const std::string &meta)
+{
+	if(meta.empty()) return inf;
+	std::string out = WithoutVrvSection(inf);
+	const std::string extra = TextValue(meta, "extraOptions");
+	if(!extra.empty())
+	{
+		std::string lower = out;
+		for(char &c : lower) if(c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+		if(lower.find("extraoptions") == std::string::npos)
+		{
+			const size_t head = lower.find("[description]");
+			const size_t nl = head == std::string::npos ? std::string::npos : out.find('\n', head);
+			const std::string line = "ExtraOptions = \"" + extra + "\"\r\n";
+			if(nl == std::string::npos) out += line;
+			else out.insert(nl + 1, line);
+		}
+	}
+	std::string section = VrvSection(meta);
+	if(section.empty() && (TextValue(meta, "sandbox") == "1" || !TextValue(meta, "ride").empty()))
+		section = "[VRV]\r\n" + meta;
+	if(!section.empty())
+	{
+		while(!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+		if(!out.empty()) out += "\r\n\r\n";
+		out += section;
+	}
+	return out;
 }
 
 // Checks if a BZN without an .inf was saved from the blank or names VrvPrepare.dll,
@@ -351,12 +527,41 @@ inline std::string EditingBzn(std::string bzn, bool &changed)
 	return bzn;
 }
 
-// The .inf of a map saved as Editing: a Map Creator sandbox with its name,
-// and no strategy races or [NetVars] the map does not have yet (T-718).
+// A map saved while riding a VSR craft variant stores the variant ODF name
+// in its BZN; stock BZCC has no such ODF. Replace those craft names with the
+// stock craft (the ride hint keeps the VRV metadata for runtime selection).
+inline std::string ReplaceStringAll(std::string data, const std::string &from, const std::string &to)
+{
+	const std::string was = StringRecord(from), now = StringRecord(to);
+	for(size_t at = data.find(was); at != std::string::npos; at = data.find(was, at + now.size()))
+		data.replace(at, was.size(), now);
+	return data;
+}
+inline std::string StockCraftBzn(std::string bzn, bool &changed, std::string *rideHint = nullptr)
+{
+	changed = false;
+	struct Pair { const char *variant, *stock; };
+	static const Pair pairs[] = {
+		{ "ivtank_vsr", "ivtank" }, { "ivscout_vsr", "ivscout" }, { "fvscout_vsr", "fvscout" }, { "ivrecy_vsr", "ivrecy" },
+	};
+	for(const auto &pair : pairs)
+	{
+		if(bzn.find(StringRecord(pair.variant)) == std::string::npos) continue;
+		if(rideHint && rideHint->empty() && (!strcmp(pair.stock, "ivtank") || !strcmp(pair.stock, "ivscout") || !strcmp(pair.stock, "fvscout"))) *rideHint = pair.stock;
+		bzn = ReplaceStringAll(bzn, pair.variant, pair.stock);
+		changed = true;
+	}
+	return bzn;
+}
+
+// The .inf of a map saved as Editing: a Map Creator sandbox with its name
+// and no strategy races or [NetVars] the map does not have yet (T-718). The
+// sandbox marker itself lives in the .vrvmeta sidecar, not the stock .inf.
 inline std::string SandboxInf(const std::string &name)
 {
-	return "// VRV Map Creator sandbox map (editing)\r\n[DESCRIPTION]\r\nmissionName = \"" + name + "\"\r\n\r\n[VRV]\r\nsandbox = 1\r\n";
+	return "// VRV Map Creator sandbox map (editing)\r\n[DESCRIPTION]\r\nmissionName = \"" + name + "\"\r\n";
 }
+inline std::string SandboxMeta() { return "[VRV]\r\nsandbox = 1\r\n"; }
 
 // Replaces the DLL name in the BZN with Strategy02.dll.
 inline std::string ProjectStrategyBzn(std::string bzn, const std::string &dllFrom)
@@ -438,12 +643,12 @@ inline std::string Ter(const std::string &blank, const Choice &choice)
 	return out;
 }
 
-struct Files { std::string bzn, trn, inf, ter, sky; };
+struct Files { std::string bzn, trn, inf, ter, sky, meta; };
 inline Files Make(const std::string &blank, const std::string &blankTer, const std::string &blankSky, const std::string &world, Choice choice)
 {
 	choice.name = SafeName(choice.name);
 	if(blankSky.compare(0, 4, "_YKS") != 0) throw std::runtime_error("blank sky is not a .sky");
-	return { Bzn(blank, choice), Trn(world, choice), Inf(choice), Ter(blankTer, choice), blankSky };
+	return { Bzn(blank, choice), Trn(world, choice), Inf(choice), Ter(blankTer, choice), blankSky, Meta(choice) };
 }
 
 } }

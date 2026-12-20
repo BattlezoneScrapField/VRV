@@ -4,8 +4,9 @@
 # another process, a reused profile (old unbound banner) and a fresh one.
 # Exit code 0 only when every check passes.
 [CmdletBinding()]
-param([string]$Script=(Join-Path $PSScriptRoot 'Measure-VrvMission.ps1'))
+param([string]$Script)
 $ErrorActionPreference='Stop'
+if(!$Script){$Script=Join-Path $PSScriptRoot 'Measure-VrvMission.ps1'}
 $ast=[Management.Automation.Language.Parser]::ParseFile($Script,[ref]$null,[ref]$null)
 $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-ProvenanceModules'},$true)
 if(!$fn){Write-Host 'FAIL: Read-ProvenanceModules not found';exit 1}
@@ -68,86 +69,127 @@ try {
     . (Join-Path $PSScriptRoot 'VrvMissionProvenance.ps1')
     $hM = 'a' * 64; $hA = 'b' * 64; $hOld = 'c' * 64
     $arm = @{ 'strategy02.dll' = $hM; 'vrvprepare.dll' = $hA }
-    $th = { param($l, $s) @{ leaf = $l; sha256 = $s } }
+    $th = { param($l, $s) @{ leaf = $l; sha256 = $s; pid = 4242; session = 'vr-this-profile' } }
+    $prov = { param($l, $s, $src = 'provenance-pid', $p = 4242) $e = @{ leaf = $l; sha256 = $s; source = $src; session = 'vr-this-profile' }; if ($src -ne 'provenance-fresh-profile') { $e.pid = $p }; $e }
+    $std = @{ MissionPid = 4242; Session = 'vr-this-profile' }
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM), (& $th 'vrvprepare.dll' $hA))
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM), (& $th 'vrvprepare.dll' $hA)) @std
     Check 'mission + auxiliary accepted' ($d.ok -and $d.code -eq 'OK')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 4242 }) -MissionPid 4242
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @((& $prov 'strategy02.dll' $hM)) @std
     Check 'mission DLL from pid-bound provenance accepted' ($d.ok)
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA))
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA)) @std
     Check 'correct auxiliary without mission DLL rejected' (-not $d.ok -and $d.code -eq 'MISSION_DLL_MISSING')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA), (& $th 'strategy02.dll' $hOld))
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA), (& $th 'strategy02.dll' $hOld)) @std
     Check 'wrong mission DLL with correct auxiliary rejected' (-not $d.ok -and $d.code -eq 'WRONG_MISSION_HASH')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM), (& $th 'vrvprepare.dll' $hOld))
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM), (& $th 'vrvprepare.dll' $hOld)) @std
     Check 'stale candidate hash of auxiliary rejected' (-not $d.ok -and $d.code -eq 'STALE_ARM_HASH')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA)) -EnumerationComplete $false
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA)) -EnumerationComplete $false @std
     Check 'partial module enumeration alone rejected' (-not $d.ok -and $d.code -eq 'MISSION_DLL_MISSING')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA)) -EnumerationComplete $false -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 77 }) -MissionPid 77
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'vrvprepare.dll' $hA)) -EnumerationComplete $false -Provenance @((& $prov 'strategy02.dll' $hM)) @std
     Check 'partial enumeration + mission provenance accepted' ($d.ok)
 
     $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(
-        @{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 5 },
-        @{ leaf = 'strategy02.dll'; sha256 = $hOld; source = 'provenance-pid'; pid = 5 })
+        (& $prov 'strategy02.dll' $hM), (& $prov 'strategy02.dll' $hOld)) @std
     Check 'conflicting provenance records rejected' (-not $d.ok -and $d.code -eq 'PROVENANCE_CONFLICT')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hOld; source = 'provenance-pid'; pid = 5 }) -MissionPid 5
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -Provenance @((& $prov 'strategy02.dll' $hOld)) @std
     Check 'toolhelp and provenance conflict rejected' (-not $d.ok -and $d.code -eq 'PROVENANCE_CONFLICT')
 
     $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(
-        @{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 5 },
-        @{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 5 })
-    Check 'multiple records for one module (same hash) accepted' ($d.ok)
+        (& $prov 'strategy02.dll' $hM), (& $prov 'strategy02.dll' $hM)) @std
+    Check 'multiple identical records for one module accepted and counted' ($d.ok -and $d.identicalDuplicates -eq 1)
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 1111 }) -MissionPid 4242
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @((& $prov 'strategy02.dll' $hM 'provenance-pid' 1111)) @std
     Check 'pid mismatch rejected' (-not $d.ok -and $d.code -eq 'PID_MISMATCH')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @(@{ leaf = 'strategy02.dll'; sha256 = $hM; session = 'other-profile' }) -Session 'vr-this-profile'
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @(@{ leaf = 'strategy02.dll'; sha256 = $hM; pid = 4242; session = 'other-profile' }) @std
     Check 'session mismatch rejected' (-not $d.ok -and $d.code -eq 'SESSION_MISMATCH')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-fresh-profile' }) -FreshProfile $true
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @((& $prov 'strategy02.dll' $hM 'provenance-fresh-profile')) -FreshProfile $true -Session 'vr-this-profile'
     Check 'legacy provenance accepted in a genuinely fresh profile' ($d.ok)
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-fresh-profile' }) -FreshProfile $false
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @((& $prov 'strategy02.dll' $hM 'provenance-fresh-profile')) -FreshProfile $false -Session 'vr-this-profile'
     Check 'legacy provenance rejected in a reused profile' (-not $d.ok -and $d.code -eq 'NOT_FRESH_PROFILE')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-fresh-profile'; pid = 4242; session = 'vr-this-profile' }) -FreshProfile $true -Session 'vr-this-profile'
+    Check 'fresh-profile provenance with a positive foreign pid but no mission pid rejected' (-not $d.ok -and $d.code -eq 'MISSION_PID_MISSING')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-foreign'; pid = 9999; session = 'vr-this-profile' }) -MissionPid 4242 -Session 'vr-this-profile'
+    Check 'foreign-process provenance record rejected' (-not $d.ok -and $d.code -eq 'PID_MISMATCH')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -Completed $false
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -Completed $false @std
     Check 'incomplete capture rejected' (-not $d.ok -and $d.code -eq 'CAPTURE_INCOMPLETE')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'chilli.bzn' -LoadedMap 'st_dunes.bzn'
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'chilli.bzn' -LoadedMap 'st_dunes.bzn' @std
     Check 'loaded map differing from the scenario rejected' (-not $d.ok -and $d.code -eq 'SCENARIO_MAP_MISMATCH')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn'
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' @std
     Check 'unverified loaded map rejected' (-not $d.ok -and $d.code -eq 'SCENARIO_MAP_UNVERIFIED')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' -LoadedMap 'Quarry.bzn'
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' -LoadedMap 'Quarry.bzn' @std
     Check 'loaded map matched case-insensitively' ($d.ok)
 
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -CaptureComplete $false
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -CaptureComplete $false @std
     Check 'incomplete timing capture rejected' (-not $d.ok -and $d.code -eq 'CAPTURE_INCOMPLETE')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'unknown.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM))
+    $d = Get-MissionProvenanceDecision -MapDll 'unknown.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) @std
     Check 'unknown map mission DLL rejected' (-not $d.ok -and $d.code -eq 'MAP_DLL_UNKNOWN')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'instant.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM))
+    $d = Get-MissionProvenanceDecision -MapDll 'instant.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) @std
     Check 'instant map needs instant.dll not strategy02' (-not $d.ok -and $d.code -eq 'ARM_HASH_MISSING')
 
-    $d = Get-MissionProvenanceDecision -MapDll 'instant.dll' -ArmHashes @{ 'strategy02.dll' = $hM; 'instant.dll' = $hA; 'vrvprepare.dll' = $hOld } -Toolhelp @((& $th 'instant.dll' $hA), (& $th 'vrvprepare.dll' $hOld))
+    $d = Get-MissionProvenanceDecision -MapDll 'instant.dll' -ArmHashes @{ 'strategy02.dll' = $hM; 'instant.dll' = $hA; 'vrvprepare.dll' = $hOld } -Toolhelp @((& $th 'instant.dll' $hA), (& $th 'vrvprepare.dll' $hOld)) @std
     Check 'instant map accepts instant.dll arm' ($d.ok)
+
+    # Wave III audit: missing session/PID information, unexpected process
+    # records, source completeness and duplicate/conflict rules.
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @(@{ leaf = 'strategy02.dll'; sha256 = $hM; session = 'vr-this-profile' }) @std
+    Check 'Toolhelp record without pid rejected' (-not $d.ok -and $d.code -eq 'TOOLHELP_PID_MISSING')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @(@{ leaf = 'strategy02.dll'; sha256 = $hM; pid = 9999; session = 'vr-this-profile' }) @std
+    Check 'Toolhelp record from unexpected process rejected' (-not $d.ok -and $d.code -eq 'PID_MISMATCH')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @(@{ leaf = 'strategy02.dll'; sha256 = $hM; pid = 4242 }) @std
+    Check 'Toolhelp record without session rejected' (-not $d.ok -and $d.code -eq 'TOOLHELP_SESSION_MISSING')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @(@{ leaf = 'strategy02.dll'; sha256 = 'not-a-sha'; pid = 4242; session = 'vr-this-profile' }) @std
+    Check 'Toolhelp record with malformed hash rejected' (-not $d.ok -and $d.code -eq 'EVIDENCE_MALFORMED')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; session = 'vr-this-profile' }) @std
+    Check 'pid-bound provenance without pid rejected' (-not $d.ok -and $d.code -eq 'PROVENANCE_PID_MISSING')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 4242 }) @std
+    Check 'provenance without session rejected' (-not $d.ok -and $d.code -eq 'PROVENANCE_SESSION_MISSING')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'provenance-pid'; pid = 4242; session = 'other-profile' }) @std
+    Check 'provenance session mismatch rejected' (-not $d.ok -and $d.code -eq 'SESSION_MISMATCH')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @(@{ leaf = 'strategy02.dll'; sha256 = $hM; source = 'mystery'; pid = 4242; session = 'vr-this-profile' }) @std
+    Check 'unknown evidence source rejected' (-not $d.ok -and $d.code -eq 'EVIDENCE_SOURCE_UNKNOWN')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Provenance @((& $prov 'strategy02.dll' $hM)) -Session 'vr-this-profile'
+    Check 'pid-bound provenance without expected mission pid rejected' (-not $d.ok -and $d.code -eq 'MISSION_PID_MISSING')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes @{ 'strategy02.dll' = 'bad'; 'vrvprepare.dll' = $hA } -Toolhelp @((& $th 'strategy02.dll' $hM)) @std
+    Check 'malformed arm hash rejected' (-not $d.ok -and $d.code -eq 'ARM_HASH_MALFORMED')
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -Provenance @((& $prov 'strategy02.dll' $hM)) @std
+    Check 'identical Toolhelp + provenance evidence accepted and deduplicated' ($d.ok -and $d.identicalDuplicates -eq 1)
 
     # P0-03 scenario identity: the map the engine actually loaded must be the
     # requested one (T-1112 'chilli.bzn' PLAY NOW runs loaded four other maps).
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' -LoadedMap 'quarry.bzn'
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' -LoadedMap 'quarry.bzn' @std
     Check 'loaded map matching the requested map accepted' ($d.ok)
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'chilli.bzn' -LoadedMap 'st_dunes.bzn'
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'chilli.bzn' -LoadedMap 'st_dunes.bzn' @std
     Check 'loaded map mismatch rejected' (-not $d.ok -and $d.code -eq 'SCENARIO_MAP_MISMATCH')
-    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' -LoadedMap ''
+    $d = Get-MissionProvenanceDecision -MapDll 'strategy02.dll' -ArmHashes $arm -Toolhelp @((& $th 'strategy02.dll' $hM)) -ExpectedMap 'quarry.bzn' -LoadedMap '' @std
     Check 'missing loaded map evidence rejected' (-not $d.ok -and $d.code -eq 'SCENARIO_MAP_UNVERIFIED')
+
+    # Wave VIII review: the reader keeps a foreign-pid banner as foreign
+    # evidence, and a banner with trailing text after pid= is not accepted as
+    # unbound fresh-profile evidence.
+    $fLog = Join-Path $dir 'foreign-record.log'
+    $hMlower = $hM.ToLowerInvariant()
+    [IO.File]::WriteAllLines($fLog, @(
+        "VRV provenance: version=0.5.2 build=0.5.2 module=C:/VRV/missions/strategy02.dll sha256=$hMlower status=LOADED_BUILD_MATCH pid=9999",
+        "VRV provenance: version=0.5.2 build=0.5.2 module=C:/VRV/missions/strategy02.dll sha256=$hMlower status=LOADED_BUILD_MATCH pid=4242 trailing"))
+    $fr = @(Read-VrvProvenanceRecords -LogPath $fLog -ProcessId 4242 -FreshProfile $true -Session 'vr-this-profile')
+    Check 'reader keeps foreign-pid banner as foreign evidence' ($fr.Count -eq 1 -and $fr[0].source -eq 'provenance-foreign' -and $fr[0].pid -eq 9999)
+    Check 'reader rejects malformed trailing pid= as unbound' (@(Read-VrvProvenanceRecords -LogPath (Log 'malformedpid.log' @("VRV provenance: version=0.5.2 build=0.5.2 module=C:/VRV/missions/strategy02.dll sha256=$hMlower status=LOADED_BUILD_MATCH pid=4242 trailing")) -ProcessId 4242 -FreshProfile $true -Session 'vr-this-profile').Count -eq 0)
 
     $bzn = Join-Path $dir 'strategy.bzn'
     [IO.File]::WriteAllBytes($bzn, [byte[]](@(0, 0, 0, 2, 1, 0, 14, 2, 14, 0) + [Text.Encoding]::ASCII.GetBytes('strategy02.dll')))

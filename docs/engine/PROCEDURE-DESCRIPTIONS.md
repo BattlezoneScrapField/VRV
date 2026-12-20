@@ -39,10 +39,10 @@ see at a glance which described procedures are surrounded by 12,000 entries that
 
 | signal | entries | reading |
 |---|---:|---|
-| topic or comment cited | 10,963 | an authored page or an SDK comment mentions it |
+| topic or comment cited | 11,707 | an authored page or an SDK comment mentions it |
 | declaration only | 0 | exported signature without behavioral prose |
 | module anchor only | 22 | a source-file reference locates it; no description |
-| no documentation signal | 3,137 | nothing but the inventory row and this description |
+| no documentation signal | 2,393 | nothing but the inventory row and this description |
 
 ## How to read a line
 

@@ -325,7 +325,7 @@ try {
                         } | ForEach-Object {
                             $leaf = Split-Path -Leaf $_
                             $name = @($dlls.Keys | Where-Object { $_ -ieq $leaf })[0]
-                            @{ name = $name; path = $_; sha256 = (Get-FileHash -LiteralPath $_).Hash; source = 'toolhelp32' }
+                            @{ name = $name; path = $_; sha256 = (Get-FileHash -LiteralPath $_).Hash; source = 'toolhelp32'; pid = [long]$game.Id; session = $profileName }
                         })
                     $loadedDlls = $toolhelpDlls
                 }

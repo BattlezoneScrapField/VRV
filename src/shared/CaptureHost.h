@@ -207,7 +207,8 @@ public:
         performance_.Configure(path, seconds);
     }
     void ArmPerformance() {
-        performance_.ResetTelemetry();
+        // PresentTrace::Arm() resets telemetry only on its Configured ->
+        // Recording transition; repeated calls from Update() must be no-ops.
         if(performance_.Arm()) presentation_.Enable(true);
     }
     void ResetTelemetry() noexcept {

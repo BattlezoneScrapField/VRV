@@ -40,6 +40,7 @@
 #include "EngineRadarGrid.h"
 #include "EngineMapHeading.h"
 #include "EngineMapFog.h"
+#include "EngineCheats.h"
 #include "MapUtils.h"
 #include <memory>
 
@@ -1803,8 +1804,24 @@ void FollowMapFog()
 	static bool unavailable = false;
 	if(unavailable) return;
 	const int local = GetLocalPlayerTeamNumber();
+	const int bzradar = vrv::cheats::State("game.cheat bzradar");
+	const bool cheatClearsFog = LiveValue("rroute.fogcheat") != 0.0f;
+	const bool settingOn = LiveValue("rroute.fog") != 0.0f;
+	const bool effectiveOn = vrv::mapfog::Enabled(settingOn, local, bzradar == 1, cheatClearsFog);
+	static int loggedBzradar = -2, loggedLocal = -1;
+	static bool loggedCheatClears = false, loggedSetting = false, loggedEffective = false;
+	if(bzradar != loggedBzradar || cheatClearsFog != loggedCheatClears ||
+	   settingOn != loggedSetting || local != loggedLocal || effectiveOn != loggedEffective)
+	{
+		loggedBzradar = bzradar; loggedCheatClears = cheatClearsFog;
+		loggedSetting = settingOn; loggedLocal = local; loggedEffective = effectiveOn;
+		VrvLog("Map radar fog: game.cheat bzradar %s, Fog of war %s, Cheat fog off %s, team %d -> fog %s",
+			bzradar == 1 ? "on" : bzradar == 0 ? "off" : "unknown",
+			settingOn ? "on" : "off", cheatClearsFog ? "on" : "off", local,
+			effectiveOn ? "on" : "off");
+	}
 	vrv::mapfog::Settings want;
-	want.on = LiveValue("rroute.fog") != 0.0f && local > 0;
+	want.on = effectiveOn;
 	want.unseen = static_cast<int>(std::lround(LiveValue("rroute.fogunseen")));
 	want.seen = static_cast<int>(std::lround(LiveValue("rroute.fogseen")));
 	want.sight = static_cast<int>(std::lround(LiveValue("rroute.fogsight")));

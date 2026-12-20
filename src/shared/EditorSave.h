@@ -184,10 +184,10 @@ inline std::string Quoted(std::string s)
 }
 
 // The map's .inf under the player's name, with the preview pictures and the
-// description beside it. The old file's other lines stay; sandbox = false
-// keeps a strategy map's [NetVars] and adds no [VRV] sandbox section (the
-// editor's Save now makes Strategy02 maps).
-inline std::string InfText(const std::string &old, const std::string &name, const std::string &desFile, const std::string &stem, bool sandbox = true)
+// description beside it. The old file's other lines stay; by default the
+// output is a stock-clean .inf with no [VRV] sandbox section (VRV metadata
+// lives in the separate .vrvmeta sidecar; sandbox = true is the legacy path).
+inline std::string InfText(const std::string &old, const std::string &name, const std::string &desFile, const std::string &stem, bool sandbox = false)
 {
 	const std::string shown = Quoted(name);
 	const std::string description = Quoted(desFile);

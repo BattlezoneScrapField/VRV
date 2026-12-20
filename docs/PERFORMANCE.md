@@ -1711,3 +1711,422 @@ are covered by the suite only.
 No acceptance gate was weakened; nothing was reopened on a failed gate. The
 conformance FAIL from duplicate active source receipts SRC-977/978/979 is an
 external ledger condition (host re-delivery), documented in the LOG.
+
+
+## SAIHANDOFF XIII — strict lab, BatchPool budget, Fog of War settings (T-1116, 16 December 2026)
+
+Evidence: `vrv/docs/evidence/SAIHANDOFF-XIII/` (candidate manifest, build
+manifest, budget benchmark CSV, test outputs, live smoke campaign with raw
+frame captures and rejection receipts). Build
+`0.5.2+native.77ea725f82a7-dirty.20261217T010239Z`:
+`strategy02.dll` `02c3df31…`, `instant.dll` `0b895184…`, `deathmatch01.dll`
+`446966f6…`, `mpinstant.dll` `bf9cdfc9…`, `stratctf.dll` `ac36d05c…`,
+`vrvprepare.dll` `6b21a700…`. Tactical suite: **168 of 168 scripts PASS** in
+506.3 s; `build.cmd native` guards passed and built all six DLLs;
+`Test-CommandMarker.ps1` **624,800 checks** in Debug and Release.
+
+### Wave I P0-01 — evidence schema and malformed input isolation
+
+`tools/Summarize-Perf.py` no longer treats missing data as success. The
+reproducer `qualification({"status": "COMPLETE"})` now returns the missing
+evidence list (`MISSING_EVIDENCE:benchmark_type`, `prov_ok`, identities,
+capture, telemetry, simulation metrics …) instead of `[]`. `BENCHMARK_SCHEMAS`
+names the required map-probe evidence: provenance decision and consistency,
+expected/observed map, expected/observed mission DLL, full map SHA-256,
+complete six-DLL dependency identity plus observed records, package SHA-256,
+session, PID and per-record provenance evidence, focus/CPU/memory telemetry,
+native logs, capture file/row/bad-row counts, duration vs requested window,
+frame sample count, metric ordering and finite/plausible ranges, TPS and DLL
+turn cost. Unknown benchmark types, absent files, truncated captures
+(`CAPTURE_TRUNCATED`), malformed CSV rows/JSON and conflicting records are
+rejected per run; one malformed run never terminates directory summarisation.
+Red-first: the new `tools/tests/test_summarize_perf.py` failed against the
+old qualifier; post-fix 16 tests pass, plus 27 identity checks in
+`tools/tests/Test-PerfIdentity.ps1`.
+
+### Wave I P0-02 — controlled performance vs inclusive reliability
+
+Qualification is environmental validity only: `qual` no longer rejects a run
+for simulation catch-ups. `Summarize-Perf.py` writes three receipts next to
+the runs:
+
+- `controlled-comparison.json` — pairs that passed environmental validity and
+  strict identity binding, with per-scenario metrics;
+- `reliability-report.json` — every attempted run counted per label:
+  attempted, complete, environment-valid, external-contaminated,
+  product-failure runs, incomplete/crash/timeout, catch-up/long-stall/TPS
+  degradation findings, and `candidate_acceptable` reasons;
+- `protocol-rejections.json` — full environmental rejection receipts.
+
+Product findings (`SIM_CATCHUP`, `LONG_STALL`, `CRASH`, `TIMEOUT`,
+`PARTIAL_CAPTURE`, `SIM_DEGRADATION`, `INCOMPLETE`) remain visible as
+negative outcomes; external contamination (focus loss, system CPU > 85 %,
+transition/escape frames) is classified separately. The synthetic regression
+B A S E clean vs C A N D with 4 catch-ups on every run (6 pairs) keeps all
+12 runs, reports the favourable controlled FPS delta, marks C A N D
+`candidate_acceptable = false` with `SIM_CATCHUP`, and never declares the
+candidate acceptable by excluding its bad runs. A focus-loss candidate run is
+counted as external contamination, not a product failure.
+
+### Wave II — BatchPool aggregate retention budget
+
+`src/shared/CombatBatch.h`: the 16-slot `thread_local` `BatchPool` previously
+retained up to 1,048,576 vertices (36 bytes each) per slot, a theoretical
+**576 MiB per thread**. `CombatVisualsHost.cpp` creates at most **11
+simultaneous `Batch` passes** per draw frame (batch, multiply, atlas ×2,
+metal ×2, metal passes ×4, decal); the pool is owned by the draw thread and
+lives for that thread/process across missions. The pool now has:
+
+- `kDefaultRetentionBudgetBytes = 64 MiB` (`VRV_BATCHPOOL_BUDGET_BYTES`
+  overridable), aggregate across all idle retained slots;
+- LRU idle-only eviction (`trimToBudget`) until the aggregate fits; an active
+  slot is never freed or relocated by retention logic; a single idle buffer
+  larger than the whole budget is released (`oversizeReleases`);
+- workload-reduction hysteresis: a buffer is kept while reused, but after 8
+  consecutive small passes its idle capacity is released; large idle buffers
+  unused for 256 release cycles are evicted;
+- instrumentation (`BatchPoolStats`): acquire/release calls, acquire
+  failures/overflow, peak busy slots, per-slot high-water capacity, peak
+  retained/aggregate capacity, allocations/reallocations/copied bytes,
+  evictions by cause, live thread pools.
+
+Budget experiment (`docs/evidence/SAIHANDOFF-XIII/batchpool-budget.csv`;
+fixture workload 6 frames × 11 simultaneous passes: 5 × 80,000 quads + 6 ×
+100 quads; Release x86):
+
+| Budget | Allocations | Reallocations | Copied bytes | CPU ms | Retained bytes | Peak total capacity | Evictions | Working set | Private bytes | Largest free VA | Acquire failures |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 MiB | 797 | 766 | 804,398,544 | 318.17 | 16,183,044 | 80,522,964 | 24 | 18,399,232 | 17,870,848 | 1,922,629,632 | 0 |
+| 32 MiB | 652 | 626 | 643,557,024 | 290.00 | 32,268,024 | 80,522,964 | 18 | 29,708,288 | 33,714,176 | 1,833,435,136 | 0 |
+| 64 MiB | 362 | 346 | 321,873,984 | 217.47 | 64,437,984 | 80,522,964 | 6 | 52,744,192 | 65,961,984 | 1,846,296,576 | 0 |
+| 128 MiB | 217 | 206 | 161,032,464 | 159.88 | 80,522,964 | 80,522,964 | 0 | 63,946,752 | 81,690,624 | 1,833,377,792 | 0 |
+
+64 MiB was chosen: 16/32 MiB reallocate repeatedly on this workload (797/652
+allocations, 804/644 MB copied) while 128 MiB keeps 25 % more resident
+(80.5 vs 64.4 MB retained, 81.7 vs 66.0 MB private) on an x86 address space;
+64 MiB halves copied bytes and cuts CPU ~25 % against 32 MiB with ~1.8 GB
+largest free VA range and zero acquire failures. The first frame peak total
+capacity (80.5 MB) includes active buffers which cannot be evicted.
+
+Tests in `tools/tests/CommandMarkerTests.cpp` (Debug and Release):
+17,000-quad VRV-819 retention/reuse regression; 16 simultaneous slots + 17th
+overflow buffer path; active buffer survives a budget reduction with exact
+vertex count; 16/32/64/128 MiB maximum retained aggregate; repeated high/low
+cycles shrink idle capacity; exact 5000-quad vertex-byte parity; 25 repeated
+missions in one process and per-thread pool lifetime; allocation pressure and
+oversize release. `Test-BatchPoolBudget.ps1` reproduces the table above.
+
+### Wave III — immutable campaign identity, strict provenance audit, statistics
+
+`tools/VrvPerfIdentity.ps1` (new) provides the canonical arm manifest and
+SHA-256 shared by PowerShell and Python (`Get-VrvArmManifest`,
+`Get-VrvManifestSha256`; Python `manifest_identity_sha256` agrees byte for
+byte). `tools/Run-Abba.ps1` writes an immutable `campaign-*.json` before the
+first launch with campaign, block, pair and run IDs, both arm manifests,
+labels, maps, seed, workload and every planned position. `Measure-Map-Perf.ps1`
+records in every run manifest: `benchmarkType`, campaign/block/run/pair IDs
+and positions, arm role, baseline/candidate manifest objects and hashes,
+configIdentity, scenarioIdentity, seed, workload, measurement tool version and
+hash, full map identity and dependency hashes. `Summarize-Perf.py` pairs only
+by `(campaignId, blockId, pairId)` with opposite A/B positions, requires both
+runs environmentally valid and binds map SHA, config, scenario, seed,
+workload, tool version, block ordinal and exact baseline/candidate manifests;
+missing/mismatched binding rejects the pair; runs in another block/campaign
+are never paired and a failed run never shifts adjacent successful runs into
+a pair.
+
+`tools/VrvMissionProvenance.ps1` audits missing session/PID evidence,
+Toolhelp records from unexpected processes, malformed hashes, unknown sources,
+and treats identical duplicate evidence as accepted/deduplicated while any
+conflicting hash for a module is `PROVENANCE_CONFLICT`. `Test-MeasureProvenance`
+now passes **60 checks** including the new audit cases.
+
+Statistics: default `Blocks=3` (6 pairs per map), `-MinPairs 6`,
+per-scenario mean/median absolute and relative deltas, sample stdev, two-sided
+95 % t-CI, exact sign-test p, and per-metric status independently for average
+FPS, 1 %/0.1 % low, P50/P95/P99/P99.9, TPS and memory; metrics with fewer
+than six qualified pairs report `INSUFFICIENT_PAIRS`. Adaptive stopping
+requires `qualified_pairs >= MinPairs` and the 95 % CI half-width of the
+mean-FPS delta `<= TargetHalfWidthPercent` (default 5 %), not a 2-pair stdev.
+`-Control` builds baseline-vs-baseline A/A runs (default labels AA1/AA2);
+`-DirectMapMaps` launches maps absent from PLAY NOW (Chilli) directly.
+Scenarios are aggregated only within one map + scenario identity; per-scenario
+results are always printed.
+
+**Live smoke (1 ABBA block, Quarry, 90 s, arms `base-052` vs current
+budgeted build; evidence `perf-smoke/`)**: all four runs completed or were
+correctly classified; pair 1 rejected because BASE lost focus 90.1 % with
+system CPU 93.7 % and CAND ended early (partial capture, 64.5 s of 90 s,
+missing provenance because no completed capture); pair 2 rejected because
+CAND system CPU was 89.6 %. Zero controlled pairs; reliability:
+BASE 2 attempted / 1 environment-valid / 0 product failures, CAND 2 attempted
+/ 0 environment-valid / 1 `PARTIAL_CAPTURE` → `candidate_acceptable = false`.
+This validates the strict identities, provenance decision, malformed/partial
+handling and two-report split end to end; it is **not** a performance result.
+
+### Wave IV–VIII status
+
+- **PERFORMANCE_VERIFIED: OPEN.** The six-map, six-pair controlled campaign
+  and A/A variance measurement were not completed in this pass; the 1-block
+  smoke above was externally contaminated. No new global FPS gain is claimed.
+- **MEMORY_BUDGET_VERIFIED: offline verified** (budget tests, benchmark and
+  repeated-mission fixture); long live memory-pressure/endurance measurement
+  remains open.
+- **Wave V fresh CPU/render attribution after Wave II** (Quarry, 90 s, 1600
+  main-thread stack samples, `profile/`; folded in `profile-folded.txt`):
+  exclusive by module engine 42.1 %, mission DLL 20.2 %, win32u 12.4 %,
+  ntdll 8.9 %, d3dx9 4.1 %, VCRUNTIME 3.9 %, d3d11 2.6 %. Top VRV exclusive
+  items: `StaticDecalCache::Emit<Batch>` 102 samples (6.4 %, includes the
+  inlined cached writer), `memcpy` 25 (1.6 %), `TerrainCellCache::Get` 23
+  (1.4 %), `Marks::Nearby` 22 (1.4 %), `RibbonGeometryCache::EmitSpan` 10
+  (0.6 %). No `_Resize_reallocate` samples are present after VRV-819 and the
+  retention budget. No speculative optimization was added beyond these
+  changes: StaticDecalCache::Emit is now the largest VRV item and needs a
+  separate measured optimization with a correctness oracle; the remaining
+  Wave V targets stay open.
+- **FULL_HUNT_VERIFIED: OPEN.** The prior T-1114 45 s huntend probes remain
+  short-window stress probes, not 300 s completion runs; 20v20–120v120 full
+  completion and 30/60-minute endurance were not run here.
+- **ENDURANCE_VERIFIED: OPEN.** Repeated missions/repeated allocations are
+  covered offline only (25-mission fixture).
+- **MPI_VERIFIED: OPEN** (no two-machine MPI run); **CUSTOMER_INCIDENT_OPEN**
+  remains open (Chilli/White as Snow local runs do not prove the historical
+  incident fixed).
+
+### T-1116 — Fog of War setting and bzradar cheat switch
+
+Owner request: a switch that disables Fog of War when `game.cheat bzradar` is
+active, and the Fog of War setting was not findable in settings.
+
+- `src/shared/EngineMapFog.h`: `Enabled(settingOn, localTeam, bzradarCheat,
+  cheatClearsFog)` centralises the rule; a spectator (team 0) still sees no
+  fog.
+- `src/shared/GamePrefsHost.cpp`: includes `EngineCheats.h`, reads
+  `vrv::cheats::State("game.cheat bzradar")` and the live
+  `rroute.fogcheat` switch, logs cheat/fog transitions once, and sets the fog
+  `on` state through `Enabled`.
+- `src/shared/GamePrefs.h` Routes page (19): `rroute.fog` label renamed
+  **Fog of war**, new row 16 **Cheat fog off** (`rroute.fogcheat`, switch,
+  default **On**); help text and the page notes now name Fog of war, Fog
+  unseen/seen %, Fog sight m and Cheat fog off. Where to find it: in play
+  **Ctrl+. > Routes**, or main menu **Options > Routes**.
+- Regenerated `mod/Data/Config/Shell/vrv_shell_prefs.cfg` with
+  `tools/New-GamePrefs.ps1` and `docs/iface/GAMEPREFS.md` with
+  `tools/Get-GamePrefs.py` (inventory unchanged: 248 settings, 8 live, 30
+  extra, 58 offered).
+- Tests: `MapFogTests.cpp` **81 checks** (3 new for the rule), `MapFogSaveTests`
+  26, `Test-MapFog.ps1` PASS with `rroute.fogcheat` wiring checks; `GamePrefs`
+  tests **2,161,250 checks**; `Test-EscapeMenu` **4,412 checks**; tactical
+  suite **168/168 PASS**. Rebuilt DLLs above; package rebuilt and hashes
+  checked in `docs/evidence/SAIHANDOFF-XIII/candidate-manifest.json`.
+
+
+### Wave VIII — recursive review and repairs
+
+An independent review of the working-tree diff reproduced and closed these
+defects (all with regression tests):
+
+- `Summarize-Perf.py`: sign test treated ties as losses (all-zero deltas gave
+  a fake p=0.001953); now excludes ties and returns p=1.0 when all deltas are
+  zero. 95 % t critical above df 30 used 1.96; now uses the Cornish–Fisher
+  Student-t expansion (df 31 → 2.0395, df 40 → 2.0211). Unbound legacy
+  `provenance-fresh-profile` records without a PID were rejected by Python;
+  now accepted with a session, while a positive foreign PID is rejected.
+  Pair binding now also covers `package_sha256`, expected/observed mission
+  DLL and each row's label against its role's manifest. Incomplete capture
+  classification checks partial CSV and timeout marker before a non-zero exit
+  (`NONZERO_EXIT` instead of false `CRASH`). Receipt write failures are
+  surfaced in the result and the CLI exits non-zero.
+- `Run-Abba.ps1`: adaptive stopping now removes the old receipt before
+  calling Python, checks `$LASTEXITCODE` and requires a fresh receipt mtime.
+- `VrvMissionProvenance.ps1`: fresh-profile provenance with a positive PID
+  but no mission PID is rejected; a foreign-PID banner is kept as
+  `provenance-foreign` and rejected `PID_MISMATCH`; a line with trailing text
+  after `pid=` is no longer accepted as unbound. Reader regression checks:
+  provenance tests now **60 checks**.
+- `CombatBatch.h`: a `Batch` that used the overflow buffer can no longer
+  switch to a pool slot acquired later and lose its earlier vertices; the
+  overflow choice is sticky until Flush. Regression in CommandMarkerTests:
+  **624,800 checks** Debug + Release.
+- `GamePrefsHost.cpp`: fog transition log now keys on the full tuple
+  `(bzradar, Fog of war, Cheat fog off, local team)` instead of only
+  `cheatActive`.
+- Documentation: profile exclusive count for `RibbonGeometryCache::EmitSpan`
+  corrected to 10 (0.6 %; 14 was inclusive); `workshop/STEAM_DESCRIPTION.md`
+  updated from "Map fog" to **Fog of war** / **Cheat fog off**.
+
+Recursive review verdict: the fixed defects are covered by tests; remaining
+open items are the acceptance-window items (full six-map campaign, A/A
+variance, fresh profile after final build, full 300 s hunt scenarios,
+30/60-minute endurance, two-machine MPI and customer incident), not code
+defects in this delta.
+
+## SAIHANDOFF XV — P0 acceptance defect repairs (17 December 2026)
+
+Full handoff preserved in `docs/SAIHANDOFF_XV_20261217.md`. Six P0 defects
+repaired with red-first regressions in `tools/tests/test_handoff_xv.py`
+(10 tests) plus the 16 existing Python tests, the archived CAND-2 telemetry
+fixture, the PowerShell identity checks and FrameWindowTests:
+
+- **P0-01** controlled scenarios now bind campaign, scenario identity, exact
+  baseline/candidate manifests, measurement protocol (version + SHA) and
+  control flag; duplicate run identities are rejected; three campaigns with
+  two pairs each stay three insufficient scenarios.
+- **P0-02** completion needs valid exit evidence: `completed.txt` + `exit=0`,
+  or a documented `termination-receipt.json` (authorized HARNESS_STOP).
+  Missing, malformed, contradictory, non-zero exit, timeout and crash
+  outcomes are distinct and reject qualification.
+- **P0-03** evidence completeness is independent of reliability; unresolved
+  missing evidence blocks acceptance unless explicitly disposed in
+  `disposition.json` (EXCLUDED_ENVIRONMENTAL/EXCLUDED_PROTOCOL).
+- **P0-04** `Run-Abba.ps1` uses a unique campaign directory, immutable plan,
+  start/result attempt receipts with the child probe `$LASTEXITCODE`,
+  per-launch arm identity recheck and `adaptive-termination.json`; the
+  summariser reconciles planned runs (started/completed/rejected/missing/
+  retried/skipped), validates strict plan identities, rejects duplicates and
+  never consumes foreign/old campaigns.
+- **P0-05** producer root cause: `ArmPerformance()` called
+  `ResetTelemetry()` every mission turn, clearing `frameWindow` ~20 times per
+  second; windows were 0.01–0.04 s while turns covered 10 s (archived CAND-2:
+  1626 turns, wall 0.04 s, fg 0.10 s -> impossible TPS). `PresentTrace::Arm()`
+  now resets only on Configured -> Recording; `FrameWindowTests` 311 checks.
+  Mission TPS (engine rates 10/15/20/30/60, default 20) is logged and bound to
+  Perf windows; parser rejects impossible durations/time budgets, inconsistent
+  logged TPS, non-engine rates, insufficient coverage and capture/window
+  mismatch. Archived raw logs are untouched; CAND-2 fixture rejects.
+- **P0-06** `release-status.json` splits `evidence_complete`,
+  `reliability_acceptable`, `performance_acceptable` (with
+  `performance_status`), `gameplay_parity` and `release_acceptable`. Fixed
+  tolerances: mean FPS -2 %, 1 % low -5 %, 0.1 % low -8 %, P99 +5 %, P99.9
+  +8 %, TPS -2 %, peak memory +10 %, product failures 0. CI crossing the line
+  is INCONCLUSIVE; -50 % FPS is REGRESSION and blocks release while
+  reliability remains acceptable.
+
+Verification in the working tree: 16/16 + 10/10 Python tests, 46 identity
+checks, FrameWindowTests 311 checks (Debug/Release), and `build.cmd native`
+passed (build `0.5.2+native.77ea725f82a7-dirty.20261217T124654Z`). An isolated
+60 s Quarry probe on those rebuilt DLLs recorded `Mission TPS: 20`, six Perf
+windows of 10.00–10.02 s and TPS 20.00 fg / 20.36 wall, provenance OK and
+qualification OK (evidence `docs/evidence/SAIHANDOFF-XV/real-probe-quarry-60s/`);
+it retains one startup-window long-stall product finding and is not an A/B
+result. No clean A/A or >=6-pair ABBA campaign, optimization, full Hunt,
+endurance, MPI or release candidate is claimed yet; Waves IV–VIII remain open.
+
+## SAIHANDOFF XV Wave V/VI offline follow-up (17 December 2026)
+
+- `src/shared/CombatBatch.h`: `AppendCachedQuads` writes the four live colour
+  channels once per vertex as one 16-byte block (`r,g,b,a`) instead of four
+  scalar stores; XYZ/UV bytes and order are unchanged. Exact oracle:
+  `Test-CombatDraw` 136,597 checks Debug+Release (`mixed-pass bytes identical`),
+  `Test-CombatVisuals` 579,809 checks, `Test-CommandMarker` 624,941 checks.
+  Controlled Release x86 fixture (1024 terrain grids, alternating baseline and
+  optimized binaries): cached/legacy ratio median 0.235 -> 0.214, cached
+  median 276.6 -> 241.8 us/frame (~9-13%), recorded in
+  `docs/evidence/SAIHANDOFF-XV/decal-cache-optimization.txt`. No in-game FPS
+  claim.
+- `Batch::Flush()` empty path now clears `overflowUsed` after a failed
+  Acquire, so an empty overflow pass cannot pin the Batch to the overflow
+  buffer for later passes; regression in `CommandMarkerTests`.
+- Probe (`Measure-Map-Perf.ps1`) records per-process attribution
+  (`processes.csv`), external foreground culprits (`focus-log.txt`), and uses
+  a documented `termination-receipt.json` when it must stop a game after a
+  complete capture. `Battlezone-Crashed <date>.log` is no longer treated as
+  crash evidence by filename alone (strong crash signatures in content are
+  needed); regression covers it.
+- Rebuilt and locally packaged candidate
+  `0.5.2+native.77ea725f82a7-dirty.20261217T162945Z`
+  (`dist/VRV.zip` sha256 5c6485b2...; package hashes verified equal to
+  build/native). Clean A/A and candidate ABBA campaigns remain open; the
+  machine was shared with other active sessions whose windows stole focus.
+
+## SAIHANDOFF XV campaigns and final local candidate (17 December 2026)
+
+- Final local candidate `0.5.2+native.77ea725f82a7-dirty.20261217T162945Z`;
+  `dist/VRV.zip` sha256
+  `5c6485b2f3245f92738c2991da576d2a6c06ffd2565e9631c5aa3bbdb4601c6a`;
+  packaged DLLs equal `build/native`; Workshop setup/output checks 44+13 PASS.
+- Clean A/A control (`campaign-20261217T173435Z-68be29cd`, Quarry, 6 pairs):
+  12/12 qualified, reconciliation 12/12, mean FPS CI95 [-42.1, +48.1] %
+  (INCONCLUSIVE; noise floor), evidence/reliability true.
+- Clean baseline-vs-final ABBA (`campaign-20261217T180814Z-fb508baf`):
+  6/6 qualified pairs, reconciliation 12/12; mean FPS +1.80 % CI95
+  [-26.21, +29.80] % (INCONCLUSIVE), 1 % low CI95 [-34.93, +21.11] %,
+  TPS acceptable, memory within tolerance; evidence/reliability true,
+  performance_acceptable false, gameplay_parity UNVERIFIED,
+  release_acceptable false. Arm hashes distinguish baseline-equivalent
+  `...20261217T133017Z` (rebuilt pre-optimization code with corrected
+  telemetry) and final `...20261217T162945Z`.
+- Evidence archives: `docs/evidence/SAIHANDOFF-XV/campaigns/aa-control.zip`
+  and `abba-candidate.zip` plus top-level JSON receipts.
+- Remaining open: performance conclusiveness (shared machine noise), Fog live
+  matrix, full Hunt 20v20-120v120 300 s, 30/60-minute endurance, two-machine
+  MPI (needs account-B/Steam login), customer incident (missing evidence).
+
+## SAIHANDOFF XV Wave VII full Hunt 300 s runs (17 December 2026)
+
+Test-hooks `build/test/Instant.dll` built from current source with
+`VRV_TEST_HOOKS` (sha256 f185255f93d88c3806059ff9535b3b7bba1c8f6dbc3a6c8fb1d065cc3ca8cd1a),
+run through `bzea/lab/Measure-Hunt.ps1 -Mode Original -Seconds 300
+-Map vrv_new_blank.bzn -Foreground`; evidence zipped in
+`docs/evidence/SAIHANDOFF-XV/hunt-300s/`.
+
+| Scenario | Capture | Done / enemy gone | Peak objects | Peak holes | Mean FPS (15 s+) | Max ms | Slowest second | Guard (helper/waited/bad/lost) |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| 20v20 | 300.0 s | 300 s / -1 s (ours 0, enemy remains) | 160 | 2740 | 132.1 | 36.5 | 1011 ms | 6/0/0/0 |
+| 40v40 | 300.0 s | 300 s / -1 s | 275 | 5301 | 92.5 | 102.1 | 1026 ms | 3/1/0/0 |
+| 60v60 | 300.08 s | 300 s / -1 s | 442 | 10883 | 50.9 | 133.1 | 1101 ms | 4/0/0/0 |
+| 80v80 | 300.01 s | 300 s / **135 s** | 579 | 15890 | 56.8 | 101.4 | 1041 ms | 5/0/0/0 |
+| 120v120 | 300.0 s | 300 s / **153 s** | 737 | 16392 | 55.7 | 101.0 | 1030 ms | 5/1/0/0 |
+
+All five exited 0, wrote done.txt and completed.txt, kept near-real-time
+simulation (slowest second 1011-1101 ms), 0 bad/lost bits; no catch-ups.
+20/40/60 ended with our force destroyed and enemies remaining; 80v80 and
+120v120 eliminated all enemy objects (Hunt completion). 30/60-minute
+endurance, repeated missions/save-load/map changes/large selections/Satellite
+RTS/Fog live matrix/native model drawing and two-machine MPI remain open.
+
+## SAIHANDOFF XVII — portable maps, sustained campaign, endurance (18 December 2026)
+
+Full record: `vrv/docs/SAIHANDOFF_XVII_20261218.md` and
+`vrv/docs/evidence/SAIHANDOFF-XVII/`.
+
+- **Portable maps (T-954)**: native exporter inside the mission DLL
+  (`PortableMap.h`, `PortableMapHost.cpp`), Map Editor Portable tab and My Maps
+  Export button; packages written under `<profile>\Portable Exports\<stem>`
+  (source untouched, never overwritten). Python oracle parity: 72 native checks
+  + 12 Python tests, 13-file Gram package and in-game exports (11/12 files)
+  byte-identical. Saved maps are stock-clean (`.bzn`/`.inf`) with VRV metadata
+  in `.vrvmeta`; a live VRV editor save/reload entered `[RUN]` with 0 load
+  errors. Clean stock environment: VRV saved map, vac1, conflict-isolated and
+  chilli portable packages, VSR and fresh VRV package runs PASS; stock/VSR
+  editor-save round trips UNVERIFIED; stock/VSR/other-mod editor save and a
+  second OS not automated -> `CLEAN_MACHINE_VERIFIED = PARTIAL`.
+- **Sustained campaign (Wave III)**: 5 sizes (20..120) x (A/A pair + ABBA),
+  40 s runs (10 s warm-up); 25/30 valid, 5 rerun after foreground loss; all
+  final cells valid. Same-DLL A/A deltas -0.4% .. -23.4%, ABBA drift up to
+  -27.9% on a shared machine (~480-540 processes, CPU near 100%).
+  `PERFORMANCE_VERIFIED = NOT_VERIFIED` / INCONCLUSIVE; no FPS gain claimed.
+  The XVI 40v40 high result was invalid (escape-menu windows, fg 0.145) and
+  excluded; the summarizer marks such runs contaminated.
+- **Accumulation (Wave IV)**: 120v120 40 s telemetry - object handles
+  241 -> 571; +330 mostly stock scrap (244) and pilots (62), bounded wrecks and
+  ragdolls; holes 0 -> 8403 (slots, effective clamp 16384); correlation holes
+  vs hole draw ms r=0.959, hole ms/frame vs holes r=0.993, objects vs hole
+  ms/frame r=0.992. No objects, effects or gameplay data deleted for FPS.
+- **BatchPool (Wave V)**: offline CommandMarker 627,574 checks PASS including
+  64/96/128 MiB budgets; live 60v60 64/96/128 MiB: applied 67,108,864 /
+  100,663,296 / 134,217,728 B, peak retained 1,271,592 / 717,600 / 717,600 B,
+  0 acquire failures, 0 budget evictions, 0 oversize releases. The 128 MiB run
+  lost foreground (stats valid, FPS not used); `MEMORY_BUDGET_VERIFIED = PARTIAL`.
+- **Endurance (Wave VI)**: 30-minute 40v40 (done 1800 s, 1791 exact samples,
+  objects 106 -> 1222 max 1345, holes 595 -> 16384 max 16398, mean 20.6 FPS,
+  exit 0, private max 905 MB, VA max 1739 MB) and 60-minute 20v20 (done 3600 s,
+  3591 samples, objects 45 -> 1002 max 1073, holes 568 -> 16386 max 16397,
+  mean 18.3 FPS, exit 0, private max 885 MB, VA max 1677 MB). Foreground
+  fractions 0.19 / 0.013 (shared machine) - frame rates not used for claims;
+  `ENDURANCE_VERIFIED = PARTIAL`; `GAMEPLAY_PARITY = UNVERIFIED`.
+- **Final stable native rebuild (18 December, evening)**: `build.cmd native`
+  guards passed and built all six DLLs
+  `0.5.2+native.77ea725f82a7-dirty.20261218T173816Z` (timestamp
+  2026-12-18T17:38:16Z); package `dist/VRV.zip` and hashes recorded in
+  `docs/evidence/SAIHANDOFF-XVII/release-package.txt`.

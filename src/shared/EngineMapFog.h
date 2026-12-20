@@ -60,6 +60,13 @@ inline bool Same(const Settings &a, const Settings &b)
 {
 	return a.on == b.on && a.unseen == b.unseen && a.seen == b.seen && a.sight == b.sight;
 }
+// Whether the fog is active for the local team. The user's switch and team
+// decide normally; the game.cheat bzradar cheat clears the fog when the
+// Cheat fog off setting is on, because that cheat reveals the whole map.
+inline bool Enabled(bool settingOn, int localTeam, bool bzradarCheat, bool cheatClearsFog)
+{
+	return settingOn && localTeam > 0 && !(bzradarCheat && cheatClearsFog);
+}
 
 // Where the bitmap lies on the world: the map radar's rectangle on screen and
 // WorldToMap (x px = sx*x + ox, y px = oy - sy*z). Bitmap row 0 is the top of

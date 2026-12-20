@@ -7,9 +7,22 @@ by file, is in [docs/CHANGES.md](docs/CHANGES.md); bugs found in the public
 
 ## VRV 0.5.2 — map fog, defence that moves out, safer model drawing
 
-Status: **OFFLINE_VERIFIED (suite 166/166) / probe-verified in PLAY NOW on six
-maps / owner play and two-machine MPI UNVERIFIED**.
+Status: **OFFLINE_VERIFIED (suite 168/168) / portable map export and cross-mod
+mission loads verified / strict-provenance local smoke probe verified / full
+campaign, owner play and two-machine MPI UNVERIFIED**.
 
+- **Portable map export** (`PortableMap.h`, `PortableMapHost.cpp`, `MyMaps.h`,
+  `MapPreparation.cpp`, `MapCreator.h`, `EditorSave.h`, T-954). The Map Editor
+  has a **Portable** tab with `Export portable map...`: it shows the map's
+  compatibility status (`STOCK COMPATIBLE`, `PORTABLE WITH INCLUDED ASSETS`,
+  `MOD DEPENDENCY REQUIRED`, `VRV RUNTIME REQUIRED`, `UNVERIFIED`) and writes
+  a new package under `<profile>\Portable Exports\<map>` without touching the
+  source folder or overwriting an older package. `My maps` has an
+  **Export portable map** button next to Open. Map-local and project-owned VRV
+  assets are copied transitively under `assets/`; conflicting names are
+  namespaced and rewritten; VSR and third-party packs are never copied without
+  permission. A normal editor Save writes stock-clean `.bzn` and `.inf` and
+  keeps VRV's sandbox and ride options in a `.vrvmeta` sidecar.
 - **Faster rendering** (`EngineRenderStores.h`, `DllBase.cpp`). The two
   counted loops that prepare render buffers cleared 16 bytes each pass with a
   read-and-write `AND`; they now write the zero directly. The adapter checks
@@ -59,12 +72,28 @@ maps / owner play and two-machine MPI UNVERIFIED**.
   unseen %, default 75) and ground seen before but out of sight now (Fog seen
   %, default 35). Each unit clears the fog as far as its radar reaches (ODF
   `rangeScan`: a scout farther than a tank; a relay bunker 400 m), T-1103;
-  units and buildings without a radar clear Fog sight m (default 250). Map
-  fog switches it off. The explored map is kept in saved games and comes
-  back on load (T-1105), and it keeps filling in while the cockpit radar
-  is shown instead of the map. Only your screen changes: the map
-  picture is repainted twice a second, the game never reads it, so networked
-  games stay in step. Explored ground is forgotten when the mission ends.
+  units and buildings without a radar clear Fog sight m (default 250). The
+  setting is named **Fog of war** now. The explored map is kept in saved
+  games and comes back on load (T-1105), and it keeps filling in while the
+  cockpit radar is shown instead of the map. Only your screen changes: the
+  map picture is repainted twice a second, the game never reads it, so
+  networked games stay in step. Explored ground is forgotten when the
+  mission ends.
+- **Fog of War setting and the bzradar cheat** (T-1116, Ctrl+. > Routes or
+  Main menu Options > Routes). The former Map fog row is now **Fog of war**,
+  and a new **Cheat fog off** switch (default On) clears the fog while
+  `game.cheat bzradar` is active so the whole map stays visible.
+- **Performance lab and pass-buffer memory bound** (`Summarize-Perf.py`,
+  `Run-Abba.ps1`, `Measure-Map-Perf.ps1`, `VrvMissionProvenance.ps1`,
+  `CombatBatch.h`). Run qualification now rejects any missing, malformed or
+  contradictory evidence instead of defaulting to success; controlled FPS
+  pairs are reported apart from inclusive reliability (catch-ups, stalls,
+  crashes, timeouts and partial captures stay visible). Campaigns use
+  immutable campaign/block/run/pair identities, six-pair minimum and 95 %
+  confidence intervals. The 16-slot per-thread batch pool now has a 64 MiB
+  aggregate idle retention budget with safe LRU eviction and workload
+  hysteresis (old worst case 576 MiB per thread). Full six-map campaign,
+  fresh profile and endurance acceptance remain open; no new FPS claim.
 - **3D Go To mark for scavengers bound for a pool** (`GotoMarker.h`
   `MarksLeg`, T-1093). In Ctrl+. > 3DMark Show on Move or Waypt, a scavenger
   driving to a scrap pool now gets the 3D mark at the pool, labelled with its

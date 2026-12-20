@@ -6,7 +6,7 @@ not authored coverage.
 79 entries, 62,939 span bytes, 16,865 decoded instructions.
 Each line states only what the bytes show; the inventory name is an analysis label, not a recovered symbol.
 
-- `0x2f0480` `FUN_010d0480` — 72 B, 23 instructions; 0 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2f0480` `FUN_010d0480` — 72 B, 23 instructions; 0 direct / 1 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f04d0` `FUN_010d04d0` — 255 B, 92 instructions; 3 direct / 0 indirect calls; 5 conditional jumps, 2 returns; no strings; calls `0x2b7d70`, `0xe35f`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f05d0` `FUN_010d05d0` — 541 B, 146 instructions; 2 direct / 2 indirect calls; 12 conditional jumps, 2 returns; no strings; calls `0x72e4c`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f07f0` `FUN_010d07f0` — 361 B, 89 instructions; 0 direct / 1 indirect calls; 1 conditional jump, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
@@ -21,7 +21,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2f1840` `FUN_010d1840` — 105 B, 34 instructions; 0 direct / 2 indirect calls; 2 conditional jumps, 1 return; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2f18b0` `FUN_010d18b0` — 633 B, 156 instructions; 4 direct / 1 indirect calls; 7 conditional jumps, 1 return; no strings; calls `0x2b7d70`, `0x2ee0a0`, `0x336630`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f1b30` `FUN_010d1b30` — 239 B, 76 instructions; 0 direct / 1 indirect calls; 10 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2f1c70` `FUN_010d1c70` — 59 B, 10 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2b6690`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2f1c70` `FUN_010d1c70` — 59 B, 10 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x2b6690`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f1cb0` `FUN_010d1cb0` — 84 B, 39 instructions; 0 direct / 3 indirect calls; 5 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2f1d10` `FUN_010d1d10` — 145 B, 63 instructions; 0 direct / 2 indirect calls; 9 conditional jumps, 2 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2f1db0` `FUN_010d1db0` — 303 B, 56 instructions; 5 direct / 2 indirect calls; 7 conditional jumps, 1 return; no strings; calls `0x33250b`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -32,7 +32,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2f8520` `FUN_010d8520` — 20 B, 7 instructions; 0 direct / 1 indirect calls; 0 conditional jumps, 0 returns; no strings. Signal: no documentation signal. Semantics: unrecovered.
 - `0x2f8540` `FUN_010d8540` — 1,526 B, 277 instructions; 1 direct / 2 indirect calls; 27 conditional jumps, 1 return; strings `Fri Oct  6 17:34:28 2017`, `e:\bigboat\bz2\source\core\graphics\openilimagewrapper.cpp`, `An unacceptable enumerated value was passed to a function. File = %s` (+20 more references); calls `0x32d6a8`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f8c90` `FUN_010d8c90` — 522 B, 90 instructions; 1 direct / 2 indirect calls; 6 conditional jumps, 1 return; strings `Fri Oct  6 17:34:28 2017`, `e:\bigboat\bz2\source\core\graphics\openilimagewrapper.cpp`, `Could not allocate enough memory in an operation.` (+20 more references); calls `0x32d6a8`. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2f9040` `FUN_010d9040` — 17 B, 8 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33250b`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2f9040` `FUN_010d9040` — 17 B, 8 instructions; 1 direct / 0 indirect calls; 0 conditional jumps, 1 return; no strings; calls `0x33250b`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f9060` `FUN_010d9060` — 51 B, 21 instructions; 2 direct / 0 indirect calls; 3 conditional jumps, 1 return; no strings; calls `0x32fedb`, `0x33212a`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f90a0` `FUN_010d90a0` — 313 B, 113 instructions; 3 direct / 7 indirect calls; 12 conditional jumps, 3 returns; no strings; calls `0x72e4c`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f91e0` `FUN_010d91e0` — 781 B, 258 instructions; 8 direct / 20 indirect calls; 21 conditional jumps, 2 returns; strings `.dds`, `Fri Oct  6 17:34:28 2017`, `.bmp` (+9 more references); calls `0x72e5d`, `0x2f8540`, `0xb067` (+3 more). Signal: topic or comment cited. Semantics: unrecovered.
@@ -47,7 +47,7 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2f9b20` `FUN_010d9b20` — 166 B, 56 instructions; 3 direct / 2 indirect calls; 4 conditional jumps, 1 return; no strings; calls `0x72e8d`, `0x72ea4`, `0x2f8540`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f9bd0` `FUN_010d9bd0` — 172 B, 46 instructions; 4 direct / 6 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x2f8540`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f9c80` `FUN_010d9c80` — 224 B, 59 instructions; 4 direct / 5 indirect calls; 5 conditional jumps, 1 return; strings `Fri Oct  6 17:34:28 2017`, `e:\bigboat\bz2\source\core\graphics\openilimagewrapper.cpp`, `Only 1 set of pixels may be locked!`; calls `0x72e4c`, `0x72ea4`, `0x2f8540` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2f9d60` `FUN_010d9d60` — 26 B, 11 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x72ea4`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2f9d60` `FUN_010d9d60` — 26 B, 11 instructions; 1 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x72ea4`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f9d80` `FUN_010d9d80` — 74 B, 28 instructions; 2 direct / 3 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x2f8540`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f9dd0` `FUN_010d9dd0` — 338 B, 115 instructions; 10 direct / 2 indirect calls; 12 conditional jumps, 1 return; strings `.material`; calls `0x9ca7f`, `0x2c2310`, `0x2be750` (+1 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2f9f30` `FUN_010d9f30` — 185 B, 69 instructions; 3 direct / 0 indirect calls; 5 conditional jumps, 1 return; no strings; calls `0x7458d`, `0x2be680`, `0x2d9ae0`. Signal: topic or comment cited. Semantics: unrecovered.
@@ -77,8 +77,8 @@ Each line states only what the bytes show; the inventory name is an analysis lab
 - `0x2fd040` `FUN_010dd040` — 1,845 B, 421 instructions; 5 direct / 0 indirect calls; 17 conditional jumps, 3 returns; no strings; calls `0x72e4c`, `0x74530`, `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2fd780` `FUN_010dd780` — 1,917 B, 437 instructions; 7 direct / 4 indirect calls; 22 conditional jumps, 2 returns; strings `.bmp`; calls `0x72e4c`, `0x74530`, `0x7458d` (+3 more). Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2fdf00` `FUN_010ddf00` — 308 B, 91 instructions; 0 direct / 0 indirect calls; 4 conditional jumps, 1 return; no strings. Signal: topic or comment cited. Semantics: unrecovered.
-- `0x2fe060` `FUN_010de060` — 38 B, 13 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x72ea4`. Signal: no documentation signal. Semantics: unrecovered.
-- `0x2fe090` `FUN_010de090` — 42 B, 19 instructions; 1 direct / 2 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x2fcce0`. Signal: no documentation signal. Semantics: unrecovered.
+- `0x2fe060` `FUN_010de060` — 38 B, 13 instructions; 2 direct / 0 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x72ea4`. Signal: topic or comment cited. Semantics: unrecovered.
+- `0x2fe090` `FUN_010de090` — 42 B, 19 instructions; 1 direct / 2 indirect calls; 1 conditional jump, 1 return; no strings; calls `0x2fcce0`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2fe0c0` `FUN_010de0c0` — 147 B, 55 instructions; 2 direct / 0 indirect calls; 8 conditional jumps, 2 returns; no strings; calls `0x2fdf00`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2fe170` `FUN_010de170` — 157 B, 67 instructions; 2 direct / 6 indirect calls; 6 conditional jumps, 5 returns; no strings; calls `0x74575`, `0x7458d`. Signal: topic or comment cited. Semantics: unrecovered.
 - `0x2fe210` `FUN_010de210` — 945 B, 300 instructions; 13 direct / 4 indirect calls; 19 conditional jumps, 1 return; no strings; calls `0x339000`, `0x77290`, `0x72e4c` (+6 more). Signal: topic or comment cited. Semantics: unrecovered.

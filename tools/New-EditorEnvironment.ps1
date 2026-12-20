@@ -49,6 +49,10 @@ foreach ($m in [regex]::Matches($header, '\{ "([a-zA-Z.]+)", \{ ([^}]*) \}, (\d+
 	$settings[$m.Groups[1].Value] = [pscustomobject]@{ Vars = $vars; Low = [int]$m.Groups[3].Value; High = [int]$m.Groups[4].Value }
 }
 if ($settings.Count -ne 20) { throw "EditorEnvironment.h: expected 20 settings in kSETTINGS, found $($settings.Count)." }
+# The Portable tab's page and vars (PortableMapHost.h).
+$portableHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\PortableMapHost.h'))
+$portablePage = [int][regex]::Match($portableHeader, 'kPORTABLE_PAGE = (\d+);').Groups[1].Value
+if (-not $portablePage) { throw 'PortableMapHost.h: kPORTABLE_PAGE not found.' }
 # The Mirror and Shape windows' variables (EditorTerrain.h kVARS) and texts.
 $terrainHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\EditorTerrain.h'))
 $terrain = [ordered]@{}
@@ -226,8 +230,12 @@ Add "`tCreateInteger($(Q 'vrv.editor.projects.refresh'), 0);", "`tSetIntegerRang
 Add "`tCreateInteger($(Q 'vrv.editor.projects.prev'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.prev'), 0, 1);"
 Add "`tCreateInteger($(Q 'vrv.editor.projects.next'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.projects.next'), 0, 1);"
 Add "`tCreateString($(Q 'vrv.editor.projects.pageinfo'), `"`");"
+# SAIHANDOFF XVII: the Portable tab's status, detail, output and dependency lines.
+foreach ($v in 'vrv.editor.portable.status', 'vrv.editor.portable.detail', 'vrv.editor.portable.output') { Add "`tCreateString($(Q $v), `"`");" }
+for ($i = 1; $i -le 6; $i++) { Add "`tCreateString($(Q ('vrv.editor.portable.dep' + $i)), `"`");" }
+Add "`tCreateInteger($(Q 'vrv.editor.portable.press'), 0);", "`tSetIntegerRange($(Q 'vrv.editor.portable.press'), 0, 1);"
 Add '}'
-Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");', 'Cmd("vrv.editor.projects.press 0");', 'Cmd("vrv.editor.projects.refresh 0");', 'Cmd("vrv.editor.snd.press 0");'
+Add 'Cmd("vrv.editor.save.press 0");', 'Cmd("vrv.editor.clear.press 0");', 'Cmd("vrv.editor.projects.press 0");', 'Cmd("vrv.editor.projects.refresh 0");', 'Cmd("vrv.editor.snd.press 0");', 'Cmd("vrv.editor.portable.press 0");'
 
 # The tabs: right of the Shortcuts button (VrvEditorKeys, 684, 50, 80 x 15,
 # its frame to 764), under the right end of the top bar (EditMenu,
@@ -240,12 +248,15 @@ $tabs = @(
 	[pscustomobject]@{ Name = 'Weather'; Text = 'Weather'; Page = 15; Window = 'VrvEditorWeather'; X = 2; Y = 27 },
 	[pscustomobject]@{ Name = 'Save'; Text = 'AutoSave'; Page = 16; Window = 'VrvEditorSave'; X = 56; Y = 27 },
 	# T-838: page 18 (17 is the Path page's, EditorPathHost.cpp).
-	[pscustomobject]@{ Name = 'Sounds'; Text = 'Sounds'; Page = 18; Window = 'VrvEditorSounds'; X = 2; Y = 40 }
+	[pscustomobject]@{ Name = 'Sounds'; Text = 'Sounds'; Page = 18; Window = 'VrvEditorSounds'; X = 2; Y = 40 },
+	# SAIHANDOFF XVII: the Portable map export tab.
+	[pscustomobject]@{ Name = 'Portable'; Text = 'Portable'; Page = $portablePage; Window = 'VrvEditorPortable'; X = 56; Y = 40 }
 )
 if (($tabs | Where-Object Name -eq 'Mirror').Page -ne [int][regex]::Match($terrainHeader, 'kMIRROR_PAGE = (\d+)').Groups[1].Value -or
 	($tabs | Where-Object Name -eq 'Shape').Page -ne [int][regex]::Match($terrainHeader, 'kSHAPE_PAGE = (\d+)').Groups[1].Value -or
 	($tabs | Where-Object Name -eq 'Save').Page -ne [int][regex]::Match($terrainHeader, 'kSAVE_PAGE = (\d+)').Groups[1].Value) { throw 'EditorTerrain.h: the Mirror, Shape and Save pages differ from the tabs.' }
 if (($tabs | Where-Object Name -eq 'Weather').Page -ne [int][regex]::Match($header, 'kWEATHER_PAGE = (\d+)').Groups[1].Value) { throw 'EditorEnvironment.h: the Weather page differs from its tab.' }
+if (($tabs | Where-Object Name -eq 'Portable').Page -ne $portablePage -or -not $portableHeader.Contains('kPORTABLE_WINDOW = "VrvEditorPortable"')) { throw 'PortableMapHost.h: the Portable page/window differs from its tab.' }
 Add 'CreateControl("VrvEditorTabs", "WINDOW")', '{', "`tPos(764, 50);", "`tSize(110, 53);", "`tColorGroup(`"BACKGROUND`");"
 foreach ($tab in $tabs) {
 	Add "`tCreateControl($(Q $tab.Name), `"BUTTON`") { $(Frame $tab.X $tab.Y 52 11) Font(`"TINY`"); Text($(Q $tab.Text)); Style(`"ROLLOVER`", `"RADIO`", `"OUTLINE`"); Cursor(`"Highlight`"); Value($($tab.Page)); UseVar(`"editor.page`"); NotifyParent(`"Button::Select`", $(Q $tab.Name)); }"
@@ -624,6 +635,42 @@ $script:y += 16
 Note 'SndHow1' 'Every 0 s: a seamless loop.'
 Note 'SndHow2' 'Invisible in play, saved with map.'
 Note 'SndHow3' 'New files: seen after a restart.'
+Add '}'
+
+# SAIHANDOFF XVII: the Portable map export tab. The button runs the native
+# exporter (PortableMapHost.cpp); the lines show status and missing deps.
+function PortLine([string]$Name, [string]$Var) {
+	Add "`tCreateControl($(Q $Name), `"STATIC`") { Pos(5, $script:y); Size(150, 9); Font(`"TINY`"); Text(`"%s`"); UseVar($(Q $Var)); Style(`"TRANSPARENT`"); }"
+	$script:y += 10
+}
+Window 'VrvEditorPortable'
+Title 'PortTitle' 'PORTABLE MAP (VRV)'
+Note 'PortNote1' 'Exports the saved map on disk.'
+Note 'PortNote2' 'The project files are not changed.'
+$script:y += 2
+Wide 'PortExport' 'Export portable map...' @('vrv.editor.portable.press 1')
+$script:y += 4
+Title 'PortStatusTitle' 'Compatibility'
+PortLine 'PortStatus' 'vrv.editor.portable.status'
+PortLine 'PortDetail' 'vrv.editor.portable.detail'
+PortLine 'PortOutput' 'vrv.editor.portable.output'
+$script:y += 4
+Title 'PortMissingTitle' 'Missing dependencies'
+PortLine 'PortDep1' 'vrv.editor.portable.dep1'
+PortLine 'PortDep2' 'vrv.editor.portable.dep2'
+PortLine 'PortDep3' 'vrv.editor.portable.dep3'
+PortLine 'PortDep4' 'vrv.editor.portable.dep4'
+PortLine 'PortDep5' 'vrv.editor.portable.dep5'
+PortLine 'PortDep6' 'vrv.editor.portable.dep6'
+$script:y += 4
+Note 'PortHow1' 'Stock BZN/INF is written; VRV data'
+Note 'PortHow2' 'goes to a .vrvmeta sidecar.'
+Note 'PortHow3' 'Map-local and VRV assets are copied'
+Note 'PortHow4' 'under assets/ with relative paths.'
+Note 'PortHow5' 'VSR and other mods are never copied'
+Note 'PortHow6' 'without permission: see the report.'
+Note 'PortHow7' 'Output: Portable Exports in profile.'
+Note 'PortHow8' 'Status needs confirmation in game.'
 Add '}'
 
 # The Save dialog: the player's name, description and author, the numbers the

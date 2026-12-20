@@ -202,6 +202,8 @@ public:
 };
 
 struct VisitRec { int id; unsigned seed; unsigned parent; };
+struct CellAcceptRec { float x0, y0, z0, x1, y1, z1, maxR; bool hasGrid; int terrainCount; };
+struct ParentAcceptRec { unsigned parent; int parentHandle, count; float maxRadius; };
 
 void VerifyExactFullParity(const ReferenceMarks &ref, const Marks &opt, Point cam, float range, const DecalClip &clip, const char *label) {
     Check(ref.Count() == opt.Count(), label);
@@ -548,6 +550,237 @@ void RunDifferentialSuite() {
     }
 }
 
+// Experimental batched dirty-bounds recompute: after a query the batched Marks
+// must hand acceptCell and acceptParent bit-identical bounds, reject counters,
+// visit order and early-exit sequences to the eager Marks.
+void VerifyBatchedParity(const Marks &eager, const Marks &batched, Point cam, float range, const DecalClip &clip, const char *label) {
+    const auto fail = [&](const char *what, long long a, long long b) {
+        std::fprintf(stderr, "FAIL CombatMarksBenchAndDiffTests: %s (%s: %lld vs %lld, range=%.1f)\n", label, what, a, b, range);
+        std::exit(1);
+    };
+    eager.ResetStats(); batched.ResetStats();
+    std::vector<VisitRec> eagerAll, batchAll;
+    std::vector<CellAcceptRec> eagerCells, batchCells;
+    const auto makeAccept = [&](std::vector<CellAcceptRec> &out) {
+        return [&out, &clip](float x0, float y0, float z0, float x1, float y1, float z1, float maxR, bool hasGrid, int terrainCount) {
+            out.push_back({ x0, y0, z0, x1, y1, z1, maxR, hasGrid, terrainCount });
+            if (!clip.valid) return true;
+            const float pad = (std::max)(DecalBound(maxR, hasGrid), maxR * kATLAS_QUAD + .25f);
+            return !clip.OutsideBox(x0 - pad, y0 - pad, z0 - pad, x1 + pad, y1 + pad, z1 + pad);
+        };
+    };
+    eager.Nearby(cam, range, [&](int id, const Mark &m) { eagerAll.push_back({ id, m.seed, m.parent }); return true; }, makeAccept(eagerCells));
+    batched.Nearby(cam, range, [&](int id, const Mark &m) { batchAll.push_back({ id, m.seed, m.parent }); return true; }, makeAccept(batchCells));
+    // Structural counts are compared after the query flushed pending batched
+    // work (empty regions are erased at the query in batched mode).
+    if (eager.Count() != batched.Count()) fail("Count", eager.Count(), batched.Count());
+    if (eager.Attached() != batched.Attached()) fail("Attached", eager.Attached(), batched.Attached());
+    if (eager.Allocated() != batched.Allocated()) fail("Allocated", (long long)eager.Allocated(), (long long)batched.Allocated());
+    if (eager.RegionCount() != batched.RegionCount()) fail("RegionCount", (long long)eager.RegionCount(), (long long)batched.RegionCount());
+    if (eager.ParentGroupCount() != batched.ParentGroupCount()) fail("ParentGroupCount", (long long)eager.ParentGroupCount(), (long long)batched.ParentGroupCount());
+    // Region erasure timing can reorder regions_ (and with it the acceptCell
+    // call order); the bounds handed out and the final draw order are equal.
+    const auto cellKey = [](const CellAcceptRec &c) {
+        return std::tie(c.x0, c.y0, c.z0, c.x1, c.y1, c.z1, c.maxR, c.hasGrid, c.terrainCount);
+    };
+    std::sort(eagerCells.begin(), eagerCells.end(), [&](const CellAcceptRec &a, const CellAcceptRec &b) { return cellKey(a) < cellKey(b); });
+    std::sort(batchCells.begin(), batchCells.end(), [&](const CellAcceptRec &a, const CellAcceptRec &b) { return cellKey(a) < cellKey(b); });
+    if (eagerCells.size() != batchCells.size()) fail("acceptCell calls", (long long)eagerCells.size(), (long long)batchCells.size());
+    for (size_t i = 0; i < eagerCells.size(); ++i) {
+        const auto &p = eagerCells[i], &q = batchCells[i];
+        if (!(p.x0 == q.x0 && p.y0 == q.y0 && p.z0 == q.z0 && p.x1 == q.x1 && p.y1 == q.y1 && p.z1 == q.z1 &&
+              p.maxR == q.maxR && p.hasGrid == q.hasGrid && p.terrainCount == q.terrainCount)) {
+            std::fprintf(stderr, "FAIL acceptCell[%zu] %s: E(%.2f %.2f %.2f)-(%.2f %.2f %.2f) r=%.3f g=%d n=%d | B(%.2f %.2f %.2f)-(%.2f %.2f %.2f) r=%.3f g=%d n=%d\n",
+                i, label, p.x0, p.y0, p.z0, p.x1, p.y1, p.z1, p.maxR, p.hasGrid, p.terrainCount,
+                q.x0, q.y0, q.z0, q.x1, q.y1, q.z1, q.maxR, q.hasGrid, q.terrainCount);
+            std::exit(1);
+        }
+    }
+    if (eagerAll.size() != batchAll.size()) fail("visited marks", (long long)eagerAll.size(), (long long)batchAll.size());
+    for (size_t i = 0; i < eagerAll.size(); ++i) {
+        if (!(eagerAll[i].id == batchAll[i].id && eagerAll[i].seed == batchAll[i].seed && eagerAll[i].parent == batchAll[i].parent)) {
+            std::fprintf(stderr, "FAIL visit[%zu] %s: E(id=%d seed=%u p=%u) B(id=%d seed=%u p=%u)\n",
+                i, label, eagerAll[i].id, eagerAll[i].seed, eagerAll[i].parent, batchAll[i].id, batchAll[i].seed, batchAll[i].parent);
+            std::exit(1);
+        }
+    }
+    if (eager.RegionRejects() != batched.RegionRejects()) fail("RegionRejects", (long long)eager.RegionRejects(), (long long)batched.RegionRejects());
+    if (eager.CellRejects() != batched.CellRejects()) fail("CellRejects", (long long)eager.CellRejects(), (long long)batched.CellRejects());
+    if (eager.CoherenceHits() != batched.CoherenceHits()) fail("CoherenceHits", (long long)eager.CoherenceHits(), (long long)batched.CoherenceHits());
+
+    // Parent-group bounds handed to acceptParent must match too (maxRadius/count).
+    std::vector<ParentAcceptRec> eagerParents, batchParents;
+    const auto acceptAll = [](float, float, float, float, float, float, float, bool, int) { return true; };
+    eager.Nearby(cam, range, [](int, const Mark &) { return true; }, acceptAll,
+        [&](unsigned p, int h, int c, float r) { eagerParents.push_back({ p, h, c, r }); return true; });
+    batched.Nearby(cam, range, [](int, const Mark &) { return true; }, acceptAll,
+        [&](unsigned p, int h, int c, float r) { batchParents.push_back({ p, h, c, r }); return true; });
+    if (eagerParents.size() != batchParents.size()) fail("acceptParent calls", (long long)eagerParents.size(), (long long)batchParents.size());
+    for (size_t i = 0; i < eagerParents.size(); ++i) {
+        if (!(eagerParents[i].parent == batchParents[i].parent && eagerParents[i].parentHandle == batchParents[i].parentHandle &&
+              eagerParents[i].count == batchParents[i].count && eagerParents[i].maxRadius == batchParents[i].maxRadius)) {
+            std::fprintf(stderr, "FAIL acceptParent[%zu] %s: E(p=%u h=%d c=%d r=%.3f) B(p=%u h=%d c=%d r=%.3f)\n",
+                i, label, eagerParents[i].parent, eagerParents[i].parentHandle, eagerParents[i].count, eagerParents[i].maxRadius,
+                batchParents[i].parent, batchParents[i].parentHandle, batchParents[i].count, batchParents[i].maxRadius);
+            std::exit(1);
+        }
+    }
+
+    // Early visitor termination under fixed small mark budgets.
+    for (int budget : { 1, 2, 5, 17, 64 }) {
+        std::vector<VisitRec> eagerCut, batchCut;
+        int en = 0, bn = 0;
+        eager.Nearby(cam, range, [&](int id, const Mark &m) {
+            eagerCut.push_back({ id, m.seed, m.parent });
+            return ++en < budget;
+        }, acceptAll);
+        batched.Nearby(cam, range, [&](int id, const Mark &m) {
+            batchCut.push_back({ id, m.seed, m.parent });
+            return ++bn < budget;
+        }, acceptAll);
+        if (eagerCut.size() != batchCut.size()) fail("budget cut size", (long long)eagerCut.size(), (long long)batchCut.size());
+        for (size_t i = 0; i < eagerCut.size(); ++i) {
+            if (!(eagerCut[i].id == batchCut[i].id && eagerCut[i].seed == batchCut[i].seed && eagerCut[i].parent == batchCut[i].parent))
+                fail("budget cut order", i, i);
+        }
+    }
+}
+
+void RunBatchedBoundsSuite() {
+    const float identity[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+    const float perspective[16] = { 1,0,0,0, 0,2,0,0, 0,0,0,1, 0,0,.01f,0 };
+    const DecalClip clip(identity, perspective);
+    const DecalClip noClip{};
+
+    // 1. Off by default; the eager path keeps recomputing per eviction.
+    {
+        Marks fresh;
+        Check(!fresh.DeferredBounds() && !fresh.HasPendingBounds(), "batched dirty bounds default off");
+    }
+
+    // 2. Dense single-cell capacity burst: eager recomputes every eviction, batched once at the query.
+    {
+        const int capacity = 128, burst = 400;
+        Marks eager, batched;
+        batched.SetDeferredBounds(true);
+        Check(batched.DeferredBounds(), "batched dirty bounds can be enabled");
+        for (int i = 0; i < capacity; ++i) {
+            const Mark m = MakeMark(static_cast<unsigned>(i + 1), 5.f, 10.f, 5.f, static_cast<double>(i) * 0.01, 1.5f, true);
+            Check(eager.Push(m, capacity) == batched.Push(m, capacity), "batch fill push parity");
+        }
+        eager.ResetStats(); batched.ResetStats();
+        for (int i = 0; i < burst; ++i) {
+            const Mark m = MakeMark(static_cast<unsigned>(1000 + i), 5.f, 10.f, 5.f, 10.0 + i * 0.01, 1.5f, (i % 2) == 0);
+            Check(eager.Push(m, capacity) == batched.Push(m, capacity), "batch eviction push parity");
+        }
+        Check(eager.BoundsRecomputes() >= static_cast<std::uint64_t>(burst), "eager evictions recompute bounds per push");
+        Check(batched.BoundsRecomputes() == 0, "batched eviction burst defers bounds until the query");
+        Check(batched.HasPendingBounds(), "batched eviction burst leaves pending dirty bounds");
+        const std::uint64_t eagerBurstRecomputes = eager.BoundsRecomputes();
+        VerifyBatchedParity(eager, batched, { 0, 5, -10 }, 600.f, clip, "batched dense eviction parity");
+        Check(!batched.HasPendingBounds(), "query flushes pending batched bounds");
+        Check(batched.BoundsRecomputes() == 1, "dense eviction burst recomputes its dirty cell once");
+        Check(batched.BoundsRecomputes() < eagerBurstRecomputes, "batched recomputes fewer times than eager");
+        VerifyBatchedParity(eager, batched, { 5, 5, 5 }, 50.f, noClip, "batched dense close-range parity");
+    }
+
+    // 3. Adversarial mixed sequence: removes, expirations, parent drops, sparse pushes, toggling.
+    {
+        Marks eager, batched;
+        batched.SetDeferredBounds(true);
+        std::mt19937 rng(0xB47C4EDu);
+        double t = 1.0;
+        unsigned seed = 1;
+        for (int step = 0; step < 500; ++step) {
+            t += 0.25;
+            const int op = static_cast<int>(rng() % 12);
+            if (op < 5) {
+                const bool attached = (rng() % 3) != 0;
+                const unsigned parent = attached ? static_cast<unsigned>((rng() % 12) + 1) : 0u;
+                const int fullH = parent ? static_cast<int>(parent | 0x100000u) : 0;
+                const float x = attached ? 0.f : static_cast<float>(int(rng() % 400) - 200);
+                const float z = attached ? 0.f : static_cast<float>(int(rng() % 400) - 200);
+                const float y = attached ? 0.f : static_cast<float>(rng() % 30) * 0.5f;
+                const Mark mk = MakeMark(seed++, x, y, z, t, 0.3f + (rng() % 8) * 0.2f, !attached && (rng() % 2 == 0), parent, fullH);
+                Check(eager.Push(mk, 160) == batched.Push(mk, 160), "batched adversarial push parity");
+            } else if (op < 7) {
+                const bool attached = (rng() % 4) == 0;
+                const unsigned parent = attached ? static_cast<unsigned>((rng() % 8) + 1) : 0u;
+                const int fullH = parent ? static_cast<int>(parent | 0x200000u) : 0;
+                const float x = attached ? 0.f : static_cast<float>(int(rng() % 300) - 150);
+                const float z = attached ? 0.f : static_cast<float>(int(rng() % 300) - 150);
+                const Mark mk = MakeMark(seed++, x, 2.f, z, t, attached ? 0.4f : (1.f + (rng() % 4)), !attached, parent, fullH);
+                Check(eager.PushSparse(mk, 160) == batched.PushSparse(mk, 160), "batched adversarial sparse push parity");
+            } else if (op < 9 && eager.Allocated() > 0) {
+                const int id = static_cast<int>(rng() % eager.Allocated());
+                eager.Remove(id);
+                batched.Remove(id);
+            } else if (op < 11) {
+                const unsigned p = static_cast<unsigned>((rng() % 12) + 1);
+                if (rng() % 2 == 0) {
+                    Check(eager.DropParent(p) == batched.DropParent(p), "batched adversarial DropParent parity");
+                } else {
+                    const int h = static_cast<int>(p | 0x100000u);
+                    Check(eager.DropParentHandle(h) == batched.DropParentHandle(h), "batched adversarial DropParentHandle parity");
+                }
+            } else {
+                eager.Expire(t, 15.f);
+                batched.Expire(t, 15.f);
+            }
+            if ((step % 20) == 0) {
+                VerifyBatchedParity(eager, batched, { 0, 5, -10 }, 600.f, clip, "batched adversarial clip parity");
+                VerifyBatchedParity(eager, batched, { 15, 5, 15 }, 2000.f, noClip, "batched adversarial full parity");
+            }
+            if (step == 240) {
+                // Turning the switch off flushes any pending bounds and stays exact.
+                batched.SetDeferredBounds(false);
+                Check(!batched.DeferredBounds() && !batched.HasPendingBounds(), "disabling batching flushes pending bounds");
+                VerifyBatchedParity(eager, batched, { 0, 5, -10 }, 600.f, clip, "batched toggle-off parity");
+                batched.SetDeferredBounds(true);
+            }
+        }
+        VerifyBatchedParity(eager, batched, { 0, 5, -10 }, 600.f, clip, "batched adversarial final parity");
+        VerifyBatchedParity(eager, batched, { -80, 5, 90 }, 800.f, noClip, "batched adversarial final wide parity");
+    }
+
+    // 4. Remove and parent-radius dirty groups are deferred, then flushed to the same values.
+    {
+        Marks eager, batched;
+        batched.SetDeferredBounds(true);
+        const Mark g0 = MakeMark(1, 3.f, 10.f, 3.f, 1.0, 1.0f, true);
+        Check(eager.Push(g0, 64) == batched.Push(g0, 64), "batch remove ground push");
+        for (unsigned k = 0; k < 3; ++k) {
+            const Mark pm = MakeMark(10u + k, 0, 0, 0, 1.0 + k, k == 1 ? 5.0f : 0.3f, false, 7u, 0x100007);
+            Check(eager.Push(pm, 64) == batched.Push(pm, 64), "batch remove parent push");
+        }
+        eager.ResetStats(); batched.ResetStats();
+        eager.Remove(0); batched.Remove(0);
+        Check(batched.BoundsRecomputes() == 0 && batched.HasPendingBounds(), "Remove defers bounds in batched mode");
+        eager.Remove(2); batched.Remove(2);
+        Check(batched.HasPendingBounds(), "parent-radius removal leaves pending dirty group");
+        VerifyBatchedParity(eager, batched, { 0, 5, -10 }, 100.f, noClip, "batched remove and group-radius parity");
+        Check(!batched.HasPendingBounds(), "query flushed the dirty group too");
+    }
+
+    // 5. Clear while bounds are pending: no stale dirty cell survives reuse.
+    {
+        Marks eager, batched;
+        batched.SetDeferredBounds(true);
+        for (int i = 0; i < 64; ++i) {
+            const Mark m = MakeMark(static_cast<unsigned>(i + 1), static_cast<float>(i % 8) * 40.f, 10.f, static_cast<float>(i / 8) * 40.f, i, 1.0f, true);
+            Check(eager.Push(m, 16) == batched.Push(m, 16), "batch clear push parity");
+        }
+        Check(batched.HasPendingBounds(), "batch clear has pending bounds");
+        eager.Clear(); batched.Clear();
+        Check(!batched.HasPendingBounds() && batched.Count() == 0 && batched.RegionCount() == 0, "Clear discards pending batched bounds");
+        for (int i = 0; i < 40; ++i) {
+            const Mark m = MakeMark(static_cast<unsigned>(500 + i), static_cast<float>(i % 5) * 32.f, 10.f, static_cast<float>(i / 5) * 32.f, 50.0 + i, 1.0f, (i % 2) == 0);
+            Check(eager.Push(m, 16) == batched.Push(m, 16), "batch clear reuse push parity");
+        }
+        VerifyBatchedParity(eager, batched, { 0, 5, -10 }, 600.f, clip, "batched clear reuse parity");
+    }
+}
+
 void RunReleaseBenchmarks() {
     std::printf("\n=== P1-A02 / P1-A03 / P1-A04 BENCHMARKS ===\n");
     using Clock = std::chrono::steady_clock;
@@ -732,12 +965,44 @@ void RunReleaseBenchmarks() {
         std::printf("  REF=%.1fus/frame (boxTests/frame=%d) | OPT(moving)=%.1fus/frame (boxTests/frame=%d, %.2fx) | OPT(coherent)=%.1fus/frame (%.2fx)\n",
             rUs, refBoxTests / iters, oUs, optBoxTests / iters, oUs > 0 ? rUs / oUs : 0.0, cUs, cUs > 0 ? rUs / cUs : 0.0);
     }
+
+    // 5. Experimental batched dirty-bounds recompute (off by default):
+    //    one dense 1024-mark cell, 60 evicting pushes + one query per frame.
+    std::printf("\n[BATCH] Batched dirty-bounds recompute (cell=1024 marks, %d pushes + query per frame, 200 frames):\n", 60);
+    {
+        const int capacity = 1024, frames = 200, perFrame = 60;
+        for (int mode = 0; mode < 2; ++mode) {
+            Marks m;
+            m.SetDeferredBounds(mode == 1);
+            for (int i = 0; i < capacity; ++i)
+                m.Push(MakeMark(static_cast<unsigned>(i + 1), 5.f, 10.f, 5.f, static_cast<double>(i) * 0.001, 1.5f, true), capacity);
+            m.ResetStats();
+            unsigned next = 100000;
+            int visited = 0, lastQuery = 0;
+            const auto t0 = Clock::now();
+            for (int f = 0; f < frames; ++f) {
+                for (int k = 0; k < perFrame; ++k)
+                    m.Push(MakeMark(next++, 5.f, 10.f, 5.f, 100.0 + f * 0.1 + k * 0.001, 1.5f, (k & 1) == 0), capacity);
+                lastQuery = 0;
+                m.Nearby({ 0, 5, -10 }, 600.f, [&](int, const Mark &) { ++lastQuery; return true; });
+                visited += lastQuery;
+            }
+            const auto t1 = Clock::now();
+            const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+            std::printf("  %s: %7.2f ms  recompute=%6llu visits=%7llu drawn=%d\n", mode ? "BATCHED" : "EAGER  ", ms,
+                static_cast<unsigned long long>(m.BoundsRecomputes()), static_cast<unsigned long long>(m.BoundsVisitedMarks()), visited);
+            Check(lastQuery == capacity, "batch benchmark query visits every mark");
+            if (mode == 1) Check(m.BoundsRecomputes() <= static_cast<std::uint64_t>(frames), "batched burst recomputes at most once per query");
+            else Check(m.BoundsRecomputes() >= static_cast<std::uint64_t>(frames) * perFrame, "eager burst recomputes per eviction");
+        }
+    }
 }
 
 } // namespace
 
 int main() {
     RunDifferentialSuite();
+    RunBatchedBoundsSuite();
     RunReleaseBenchmarks();
     std::printf("\nPASS CombatMarksBenchAndDiffTests (%d differential checks)\n", gChecks);
     return 0;

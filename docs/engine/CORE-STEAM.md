@@ -135,7 +135,7 @@ Direct call edges:
 | `0x207b6d` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x207b79` | `0x207f01` | FUN_00fe7f01 | [T-507-0x207f01-FUN_00fe7f01.md](T-507-0x207f01-FUN_00fe7f01.md) |
 | `0x207b82` | `0x207f01` | FUN_00fe7f01 | [T-507-0x207f01-FUN_00fe7f01.md](T-507-0x207f01-FUN_00fe7f01.md) |
-| `0x207b9a` | `0x207134` | FUN_00fe7134 | — |
+| `0x207b9a` | `0x207134` | FUN_00fe7134 | [T-629-0x207134-FUN_00fe7134.md](T-629-0x207134-FUN_00fe7134.md) |
 | `0x207bac` | `0x120ed` | FUN_00df20ed | [STRING-STORAGE-RESET-0x120ed.md](STRING-STORAGE-RESET-0x120ed.md) |
 | `0x207bb1` | `0x739e4` | FUN_00e539e4 | [T-479-0x739e4-FUN_00e539e4.md](T-479-0x739e4-FUN_00e539e4.md) |
 
@@ -278,7 +278,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x208b4c` | `0x208cb6` | FUN_00fe8cb6 | — |
+| `0x208b4c` | `0x208cb6` | FUN_00fe8cb6 | [T-640-0x208cb6-FUN_00fe8cb6.md](T-640-0x208cb6-FUN_00fe8cb6.md) |
 | `0x208b95` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |
 | `0x208b9c` | `0x205995` | FUN_00fe5995 | [T-226-0x205995-FUN_00fe5995.md](T-226-0x205995-FUN_00fe5995.md) |
 | `0x208ba8` | `0x207695` | FUN_00fe7695 | [T-164-0x207695-FUN_00fe7695.md](T-164-0x207695-FUN_00fe7695.md) |

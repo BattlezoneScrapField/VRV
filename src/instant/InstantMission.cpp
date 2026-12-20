@@ -257,6 +257,7 @@ void instantMission::Setup(void)
 	Here's where you set the values at the start.
 	*/
 	m_StartDone=false;
+	VrvLog("Mission TPS: %d", m_GameTPS);
 	m_TimeCount=1;
 	m_FriendReinforcementTime=2500;
 	m_EndCounter=0;

@@ -115,27 +115,105 @@ function Get-MissionProvenanceDecision {
     $arm = @{}
     foreach ($k in $ArmHashes.Keys) {
         $leaf = (($k -split '[\\/]')[-1]).ToLowerInvariant()
-        $arm[$leaf] = ([string]$ArmHashes[$k]).ToUpperInvariant()
+        $value = [string]$ArmHashes[$k]
+        if ($value -notmatch '^[0-9A-Fa-f]{64}$') {
+            return Fail 'ARM_HASH_MALFORMED' "the arm hash for '$leaf' is not a complete SHA-256"
+        }
+        $arm[$leaf] = $value.ToUpperInvariant()
     }
     $entries = [Collections.Generic.List[object]]::new()
     foreach ($t in @($Toolhelp)) {
         if ($null -eq $t) { continue }
-        $leafRaw = if ($t.leaf) { $t.leaf } else { $t.name }
-        if (!$leafRaw) { continue }
+        $leafRaw = if ($t.leaf) { $t.leaf } elseif ($t.name) { $t.name } else { $t.path }
+        if (!$leafRaw) { return Fail 'EVIDENCE_MALFORMED' 'a Toolhelp32 record has no module name' }
         $leaf = (($leafRaw -split '[\\/]')[-1]).ToLowerInvariant()
-        $entries.Add(@{ leaf = $leaf; sha256 = ([string]$t.sha256).ToUpperInvariant(); source = 'toolhelp32'; pid = $t.pid; session = $t.session })
+        $sha = [string]$t.sha256
+        if ($sha -notmatch '^[0-9A-Fa-f]{64}$') {
+            return Fail 'EVIDENCE_MALFORMED' "Toolhelp32 record for $leaf has no complete SHA-256"
+        }
+        if ($null -eq $t.pid -or [long]$t.pid -le 0) {
+            return Fail 'TOOLHELP_PID_MISSING' "Toolhelp32 record for $leaf carries no positive mission pid"
+        }
+        if ($MissionPid -le 0) {
+            return Fail 'MISSION_PID_MISSING' 'the run has no mission pid to which Toolhelp32 evidence can be bound'
+        }
+        if ([long]$t.pid -ne $MissionPid) {
+            return Fail 'PID_MISMATCH' "Toolhelp32 record for $leaf belongs to pid $($t.pid), not mission pid $MissionPid"
+        }
+        $entrySession = [string]$t.session
+        if (!$entrySession.Trim()) {
+            return Fail 'TOOLHELP_SESSION_MISSING' "Toolhelp32 record for $leaf carries no profile session"
+        }
+        if ($Session -and $entrySession -ne $Session) {
+            return Fail 'SESSION_MISMATCH' "Toolhelp32 record for $leaf belongs to session '$entrySession', not '$Session'"
+        }
+        $entries.Add(@{ leaf = $leaf; sha256 = $sha.ToUpperInvariant(); source = 'toolhelp32'; pid = [long]$t.pid; session = $entrySession })
     }
     foreach ($p in @($Provenance)) {
         if ($null -eq $p) { continue }
-        $leafRaw = if ($p.leaf) { $p.leaf } else { $p.name }
-        if (!$leafRaw) { continue }
+        $leafRaw = if ($p.leaf) { $p.leaf } elseif ($p.name) { $p.name } else { $p.path }
+        if (!$leafRaw) { return Fail 'EVIDENCE_MALFORMED' 'a provenance record has no module name' }
         $leaf = (($leafRaw -split '[\\/]')[-1]).ToLowerInvariant()
+        $sha = [string]$p.sha256
+        if ($sha -notmatch '^[0-9A-Fa-f]{64}$') {
+            return Fail 'EVIDENCE_MALFORMED' "provenance record for $leaf has no complete SHA-256"
+        }
+        $source = if ($p.source) { [string]$p.source } else { 'provenance-pid' }
+        if ($source -notin @('provenance-pid', 'provenance-fresh-profile', 'toolhelp32', 'provenance-foreign')) {
+            return Fail 'EVIDENCE_SOURCE_UNKNOWN' "provenance record for $leaf has unknown source '$source'"
+        }
+        $pidValue = $p.pid
+        if ($source -eq 'provenance-foreign') {
+            return Fail 'PID_MISMATCH' "provenance record for $leaf belongs to foreign pid $pidValue, not mission pid $MissionPid"
+        }
+        if ($source -eq 'provenance-pid') {
+            if ($null -eq $pidValue -or [long]$pidValue -le 0) {
+                return Fail 'PROVENANCE_PID_MISSING' "pid-bound provenance record for $leaf carries no positive pid"
+            }
+            if ($MissionPid -le 0) {
+                return Fail 'MISSION_PID_MISSING' 'the run has no mission pid to which provenance can be bound'
+            }
+            if ([long]$pidValue -ne $MissionPid) {
+                return Fail 'PID_MISMATCH' "provenance record for $leaf belongs to pid $pidValue, not mission pid $MissionPid"
+            }
+        } elseif ($source -eq 'provenance-fresh-profile') {
+            if (!$FreshProfile) {
+                return Fail 'NOT_FRESH_PROFILE' "unbound provenance record for $leaf is accepted only in a fresh profile"
+            }
+            if ($null -ne $pidValue -and [long]$pidValue -gt 0) {
+                if ($MissionPid -le 0) {
+                    return Fail 'MISSION_PID_MISSING' 'the run has no mission pid to which provenance can be bound'
+                }
+                if ([long]$pidValue -ne $MissionPid) {
+                    return Fail 'PID_MISMATCH' "provenance record for $leaf belongs to pid $pidValue, not mission pid $MissionPid"
+                }
+            }
+        } else {
+            # A Toolhelp32 row inside the provenance array is treated as
+            # Toolhelp evidence; it still needs positive pid binding above.
+            if ($null -eq $pidValue -or [long]$pidValue -le 0) {
+                return Fail 'TOOLHELP_PID_MISSING' "Toolhelp32 record for $leaf carries no positive mission pid"
+            }
+            if ($MissionPid -le 0) {
+                return Fail 'MISSION_PID_MISSING' 'the run has no mission pid to which Toolhelp32 evidence can be bound'
+            }
+            if ([long]$pidValue -ne $MissionPid) {
+                return Fail 'PID_MISMATCH' "Toolhelp32 record for $leaf belongs to pid $pidValue, not mission pid $MissionPid"
+            }
+        }
+        $entrySession = [string]$p.session
+        if (!$entrySession.Trim()) {
+            return Fail 'PROVENANCE_SESSION_MISSING' "provenance record for $leaf carries no profile session"
+        }
+        if ($Session -and $entrySession -ne $Session) {
+            return Fail 'SESSION_MISMATCH' "evidence for $leaf belongs to session '$entrySession', not '$Session'"
+        }
         $entries.Add(@{
                 leaf    = $leaf
-                sha256  = ([string]$p.sha256).ToUpperInvariant()
-                source  = if ($p.source) { [string]$p.source } else { 'provenance-pid' }
-                pid     = $p.pid
-                session = $p.session
+                sha256  = $sha.ToUpperInvariant()
+                source  = $source
+                pid     = $pidValue
+                session = $entrySession
             })
     }
     $usable = [Collections.Generic.List[object]]::new()
@@ -147,28 +225,19 @@ function Get-MissionProvenanceDecision {
             # line the DLL wrote itself must.
             continue
         }
-        if ($e.session -and $Session -and [string]$e.session -ne $Session) {
-            return Fail 'SESSION_MISMATCH' "evidence for $($e.leaf) belongs to session '$($e.session)', not '$Session'"
-        }
-        if (!$isToolhelp) {
-            if ($null -ne $e.pid -and [long]$e.pid -ne 0) {
-                if ($MissionPid -gt 0 -and [long]$e.pid -ne $MissionPid) {
-                    return Fail 'PID_MISMATCH' "provenance record for $($e.leaf) belongs to pid $($e.pid), not mission pid $MissionPid"
-                }
-            } elseif ($e.source -eq 'provenance-fresh-profile' -and !$FreshProfile) {
-                return Fail 'NOT_FRESH_PROFILE' "unbound provenance record for $($e.leaf) is accepted only in a fresh profile"
-            }
-        }
         $usable.Add($e)
     }
-    # Every record for one module must agree: two hashes for the same leaf is
-    # a conflict (provenance vs Toolhelp32, or two provenance records).
+    # Duplicate evidence rule: repeated identical records are an accepted
+    # confirmation counted in the decision; two hashes for one module are a
+    # conflict. Pid and session mismatches were rejected above.
     $byLeaf = @{}
+    $identicalDuplicates = 0
     foreach ($e in $usable) {
         if ($byLeaf.ContainsKey($e.leaf)) {
             if ($byLeaf[$e.leaf] -ne $e.sha256) {
                 return Fail 'PROVENANCE_CONFLICT' "conflicting records for $($e.leaf): $($byLeaf[$e.leaf]) vs $($e.sha256)"
             }
+            $identicalDuplicates++
         } else {
             $byLeaf[$e.leaf] = $e.sha256
         }
@@ -188,7 +257,12 @@ function Get-MissionProvenanceDecision {
     if (!$byLeaf.ContainsKey($missionLeaf)) {
         return Fail 'MISSION_DLL_MISSING' "the scenario mission DLL $missionLeaf is not evidenced; auxiliary modules alone do not satisfy mission provenance"
     }
-    return @{ ok = $true; code = 'OK'; detail = "mission DLL $missionLeaf evidenced at the arm hash $($arm[$missionLeaf])" }
+    return @{
+        ok = $true; code = 'OK'
+        detail = "mission DLL $missionLeaf evidenced at the arm hash $($arm[$missionLeaf])"
+        identicalDuplicates = $identicalDuplicates
+        distinctModules = @($byLeaf.Keys | Sort-Object)
+    }
 }
 
 function Read-VrvProvenanceRecords {
@@ -215,8 +289,16 @@ function Read-VrvProvenanceRecords {
         if ($line -notmatch '^VRV provenance: .*? module=(.+?) sha256=([0-9A-Fa-f]{64})(?= )') { continue }
         $entry = @{ path = $Matches[1]; sha256 = $Matches[2].ToUpperInvariant(); leaf = (Split-Path -Leaf $Matches[1]).ToLowerInvariant() }
         if ($line -match ' pid=(\d+)\s*$') {
-            if ($ProcessId -gt 0 -and [long]$Matches[1] -ne $ProcessId) { continue }
-            $entry.source = 'provenance-pid'; $entry.pid = [long]$Matches[1]
+            $bannerPid = [long]$Matches[1]
+            if ($bannerPid -le 0) { continue }
+            if ($ProcessId -le 0) { continue }
+            if ($bannerPid -ne $ProcessId) {
+                $entry.source = 'provenance-foreign'; $entry.pid = $bannerPid
+            } else {
+                $entry.source = 'provenance-pid'; $entry.pid = $bannerPid
+            }
+        } elseif ($line -match '(?:^|\s)pid=') {
+            continue
         } elseif ($FreshProfile) {
             $entry.source = 'provenance-fresh-profile'
         } else {

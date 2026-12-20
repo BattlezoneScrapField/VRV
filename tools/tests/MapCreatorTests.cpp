@@ -48,13 +48,13 @@ int main(int argc, char **argv)
 		Check(bzn.find(kTEMPLATE) == std::string::npos, "nothing of the blank's name left");
 		Check(bzn.find(StringRecord("Instant.dll")) != std::string::npos && bzn.find("VrvPrepare") == std::string::npos,
 			"Instant.dll plays it as a sandbox with VRV's core (T-452)");
-		Check(Sandbox(Inf(choice)), "the .inf marks the sandbox");
+		Check(!Sandbox(Inf(choice)) && Sandbox(Meta(choice)), "the .inf stays stock-clean; the sidecar marks the sandbox");
 		Check(bzn.find(StringRecord(kCRAFTS[craft].odf)) != std::string::npos, "the chosen craft");
 		Check(craft == 0 || bzn.find(StringRecord("player")) == std::string::npos, "the blank's craft replaced");
 		// Only wingmen in the .bzn; another class rides in from the .inf.
 		const std::string odf = kCRAFTS[craft].odf;
 		Check(odf == "player" || odf == "ivscout" || odf == "evscout" || odf == "cvscout", "only a wingman in the blank's place");
-		Check(Ride(Inf(choice)) == kCRAFTS[craft].ride, "the .inf names the ride, or none");
+		Check(Ride(Meta(choice)) == kCRAFTS[craft].ride && Ride(Inf(choice)).empty(), "the sidecar names the ride, or none");
 		Check(bzn.find("fvscout") == std::string::npos, "no morph tank in a wingman's fields");
 		std::ofstream(std::string(argv[3]) + "\\" + choice.name + ".bzn", std::ios::binary) << bzn;
 	}
@@ -62,20 +62,32 @@ int main(int argc, char **argv)
 	Check(Ride("[DESCRIPTION]\r\nride = \"fvscout\"\r\n").empty(), "a ride outside [VRV] is not one");
 	Check(Ride("[VRV]\r\nride = \"..\\\\x\"\r\n").empty() && Ride("[VRV]\r\nride = \"\"\r\n").empty(), "only a plain ODF name");
 	Check(Ride("[VRV]\nride=fvtank").size() == 6, "LF and no quotes");
-	// An editor Save under a new name keeps the sandbox (T-469).
+	// An editor Save under a new name keeps the sandbox metadata separately (T-469).
 	{
 		Choice choice; choice.name = "duel_map_9"; choice.craft = 1;
-		const std::string saved = SavedInf(Inf(choice), "vrv_symtest.bzn");
-		Check(Sandbox(saved) && Ride(saved) == Ride(Inf(choice)), "the saved map's .inf keeps the sandbox and the ride");
+		const std::string old = Inf(choice) + Meta(choice);
+		const std::string saved = SavedInf(old, "vrv_symtest.bzn");
+		const std::string meta = SavedMeta(old);
+		Check(!Sandbox(saved) && VrvSection(saved).empty(), "the saved map's .inf is stock-clean");
+		Check(Sandbox(meta) && Ride(meta) == Ride(Meta(choice)), "the .vrvmeta keeps the sandbox and the ride");
 		Check(saved.find("missionName = \"vrv_symtest\"\r\n") != std::string::npos && saved.find("duel_map_9\"") == std::string::npos, "under its new name");
-		Check(Sandbox(SavedInf("", "mine.bzn")) && SavedInf("", "mine.bzn").find("missionName = \"mine\"") != std::string::npos, "the blank's copy gets a bare sandbox .inf");
+		Check(!Sandbox(SavedInf("", "mine.bzn")) && Sandbox(SavedMeta("")) && SavedMeta("").find("sandbox = 1") != std::string::npos, "a blank copy gets a sandbox sidecar");
+		Check(SavedInf("", "mine.bzn").find("missionName = \"mine\"") != std::string::npos, "the blank's copy missionName");
+		Check(Sandbox(VrvInf(SavedInf(old, "vrv_symtest.bzn"), meta)) && Ride(VrvInf(SavedInf(old, "vrv_symtest.bzn"), meta)) == Ride(meta), "VRV runtime merges its sidecar back");
 	}
 	// T-440: A map saved from the blank projected with Strategy02.dll and a generated strategy .inf.
 	{
 		const std::string inf = StrategyInf("custom_map");
 		Check(inf.find("missionName = \"custom_map\"\r\n") != std::string::npos, "strategy .inf missionName");
 		Check(inf.find("ivar5 = 2\r\n") != std::string::npos && inf.find("ivar12 = 1\r\n") != std::string::npos, "strategy game netvars");
-		Check(inf.find("ExtraOptions = \"VRV\"\r\n") != std::string::npos, "VRV extra options");
+		Check(inf.find("ExtraOptions") == std::string::npos, "stock strategy inf has no VRV extra options");
+		const std::string merged = VrvInf(inf, "[VRV]\r\nextraOptions = \"VRV\"\r\n");
+		Check(merged.find("ExtraOptions = \"VRV\"\r\n") != std::string::npos && merged.find("[VRV]") != std::string::npos, "VRV runtime restores its extra options from sidecar metadata");
+		const std::string original = "[DESCRIPTION]\r\nmissionName = \"old\"\r\nUnknownKey = 42\r\nExtraOptions = \"VRV\"\r\n[ExtraNative]\r\nkeep = yes\r\n[VRV]\r\nsandbox = 1\r\n";
+		const std::string preserved = StrategyInf("custom_map", original);
+		Check(preserved.find("UnknownKey = 42") != std::string::npos && preserved.find("[ExtraNative]") != std::string::npos, "unknown native inf lines preserved");
+		Check(preserved.find("ExtraOptions") == std::string::npos && preserved.find("[VRV]") == std::string::npos, "VRV-only inf data moved out");
+		Check(preserved.find("missionName = \"custom_map\"") != std::string::npos && preserved.find("[NetVars]") != std::string::npos, "strategy fields present");
 
 		// Binary BZN with VrvPrepare.dll
 		std::string bznPrep = SetString(blank, "Instant.dll", "VrvPrepare.dll");
@@ -95,6 +107,17 @@ int main(int argc, char **argv)
 	}
 	Check(!Sandbox("[DESCRIPTION]\r\nmissionName = \"x\"\r\n") && !Sandbox("[VRV]\r\nsandbox = 0\r\n") && Sandbox("[VRV]\r\nride = \"fvscout\"\r\nsandbox = 1\r\n"),
 		"only a Map Creator map is a sandbox");
+	{
+		bool changed = false; std::string ride;
+		const std::string variant = "x" + StringRecord("ivtank_vsr") + "y" + StringRecord("ivtank_vsr") + "z";
+		const std::string stock = StockCraftBzn(variant, changed, &ride);
+		Check(changed && ride == "ivtank" && stock.find(StringRecord("ivtank_vsr")) == std::string::npos, "vsr craft names become stock craft names");
+		Check(stock.find(StringRecord("ivtank")) != std::string::npos && stock.find(StringRecord("ivtank"), stock.find(StringRecord("ivtank")) + 1) != std::string::npos, "every occurrence replaced");
+		bool same = false;
+		Check(StockCraftBzn(blank, same) == blank && !same, "stock craft bzn is left as it is");
+	}
+	Check(!Sandbox(SandboxInf("x")) && Sandbox(SandboxMeta()), "editing inf is clean and its sidecar is sandbox");
+	Check(WithoutVrvSection("[DESCRIPTION]\r\nx = 1\r\n[VRV]\r\nsandbox = 1\r\n[Other]\r\ny = 2\r\n") == "[DESCRIPTION]\r\nx = 1\r\n[Other]\r\ny = 2\r\n", "only [VRV] removed");
 	Reject([&] { Choice c; c.name = "x"; Bzn("not a map", c); }, "not a BZN");
 	Reject([&] { Choice c; c.name = "x"; Bzn(SetTerrain(blank, kTEMPLATE, "other"), c); }, "blank without its terrain record");
 	Reject([&] { SetString(blank, "player", std::string(256, 'a')); }, "string too long");

@@ -150,7 +150,7 @@ Direct call edges:
 | `0x333d31` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x333d48` | `0xb0d9` | _Allocate<8,std::_Default_allocate_traits,0> | — |
 | `0x333d9e` | `0x5af9b` | FUN_00e3af9b | [T-333-0x5af9b-FUN_00e3af9b.md](T-333-0x5af9b-FUN_00e3af9b.md) |
-| `0x333da5` | `0x338393` | FUN_01118393 | — |
+| `0x333da5` | `0x338393` | FUN_01118393 | [T-622-0x338393-FUN_01118393.md](T-622-0x338393-FUN_01118393.md) |
 | `0x333dac` | `0x739be` | __EH_epilog3 | — |
 
 ## `0x333db4` — clear_value (231 bytes)
@@ -614,7 +614,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x334234` | `0x333a8d` | FUN_01113a8d | — |
+| `0x334234` | `0x333a8d` | FUN_01113a8d | [T-608-0x333a8d-FUN_01113a8d.md](T-608-0x333a8d-FUN_01113a8d.md) |
 | `0x33424f` | `0x32f78a` | FUN_0110f78a | [T-335-0x32f78a-FUN_0110f78a.md](T-335-0x32f78a-FUN_0110f78a.md) |
 | `0x33425a` | `0xb23e` | FUN_00deb23e | [T-481-0xb23e-FUN_00deb23e.md](T-481-0xb23e-FUN_00deb23e.md) |
 | `0x334265` | `0x32f7af` | FUN_0110f7af | [DEBUG-ASSERT-REPORT-0x32f7af.md](DEBUG-ASSERT-REPORT-0x32f7af.md) |

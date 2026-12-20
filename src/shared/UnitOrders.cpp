@@ -36,6 +36,7 @@
 #include "EditorEnvironment.h"
 #include "EditorTerrainHost.h"
 #include "EditorSaveHost.h"
+#include "PortableMapHost.h"
 #include "EditorPathHost.h"
 #include "SoundPointsHost.h"
 #include "EditorPreviewHost.h"
@@ -1592,6 +1593,7 @@ void UnitOrders::RefreshEscape(void)
 			m_EditorUiSynced = true;
 		}
 		vrv::editorsave::Update(editing);
+		vrv::portable::Update(editing); // The Portable tab (PortableMapHost.cpp).
 		m_EditorUiWasOpen = editing;
 		watch.tEd = vrv::motion::Trace::Now() - t0;
 	}

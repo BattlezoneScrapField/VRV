@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **4 / 5,233 bytes** of
 them bound to `constructionrig.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -198,9 +198,9 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x13ab39` | `0x21e843` | FUN_00ffe843 | — |
+| `0x13ab39` | `0x21e843` | FUN_00ffe843 | [T-607-0x21e843-FUN_00ffe843.md](T-607-0x21e843-FUN_00ffe843.md) |
 | `0x13ab8d` | `0x21e7a7` | FUN_00ffe7a7 | [T-335-0x21e7a7-FUN_00ffe7a7.md](T-335-0x21e7a7-FUN_00ffe7a7.md) |
-| `0x13abe5` | `0x21e843` | FUN_00ffe843 | — |
+| `0x13abe5` | `0x21e843` | FUN_00ffe843 | [T-607-0x21e843-FUN_00ffe843.md](T-607-0x21e843-FUN_00ffe843.md) |
 | `0x13ac34` | `0x3365b0` | FUN_011165b0 | [T-335-0x3365b0-FUN_011165b0.md](T-335-0x3365b0-FUN_011165b0.md) |
 | `0x13ac6b` | `0x217b9b` | FUN_00ff7b9b | [T-321-0x217b9b-FUN_00ff7b9b.md](T-321-0x217b9b-FUN_00ff7b9b.md) |
 | `0x13acee` | `0x32d6a8` | FUN_0110d6a8 | [LOG-LINE-SINK-0x32d6a8.md](LOG-LINE-SINK-0x32d6a8.md) |

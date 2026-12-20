@@ -5,7 +5,7 @@ references a `fun3d` `__FILE__` string. The module has
 **244 procedures / 157,450 bytes**.
 This page contracts the **2 / 5,630 bytes** of
 them bound to `selectiondisplay.cpp`, so that file is fully covered while the module does not close here:
-`7` procedures remain uncited elsewhere in `fun3d`.
+`6` procedures remain uncited elsewhere in `fun3d`.
 
 Capture SHA-256 `b3f07e6ca3d6a53f2dcdb2b2b2d9875d75cc3c30e25a36e921e78d23d06ee2c7`. Inventory SHA-256 `c494a0813354b9ce6f395b547fa3330c2934e6f5eb6dea7059c7a2e2e7e5023e`.
 Byte map SHA-256 `d6e8475c546e207458f0dbdf36df7f037be94717225837121b3c3bd7ad919a42`.
@@ -55,7 +55,7 @@ Direct call edges:
 | `0x1b590c` | `0x32e538` | FUN_0110e538 | [GUARDEDBUFFER-VERIFY-0x32e538.md](GUARDEDBUFFER-VERIFY-0x32e538.md) |
 | `0x1b5917` | `0x2bcc50` | FUN_0109cc50 | [GAP-CONTRACTS.md](GAP-CONTRACTS.md) |
 | `0x1b5938` | `0x1f0eb1` | FUN_00fd0eb1 | [T-480-0x1f0eb1-FUN_00fd0eb1.md](T-480-0x1f0eb1-FUN_00fd0eb1.md) |
-| `0x1b5948` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b5948` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b59f1` | `0x1b5666` | FUN_00f95666 | [T-337-0x1b5666-FUN_00f95666.md](T-337-0x1b5666-FUN_00f95666.md) |
 | `0x1b5a4b` | `0x1b55b3` | FUN_00f955b3 | [T-337-0x1b55b3-FUN_00f955b3.md](T-337-0x1b55b3-FUN_00f955b3.md) |
 
@@ -98,44 +98,44 @@ Direct call edges:
 | `0x1b5c5a` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x1b5c6b` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x1b5c7c` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b5d0f` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b5d0f` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b5d24` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b5e5f` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b5ed4` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b5f2c` | `0x1bbc10` | FUN_00f9bc10 | [T-508-0x1bbc10-FUN_00f9bc10.md](T-508-0x1bbc10-FUN_00f9bc10.md) |
 | `0x1b5f3f` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x1b5f50` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b5fea` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b5fea` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b5fff` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b6177` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b6204` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b6204` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b6219` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b62e5` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b6362` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b63f3` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
 | `0x1b6404` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b6495` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b6495` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b64aa` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b6558` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b65cd` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b663c` | `0x1ab3bb` | FUN_00f8b3bb | [T-559-0x1ab3bb-FUN_00f8b3bb.md](T-559-0x1ab3bb-FUN_00f8b3bb.md) |
 | `0x1b664a` | `0x1ab3d5` | FUN_00f8b3d5 | [T-548-0x1ab3d5-FUN_00f8b3d5.md](T-548-0x1ab3d5-FUN_00f8b3d5.md) |
 | `0x1b6653` | `0x156c88` | FUN_00f36c88 | [MISSION-STATE.md](MISSION-STATE.md) |
-| `0x1b6662` | `0x1ab1bf` | FUN_00f8b1bf | — |
+| `0x1b6662` | `0x1ab1bf` | FUN_00f8b1bf | [T-649-0x1ab1bf-FUN_00f8b1bf.md](T-649-0x1ab1bf-FUN_00f8b1bf.md) |
 | `0x1b666e` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b66ff` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b66ff` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b6714` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b67a9` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b681e` | `0x1d32b` | FUN_00dfd32b | [T-482-0x1d32b-FUN_00dfd32b.md](T-482-0x1d32b-FUN_00dfd32b.md) |
 | `0x1b68d5` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b69c7` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b69c7` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b69dc` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b6b19` | `0x1b58ac` | FUN_00f958ac | [T-517-0x1b58ac-FUN_00f958ac.md](T-517-0x1b58ac-FUN_00f958ac.md) |
-| `0x1b6c0b` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b6c0b` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b6c20` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b6d1d` | `0xa614c` | FUN_00e8614c | [T-288-0xa614c-FUN_00e8614c.md](T-288-0xa614c-FUN_00e8614c.md) |
 | `0x1b6d2b` | `0xa611e` | FUN_00e8611e | [T-476-0xa611e-FUN_00e8611e.md](T-476-0xa611e-FUN_00e8611e.md) |
-| `0x1b6e19` | `0x1b6fdf` | FUN_00f96fdf | — |
+| `0x1b6e19` | `0x1b6fdf` | FUN_00f96fdf | [T-606-0x1b6fdf-FUN_00f96fdf.md](T-606-0x1b6fdf-FUN_00f96fdf.md) |
 | `0x1b6e2e` | `0x227b1` | FUN_00e027b1 | [T-486-0x227b1-FUN_00e027b1.md](T-486-0x227b1-FUN_00e027b1.md) |
 | `0x1b6ebb` | `0xa611e` | FUN_00e8611e | [T-476-0xa611e-FUN_00e8611e.md](T-476-0xa611e-FUN_00e8611e.md) |
 | `0x1b6ec8` | `0x1b5881` | FUN_00f95881 | — |

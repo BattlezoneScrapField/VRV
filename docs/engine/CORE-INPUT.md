@@ -91,7 +91,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x192ea2` | `0xd315b` | SwapTeamStratColors | — |
+| `0x192ea2` | `0xd315b` | SwapTeamStratColors | [T-604-0xd315b-SwapTeamStratColors.md](T-604-0xd315b-SwapTeamStratColors.md) |
 | `0x192ed1` | `0x337f20` | FUN_01117f20 | [T-144-0x337f20-FUN_01117f20.md](T-144-0x337f20-FUN_01117f20.md) |
 | `0x192ee6` | `0x3381fc` | FUN_011181fc | [T-144-0x3381fc-FUN_011181fc.md](T-144-0x3381fc-FUN_011181fc.md) |
 | `0x192f11` | `0x338053` | FUN_01118053 | [T-335-0x338053-FUN_01118053.md](T-335-0x338053-FUN_01118053.md) |
@@ -100,7 +100,7 @@ Direct call edges:
 | `0x192f2c` | `0xd5023` | DefaultTeamColors | [T-465-0xd5023-DefaultTeamColors.md](T-465-0xd5023-DefaultTeamColors.md) |
 | `0x192f3b` | `0x338053` | FUN_01118053 | [T-335-0x338053-FUN_01118053.md](T-335-0x338053-FUN_01118053.md) |
 | `0x192f4a` | `0x7458d` | memset | — |
-| `0x192f59` | `0xd313d` | SetTeamColors | — |
+| `0x192f59` | `0xd313d` | SetTeamColors | [T-604-0xd313d-SetTeamColors.md](T-604-0xd313d-SetTeamColors.md) |
 | `0x192f90` | `0xeeee3` | FUN_00eceee3 | [T-337-0xeeee3-FUN_00eceee3.md](T-337-0xeeee3-FUN_00eceee3.md) |
 | `0x192f9b` | `0x33344a` | FUN_0111344a | [T-148-0x33344a-FUN_0111344a.md](T-148-0x33344a-FUN_0111344a.md) |
 | `0x192fa3` | `0x33426b` | FUN_0111426b | [CORE-VARITEM.md](CORE-VARITEM.md) |
@@ -134,7 +134,7 @@ Direct call edges:
 | `0x1933f4` | `0x21cf5e` | FUN_00ffcf5e | [T-508-0x21cf5e-FUN_00ffcf5e.md](T-508-0x21cf5e-FUN_00ffcf5e.md) |
 | `0x19340f` | `0x316630` | FUN_010f6630 | [T-511-0x316630-FUN_010f6630.md](T-511-0x316630-FUN_010f6630.md) |
 | `0x193423` | `0xfb434` | FUN_00edb434 | [T-305-0xfb434-FUN_00edb434.md](T-305-0xfb434-FUN_00edb434.md) |
-| `0x19342d` | `0x1938b5` | FUN_00f738b5 | — |
+| `0x19342d` | `0x1938b5` | FUN_00f738b5 | [T-606-0x1938b5-FUN_00f738b5.md](T-606-0x1938b5-FUN_00f738b5.md) |
 | `0x193522` | `0xaf2c` | FUN_00deaf2c | [T-379-0xaf2c-FUN_00deaf2c.md](T-379-0xaf2c-FUN_00deaf2c.md) |
 | `0x193531` | `0x21cac2` | FUN_00ffcac2 | [T-296-0x21cac2-FUN_00ffcac2.md](T-296-0x21cac2-FUN_00ffcac2.md) |
 | `0x19353d` | `0x21caef` | FUN_00ffcaef | [T-205-0x21caef-FUN_00ffcaef.md](T-205-0x21caef-FUN_00ffcaef.md) |

@@ -204,7 +204,7 @@ Direct call edges:
 
 | site | target | inventory name | already documented by |
 |---|---|---|---|
-| `0x3316da` | `0x331fff` | FUN_01111fff | — |
+| `0x3316da` | `0x331fff` | FUN_01111fff | [T-631-0x331fff-FUN_01111fff.md](T-631-0x331fff-FUN_01111fff.md) |
 | `0x33171a` | `0x331c91` | FUN_01111c91 | [T-337-0x331c91-FUN_01111c91.md](T-337-0x331c91-FUN_01111c91.md) |
 | `0x3317c3` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |
 | `0x3318c4` | `0x32d53a` | FUN_0110d53a | [LOG-FATAL-ABORT-0x32d53a.md](LOG-FATAL-ABORT-0x32d53a.md) |

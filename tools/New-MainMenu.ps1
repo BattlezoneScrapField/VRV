@@ -908,7 +908,7 @@ $maps.Add('Exec("vrv_maps_vars.cfg");')
 # My maps' list (MyMaps.h): a root window the mission DLL writes again at
 # the end of every mission and on every menu trip; shown over the My maps
 # section only.
-$maps.Add('ExecOptional("vrv_mymaps_list.cfg");'); $maps.Add('')
+$maps.Add('ExecOptional("vrv_mymaps_list.cfg");'); $maps.Add('ExecOptional("vrv_mymaps_export.cfg");'); $maps.Add('')
 $maps.Add('CreateControl("ShellVrvMaps", "WINDOW")'); $maps.Add('{')
 $maps.Add("`tGeometry(`"PARENTWIDTH`", `"PARENTHEIGHT`");"); $maps.Add("`tStyle(`"TRANSPARENT`", `"INERT`");")
 $maps.Add("`tCreateControl(`"Panel`", `"WINDOW`")"); $maps.Add("`t{")
@@ -990,15 +990,18 @@ MapsSection 'Start' $start $startEvents
 $myHeader = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\shared\MyMaps.h'))
 $myList = @('X', 'Y', 'W', 'H') | ForEach-Object { [int]([regex]::Match($myHeader, "kLIST_$_ = (-?\d+)").Groups[1].Value) }
 $myTrip = [int]([regex]::Match($myHeader, 'kTRIP = (\d+);').Groups[1].Value)
-if (-not $myTrip -or -not $myList[2]) { throw 'MyMaps.h: kTRIP or kLIST_* not found.' }
+$myExportTrip = [int]([regex]::Match($myHeader, 'kEXPORT_TRIP = (\d+);').Groups[1].Value)
+if (-not $myTrip -or -not $myExportTrip -or -not $myList[2]) { throw 'MyMaps.h: kTRIP, kEXPORT_TRIP or kLIST_* not found.' }
 $openMine = @('Deactivate("|VrvMyMaps");', 'Cmd("shell.stopSound mire22_2.wav");', "Cmd(`"vrv.play.trip $myTrip`");", 'Cmd("shell.single.launch vrv_trip.bzn");')
-MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps, newest first: pick one, then Open it (or double-click it).' 3) +
-	(Press 'Open' 0 268 300 'Open the picked map' 'Open' 3 -Blink) +
+$exportMine = @('Deactivate("|VrvMyMaps");', 'Cmd("shell.stopSound mire22_2.wav");', "Cmd(`"vrv.play.trip $myExportTrip`");", 'Cmd("shell.single.launch vrv_trip.bzn");')
+MapsSection 'Mine' (@(Label 'Title' 0 0 620 'Your saved maps, newest first: pick one, then Open or Export it (or double-click to Open).' 3) +
+	(Press 'Open' 0 268 150 'Open the picked map' 'Open' 3 -Blink) +
+	(Press 'Export' 157 268 145 'Export portable map' 'Export' 3) +
 	(Press 'Instant' 315 268 305 'Or pick a map in Instant Action' 'Instant' 3) +
 	(Label 'OpenAsTitle' 0 288 80 'Open as:' 3) +
 	(Radio 'EditLoad' 85 288 255 'Edit (no script, like /noscript)' 'vrv.maps.editload' 1 3) +
 	(Radio 'PlayLoad' 345 288 270 'Play a test game' 'vrv.maps.editload' 0 3) +
-	(TextList 'MineHelp' 0 308 625 64 'vrv_help_mymaps.txt' 3)) ([ordered]@{ Open = $openMine; Instant = @('Deactivate("|VrvMyMaps");') + $toInstant })
+	(TextList 'MineHelp' 0 308 625 64 'vrv_help_mymaps.txt' 3)) ([ordered]@{ Open = $openMine; Export = $exportMine; Instant = @('Deactivate("|VrvMyMaps");') + $toInstant })
 MapsSection 'Fix' (@(Label 'Title' 0 0 620 'Map will not load, crashes or looks wrong? Check here first:' 3) +
 	(TextList 'FixHelp' 0 18 625 354 'vrv_help_repair.txt' 3))
 MapsSection 'Help' @(TextList 'Text' 0 0 625 372 'vrv_help_editor.txt' 3)
@@ -1037,16 +1040,21 @@ foreach ($set in $newSettings) {
 	$default = $templates[0].Set[$set.Key]
 	$mapVars.Add("`tCreateInteger(`"vrv.maps.$($set.Key)`", $default);"); $mapVars.Add("`tSetIntegerRange(`"vrv.maps.$($set.Key)`", 0, $($set.Choices.Count - 1));")
 }
-$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", "`tCreateInteger(`"vrv.maps.open`", 0);", "`tCreateInteger(`"vrv.maps.editload`", 1);", "`tSetIntegerRange(`"vrv.maps.editload`", 0, 1);", '}'))
+$mapVars.AddRange([string[]]@("`tCreateString(`"vrv.maps.name`", `"$($templates[0].Map)`");", "`tCreateInteger(`"vrv.maps.edit`", 0);", "`tCreateInteger(`"vrv.maps.open`", 0);", "`tCreateInteger(`"vrv.maps.editload`", 1);", "`tSetIntegerRange(`"vrv.maps.editload`", 0, 1);",
+	"`tCreateString(`"vrv.maps.portable.status`", `"`");", "`tCreateString(`"vrv.maps.portable.dep1`", `"`");", "`tCreateString(`"vrv.maps.portable.dep2`", `"`");", '}'))
 Write-Cfg $shellDir 'vrv_maps_vars.cfg' 'Map Creator variables' $mapVars
 # My maps' list before any mission wrote it: equal to MyMaps.h ListFile for
 # no map (MyMapsTests.cpp compares them).
 $mine = New-Object System.Collections.Generic.List[string]
 $mine.AddRange([string[]]@('CreateControl("VrvMyMaps", "WINDOW")', '{', "`tGeometry(`"HCENTRE`", `"VCENTRE`");", "`tPosition($($myList[0]), $($myList[1]));", "`tSize($($myList[2]), $($myList[3]));",
 		"`tStyle(`"TRANSPARENT`");", "`tCreateControl(`"List`", `"LISTBOX`")", "`t{", "`t`tColorGroup(`"VRVBUTTON`");", "`t`tGeometry(`"LEFT`", `"TOP`");", "`t`tPosition(0, 0);",
-		"`t`tSize($($myList[2]), $($myList[3]));", "`t`tCellSize($($myList[2] - 15), 11);", "`t`tBorderSize(5);", "`t`tBevelSize(0);", "`t`tSliderPadding(5);", "`t`tFont(`"TINY`");",
+		"`t`tSize($($myList[2]), $($myList[3] - 36));", "`t`tCellSize($($myList[2] - 15), 11);", "`t`tBorderSize(5);", "`t`tBevelSize(0);", "`t`tSliderPadding(5);", "`t`tFont(`"TINY`");",
 		"`t`tStyle(`"NOSELECTION`", `"VSLIDER`");", "`t`tUseVar(`"vrv.maps.open`");",
-		"`t`tAddTextItem(`"0`", `"No saved maps yet: start one on Start a map, then save it in the editor under a name of your own.`");", "`t}", '}'))
+		"`t`tAddTextItem(`"0`", `"No saved maps yet: start one on Start a map, then save it in the editor under a name of your own.`");", "`t}",
+		"`tCreateControl(`"PortableStatus`", `"STATIC`") { Geometry(`"LEFT`", `"TOP`"); Position(4, $($myList[3] - 33)); Size($($myList[2] - 8), 9); Font(`"TINY`"); Style(`"TRANSPARENT`"); JustifyText(`"LEFT`"); UseVar(`"vrv.maps.portable.status`"); Text(`"%s`"); }",
+		"`tCreateControl(`"PortableDep1`", `"STATIC`") { Geometry(`"LEFT`", `"TOP`"); Position(4, $($myList[3] - 22)); Size($($myList[2] - 8), 9); Font(`"TINY`"); Style(`"TRANSPARENT`"); JustifyText(`"LEFT`"); UseVar(`"vrv.maps.portable.dep1`"); Text(`"%s`"); }",
+		"`tCreateControl(`"PortableDep2`", `"STATIC`") { Geometry(`"LEFT`", `"TOP`"); Position(4, $($myList[3] - 11)); Size($($myList[2] - 8), 9); Font(`"TINY`"); Style(`"TRANSPARENT`"); JustifyText(`"LEFT`"); UseVar(`"vrv.maps.portable.dep2`"); Text(`"%s`"); }",
+		'}'))
 Write-Cfg $shellDir 'vrv_mymaps_list.cfg' 'Map Creator''s My maps (the mission DLL writes the player''s own, MyMaps.h)' $mine
 
 # ---------------------------------------------------------------------------
@@ -1156,7 +1164,7 @@ $enter.AddRange([string[]]@("`tOnEvent(`"Close`")", "`t{", "`t`tDeactivate(`"|Vr
 Write-Cfg $editorDir 'bzeditor_enter.cfg' 'opening the map editor: its interface, VRV''s hotkeys and the Shortcuts list' $enter
 $exit = New-Object System.Collections.Generic.List[string]
 $exit.AddRange([string[]]@('Cmd("iface.deactivate EditMenu");', 'Cmd("iface.deactivate VrvEditorKeysList");', 'Cmd("iface.deactivate VrvEditorKeys");',
-		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorSounds");', 'Cmd("iface.deactivate VrvEditorMapSave");', 'Cmd("iface.deactivate VrvEditorClear");', 'Cmd("iface.deactivate VrvEditorSaveVars");', 'Cmd("iface.deactivate VrvEditorTabs");',
+		'Cmd("iface.deactivate VrvEditorSun");', 'Cmd("iface.deactivate VrvEditorAir");', 'Cmd("iface.deactivate VrvEditorWeather");', 'Cmd("iface.deactivate VrvEditorMirror");', 'Cmd("iface.deactivate VrvEditorShape");', 'Cmd("iface.deactivate VrvEditorSave");', 'Cmd("iface.deactivate VrvEditorSounds");', 'Cmd("iface.deactivate VrvEditorPortable");', 'Cmd("iface.deactivate VrvEditorMapSave");', 'Cmd("iface.deactivate VrvEditorClear");', 'Cmd("iface.deactivate VrvEditorSaveVars");', 'Cmd("iface.deactivate VrvEditorTabs");',
 		'Cmd("iface.deactivate VrvEditorLive");', 'Cmd("iface.deactivate VrvPathChecklist");', 'Cmd("iface.deactivate VrvPathDelete");', 'Cmd("iface.deactivate VrvPathList");'))
 # Bind() adds a handler to a chord instead of replacing one, so the old
 # `Bind("+ctrl Z", "editor.undo")` here never restored anything: it stacked one

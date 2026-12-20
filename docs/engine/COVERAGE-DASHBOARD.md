@@ -8,32 +8,32 @@ Ten independent measures, each with its numerator, denominator, uncertainty and 
 | A. Executable byte classification | 5,316,976 / 5,316,976 file bytes | 100% of bytes assigned to one class; not understanding of those bytes | 412,863 `.text` bytes outside every inventory row; 137,317 protected payload bytes |
 | B. Function discovery and boundaries | 14,122 recorded starts; 8 overlapping span pairs | every executable byte inside a boundary that control flow supports | 732 bytes shared pairwise; 2,851 tail runs continue past a row end |
 | C. Inventory accounting | 14,122 rows / 3,069,651 span bytes | span total equals the sum of rows; unique union stated separately | 2,776 duplicated bytes across rows |
-| D. Function-level semantic understanding | 10,963 / 14,122 described; 10,985 / 14,122 anchored; 3,137 / 14,122 gap; 90.7% of span bytes | an evidence-backed behavioural contract for every row | citations are not contracts; 2,728 rows are unresolved |
-| E. Prototypes, ABI and side effects | 412 names / 446 export rows; 409 leaf contracts | signature, calling convention, side effects and failure modes for every export | 0 rows are declaration-only; leaf contracts exclude purpose |
+| D. Function-level semantic understanding | 11,707 / 14,122 described; 11,729 / 14,122 anchored; 2,393 / 14,122 gap; 92.7% of span bytes | an evidence-backed behavioural contract for every row | citations are not contracts; 1,995 rows are unresolved |
+| E. Prototypes, ABI and side effects | 412 names / 446 export rows; 398 leaf contracts | signature, calling convention, side effects and failure modes for every export | 0 rows are declaration-only; leaf contracts exclude purpose |
 | F. Call graph understanding | 55,930 direct call sites; 14,107 indirect sites | every edge, including virtual dispatch, attributed | indirect targets are counted, not resolved |
 | G. Runtime behavioural verification | 0 executed procedures in this campaign | a controlled observation per behavioural claim | the capture is historical metadata; project fixtures are separate |
 | H. Game-format and resource coverage | 3 verified / 14 indexed formats | reader or writer contracted and round-trip tested per format | 5 partial, 5 external, 1 unknown |
 | I. Modding capability coverage | 46 routed features; 10 worked challenges | a demonstrated, accepted implementation per route | 17 routes rest on a documented contract; 0 accepted in game |
-| J. Navigation and retrieval integrity | 11882 documents + 15 navigation pages | a fresh agent reaches the right page without prior knowledge | probe: 10/10 routed, 1/10 plain-search top-5 |
+| J. Navigation and retrieval integrity | 13815 documents + 15 navigation pages | a fresh agent reaches the right page without prior knowledge | probe: 10/10 routed, 1/10 plain-search top-5 |
 
 
 ## The two denominators
 
-The ledger's percentages are **byte shares**: described 90.7% and anchored
-92.3%. The **row shares** are lower: 77.6% described,
-77.8% anchored, 22.2% gap. Large bodies carry most of the bytes,
+The ledger's percentages are **byte shares**: described 92.7% and anchored
+94.4%. The **row shares** are lower: 82.9% described,
+83.1% anchored, 16.9% gap. Large bodies carry most of the bytes,
 so a byte percentage reads higher than the fraction of functions a reader can open.
 
 ## Row classes
 
 | class | rows | meaning |
 |---|---|---|
-| unresolved | 2,728 | no evidence beyond the recorded start |
-| machine contract | 409 | exact tiny-body effect, counted outside described |
-| explicit topic scope | 10,628 | a page declares this entry in its contract list |
+| unresolved | 1,995 | no evidence beyond the recorded start |
+| machine contract | 398 | exact tiny-body effect, counted outside described |
+| explicit topic scope | 11,705 | a page declares this entry in its contract list |
 | module anchor only | 22 | bound to a source module, no description |
-| legacy topic citation | 100 | mentioned by an older page without a contract list |
-| SDK comment | 235 | a declared export whose header carries a comment |
+| legacy topic citation | 2 | mentioned by an older page without a contract list |
+| SDK comment | 0 | a declared export whose header carries a comment |
 | declaration only | 0 | a declared export with no prose |
 
 
@@ -41,21 +41,21 @@ so a byte percentage reads higher than the fraction of functions a reader can op
 
 | id | independently phrased prompt | expected page | routed row | routed page hit | prose search rank |
 |---|---|---|---|---|---|
-| A | make one craft act unlike every stock unit during a mission | OBJECT-STATE.md / OBJECT-MOTION.md | F05 | yes | 76 |
-| B | a general that decides where and when to attack on its own | AI_TACTICS.md / OBJECT-STATE.md | F20 | yes | 10098 |
-| C | change the rules during play and fire events when a condition happens | MISSION-ABI.md / MISSION-STATE.md | F06 | yes | 40 |
-| D | buttons and a panel inside the game that run commands | DISPATCH.md / RECIPES.md / CATALOGUE.md | F09 | yes | 17 |
+| A | make one craft act unlike every stock unit during a mission | OBJECT-STATE.md / OBJECT-MOTION.md | F05 | yes | 100 |
+| B | a general that decides where and when to attack on its own | AI_TACTICS.md / OBJECT-STATE.md | F20 | yes | 11679 |
+| C | change the rules during play and fire events when a condition happens | MISSION-ABI.md / MISSION-STATE.md | F06 | yes | 49 |
+| D | buttons and a panel inside the game that run commands | DISPATCH.md / RECIPES.md / CATALOGUE.md | F09 | yes | 20 |
 | E | carry progress from one scenario into the next one | RECIPES.md / MISSION-STATE.md | F08 | yes | — |
-| F | custom hover or flight handling that feels different | OBJECT-MOTION.md / ODF.md | F22 | yes | 264 |
-| G | a second currency that gates what can be built | OBJECT-STATE.md / OBJECT-CLASS-LOAD.md / ODF.md | F19 | yes | 13 |
-| H | a local model that plays as commander through a side process | MISSION-ABI.md / ENGINE-EXTENSION-POINTS.md | F29 | yes | 120 |
-| I | reach an internal function that the mod API does not expose | ENGINE-EXTENSION-POINTS.md / BINARY-CARRIERS.md | F30 | yes | 213 |
+| F | custom hover or flight handling that feels different | OBJECT-MOTION.md / ODF.md | F22 | yes | 276 |
+| G | a second currency that gates what can be built | OBJECT-STATE.md / OBJECT-CLASS-LOAD.md / ODF.md | F19 | yes | 21 |
+| H | a local model that plays as commander through a side process | MISSION-ABI.md / ENGINE-EXTENSION-POINTS.md | F29 | yes | 130 |
+| I | reach an internal function that the mod API does not expose | ENGINE-EXTENSION-POINTS.md / BINARY-CARRIERS.md | F30 | yes | 234 |
 | J | a new action that both players must apply on the same turn | NETWORK-MOVES.md / NETWORK.md / NETWORK-STATE.md | F24 | yes | 2 |
 
 
 The authored registry routes 10 of 10 prompts to a row that names a declared page.
 Plain keyword search over the same authored pages finds one in the top five for 1 of 10
-(mean reciprocal rank 0.069). The difference is the value this layer adds: the vocabulary
+(mean reciprocal rank 0.064). The difference is the value this layer adds: the vocabulary
 is ours, not the reader's. Both numbers are rerun by the verifier, and the prompts are recorded verbatim so
 a change in either figure is visible.
 
@@ -63,15 +63,15 @@ a change in either figure is visible.
 
 | id | independently phrased prompt | routed row | owning row wins | prose rank |
 |---|---|---|---|---|
-| V01 | mouse look for the pilot feels laggy and unlike a modern shooter | V01 | yes | 26 |
+| V01 | mouse look for the pilot feels laggy and unlike a modern shooter | V01 | yes | 33 |
 | V02 | the pilot falls differently depending on whether movement keys are held | V02 | yes | — |
-| V03 | hover tanks clip into slopes and should follow the ground better | V03 | yes | 32 |
-| V04 | the strategy view needs WASD panning, edge scrolling and drag rotation | V04 | yes | 53 |
-| V05 | players want to rebind strategy hotkeys without breaking combat keys | V05 | yes | 103 |
-| V06 | shift click should append waypoints so a group executes a chain of orders | V06 | yes | 326 |
-| V07 | slot four should toggle the command bunker and come back to first person | V07 | yes | 34 |
-| V08 | recolour the HUD reticles and the mouse cursor from settings | V08 | yes | 37 |
-| V09 | add a settings page to the escape menu and the existing interface | V09 | yes | 39 |
+| V03 | hover tanks clip into slopes and should follow the ground better | V03 | yes | 40 |
+| V04 | the strategy view needs WASD panning, edge scrolling and drag rotation | V04 | yes | 86 |
+| V05 | players want to rebind strategy hotkeys without breaking combat keys | V05 | yes | 116 |
+| V06 | shift click should append waypoints so a group executes a chain of orders | V06 | yes | 364 |
+| V07 | slot four should toggle the command bunker and come back to first person | V07 | yes | 45 |
+| V08 | recolour the HUD reticles and the mouse cursor from settings | V08 | yes | 40 |
+| V09 | add a settings page to the escape menu and the existing interface | V09 | yes | 48 |
 | V10 | multiplayer feels delayed and should predict local input and interpolate remote units | V10 | yes | 1 |
 
 
